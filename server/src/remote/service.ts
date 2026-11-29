@@ -12,6 +12,7 @@ import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/
 import { initiates, osName } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
 import { parseNotificationSettings } from '@orbital/shared/notifications';
+import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings';
 import type { Channel } from '@orbital/shared/remote/channel';
 import { helloVersion, type HelloMessage } from '@orbital/shared/remote/messages';
@@ -134,7 +135,7 @@ export type RemoteServiceOptions = {
    */
   foreign?: (sessionId: string) => boolean;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
-  forkIn?: { stage(bytes: Uint8Array): { ref: string; bytes: number } };
+  forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
 };
 
 export class RemoteService {
@@ -463,8 +464,8 @@ export class RemoteService {
         version: m.self ? this.opts.serverVersion : helloVersion(this.hellos.get(m.id) ?? null),
         osVersion: m.self ? this.opts.osVersion ?? null : this.hellos.get(m.id)?.osVersion ?? null,
         // Whether Settings may name it among the members that share settings; null before its first hello.
-        settingsSync: m.self ? true : sharesSettings(this.hellos.get(m.id) ?? null),
-        forkIn: m.self ? true : takesForks(this.hellos.get(m.id) ?? null),
+        settingsSync: m.self ? true : helloNames(this.hellos.get(m.id) ?? null, SETTINGS_SYNC_CAPABILITY),
+        forkIn: m.self ? true : helloNames(this.hellos.get(m.id) ?? null, FORK_IN_CAPABILITY),
       }));
       const primary = this.group.primary();
       // Before `joinExpired`: reading the join under way is what drops one whose code ran out.
@@ -852,12 +853,7 @@ export class RemoteService {
   }
 }
 
-/** Whether a member's last hello named `fork-in`; null while none has come since this server started. */
-function takesForks(hello: HelloMessage | null): boolean | null {
-  return hello === null ? null : hello.capabilities?.includes('fork-in') === true;
-}
-
-/** Whether a member's last hello named `settings-sync`; null while none has come since this server started. */
-function sharesSettings(hello: HelloMessage | null): boolean | null {
-  return hello === null ? null : hello.capabilities?.includes(SETTINGS_SYNC_CAPABILITY) === true;
+/** Whether a member's last hello named `capability`; null while none has come since this server started. */
+function helloNames(hello: HelloMessage | null, capability: string): boolean | null {
+  return hello === null ? null : hello.capabilities?.includes(capability) === true;
 }

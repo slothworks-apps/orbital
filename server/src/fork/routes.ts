@@ -4,20 +4,17 @@
  * and start the new session here or on another member.
  */
 
-import { execFile } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from '@orbital/shared/fork';
+import { isExistingDirectory } from '../paths.js';
 import { DEVICE_HEADER } from '../remote/inject.js';
 import { isPermissionMode, type PermissionMode } from '../types.js';
 import {
-  DEFAULT_FORK_INSTRUCTIONS, DEFAULT_HANDOFF_INSTRUCTIONS, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY,
-  FORK_TEXT_MAX_CHARS, HANDOFF_INSTRUCTIONS_KEY, forkPrompt, handoffPrompt, instructionsOf,
+  DEFAULT_FORK_INSTRUCTIONS, DEFAULT_HANDOFF_INSTRUCTIONS, FORK_TEXT_MAX_CHARS, forkPrompt, handoffPrompt, instructionsOf,
 } from './prompts.js';
 import type { HandoffOutcome } from './summary.js';
 import { forkInto, sessionIdOf, transcriptEntries, type TranscriptStaging } from './transcript.js';
-
-export type ForkMode = 'fork' | 'handoff';
 
 /** What the routes need of the session they act on. */
 export interface ForkSource {
@@ -26,6 +23,8 @@ export interface ForkSource {
   model: string | null;
   permissionMode: PermissionMode;
   claudeDirId: number;
+  /** `terminal` for a session a CLI in a terminal holds: it forks, but is not Orbital's to end. */
+  source: string;
 }
 
 type MemberAnswer = { status: number; body: unknown };
@@ -44,10 +43,11 @@ export interface ForkRouteDeps {
   /** Starts a session in this device's default directory from a transcript already written there. */
   launchImported(opts: { sessionId: string; cwd: string; prompt: string; permissionMode: PermissionMode; model?: string; title?: string }): Promise<string>;
   end(id: string): Promise<void>;
-  /** Ends `id` once its current turn ends: a session that handed itself off. */
-  endAfterTurn(id: string): void;
+  /** The original of a handoff did not end; recorded for the error log. */
+  endFailed(id: string, err: unknown): void;
   transcriptPathOf(id: string): string | null;
   writeHandoff(id: string, source: ForkSource, instructions: string): Promise<HandoffOutcome>;
+  uncommittedFiles(cwd: string): Promise<number | null>;
   spawnOnMember?(machine: string, body: Record<string, unknown>): Promise<MemberAnswer>;
   forkOnMember?(machine: string, transcript: Uint8Array, body: Record<string, unknown>): Promise<MemberAnswer>;
   staging: TranscriptStaging;
@@ -59,10 +59,6 @@ function optionalText(value: unknown): string | undefined | null {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string' || value.length > FORK_TEXT_MAX_CHARS) return null;
   return value;
-}
-
-function isDirectory(path: string): boolean {
-  return isAbsolute(path) && statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 }
 
 /** A member's refusal, passed on as it came; one it gave no words for named by its status. */
@@ -81,10 +77,9 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     const raw = (req.body ?? {}) as Record<string, unknown>;
     const asker = req.headers[DEVICE_HEADER];
     const askedBy = typeof asker === 'string' ? asker : null;
-    // A member's request was let through by its own switch; this device's is for its own windows and sessions.
-    if (askedBy === null && deps.settings.get(FORK_ENABLED_KEY) !== 'true') {
-      return reply.code(403).send({ error: 'fork_disabled' });
-    }
+    // The device the session runs on decides, whoever asks: a phone has no
+    // switch of its own, and a member's may differ where settings are not shared.
+    if (deps.settings.get(FORK_ENABLED_KEY) !== 'true') return reply.code(403).send({ error: 'fork_disabled' });
     const mode = raw.mode;
     if (mode !== 'fork' && mode !== 'handoff') return reply.code(400).send({ error: 'invalid_mode' });
     const note = optionalText(raw.note);
@@ -102,6 +97,8 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     const source = deps.source(id);
     if (!source) return reply.code(404).send({ error: 'not_found' });
     if (deps.inSetup(id)) return reply.code(409).send({ error: 'in_setup' });
+    // A terminal's CLI goes on running whatever Orbital writes: handing it off would end only the planet.
+    if (mode === 'handoff' && source.source === 'terminal') return reply.code(409).send({ error: 'terminal_session' });
     const cwd = to !== null ? (cwdAsked?.trim() || source.cwd) : source.cwd;
     const model = source.model ?? undefined;
     const elsewhere = to !== null;
@@ -136,8 +133,9 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
       return reply.code(answer.status).send(answer.status === 200 ? { ok: true, ...(answer.body as object), machine: to } : answer.body);
     }
 
-    // A session handing itself off writes its own handoff: the helper would
-    // read a transcript that ends in the very call asking for it.
+    // A session handing itself off writes its own handoff — the helper would
+    // read a transcript that ends in the very call asking for it — and is not
+    // ended: only the user ends a session (adr a-session-ends-only-when-the-user-ends-it).
     const caller = raw.caller === true;
     if (caller && summary === undefined) return reply.code(400).send({ error: 'summary_required' });
     let text = summary?.trim();
@@ -163,9 +161,16 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
       if (answer.status !== 200) return reply.code(answer.status).send(answer.body);
       sessionId = (answer.body as { sessionId: string }).sessionId;
     }
-    if (caller) deps.endAfterTurn(id);
-    else await deps.end(id);
-    return { ok: true, sessionId, ...(to !== null ? { machine: to } : {}) };
+    const machine = to !== null ? { machine: to } : {};
+    if (caller) return { ok: true, sessionId, ...machine, originalEnded: false };
+    // The new session runs whatever happens next: an End that fails is said, not answered as a failed handoff.
+    try {
+      await deps.end(id);
+    } catch (err) {
+      deps.endFailed(id, err);
+      return { ok: true, sessionId, ...machine, originalEnded: false };
+    }
+    return { ok: true, sessionId, ...machine, originalEnded: true };
   });
 
   /** A member's fork arriving: its transcript was staged by `blob_put` just before. */
@@ -179,22 +184,28 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
       || prompt.length > FORK_TEXT_MAX_CHARS * 3) {
       return reply.code(400).send({ error: 'invalid_fork' });
     }
-    if (!isDirectory(cwd)) return reply.code(400).send({ error: 'no_such_directory' });
+    if (!isExistingDirectory(cwd)) return reply.code(400).send({ error: 'no_such_directory' });
     const bytes = deps.staging.take(ref);
     if (!bytes) return reply.code(404).send({ error: 'transcript_not_staged' });
     const entries = transcriptEntries(bytes);
     if (entries.length === 0 || sessionIdOf(entries) !== sourceId) return reply.code(400).send({ error: 'invalid_transcript' });
-    let forkedId: string;
+    let forked: { sessionId: string; path: string };
     try {
-      forkedId = await forkInto(entries, sourceId, cwd, deps.importProjectsDir());
+      forked = await forkInto(entries, sourceId, cwd, deps.importProjectsDir());
     } catch (err) {
       return reply.code(500).send({ error: 'fork_failed', message: err instanceof Error ? err.message : String(err) });
     }
-    const sessionId = await deps.launchImported({
-      sessionId: forkedId, cwd, prompt, permissionMode,
-      ...(model ? { model } : {}), ...(title ? { title } : {}),
-    });
-    return { ok: true, sessionId };
+    try {
+      const sessionId = await deps.launchImported({
+        sessionId: forked.sessionId, cwd, prompt, permissionMode,
+        ...(model ? { model } : {}), ...(title ? { title } : {}),
+      });
+      return { ok: true, sessionId };
+    } catch (err) {
+      // A fork that never started leaves no transcript behind to turn up as a terminal session.
+      rmSync(forked.path, { force: true });
+      return reply.code(500).send({ error: 'fork_failed', message: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   /** Whether the session's folder has uncommitted work: the dialog says so before a move. */
@@ -202,16 +213,6 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     const { id } = req.params as { id: string };
     const source = deps.source(id);
     if (!source) return reply.code(404).send({ error: 'not_found' });
-    return { uncommitted: await uncommittedFiles(source.cwd) };
-  });
-}
-
-/** How many paths `git status` lists as changed; null outside a repository or when git does not answer. */
-export function uncommittedFiles(cwd: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    execFile('git', ['status', '--porcelain'], { cwd, timeout: 5000 }, (err, stdout) => {
-      if (err) return resolve(null);
-      resolve(stdout.split('\n').filter((l) => l.trim()).length);
-    });
+    return { uncommitted: await deps.uncommittedFiles(source.cwd) };
   });
 }

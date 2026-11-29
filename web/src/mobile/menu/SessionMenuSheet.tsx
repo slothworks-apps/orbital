@@ -12,6 +12,7 @@ import { useEndWorktreeRow } from '../../lib/useEndWorktreeRow'
 import { Checkbox } from '../../ui/Checkbox'
 import { TextArea } from '../../ui/Input'
 import { forkEnabled } from '../../lib/experimental'
+import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../../lib/fork'
 import { useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
 import { BottomSheet, ConfirmBody } from '../ui'
 import { noteOutcome } from './MenuOutcome'
@@ -129,17 +130,23 @@ export function SessionMenuSheet({
 
   // The desktop's Fork and Hand off, on the session's own device (spec
   // 2026-11-29-fork-and-handoff-design § Phone).
-  const fork = async (mode: 'fork' | 'handoff') => {
+  const fork = async (mode: ForkMode) => {
     if (busy) return
     setBusy(true)
     try {
       const result = await api.forkSession(id, { mode, ...(note.trim() ? { note: note.trim() } : {}) })
       onClose()
+      if (result.originalEnded === false && mode === 'handoff') useOrbital.setState({ toast: { kind: 'error', message: ORIGINAL_NOT_ENDED } })
       if (result.sessionId) useMobile.getState().openSession(result.sessionId)
     } catch (err) {
-      reportError(err, mode === 'fork' ? 'Failed to fork the session' : 'Failed to hand off the session')
+      reportError(err, FORK_WORDS[mode].failed)
       onClose()
     }
+  }
+  /** Back to the menu; a note written for one of the two is not carried to the other. */
+  const leaveFork = () => {
+    setNote('')
+    setView('menu')
   }
 
   // `ClearDialog`'s Clear & start new, with its default: an unfinished harness goes on in the new session.
@@ -280,14 +287,12 @@ export function SessionMenuSheet({
       />
     )
   } else if (view === 'fork' || view === 'handoff') {
-    const forking = view === 'fork'
+    const words = FORK_WORDS[view]
     body = (
       <ConfirmBody
-        eyebrow={forking ? '/FORK' : '/HANDOFF'}
-        title={forking ? 'Fork this session?' : 'Hand this session off?'}
-        body={forking
-          ? 'A new session starts with a copy of the whole conversation, in the same folder, model, mode and tag. This one keeps running.'
-          : 'The session writes a handoff of what it is doing and what is left. A new session starts from it with a clean context, and this one ends.'}
+        eyebrow={view === 'fork' ? '/FORK' : '/HANDOFF'}
+        title={words.title}
+        body={words.body}
         extra={
           <TextArea
             aria-label="Note"
@@ -295,13 +300,13 @@ export function SessionMenuSheet({
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={forking ? 'Note · what the fork should try instead' : 'Note · what the new session should do next'}
-            className="mt-3 w-full resize-none"
+            placeholder={`Note · ${words.note}`}
+            className="mt-3 w-full"
           />
         }
-        confirmLabel={busy && !forking ? 'Writing the handoff…' : forking ? 'Fork' : 'Hand off'}
+        confirmLabel={busy ? words.pending : words.action}
         onConfirm={() => void fork(view)}
-        onCancel={() => setView('menu')}
+        onCancel={leaveFork}
         busy={busy}
       />
     )

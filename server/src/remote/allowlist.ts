@@ -75,10 +75,10 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/sessions/:id/reopen', 'sessions'],
   ['POST', '/api/sessions/:id/take-over', 'sessions'],
   ['POST', '/api/sessions/:id/clear', 'sessions'],
-  // Fork and handoff (spec 2026-11-29-fork-and-handoff-design); `fork-in` answers only a member.
+  // Fork and handoff (spec 2026-11-29-fork-and-handoff-design); `fork-in` answers only a member and starts a session, as a spawn does.
   ['POST', '/api/sessions/:id/fork', 'sessions'],
   ['GET', '/api/sessions/:id/fork-check', 'sessions'],
-  ['POST', '/api/sessions/fork-in', 'sessions'],
+  ['POST', '/api/sessions/fork-in', 'spawn'],
   ['POST', '/api/sessions/:id/retitle', 'sessions'],
   // A session's harness, the whole set the detail panel uses.
   ['GET', '/api/sessions/:id/harness', 'sessions'],

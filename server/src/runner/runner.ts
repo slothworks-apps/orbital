@@ -1125,6 +1125,8 @@ export class Runner {
   private mcpjsonFingerprints?: McpjsonFingerprints;
   /** See the `getDeviceName` dep. */
   private getDeviceName?: (id: string) => string | null;
+  /** See the `labsOn` dep. */
+  private labsOn?: (key: string) => boolean;
   /** The Claude directory each session this process started runs under. */
   private claudeDirs = new Map<string, number>();
   /**
@@ -1432,6 +1434,8 @@ export class Runner {
     mcpjsonFingerprints?: McpjsonFingerprints;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
+    /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
+    labsOn?: (key: string) => boolean;
   }) {
     this.hub = deps.hub;
     this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
@@ -1468,6 +1472,7 @@ export class Runner {
     this.ide = deps.ide;
     this.onCompaction = deps.onCompaction;
     this.getDeviceName = deps.getDeviceName;
+    this.labsOn = deps.labsOn;
     this.readContextUsed = deps.readContextUsed;
     this.appendix = deps.appendix;
     this.mcpConfig = deps.mcpConfig;
@@ -1854,6 +1859,7 @@ export class Runner {
         [ORBITAL_MCP_SERVER]: orbitalMcpServer(sessionId, { spawn: this.spawner, keeper, control }, {
           ...(harnessTools ?? {}),
           getDeviceName: this.getDeviceName,
+          ...(this.labsOn ? { labsOn: this.labsOn } : {}),
         }),
       };
     }

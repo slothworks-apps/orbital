@@ -41,7 +41,7 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | pin | `pin_session` |
 | End (archive), Undo | `archive_session` tool; `end_session`, `reopen_session` |
 | Clear (end and start fresh, carrying the harness) | `clear_session` |
-| Fork, Hand off (Labs; here or `to` another member) | `fork_session`, `handoff_session` — on itself, a handoff brings its own `summary` and ends after its turn |
+| Fork, Hand off (Labs; here or `to` another member) | `fork_session`, `handoff_session` — on itself, a handoff brings its own `summary` and the session is not ended; listed only while the switch is on |
 | switch model, switch permission mode | `set_model`, `set_permission_mode` |
 | stop a turn | `interrupt_session` |
 | retention sweep preview | `retention_preview`; the sweep itself through `update_settings` |

@@ -5,6 +5,7 @@
  * is made from. Spawned like the branch status readings, without a shell.
  */
 
+import { GIT_SAFE_CONFIG } from '../files/findByName.js';
 import { basename, dirname } from 'node:path';
 import { FETCH_TIMEOUT_MS, WORKTREE_ADD_TIMEOUT_MS, type WorktreeFetchResult } from '@orbital/shared/worktree';
 import { execRunner, gitEnv, type RunResult, type Runner } from '../git/branchStatus.js';
@@ -121,9 +122,13 @@ export class GitCommands {
     return res.stdout.split('\0').filter(Boolean);
   }
 
-  /** Changed and untracked entries, as `git status --porcelain` lists them. */
+  /**
+   * Changed and untracked entries, as `git status --porcelain` lists them.
+   * Asked of trees nobody vetted too (a fork's warning), so the repository's
+   * own fsmonitor and hooks stay off.
+   */
   async uncommittedFiles(root: string): Promise<number | null> {
-    const res = await this.git(root, ['status', '--porcelain']);
+    const res = await this.git(root, [...GIT_SAFE_CONFIG, 'status', '--porcelain']);
     if (res.code !== 0) return null;
     return res.stdout.split('\n').filter((l) => l.trim() !== '').length;
   }

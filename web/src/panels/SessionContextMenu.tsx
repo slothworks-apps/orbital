@@ -124,7 +124,12 @@ function SessionMenu({
   const session = useOrbital((s) => s.sessions[sessionId])
   const tags = useOrbital(useShallow((s) => s.tags))
   const asksBeforeClear = useOrbital((s) => s.settings.confirm_before_clear !== 'false')
-  const forks = useOrbital((s) => forkEnabled(s.settings))
+  // Only where the session's device serves the route: a member that names `fork-in` does (spec 2026-11-29-fork-and-handoff-design).
+  const forks = useOrbital((s) => {
+    if (!forkEnabled(s.settings)) return false
+    const machine = s.sessions[sessionId]?.machine
+    return !machine || s.remote?.group?.members?.find((m) => m.id === machine.id)?.forkIn === true
+  })
   const offline = useOrbital((s) => {
     const it = s.sessions[sessionId]
     return it ? machineOffline(it, s.remote?.group?.members) : false

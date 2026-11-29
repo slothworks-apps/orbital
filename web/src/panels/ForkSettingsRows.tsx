@@ -83,7 +83,6 @@ function InstructionsField({
         onBlur={() => {
           if (draft !== stored) onSave(draft)
         }}
-        className="resize-y"
       />
     </div>
   )

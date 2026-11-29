@@ -58,7 +58,6 @@ import { TerminalStore, type TerminalStoreOptions } from './terminal/store.js';
 import { RecentToolsStore } from './transcript/recentTools.js';
 import { OutputFollower } from './files/taskOutput.js';
 import { MAX_PROMPT_CHARS, NAME_RULES_KEY, SessionTitler, type TitleQueryFn } from './titler/titler.js';
-import { PendingEnds } from './fork/pendingEnds.js';
 import { writeHandoff } from './fork/summary.js';
 import { TranscriptStaging } from './fork/transcript.js';
 import { nameBranch } from './worktree/naming.js';
@@ -869,7 +868,6 @@ export async function buildServer(overrides: {
   });
 
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
-  const pendingEnds = new PendingEnds();
   const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
   const runner = new Runner({
     hub,
@@ -1032,7 +1030,6 @@ export async function buildServer(overrides: {
       if (ended) {
         harness.onTurnEnd(sessionId);
         setups.settled(sessionId);
-        pendingEnds.turnEnded(sessionId);
       }
       // A turn the CLI started by itself is a next turn too, and it moves no
       // status for `onStatus` above to see. Any next turn, the user's or
@@ -1148,6 +1145,7 @@ export async function buildServer(overrides: {
       });
     },
     getDeviceName: (id: string) => remote.status().group.members.find((m) => m.id === id)?.name ?? null,
+    labsOn: (key: string) => settingsStore.get(key) === 'true',
   });
 
   // Transcript path for a session, once the indexer knows which project
@@ -1875,7 +1873,6 @@ export async function buildServer(overrides: {
         }),
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,
-      pendingEnds,
     },
   });
   // The session's own way into these routes (spec

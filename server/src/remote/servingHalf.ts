@@ -114,7 +114,7 @@ export type ServingHalfOptions = {
   /** The peer's kind from its pairing; a transcript is taken only from a member that is not a phone. */
   peerKind?: string | null;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design); absent, none is taken. */
-  forkIn?: { stage(bytes: Uint8Array): { ref: string; bytes: number } };
+  forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
 };
 
 type VirtualSocket = EventEmitter & { send(data: string): void; peer: string };
@@ -283,10 +283,14 @@ export class ServingHalf implements ChannelServer {
         return;
       case 'blob_put':
         if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
-          if (!this.opts.forkIn || !this.opts.peerKind || this.opts.peerKind === 'phone') {
+          // Only a member that may start sessions here, never a phone: the fork-in it leads to needs the same grant.
+          if (!this.opts.forkIn || !this.opts.peerKind || this.opts.peerKind === 'phone'
+            || !memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'spawn')) {
             return this.answer({ t: 'blob_put_done', id: msg.id, error: 'not_image' });
           }
-          if (msg.bytes > TRANSCRIPT_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+          if (msg.bytes > TRANSCRIPT_PUT_MAX_BYTES || !this.opts.forkIn.fits(msg.bytes)) {
+            return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+          }
         } else if (msg.bytes > BLOB_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
         if (this.uploads.size >= MAX_OPEN_UPLOADS) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'busy' });
         this.uploads.set(msg.id, { mediaType: msg.mediaType, expected: msg.bytes, parts: [], received: 0, nextSeq: 0 });
@@ -414,7 +418,10 @@ export class ServingHalf implements ChannelServer {
     const bytes = Buffer.concat(up.parts.map((p) => Buffer.from(p)));
     if (up.mediaType === TRANSCRIPT_MEDIA_TYPE && this.opts.forkIn) {
       try {
-        return this.answer({ t: 'blob_put_done', id: chunk.id, entry: this.opts.forkIn.stage(bytes) });
+        const staged = this.opts.forkIn.stage(bytes);
+        return this.answer(staged
+          ? { t: 'blob_put_done', id: chunk.id, entry: staged }
+          : { t: 'blob_put_done', id: chunk.id, error: 'too_large' });
       } catch (err) {
         this.fail('transcript stage', err);
         return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'internal' });

@@ -11,6 +11,7 @@
  * document orbital-features.
  */
 
+import { FORK_ENABLED_KEY } from '@orbital/shared/fork';
 import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
 
 export type ControlArea =
@@ -31,8 +32,10 @@ export interface ControlOperation {
   notOnCaller?: boolean;
   /** Body keys the operation always sends, whatever the params say: one route, several operations. */
   fixed?: Record<string, unknown>;
-  /** On the calling session the body says so (`caller: true`), for a route that must not end it mid-call. */
+  /** On the calling session the body says so (`caller: true`): a self-handoff brings its own summary and is not ended. */
   marksCaller?: boolean;
+  /** The Labs switch the operation belongs to: listed and callable only while it is `true`. */
+  labs?: string;
   /** Body keys an act may not carry: the phone's relay and its secret, the CLI path and the browser bridge switch are the user's alone. */
   deniedKeys?: (key: string) => boolean;
 }
@@ -78,11 +81,11 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   { name: 'set_permission_mode', area: 'sessions', method: 'POST', path: '/api/sessions/:id/permission-mode',
     does: 'Switches a session\'s permission mode at once.', params: [ID, `mode: ${PERMISSION_MODES}`] },
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design), while Labs → Fork and handoff is on.
-  { name: 'fork_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', fixed: { mode: 'fork' },
+  { name: 'fork_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', fixed: { mode: 'fork' }, labs: FORK_ENABLED_KEY,
     does: 'Forks a session: a new session with a copy of its whole conversation, in the same folder, model, mode and tags; the original keeps running. Its first message is the fork instructions and the note. Works on the calling session too.',
     params: [ID, 'note?: string — what the fork should do next or differently', 'to?: string — a device id from list_devices to start the fork on; absent, this device', 'cwd?: string — the folder on that device; absent, the same path'] },
-  { name: 'handoff_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', fixed: { mode: 'handoff' }, marksCaller: true,
-    does: 'Hands a session off: a handoff (goal, state, what is done and left, key files) is written from its conversation, a new session starts with it and a clean context, and the original ends. On the calling session pass summary — your own handoff — and this session ends when its turn ends.',
+  { name: 'handoff_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', fixed: { mode: 'handoff' }, marksCaller: true, labs: FORK_ENABLED_KEY,
+    does: 'Hands a session off: a handoff (goal, state, what is done and left, key files) is written from its conversation, a new session starts with it and a clean context, and the original ends. Only when the user asked for it. On the calling session pass summary — your own handoff; this session is not ended (only the user ends a session), so stop working after the call and tell the user the new session took over. Not for a terminal session.',
     params: [ID, 'note?: string — what the new session should do next or differently', 'summary?: string — the handoff itself; required on the calling session', 'to?: string — a device id from list_devices to start it on; absent, this device', 'cwd?: string — the folder on that device; absent, the same path'] },
   { name: 'interrupt_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/interrupt', notOnCaller: true,
     does: 'Stops the turn a session is running.', params: [ID] },

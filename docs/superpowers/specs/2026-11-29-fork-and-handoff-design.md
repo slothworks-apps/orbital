@@ -72,8 +72,20 @@ one line and wait.
 3. The original ends, as End does.
 
 When a session hands **itself** off through MCP, the agent writes the handoff
-itself (`summary`), no helper query runs, and the original ends once its
-current turn ends — not mid-call.
+itself (`summary`) and no helper query runs. The original is **not** ended:
+only the user ends a session (adr `a-session-ends-only-when-the-user-ends-it`).
+The operation says so, and tells the agent to stop and say the new session
+took over; the user ends the original when they choose. The operation is for
+when the user asked for it.
+
+A terminal session is never handed off (409 `terminal_session`): its CLI goes
+on in the terminal, and ending it would end only the planet. It forks.
+
+The helper query has a timeout (`HANDOFF_TIMEOUT_MS`, under the channel's
+`FORK_REQUEST_TIMEOUT_MS`). When the new session started but the original
+could not be ended, the answer still names the new session with
+`originalEnded: false`, the error log records `handoff_failed`, and the
+window says to end it by hand.
 
 ### On another device
 
@@ -89,7 +101,11 @@ Tags do not travel: the member's own tag rules tag the new session.
   `POST /api/sessions/fork-in`. The member makes the fork with the SDK's
   `forkSession` over an in-memory session store — fresh uuids, a new id — and
   writes the result as `<its claude dir>/projects/<cwd key>/<new id>.jsonl`,
-  then resumes it with the first message. Nothing is copied under the
+  with every entry's `cwd` set to the folder on that member (the indexer
+  reads a session's folder from its transcript), then resumes it with the
+  first message. The row is Orbital's own (`source: 'web'`, mode, model)
+  even when the indexer got to the file first; a fork that fails to start
+  takes its file with it. Nothing is copied under the
   original's id, so no second session with that id appears anywhere.
 - The member must announce the `fork-in` capability in its hello; one that
   does not is not offered for a fork (handoff only needs `sessions`).
@@ -101,20 +117,31 @@ A request that came over a channel (`x-orbital-device`) may target only the
 session's own device or the device that asked — never a third one, which
 would spend this device's grant there on another member's behalf.
 
+Staging a transcript and `fork-in` both need the `spawn` grant, as a launch
+does. Each upload is staged under a random ref (two forks of the same bytes
+do not collide), at most `TRANSCRIPT_PUT_MAX_BYTES` each and
+`STAGED_MAX_TOTAL_BYTES` together; what no fork-in claims is dropped after an
+hour.
+
 ## Surfaces
 
 - **Server:** `POST /api/sessions/:id/fork` `{ mode: 'fork' | 'handoff', note?,
   to?, cwd?, summary? }` → `{ ok, sessionId, machine? }`; it runs on the
   session's own device (the federation already routes a session path there).
   `GET /api/sessions/:id/fork-check` → `{ uncommitted }` for the dialog's
-  warning. `POST /api/sessions/fork-in` answers only a member's request.
-  `fork_enabled` is checked for requests that did not come over a channel.
+  warning (git with the repository's fsmonitor and hooks off).
+  `POST /api/sessions/fork-in` answers only a member's request. The session's
+  own device checks `fork_enabled`, whoever asks: a phone has no switch of
+  its own, and a member that does not share settings may have it off.
 - **MCP:** `fork_session` and `handoff_session` in the control catalog,
   params `id`, `note?`, `to?` (target device — `machine` already means the
   device the operation runs on), `cwd?`, `summary?` (handoff). On the calling
-  session `handoff_session` sends `caller: true` (`marksCaller`).
+  session `handoff_session` sends `caller: true` (`marksCaller`). Both are
+  listed and callable only while the switch is on (`labs` on the operation).
 - **Web:** a *Fork / Hand off* dialog (mode switch, note, device, folder,
-  warning). Settings → Labs: the switch and the two instruction texts. The
+  warning), which cannot be closed while its request is out. The context
+  menu offers both only where the session's device serves them (`forkIn` on
+  its member). Settings → Labs: the switch and the two instruction texts. The
   three settings are shared across the group.
 
 ## Phone

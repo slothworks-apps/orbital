@@ -3,8 +3,10 @@
  * its kind, what it does, and which side of a pair opens the channel (§ 5).
  */
 
+import { FORK_IN_CAPABILITY } from '../fork.js';
+
 export type DeviceKind = 'desktop' | 'headless' | 'phone';
-export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | 'fork-in';
+export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | typeof FORK_IN_CAPABILITY;
 
 /**
  * The member of the group a session runs on, as the device showing it names
@@ -41,8 +43,8 @@ export const RESPONDER_FIRST_ID = 2 ** 31;
  */
 export function capabilitiesOf(kind: DeviceKind): Capability[] {
   if (kind === 'phone') return [];
-  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', 'fork-in'];
-  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', 'fork-in'];
+  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', FORK_IN_CAPABILITY];
+  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', FORK_IN_CAPABILITY];
 }
 
 /**

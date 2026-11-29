@@ -63,7 +63,8 @@ function makePhone(mac: ReturnType<typeof generateIdentity>, session: () => Chan
 function build(opts: {
   inject?: InjectFn; handshake?: boolean; files?: PhoneFileReader; minPhoneVersion?: string;
   atMac?: () => boolean; foreign?: (sessionId: string) => boolean;
-  peerKind?: string | null; forkIn?: { stage(bytes: Uint8Array): { ref: string; bytes: number } };
+  peerKind?: string | null; forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
+  getGrants?: () => string | undefined;
 } = {}) {
   const mac = generateIdentity();
   const hub = new Hub({ heartbeatIntervalMs: 60_000 });
@@ -81,7 +82,7 @@ function build(opts: {
     inject: opts.inject ?? (async () => ({ statusCode: 500, body: '{}' })),
     images, imagesDir: dir, files: opts.files ?? (() => ({ status: 404 })),
     notifications, send: phone.onMacBody, onSeen, onAppVersion, minPhoneVersion: opts.minPhoneVersion,
-    atMac: opts.atMac, foreign: opts.foreign, peerKind: opts.peerKind, forkIn: opts.forkIn,
+    atMac: opts.atMac, foreign: opts.foreign, peerKind: opts.peerKind, forkIn: opts.forkIn, getGrants: opts.getGrants,
   });
   session.on((e) => { if (e.type === 'closed') onClose(); });
   // The initiator's half exists from the start; only the responder's waits for `complete`.
@@ -326,7 +327,7 @@ describe('device channel, served by this server', () => {
   // Spec 2026-11-29-fork-and-handoff-design § On another device.
   it('takes a transcript for a fork from a member, never from a phone', () => {
     const staged: string[] = [];
-    const forkIn = { stage: (b: Uint8Array) => { staged.push(Buffer.from(b).toString()); return { ref: `${'a'.repeat(64)}.jsonl`, bytes: b.length }; } };
+    const forkIn = { fits: () => true, stage: (b: Uint8Array) => { staged.push(Buffer.from(b).toString()); return { ref: `${'a'.repeat(64)}.jsonl`, bytes: b.length }; } };
     const bytes = new Uint8Array(Buffer.from('{"sessionId":"s"}\n'));
     const phone = build({ peerKind: 'phone', forkIn }).phone;
     phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'orbital-mobile/0.27.0' });
@@ -338,6 +339,18 @@ describe('device channel, served by this server', () => {
     for (const chunk of chunkBlob(1, bytes)) member.sendBlob(chunk);
     expect(member.out.at(-1)).toEqual({ t: 'blob_put_done', id: 1, entry: { ref: `${'a'.repeat(64)}.jsonl`, bytes: bytes.length } });
     expect(staged).toEqual(['{"sessionId":"s"}\n']);
+  });
+
+  it('takes no transcript from a member that may not start sessions here', () => {
+    const staged: number[] = [];
+    const forkIn = { fits: () => true, stage: (b: Uint8Array) => { staged.push(b.length); return { ref: `${'a'.repeat(64)}.jsonl`, bytes: b.length }; } };
+    let memberId = '';
+    const { phone: member } = build({ peerKind: 'desktop', forkIn, getGrants: () => JSON.stringify({ [memberId]: { spawn: false } }) });
+    memberId = deviceId(member.me.publicKey);
+    member.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'orbital-desktop/0.51.0' });
+    member.send({ t: 'blob_put', id: 1, mediaType: TRANSCRIPT_MEDIA_TYPE, bytes: 1 });
+    expect(member.out).toContainEqual({ t: 'blob_put_done', id: 1, error: 'not_image' });
+    expect(staged).toEqual([]);
   });
 
   it('blob_put refuses a fifth open upload, an overrun and a short upload', () => {

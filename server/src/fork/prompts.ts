@@ -4,10 +4,6 @@
  * each new session is sent.
  */
 
-export const FORK_ENABLED_KEY = 'fork_enabled';
-export const FORK_INSTRUCTIONS_KEY = 'fork_instructions';
-export const HANDOFF_INSTRUCTIONS_KEY = 'handoff_instructions';
-
 /** The longest note, summary or instructions text a request may carry. */
 export const FORK_TEXT_MAX_CHARS = 20_000;
 

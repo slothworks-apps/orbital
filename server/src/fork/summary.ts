@@ -5,7 +5,11 @@
  * original is not interrupted and its transcript gains nothing.
  */
 
+import { askOnce } from '../harness/ask.js';
 import type { TitleQueryFn } from '../titler/titler.js';
+
+/** How long the handoff may take; the channel waits `FORK_REQUEST_TIMEOUT_MS`, a minute longer. */
+export const HANDOFF_TIMEOUT_MS = 4 * 60_000;
 
 export type HandoffOutcome = { ok: true; text: string } | { ok: false; error: string };
 
@@ -14,44 +18,23 @@ export async function writeHandoff(
   opts: {
     sessionId: string; cwd: string; instructions: string; model?: string | null;
     claudeExecutablePath?: string | null; env?: Record<string, string>;
+    timeoutMs?: number;
   },
 ): Promise<HandoffOutcome> {
-  const parts: string[] = [];
-  const options: Record<string, unknown> = {
-    cwd: opts.cwd,
-    resume: opts.sessionId,
-    forkSession: true,
-    // No transcript, so no planet and nothing for the watcher to index (adr ephemeral-title-queries).
-    persistSession: false,
-    maxTurns: 1,
-    allowedTools: [],
-    // The session's hooks and repo settings are the session's, not this reader's.
-    settingSources: [],
-  };
-  if (opts.model) options.model = opts.model;
-  if (opts.claudeExecutablePath) options.pathToClaudeCodeExecutable = opts.claudeExecutablePath;
-  if (opts.env) options.env = opts.env;
-  let failed: string | null = null;
-  let ended = false;
-  for await (const message of queryFn({ prompt: opts.instructions, options })) {
-    if (message?.type === 'assistant') {
-      const content = message.message?.content;
-      if (Array.isArray(content)) {
-        for (const block of content) {
-          if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text);
-        }
-      }
-    } else if (message?.type === 'result') {
-      ended = true;
-      if (message.is_error || message.subtype !== 'success') {
-        failed = typeof message.result === 'string' && message.result ? message.result : String(message.subtype ?? 'error');
-      }
-      break;
-    }
+  const abortController = new AbortController();
+  const timer = setTimeout(() => abortController.abort(), opts.timeoutMs ?? HANDOFF_TIMEOUT_MS);
+  try {
+    const text = await askOnce(queryFn, opts.instructions, {
+      resume: { sessionId: opts.sessionId, cwd: opts.cwd },
+      ...(opts.model ? { model: opts.model } : {}),
+      claudeExecutablePath: opts.claudeExecutablePath, env: opts.env, abortController,
+    });
+    if (abortController.signal.aborted) return { ok: false, error: 'writing the handoff took too long' };
+    return text ? { ok: true, text } : { ok: false, error: 'the handoff came back empty' };
+  } catch (err) {
+    if (abortController.signal.aborted) return { ok: false, error: 'writing the handoff took too long' };
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    clearTimeout(timer);
   }
-  const text = parts.join('').trim();
-  // A turn cut short by a tool it tried still leaves what it wrote before it.
-  if (text) return { ok: true, text };
-  if (!ended) return { ok: false, error: 'the handoff query ended before its result' };
-  return { ok: false, error: failed ?? 'the handoff came back empty' };
 }

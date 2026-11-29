@@ -1,4 +1,5 @@
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
+import type { ForkMode } from '@orbital/shared/fork'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -863,8 +864,8 @@ export const api = {
    */
   async forkSession(
     id: string,
-    body: { mode: 'fork' | 'handoff'; note?: string; to?: string; cwd?: string },
-  ): Promise<{ ok: boolean; sessionId: string; machine?: string }> {
+    body: { mode: ForkMode; note?: string; to?: string; cwd?: string },
+  ): Promise<{ ok: boolean; sessionId: string; machine?: string; originalEnded?: boolean }> {
     return request('POST', apiPath`/api/sessions/${id}/fork`, body)
   },
 

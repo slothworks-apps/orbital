@@ -41,7 +41,7 @@ const GIT_MAX_BUFFER = 64 * 1024 * 1024;
  * runs on an index refresh; hooks do not run for `ls-files`, but are off all
  * the same.
  */
-const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+export const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
 
 /** Directories a walk outside git does not enter: dependencies, VCS data and build output. */
 const SKIPPED_DIRS = new Set([

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { useOrbital } from '../store/store'
 import { api, errorSentence } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../lib/fork'
 import { command, matches } from '../lib/keymap'
 import { LOCAL_DEVICE, deviceOf, deviceOptions, type DeviceOption } from '../lib/devices'
 import type { ApiSession, GroupMember } from '../lib/types'
@@ -13,8 +13,7 @@ import { KindGlyph } from '../ui/KindGlyph'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { FolderChooser } from './FolderChooser'
-
-export type ForkMode = 'fork' | 'handoff'
+import { FieldLabel } from './FieldLabel'
 
 /** The devices a fork or handoff can go to; see `forkTargets`. */
 export interface ForkTarget extends DeviceOption {
@@ -51,30 +50,6 @@ export function forkTargets(
     })
 }
 
-/** Mono kicker, as New session's (canvas 1d). */
-function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
-  return (
-    <label htmlFor={htmlFor} className="flex items-center gap-2 font-mono fs-10 tracking-[0.16em] text-ink-900/60">
-      {children}
-    </label>
-  )
-}
-
-const WORDS: Record<ForkMode, { title: string; body: string; action: string; pending: string }> = {
-  fork: {
-    title: 'Fork this session?',
-    body: 'A new session starts with a copy of the whole conversation, in the same folder, model, mode and tag. This one keeps running.',
-    action: 'Fork',
-    pending: 'Forking…',
-  },
-  handoff: {
-    title: 'Hand this session off?',
-    body: 'The session writes a handoff — what it is doing, what is done and what is left. A new session starts from it with a clean context, and this one ends.',
-    action: 'Hand off',
-    pending: 'Writing the handoff…',
-  },
-}
-
 export interface ForkDialogProps {
   open: boolean
   mode: ForkMode
@@ -85,7 +60,9 @@ export interface ForkDialogProps {
 /**
  * Fork and Hand off (spec 2026-11-29-fork-and-handoff-design § Surfaces):
  * the mode, a note, and — in a group — the device and its folder, with a
- * word about uncommitted work that stays behind.
+ * word about uncommitted work that stays behind. While the request is out
+ * it cannot be closed: a handoff closed and asked again would write a
+ * second handoff and start a second session.
  */
 export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDialogProps) {
   const [targetId, setTargetId] = useState<string | null>(null)
@@ -112,12 +89,15 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
   const [note, setNote] = useState('')
   const [chooserOpen, setChooserOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  // Read at once by a second ⏎ before the render that would disable the button.
+  const pendingRef = useRef(false)
   const [uncommitted, setUncommitted] = useState<number | null>(null)
 
   useEffect(() => {
     if (!open) {
       setNote('')
       setPending(false)
+      pendingRef.current = false
       setChooserOpen(false)
       setUncommitted(null)
       return
@@ -143,10 +123,15 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
     }
   }, [open, moving, targetId])
 
+  const close = useCallback(() => {
+    if (!pendingRef.current) onClose()
+  }, [onClose])
+
   const submit = useCallback(async () => {
-    if (!targetId || pending || !session) return
+    if (!targetId || pendingRef.current || !session) return
     const target = targets.find((t) => t.id === device)
     if (moving && (!target?.to || !cwd.trim())) return
+    pendingRef.current = true
     setPending(true)
     try {
       const result = await api.forkSession(targetId, {
@@ -154,13 +139,18 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(moving && target?.to ? { to: target.to, cwd: cwd.trim() } : {}),
       })
+      pendingRef.current = false
       onClose()
+      if (result.originalEnded === false && effectiveMode === 'handoff') {
+        useOrbital.setState({ toast: { kind: 'error', message: ORIGINAL_NOT_ENDED } })
+      }
       if (result.sessionId) void useOrbital.getState().select(result.sessionId)
     } catch (err) {
-      reportError(err, errorSentence(err, effectiveMode === 'fork' ? 'Failed to fork the session' : 'Failed to hand off the session'))
+      pendingRef.current = false
+      reportError(err, errorSentence(err, FORK_WORDS[effectiveMode].failed))
       setPending(false)
     }
-  }, [targetId, pending, session, targets, device, moving, cwd, effectiveMode, note, onClose])
+  }, [targetId, session, targets, device, moving, cwd, effectiveMode, note, onClose])
 
   useEffect(() => {
     if (!open) return
@@ -174,7 +164,7 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
     return () => document.removeEventListener('keydown', onKey)
   }, [open, submit])
 
-  const words = WORDS[effectiveMode]
+  const words = FORK_WORDS[effectiveMode]
   const showDevice = targets.length > 1
   const target = targets.find((t) => t.id === device)
 
@@ -183,11 +173,11 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
       open={open}
       title={words.title}
       eyebrow={effectiveMode === 'fork' ? 'fork' : 'handoff'}
-      onClose={onClose}
+      onClose={close}
       footerCaption="esc · ⏎ go"
       footer={
         <>
-          <Button variant="ghost" size="lg" onClick={onClose} disabled={pending}>
+          <Button variant="ghost" size="lg" onClick={close} disabled={pending}>
             Cancel
           </Button>
           <Button variant="primary" size="lg" onClick={() => void submit()} disabled={pending || (moving && !cwd.trim())}>
@@ -230,7 +220,8 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
           </div>
         )}
         {moving && (
-          <div className="flex flex-col gap-2">
+          // `relative`: the chooser hangs under the field, as New session's does.
+          <div className="relative z-[2] flex flex-col gap-2">
             <FieldLabel htmlFor="fork-cwd">FOLDER ON {target?.name.toUpperCase() ?? 'THAT DEVICE'}</FieldLabel>
             <div className="flex gap-2">
               <Input id="fork-cwd" font="mono" size="sm" className="min-w-0 flex-1" value={cwd} onChange={(e) => setCwd(e.target.value)} />
@@ -271,8 +262,7 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={effectiveMode === 'fork' ? 'What the fork should try instead…' : 'What the new session should do next…'}
-            className="resize-y"
+            placeholder={words.note}
           />
         </div>
       </div>

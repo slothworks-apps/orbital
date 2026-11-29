@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
@@ -48,6 +47,7 @@ import { ProjectFileViewer } from './FileViewer'
 import type { DirectoryRow } from '../lib/directorySearch'
 import { DirectoryField } from './DirectoryField'
 import { FolderChooser } from './FolderChooser'
+import { FieldLabel } from './FieldLabel'
 import {
   LOCAL_DEVICE, deviceChips, deviceOf, deviceOptions, localTagOf, openingDevice, showDeviceRow,
 } from '../lib/devices'
@@ -181,19 +181,6 @@ export function openingLaunch(
 function rememberLaunch(patch: Record<string, string>) {
   useOrbital.setState((state) => ({ settings: { ...state.settings, ...patch } }))
   void api.patchSettings(patch).catch(() => {})
-}
-
-/** Group kicker from canvas 1d: mono 10px, .16em tracking, 8px to the control. */
-function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
-  const className =
-    'flex items-center gap-2 font-mono fs-10 tracking-[0.16em] text-ink-900/60'
-  return htmlFor ? (
-    <label htmlFor={htmlFor} className={className}>
-      {children}
-    </label>
-  ) : (
-    <span className={className}>{children}</span>
-  )
 }
 
 /**

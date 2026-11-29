@@ -361,7 +361,9 @@ export type ErrorKind =
   /** A live session refused the context report request from the read-out, or answered it with nothing readable. */
   | 'context_report_failed'
   /** The retention sweep could not remove a swept session's generated-view files; they were left. */
-  | 'view_files_failed';
+  | 'view_files_failed'
+  /** A handoff started its new session but could not end the original (spec 2026-11-29-fork-and-handoff-design). */
+  | 'handoff_failed';
 
 export interface ErrorRecord {
   id: number;

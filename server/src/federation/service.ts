@@ -9,6 +9,7 @@
  * device is never taken in, and nothing here is passed on to another member
  * (no chaining: `ServingHalf` withholds what this holds).
  */
+import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence';
 import {
@@ -381,7 +382,7 @@ export class FederationService implements LimitsMembers {
     if (!link) return { status: 404, body: { error: 'unknown_device' } };
     const channel = link.channel;
     if (!channel?.ready) return { status: 409, body: { error: 'member_offline' } };
-    if (channel.peer?.capabilities?.includes('fork-in') !== true) return { status: 409, body: { error: 'member_cannot_fork' } };
+    if (channel.peer?.capabilities?.includes(FORK_IN_CAPABILITY) !== true) return { status: 409, body: { error: 'member_cannot_fork' } };
     let put: Awaited<ReturnType<typeof channel.putTranscript>>;
     try {
       put = await channel.putTranscript(transcript);

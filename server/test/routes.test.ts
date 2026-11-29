@@ -56,7 +56,6 @@ import { ErrorLog } from '../src/errors/log.js';
 import { Narrator, type NarrateQueryFn } from '../src/walkthrough/narrator.js';
 import { SESSION_CONTEXT, SESSION_RULES, SESSION_TIPS, composeAppendix } from '../src/runner/sessionInstructions.js';
 import { makeTmpDir, openTmpDb, makeHomeDir } from './tmp.js';
-import { PendingEnds } from '../src/fork/pendingEnds.js';
 import { TranscriptStaging } from '../src/fork/transcript.js';
 import { ViewsService } from '../src/views/service.js';
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, VIEW_TOOL } from '@orbital/shared/views';
@@ -5624,20 +5623,21 @@ describe('generated views', () => {
 describe('fork and handoff', () => {
   function forkDeps(over: Partial<NonNullable<RouteContext['fork']>> = {}) {
     const handoffs: any[] = [];
-    const pendingEnds = new PendingEnds();
     const fork: NonNullable<RouteContext['fork']> = {
       writeHandoff: async (id, o) => { handoffs.push({ id, ...o }); return { ok: true, text: 'HANDOFF TEXT' }; },
       staging: new TranscriptStaging(makeTmpDir('fork-in')),
-      pendingEnds,
       ...over,
     };
-    return { fork, handoffs, pendingEnds };
+    return { fork, handoffs };
   }
-  async function enable(app: FastifyInstance) {
+  /** The switch on, and s1 a session Orbital runs (the suite's is a terminal's). */
+  async function enable(app: FastifyInstance, db: OrbitalDb) {
     await app.inject({ method: 'PATCH', url: '/api/settings', payload: { fork_enabled: 'true' } });
+    db.update(sessions).set({ source: 'web' }).where(eq(sessions.id, 's1')).run();
   }
+  const row = (db: OrbitalDb, id: string) => db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
 
-  it('is refused while the Labs switch is off, unless a member asked', async () => {
+  it('is refused while the Labs switch is off, whoever asks', async () => {
     const { fork } = forkDeps();
     const { app } = makeApp({ fork });
     const off = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork' } });
@@ -5645,73 +5645,93 @@ describe('fork and handoff', () => {
     const member = await app.inject({
       method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork' }, headers: { [DEVICE_HEADER]: 'dev-b' },
     });
-    expect(member.statusCode).toBe(200);
+    expect(member.statusCode).toBe(403);
   });
 
-  it('forks: a resume with forkSession, a new id, the original left running, its tags carried', async () => {
+  it('forks: a resume with forkSession, a new id, the original left running, its tags carried, the row Orbital\'s own', async () => {
     const { fork } = forkDeps();
-    const { app, startCalls, runner } = makeApp({ fork });
+    const { app, startCalls, runner, db } = makeApp({ fork });
     const stopped: string[] = [];
     (runner as any).stop = async (id: string) => { stopped.push(id); };
-    await enable(app);
+    await enable(app, db);
+    // The indexer may get to the fork's file first, and writes a terminal's row.
+    db.insert(sessions).values({ id: 'web-9', projectDir: 'p', cwd: '/w/x', title: '', lastAt: 1, source: 'terminal' }).run();
     const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork', note: 'try plan B' } });
     expect(res200(res)).toMatchObject({ ok: true, sessionId: 'web-9' });
     expect(startCalls).toEqual([expect.objectContaining({ resume: 's1', forkSession: true, cwd: '/w/x', permissionMode: 'acceptEdits' })]);
     expect(startCalls[0].prompt).toContain('fork');
     expect(startCalls[0].prompt).toContain('try plan B');
     expect(stopped).toEqual([]);
+    expect(row(db, 'web-9')).toMatchObject({ source: 'web', permission_mode: 'acceptEdits' });
     const created = (await app.inject({ method: 'GET', url: '/api/sessions/web-9' })).json().session;
     expect(created.tagIds).toEqual([10]);
+  });
+
+  it('forks a terminal session, but will not hand one off', async () => {
+    const { fork } = forkDeps();
+    const { app, db } = makeApp({ fork });
+    await app.inject({ method: 'PATCH', url: '/api/settings', payload: { fork_enabled: 'true' } });
+    expect((await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork' } })).statusCode).toBe(200);
+    const handoff = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff' } });
+    expect(handoff.statusCode).toBe(409);
+    expect(row(db, 's1').ended_at).toBeNull();
   });
 
   it('hands off: the helper writes the handoff, a fresh session starts with it, the original ends', async () => {
     const { fork, handoffs } = forkDeps();
     const { app, startCalls, db } = makeApp({ fork });
-    await enable(app);
+    await enable(app, db);
     const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', note: 'then ship it' } });
-    expect(res200(res)).toMatchObject({ ok: true, sessionId: 'web-9' });
+    expect(res200(res)).toMatchObject({ ok: true, sessionId: 'web-9', originalEnded: true });
     expect(handoffs).toEqual([expect.objectContaining({ id: 's1', cwd: '/w/x' })]);
     expect(startCalls[0].resume).toBeUndefined();
     expect(startCalls[0].prompt).toContain('HANDOFF TEXT');
     expect(startCalls[0].prompt).toContain('then ship it');
-    const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, 's1')).get() as SessionRow;
-    expect(row.ended_at).not.toBeNull();
+    expect(row(db, 's1').ended_at).not.toBeNull();
   });
 
   it('a failed handoff starts nothing and ends nothing', async () => {
     const { fork } = forkDeps({ writeHandoff: async () => ({ ok: false, error: 'boom' }) });
     const { app, startCalls, db } = makeApp({ fork });
-    await enable(app);
+    await enable(app, db);
     const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff' } });
     expect(res.statusCode).toBe(502);
     expect(startCalls).toEqual([]);
-    const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, 's1')).get() as SessionRow;
-    expect(row.ended_at).toBeNull();
+    expect(row(db, 's1').ended_at).toBeNull();
   });
 
-  it('a session handing itself off brings its own handoff and ends after its turn', async () => {
-    const { fork, handoffs, pendingEnds } = forkDeps();
+  it('a handoff whose original cannot be ended still answers the new session, and says so', async () => {
+    const { fork } = forkDeps();
+    const { app, runner, db, errors } = makeApp({ fork });
+    (runner as any).stopAndWait = async () => { throw new Error('stuck'); };
+    (runner as any).stop = async () => { throw new Error('stuck'); };
+    await enable(app, db);
+    const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff' } });
+    expect(res200(res)).toMatchObject({ sessionId: 'web-9', originalEnded: false });
+    expect(errors.list({}).errors.map((e) => e.kind)).toContain('handoff_failed');
+  });
+
+  it('a session handing itself off brings its own handoff and is not ended', async () => {
+    const { fork, handoffs } = forkDeps();
     const { app, db } = makeApp({ fork });
-    await enable(app);
+    await enable(app, db);
     const bare = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', caller: true } });
     expect(bare.statusCode).toBe(400);
     const res = await app.inject({
       method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', caller: true, summary: 'MY OWN' },
     });
-    expect(res.statusCode).toBe(200);
+    expect(res200(res)).toMatchObject({ originalEnded: false });
     expect(handoffs).toEqual([]);
-    const ended = () => (db.select(sessionColumns).from(sessions).where(eq(sessions.id, 's1')).get() as SessionRow).ended_at;
-    expect(ended()).toBeNull();
-    pendingEnds.turnEnded('s1');
-    await vi.waitFor(() => expect(ended()).not.toBeNull());
+    expect(row(db, 's1').ended_at).toBeNull();
   });
 
   it('over a channel, targets only this device or the asker', async () => {
     const spawned: any[] = [];
     const { fork } = forkDeps();
-    const { app } = makeApp({
+    const { app, db } = makeApp({
       fork, spawnOnMember: async (machine, body) => { spawned.push({ machine, body }); return { status: 200, body: { sessionId: 'there-1' } }; },
     });
+    await enable(app, db);
     const third = await app.inject({
       method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', to: 'dev-c' }, headers: { [DEVICE_HEADER]: 'dev-b' },
     });
@@ -5725,10 +5745,7 @@ describe('fork and handoff', () => {
     expect(spawned[0].body.prompt).toContain('another machine');
   });
 
-  it('a fork to a member sends the transcript itself', async () => {
-    const projectsDir = makeTmpDir('projects');
-    mkdirSync(join(projectsDir, 'p'), { recursive: true });
-    writeFileSync(join(projectsDir, 'p', 's1.jsonl'), '{"type":"user","sessionId":"s1"}\n');
+  it('a fork to a member sends the transcript itself, found on disk before the indexer has seen it', async () => {
     const sent: any[] = [];
     const { fork } = forkDeps({
       forkOnMember: async (machine, transcript, body) => {
@@ -5736,8 +5753,12 @@ describe('fork and handoff', () => {
         return { status: 200, body: { ok: true, sessionId: 'there-2' } };
       },
     });
-    const { app } = makeApp({ fork, projectsDir });
-    await enable(app);
+    const { app, db, claudeDir } = makeApp({ fork });
+    await enable(app, db);
+    // Not indexed yet: no project folder on the row, the file already in one.
+    db.update(sessions).set({ projectDir: '' }).where(eq(sessions.id, 's1')).run();
+    mkdirSync(join(claudeDir, 'projects', 'p'), { recursive: true });
+    writeFileSync(join(claudeDir, 'projects', 'p', 's1.jsonl'), '{"type":"user","sessionId":"s1"}\n');
     const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork', to: 'dev-b', cwd: '/there' } });
     expect(res200(res)).toMatchObject({ sessionId: 'there-2', machine: 'dev-b' });
     expect(sent).toEqual([expect.objectContaining({ machine: 'dev-b', bytes: expect.stringContaining('"sessionId":"s1"') })]);
@@ -5752,7 +5773,7 @@ describe('fork and handoff', () => {
     expect((await app.inject({ method: 'POST', url: '/api/sessions/fork-in', payload: body })).statusCode).toBe(403);
     const member = { [DEVICE_HEADER]: 'dev-b' };
     expect((await app.inject({ method: 'POST', url: '/api/sessions/fork-in', payload: body, headers: member })).statusCode).toBe(404);
-    const { ref } = fork.staging.stage(Buffer.from('{"type":"user","sessionId":"other"}\n'));
+    const { ref } = fork.staging.stage(Buffer.from('{"type":"user","sessionId":"other"}\n'))!;
     const wrong = await app.inject({ method: 'POST', url: '/api/sessions/fork-in', payload: { ...body, ref }, headers: member });
     expect(wrong.statusCode).toBe(400);
   });

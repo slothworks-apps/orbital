@@ -162,7 +162,6 @@ export const TRANSCRIPT_MEDIA_TYPE = 'application/x-claude-transcript+jsonl';
 export const TRANSCRIPT_PUT_MAX_BYTES = 64 * 1024 * 1024;
 export const TRANSCRIPT_REF = /^[a-f0-9]{64}\.jsonl$/;
 const TranscriptRefEntry = z.object({ ref: z.string().regex(TRANSCRIPT_REF), bytes: z.number() });
-export type TranscriptRefEntry = z.infer<typeof TranscriptRefEntry>;
 
 export const AnswerMessage = z.discriminatedUnion('t', [
   /**
