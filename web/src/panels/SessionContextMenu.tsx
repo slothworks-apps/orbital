@@ -8,6 +8,7 @@ import { machineOffline } from '../lib/devices'
 import { copyPathOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
+import { forkEnabled } from '../lib/experimental'
 import { tagColor, workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
@@ -123,6 +124,7 @@ function SessionMenu({
   const session = useOrbital((s) => s.sessions[sessionId])
   const tags = useOrbital(useShallow((s) => s.tags))
   const asksBeforeClear = useOrbital((s) => s.settings.confirm_before_clear !== 'false')
+  const forks = useOrbital((s) => forkEnabled(s.settings))
   const offline = useOrbital((s) => {
     const it = s.sessions[sessionId]
     return it ? machineOffline(it, s.remote?.group?.members) : false
@@ -189,6 +191,10 @@ function SessionMenu({
           disabled,
           onSelect: () => askToClear(id),
         }
+      case 'fork':
+        return { key: action, label: 'Fork…', disabled, onSelect: () => useOrbital.getState().setDialog('fork', id) }
+      case 'handoff':
+        return { key: action, label: 'Hand off…', disabled, onSelect: () => useOrbital.getState().setDialog('handoff', id) }
       case 'end':
         return { key: action, label: 'End session…', icon: <EndGlyph />, disabled, onSelect: () => useOrbital.getState().setDialog('end', id) }
       // A worktree launch that has not started (spec
@@ -241,6 +247,7 @@ function SessionMenu({
       offline,
       detachable: hasDesktopBridge(),
       worktree: session.git?.worktree === true,
+      forks,
     })
     entries = []
     for (const [i, group] of groups.entries()) {

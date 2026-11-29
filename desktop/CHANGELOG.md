@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Labs → Fork and handoff: right-click a session to fork it — a new session with a copy of the whole conversation while the original keeps running — or to hand it off — the session writes what it is doing and what is left, a new session starts from that with a clean context, and the original ends. Either one takes an optional note, can start on another device of the group, and can be done by a session itself through Orbital's tools.
 
 ## [0.50.0] — 2026-11-23
 ### Added

@@ -152,6 +152,18 @@ const ImageRefEntry = z.object({
 });
 export type ImageRefEntry = z.infer<typeof ImageRefEntry>;
 
+/**
+ * A transcript a member sends for a fork (spec 2026-11-29-fork-and-handoff-design
+ * § On another device): `blob_put` with this media type, staged apart from the
+ * image store, and answered with the staged file's ref.
+ */
+export const TRANSCRIPT_MEDIA_TYPE = 'application/x-claude-transcript+jsonl';
+/** The largest transcript a member takes for a fork. */
+export const TRANSCRIPT_PUT_MAX_BYTES = 64 * 1024 * 1024;
+export const TRANSCRIPT_REF = /^[a-f0-9]{64}\.jsonl$/;
+const TranscriptRefEntry = z.object({ ref: z.string().regex(TRANSCRIPT_REF), bytes: z.number() });
+export type TranscriptRefEntry = z.infer<typeof TranscriptRefEntry>;
+
 export const AnswerMessage = z.discriminatedUnion('t', [
   /**
    * `app_too_old`: the phone app is below the Mac's `MIN_PHONE_VERSION`, sent
@@ -175,7 +187,7 @@ export const AnswerMessage = z.discriminatedUnion('t', [
   }),
   z.object({
     t: z.literal('blob_put_done'), id: z.number().int(),
-    entry: ImageRefEntry.optional(), error: z.string().optional(),
+    entry: z.union([ImageRefEntry, TranscriptRefEntry]).optional(), error: z.string().optional(),
   }),
   z.object({ t: z.literal('notifications'), settings: NotificationSettingsSchema }),
 ]);

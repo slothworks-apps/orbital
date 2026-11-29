@@ -7,11 +7,15 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { parseTranscript } from '../transcript/parser.js';
 import { presentBranch, readTranscriptBranch, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
+import type { PendingEnds } from '../fork/pendingEnds.js';
+import { registerForkRoutes } from '../fork/routes.js';
+import type { HandoffOutcome } from '../fork/summary.js';
+import type { TranscriptStaging } from '../fork/transcript.js';
 import { deleteTag } from '../tags/sharedTags.js';
 import { expandHome } from '../paths.js';
 import {
@@ -281,6 +285,17 @@ export interface RouteContext {
   setups?: SetupStore;
   /** `POST /api/sessions` on a group member, for `spawn_session`'s `machine` (spec 2026-10-19-member-grants-design § 3). */
   spawnOnMember?: (machine: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+  /**
+   * Fork and handoff (spec 2026-11-29-fork-and-handoff-design): the handoff's
+   * helper query, a fork sent to a member with its transcript, where a
+   * member's transcript is staged, and the sessions that end after their turn.
+   */
+  fork?: {
+    writeHandoff(sessionId: string, opts: { cwd: string; model: string | null; claudeDirId: number; instructions: string }): Promise<HandoffOutcome>;
+    forkOnMember?(machine: string, transcript: Uint8Array, body: Record<string, unknown>): Promise<{ status: number; body: unknown }>;
+    staging: TranscriptStaging;
+    pendingEnds: PendingEnds;
+  };
 }
 
 /** What the routes use of one Claude directory's running context. */
@@ -2030,6 +2045,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     progressListChoice?: boolean;
     /** The row was written at the launch (a worktree setup's): it moves to `cwd` rather than being inserted. */
     launched?: boolean;
+    /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
+    forkSession?: boolean;
   }): Promise<string> {
     const { cwd, spawnedBy, tagId, purpose, title, launched, progressListChoice, harness, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
@@ -3062,6 +3079,65 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       && (await carry(id, newId)).ok;
     return { ok: true, sessionId: newId, harnessCarried };
   });
+
+  if (ctx.fork) {
+    const fork = ctx.fork;
+    /** The hand-picked tags of `from`, on `to` too, as Clear carries them. */
+    const copyTags = (from: string, to: string) => {
+      db.insert(sessionTags)
+        .select(
+          db
+            .select({
+              sessionId: sql<string>`${to}`.as('sessionId'),
+              tagId: sessionTags.tagId,
+              origin: sessionTags.origin,
+            })
+            .from(sessionTags)
+            .where(and(eq(sessionTags.sessionId, from), inArray(sessionTags.origin, ['manual', 'manual_removed']))),
+        )
+        .onConflictDoNothing()
+        .run();
+      regenerateRuleTags(db);
+      publishSession(to);
+    };
+    fork.pendingEnds.onDue = (id) => {
+      void endSession(id).catch((err) => console.warn(`orbital: ending ${id} after its handoff failed:`, err));
+    };
+    registerForkRoutes(app, {
+      settings: ctx.settings,
+      selfId: () => ctx.remote.selfId(),
+      source: (id) => {
+        const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
+        if (!row) return null;
+        return {
+          cwd: row.cwd, title: row.title ?? '', model: row.model ?? null,
+          permissionMode: (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as PermissionMode,
+          claudeDirId: launchDirOf(row.claude_dir_id),
+        };
+      },
+      inSetup: (id) => !!setupStore.pending(id),
+      launch: async ({ from, ...opts }) => {
+        const sessionId = await launchSession(opts);
+        copyTags(from, sessionId);
+        return sessionId;
+      },
+      launchImported: ({ sessionId, ...opts }) =>
+        launchSession({ ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId() }),
+      end: (id) => endSession(id),
+      endAfterTurn: (id) => fork.pendingEnds.mark(id),
+      transcriptPathOf: (id) => {
+        const row = db.select({ projectDir: sessions.projectDir, claudeDirId: sessions.claudeDirId })
+          .from(sessions).where(eq(sessions.id, id)).get();
+        return row && row.projectDir ? ctx.transcriptPath(id, row.projectDir, row.claudeDirId) : null;
+      },
+      writeHandoff: (id, source, instructions) =>
+        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, claudeDirId: source.claudeDirId, instructions }),
+      ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
+      ...(fork.forkOnMember ? { forkOnMember: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => fork.forkOnMember!(machine, transcript, body) } : {}),
+      staging: fork.staging,
+      importProjectsDir: () => dirname(dirname(ctx.transcriptPath('x', 'x', ctx.claudeDirs.defaultId()))),
+    });
+  }
 
   app.patch('/api/sessions/:id', (req, reply) => {
     const { id } = req.params as { id: string };

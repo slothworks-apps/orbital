@@ -133,6 +133,8 @@ export type RemoteServiceOptions = {
    * (§ 10). Absent, none is.
    */
   foreign?: (sessionId: string) => boolean;
+  /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
+  forkIn?: { stage(bytes: Uint8Array): { ref: string; bytes: number } };
 };
 
 export class RemoteService {
@@ -462,6 +464,7 @@ export class RemoteService {
         osVersion: m.self ? this.opts.osVersion ?? null : this.hellos.get(m.id)?.osVersion ?? null,
         // Whether Settings may name it among the members that share settings; null before its first hello.
         settingsSync: m.self ? true : sharesSettings(this.hellos.get(m.id) ?? null),
+        forkIn: m.self ? true : takesForks(this.hellos.get(m.id) ?? null),
       }));
       const primary = this.group.primary();
       // Before `joinExpired`: reading the join under way is what drops one whose code ran out.
@@ -737,6 +740,8 @@ export class RemoteService {
       // Get current grants for this device from settings (spec 2026-10-19-member-grants-design § 1).
       getGrants: () => this.opts.settings.get('remote_grants'),
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
+      peerKind: device.kind,
+      ...(this.opts.forkIn ? { forkIn: this.opts.forkIn } : {}),
     });
     opened.on((event) => {
       // A closed channel is terminal: the next frame from this device builds a fresh one.
@@ -845,6 +850,11 @@ export class RemoteService {
       }
     }
   }
+}
+
+/** Whether a member's last hello named `fork-in`; null while none has come since this server started. */
+function takesForks(hello: HelloMessage | null): boolean | null {
+  return hello === null ? null : hello.capabilities?.includes('fork-in') === true;
 }
 
 /** Whether a member's last hello named `settings-sync`; null while none has come since this server started. */

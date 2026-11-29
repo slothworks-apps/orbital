@@ -40,6 +40,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'progress_list_enabled',
   // Labs (spec 2026-11-18-generated-views-design).
   'views_enabled',
+  // Labs (spec 2026-11-29-fork-and-handoff-design).
+  'fork_enabled', 'fork_instructions', 'handoff_instructions',
 ];
 
 /**

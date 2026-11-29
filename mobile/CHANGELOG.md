@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- The session sheet offers Fork and Hand off, with a note, when Labs → Fork and handoff is on on the Mac.
 
 ## [0.27.1] — 2026-11-25
 ### Fixed

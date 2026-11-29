@@ -77,7 +77,9 @@ export function controlRequest(
   }
   const denied = op.deniedKeys ? Object.keys(rest).filter(op.deniedKeys) : [];
   if (denied.length > 0) return { ok: false, error: `${name} cannot change ${denied.join(', ')}; only the user can` };
-  return { ok: true, method: op.method, url, payload: rest };
+  delete rest.caller;
+  if (op.marksCaller && params?.id === callerId) rest.caller = true;
+  return { ok: true, method: op.method, url, payload: op.fixed ? { ...rest, ...op.fixed } : rest };
 }
 
 /**

@@ -20,6 +20,8 @@ export type ContextAction =
   | 'error-log'
   | 'copy-path'
   | 'takeover'
+  | 'fork'
+  | 'handoff'
   | 'clear'
   | 'end'
   | 'discard'
@@ -42,6 +44,8 @@ export interface ContextMenuOptions {
    * offered, 3). Whether it can be removed now is the caller's to say.
    */
   worktree?: boolean
+  /** Labs → Fork and handoff is on (spec 2026-11-29-fork-and-handoff-design). */
+  forks?: boolean
 }
 
 /** What an offline machine's session can still do: nothing of it is asked of that machine. */
@@ -58,9 +62,9 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  */
 export function contextMenuGroups(
   session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup'>,
-  { offline, detachable, worktree = false }: ContextMenuOptions,
+  { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
 ): ContextRow[][] {
-  const { items } = menuFor(session, offline, true)
+  const { items } = menuFor(session, offline, true, forks)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
   const labels: ContextAction[] = []
   // A session still setting up names its branch with its first call, so

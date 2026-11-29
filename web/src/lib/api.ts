@@ -857,6 +857,22 @@ export const api = {
     })
   },
 
+  /**
+   * Fork or hand off a session (spec 2026-11-29-fork-and-handoff-design):
+   * `to` a member's id to start the new session there, `cwd` its folder.
+   */
+  async forkSession(
+    id: string,
+    body: { mode: 'fork' | 'handoff'; note?: string; to?: string; cwd?: string },
+  ): Promise<{ ok: boolean; sessionId: string; machine?: string }> {
+    return request('POST', apiPath`/api/sessions/${id}/fork`, body)
+  },
+
+  /** How many paths are uncommitted in the session's folder; null outside a repository. */
+  async forkCheck(id: string): Promise<{ uncommitted: number | null }> {
+    return request('GET', apiPath`/api/sessions/${id}/fork-check`)
+  },
+
   async renameSession(id: string, title: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('PATCH', apiPath`/api/sessions/${id}`, { title })
   },

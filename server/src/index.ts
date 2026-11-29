@@ -58,6 +58,9 @@ import { TerminalStore, type TerminalStoreOptions } from './terminal/store.js';
 import { RecentToolsStore } from './transcript/recentTools.js';
 import { OutputFollower } from './files/taskOutput.js';
 import { MAX_PROMPT_CHARS, NAME_RULES_KEY, SessionTitler, type TitleQueryFn } from './titler/titler.js';
+import { PendingEnds } from './fork/pendingEnds.js';
+import { writeHandoff } from './fork/summary.js';
+import { TranscriptStaging } from './fork/transcript.js';
 import { nameBranch } from './worktree/naming.js';
 import { worktreeContextOf } from './worktree/service.js';
 import { SetupStore } from './worktree/setup.js';
@@ -865,6 +868,9 @@ export async function buildServer(overrides: {
       }),
   });
 
+  // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
+  const pendingEnds = new PendingEnds();
+  const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
   const runner = new Runner({
     hub,
     queryFn: overrides.queryFn,
@@ -1026,6 +1032,7 @@ export async function buildServer(overrides: {
       if (ended) {
         harness.onTurnEnd(sessionId);
         setups.settled(sessionId);
+        pendingEnds.turnEnded(sessionId);
       }
       // A turn the CLI started by itself is a next turn too, and it moves no
       // status for `onStatus` above to see. Any next turn, the user's or
@@ -1735,6 +1742,7 @@ export async function buildServer(overrides: {
     allSettings: () => Object.fromEntries(db.select().from(settingsTable).all().map((r) => [r.key, r.value])),
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
+    forkIn: forkStaging,
   });
   overrides.exposeRemote?.(remote);
   // Every other member's sessions in this hub (spec 2026-10-16-device-group-design § 7).
@@ -1857,6 +1865,17 @@ export async function buildServer(overrides: {
       if (!link) return { status: 404, body: { error: 'unknown_device' } };
       const res = await federation.request(link, 'POST', '/api/sessions', body);
       return res;
+    },
+    fork: {
+      // Under the session's own account (adr helper-queries-run-under-the-sessions-account).
+      writeHandoff: (sessionId, opts) =>
+        writeHandoff(overrides.titleQueryFn ?? query, {
+          sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
+          claudeExecutablePath: claudeCli.path, env: envForDir(opts.claudeDirId),
+        }),
+      forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
+      staging: forkStaging,
+      pendingEnds,
     },
   });
   // The session's own way into these routes (spec

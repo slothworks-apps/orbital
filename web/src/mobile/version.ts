@@ -71,6 +71,11 @@ export const MAC_FEATURES = {
    * Mac has no tool, so no views); against one, it asks for none of these.
    */
   views: '0.50.0',
+  /**
+   * Fork and Hand off in the session sheet: `POST /api/sessions/:id/fork` (spec
+   * 2026-11-29-fork-and-handoff-design § Phone). Against an older Mac neither is offered.
+   */
+  fork: '0.51.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

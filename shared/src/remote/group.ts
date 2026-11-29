@@ -111,6 +111,8 @@ export type MemberRow = MemberView & {
 export type GroupStatus = {
   members: (MemberRow & {
     tooOld: boolean; version?: string | null; osVersion?: string | null; settingsSync?: boolean | null;
+    /** Its last hello named `fork-in`: a fork may move there. Absent as `version` is. */
+    forkIn?: boolean | null;
   })[];
   relayLocked: boolean;
   primary: PrimaryRef | null;

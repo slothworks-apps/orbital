@@ -1722,10 +1722,18 @@ export class Runner {
     claudeDirId?: number;
     /** Started with a progress list; a resume passes what its row says. */
     progressList?: boolean;
+    /**
+     * With `resume`: a new session that starts from a copy of that
+     * conversation (spec 2026-11-29-fork-and-handoff-design § Fork). Its id
+     * is the caller's pinned one, or a fresh one.
+     */
+    forkSession?: boolean;
   }): Promise<string> {
-    // A resume keeps the transcript's own id; otherwise the caller's pinned
-    // id if it brought one, and a freshly minted one if it did not.
-    const sessionId = opts.resume ?? opts.sessionId ?? this.newSessionId();
+    // A resume keeps the transcript's own id, a fork takes a new one;
+    // otherwise the caller's pinned id if it brought one, and a freshly
+    // minted one if it did not.
+    const forks = opts.forkSession === true && !!opts.resume;
+    const sessionId = (forks ? undefined : opts.resume) ?? opts.sessionId ?? this.newSessionId();
     if (this.sessions.has(sessionId)) {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
@@ -1819,7 +1827,8 @@ export class Runner {
     // `sessionId` and `resume` are mutually exclusive in the SDK; resuming
     // already fixes the id, so it is only pinned for a fresh session.
     if (opts.resume) options.resume = opts.resume;
-    else options.sessionId = sessionId;
+    if (forks) options.forkSession = true;
+    if (!opts.resume || forks) options.sessionId = sessionId;
     if (opts.model) options.model = opts.model;
     if (opts.resume && opts.resumeSessionAt) {
       options.resumeSessionAt = opts.resumeSessionAt;

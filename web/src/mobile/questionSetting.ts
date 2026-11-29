@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
-import { VIEWS_ENABLED_KEY, harnessEnabled, viewsEnabled } from '../lib/experimental'
+import { FORK_ENABLED_KEY, VIEWS_ENABLED_KEY, forkEnabled, harnessEnabled, viewsEnabled } from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { channelSettingRead } from './update/channel'
 import { defaultSupports } from './version'
@@ -37,6 +37,23 @@ export function takeMacViewsSetting(on: boolean): void {
 }
 
 /**
+ * Labs → Fork and handoff into the phone's settings (spec
+ * 2026-11-29-fork-and-handoff-design § Phone), only when the Mac serves the
+ * route (`MAC_FEATURES.fork`): the session sheet offers Fork and Hand off by
+ * it. Absent reads as off.
+ */
+export function takeMacForkSetting(on: boolean): void {
+  const value = on && defaultSupports('fork') ? 'true' : undefined
+  useOrbital.setState((state) => {
+    if (state.settings[FORK_ENABLED_KEY] === value) return {}
+    const next = { ...state.settings }
+    if (value === undefined) delete next[FORK_ENABLED_KEY]
+    else next[FORK_ENABLED_KEY] = value
+    return { settings: next }
+  })
+}
+
+/**
  * Reads the Mac's `questions_review_before_send` into the phone's settings.
  * The phone holds no settings of its own otherwise, so only this key is
  * taken. Best-effort: a Mac too old to have the key, or a pairing without
@@ -61,6 +78,7 @@ export function refreshQuestionSetting(): void {
       const on = harnessEnabled(settings)
       if (useMacHarnessSetting.getState().on !== on) useMacHarnessSetting.setState({ on })
       takeMacViewsSetting(viewsEnabled(settings))
+      takeMacForkSetting(forkEnabled(settings))
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

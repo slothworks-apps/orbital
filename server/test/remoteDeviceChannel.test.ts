@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { generateIdentity, deviceId } from '@orbital/shared/remote/keys';
 import { startHandshake, type SessionCipher } from '@orbital/shared/remote/handshake';
 import {
-  BLOB_CHUNK_BYTES, FILE_PATH_MAX_CHARS, PROTOCOL_VERSION, chunkBlob, decodeInner, encodeInner,
+  BLOB_CHUNK_BYTES, FILE_PATH_MAX_CHARS, PROTOCOL_VERSION, TRANSCRIPT_MEDIA_TYPE, chunkBlob, decodeInner, encodeInner,
   type AnswerMessage, type HelloMessage,
 } from '@orbital/shared/remote/messages';
 import { NEEDS_INPUT_SETTLE_MS } from '@orbital/shared/notifications';
@@ -63,6 +63,7 @@ function makePhone(mac: ReturnType<typeof generateIdentity>, session: () => Chan
 function build(opts: {
   inject?: InjectFn; handshake?: boolean; files?: PhoneFileReader; minPhoneVersion?: string;
   atMac?: () => boolean; foreign?: (sessionId: string) => boolean;
+  peerKind?: string | null; forkIn?: { stage(bytes: Uint8Array): { ref: string; bytes: number } };
 } = {}) {
   const mac = generateIdentity();
   const hub = new Hub({ heartbeatIntervalMs: 60_000 });
@@ -80,7 +81,7 @@ function build(opts: {
     inject: opts.inject ?? (async () => ({ statusCode: 500, body: '{}' })),
     images, imagesDir: dir, files: opts.files ?? (() => ({ status: 404 })),
     notifications, send: phone.onMacBody, onSeen, onAppVersion, minPhoneVersion: opts.minPhoneVersion,
-    atMac: opts.atMac, foreign: opts.foreign,
+    atMac: opts.atMac, foreign: opts.foreign, peerKind: opts.peerKind, forkIn: opts.forkIn,
   });
   session.on((e) => { if (e.type === 'closed') onClose(); });
   // The initiator's half exists from the start; only the responder's waits for `complete`.
@@ -322,6 +323,23 @@ describe('device channel, served by this server', () => {
     hub.publish('sessions', { event: 'status', sessionId: 's1', status: 'working' });
     expect(phone.out).toHaveLength(before);
   });
+  // Spec 2026-11-29-fork-and-handoff-design § On another device.
+  it('takes a transcript for a fork from a member, never from a phone', () => {
+    const staged: string[] = [];
+    const forkIn = { stage: (b: Uint8Array) => { staged.push(Buffer.from(b).toString()); return { ref: `${'a'.repeat(64)}.jsonl`, bytes: b.length }; } };
+    const bytes = new Uint8Array(Buffer.from('{"sessionId":"s"}\n'));
+    const phone = build({ peerKind: 'phone', forkIn }).phone;
+    phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'orbital-mobile/0.27.0' });
+    phone.send({ t: 'blob_put', id: 1, mediaType: TRANSCRIPT_MEDIA_TYPE, bytes: bytes.length });
+    expect(phone.out).toContainEqual({ t: 'blob_put_done', id: 1, error: 'not_image' });
+    const member = build({ peerKind: 'desktop', forkIn }).phone;
+    member.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'orbital-desktop/0.51.0' });
+    member.send({ t: 'blob_put', id: 1, mediaType: TRANSCRIPT_MEDIA_TYPE, bytes: bytes.length });
+    for (const chunk of chunkBlob(1, bytes)) member.sendBlob(chunk);
+    expect(member.out.at(-1)).toEqual({ t: 'blob_put_done', id: 1, entry: { ref: `${'a'.repeat(64)}.jsonl`, bytes: bytes.length } });
+    expect(staged).toEqual(['{"sessionId":"s"}\n']);
+  });
+
   it('blob_put refuses a fifth open upload, an overrun and a short upload', () => {
     const { phone } = build();
     phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });

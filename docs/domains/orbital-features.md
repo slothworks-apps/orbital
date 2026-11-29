@@ -41,6 +41,7 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | pin | `pin_session` |
 | End (archive), Undo | `archive_session` tool; `end_session`, `reopen_session` |
 | Clear (end and start fresh, carrying the harness) | `clear_session` |
+| Fork, Hand off (Labs; here or `to` another member) | `fork_session`, `handoff_session` — on itself, a handoff brings its own `summary` and ends after its turn |
 | switch model, switch permission mode | `set_model`, `set_permission_mode` |
 | stop a turn | `interrupt_session` |
 | retention sweep preview | `retention_preview`; the sweep itself through `update_settings` |
@@ -80,8 +81,9 @@ preview) — areas `tags` and `tag_rules`.
 Every setting through `get_settings` and `update_settings`: map theme and
 what the map shows, planet scale, context thresholds, transcript diffs, the
 permission gesture, header strip, notifications, session instructions,
-usage-limit auto-continue, updates, retention, and the experimental switches
-(harness, walkthrough, terminal, archipelago). Not writable by a session: the
+usage-limit auto-continue, updates, retention, fork and handoff (switch and
+instructions), and the experimental switches (harness, walkthrough, terminal,
+archipelago). Not writable by a session: the
 phone relay (`remote_*`) and the CLI path.
 
 ## MCP servers

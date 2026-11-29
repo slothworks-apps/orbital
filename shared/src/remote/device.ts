@@ -4,7 +4,7 @@
  */
 
 export type DeviceKind = 'desktop' | 'headless' | 'phone';
-export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync';
+export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | 'fork-in';
 
 /**
  * The member of the group a session runs on, as the device showing it names
@@ -36,11 +36,13 @@ export const RESPONDER_FIRST_ID = 2 ** 31;
  * (always `[]`) never takes a group message (`Channel.groups`).
  * `settings-sync`: it shares the group's settings
  * (`SETTINGS_SYNC_CAPABILITY`, spec 2026-10-24-group-shared-settings-design).
+ * `fork-in`: it takes a forked session's transcript from another member
+ * (spec 2026-11-29-fork-and-handoff-design § On another device).
  */
 export function capabilitiesOf(kind: DeviceKind): Capability[] {
   if (kind === 'phone') return [];
-  if (kind === 'headless') return ['sessions', 'group', 'settings-sync'];
-  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync'];
+  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', 'fork-in'];
+  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', 'fork-in'];
 }
 
 /**

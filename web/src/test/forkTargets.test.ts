@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest'
+import { forkTargets } from '../panels/ForkDialog'
+import type { GroupMember } from '../lib/types'
+
+// Spec 2026-11-29-fork-and-handoff-design § On another device.
+const member = (patch: Partial<GroupMember>): GroupMember =>
+  ({ id: 'x', name: 'x', kind: 'desktop', os: 'macos', self: false, state: 'online', tooOld: false, forkIn: true, ...patch }) as GroupMember
+
+const members = [
+  member({ id: 'me', name: 'laptop', self: true }),
+  member({ id: 'studio', name: 'studio' }),
+  member({ id: 'box', name: 'box', kind: 'headless', forkIn: false }),
+]
+
+const ids = (targets: ReturnType<typeof forkTargets>) => targets.map((t) => [t.id, t.to, t.inert])
+
+describe('forkTargets', () => {
+  it('a session of this device may go to any member; a fork only to one that takes a transcript', () => {
+    expect(ids(forkTargets('handoff', {}, members, 0))).toEqual([['self', 'me', false], ['studio', 'studio', false], ['box', 'box', false]])
+    expect(ids(forkTargets('fork', {}, members, 0))).toEqual([['self', 'me', false], ['studio', 'studio', false], ['box', 'box', true]])
+  })
+
+  it("a member's session goes only to its own device or here", () => {
+    const session = { machine: { id: 'box', name: 'box', kind: 'headless', os: 'linux', online: true, asOf: null } }
+    expect(ids(forkTargets('fork', session, members, 0))).toEqual([['self', 'me', false], ['box', 'box', false]])
+  })
+})
