@@ -55,9 +55,13 @@ export const REQUEST_REJECTED = 'Request rejected';
 /** A request rejected by its last wrong code (`code_rejected`). */
 export const CODE_REJECTED = 'Request rejected · three codes didn’t match';
 
-/** `not_primary` to a device asked for a code or a join (canvas 50p I): only `primary` adds. */
+/**
+ * `not_primary` to a device asked for a code or a join (canvas 50p I): only
+ * `primary` adds. The role is named primary everywhere (`Feature - Hand over
+ * primary` 73c, ONE NAME FOR THE ROLE).
+ */
 export function notPrimaryAddLine(primary: string): string {
-  return `${primary} manages this group — add devices there.`;
+  return `${primary} is the primary — add devices there.`;
 }
 
 /** `not_primary` to a removal (canvas 50p I): only `primary` removes. */
@@ -84,6 +88,44 @@ export function removeWords(name: string): { question: string; body: string } {
     question: `Remove ${name}?`,
     body: 'It drops out of every device in the group now and has to be paired again from here.',
   };
+}
+
+/** The ⋯ menu's item on a member's row, on the primary (`Feature - Hand over primary` 73a, 73b), and what it does. */
+export const MAKE_PRIMARY_ITEM = 'Make primary…';
+export const MAKE_PRIMARY_SUB = 'It adds and removes devices from then on.';
+
+/** Make primary's confirmation on a member's row (73b ASKING): `name` takes the role. */
+export function handOverWords(name: string): { question: string; body: string } {
+  return {
+    question: `Make ${name} the primary?`,
+    body: `It adds and removes devices from now on. This device stays in the group as a member, and ${name} can then remove it.`,
+  };
+}
+
+/**
+ * Why `name` cannot take the role now, said dimmed under the ⋯ menu's item
+ * (73b, SAYING WHY): it is not online (or has not greeted this device yet),
+ * or it runs an Orbital older than `since`; `runs` is its version, when known.
+ */
+export function cannotLeadReason(name: string, why: 'offline' | 'old', since: string, runs: string | null): string {
+  if (why === 'offline') return `${name} has to be online first.`;
+  return runs ? `Needs Orbital ${since} or newer; it runs ${runs}.` : `Needs Orbital ${since} or newer.`;
+}
+
+/**
+ * Why the primary could not hand its role to `name` once confirmed (73b
+ * REFUSED): it went offline, it runs an Orbital too old to take the role,
+ * or the group changed its primary as often as it can.
+ */
+export function handOverRefusedLine(name: string, why: 'offline' | 'cannot_lead' | 'chain_full'): string {
+  if (why === 'offline') return `${name} isn’t online. It has to be on to become the primary.`;
+  if (why === 'cannot_lead') return `${name} needs a newer Orbital to be the primary. Update it first.`;
+  return 'This group has changed its primary as often as it can. Dissolve it and pair the devices again to change it.';
+}
+
+/** `not_primary` to Make primary (73b, no longer primary): `primary` holds the role now. */
+export function notPrimaryHandOverLine(primary: string): string {
+  return `${primary} is the primary now. Only it can make another device the primary.`;
 }
 
 /**

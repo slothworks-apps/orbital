@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deviceId, generateIdentity, sign, toBase64Url, type Identity } from '../src/remote/keys.js';
 import {
-  EMPTY_ROSTER, ROSTER_KIND_MAX_CHARS, ROSTER_MAX_ENTRIES, ROSTER_MAX_VERSION, RosterStateSchema, describeDevice,
-  dissolveRoster, foundRoster, leftNotice, memberIds, nextRoster, rosterBytes, rosterDigest, rosterMembers, takeRoster,
+  EMPTY_ROSTER, ROSTER_KIND_MAX_CHARS, ROSTER_MAX_ENTRIES, ROSTER_MAX_HANDOVERS, ROSTER_MAX_VERSION, RosterStateSchema,
+  describeDevice, dissolveRoster, foundRoster, handOverRoster, handoverBytes, leftNotice, memberIds, nextRoster, primaryOf,
+  rosterBytes, rosterDigest, rosterMembers, takeRoster,
   verifyRoster, type Membership, type RosterDoc, type RosterState, type TakeOptions,
 } from '../src/remote/roster.js';
 import { PAIR_NAME_MAX_CHARS } from '../src/remote/relayApi.js';
@@ -263,14 +264,17 @@ describe('writing', () => {
 });
 
 describe('the frame', () => {
-  it('a full roster with every description and left notice at its longest, every character escaped, fits one channel frame', () => {
+  it('a full roster with every description, left notice and hand-over at its longest, every character escaped, fits one channel frame', () => {
     const escaped = (n: number) => '\u0001'.repeat(n);
     const big = Number.MAX_SAFE_INTEGER;
     const id = idOf(A);
     const members = new Array(ROSTER_MAX_ENTRIES).fill({ id, kind: escaped(ROSTER_KIND_MAX_CHARS), addedAt: big, addedVersion: ROSTER_MAX_VERSION });
     const msg = {
       t: 'roster',
-      roster: { group: id, founding: 'f'.repeat(22), version: ROSTER_MAX_VERSION, members, dissolved: true, sig: 's'.repeat(86) },
+      roster: {
+        group: id, founding: 'f'.repeat(22), version: ROSTER_MAX_VERSION, members, dissolved: true, sig: 's'.repeat(86),
+        handovers: new Array(ROSTER_MAX_HANDOVERS).fill({ to: id, version: ROSTER_MAX_VERSION, sig: 's'.repeat(86) }),
+      },
       descriptions: new Array(ROSTER_MAX_ENTRIES).fill({
         id, name: escaped(PAIR_NAME_MAX_CHARS), os: escaped(ROSTER_KIND_MAX_CHARS), links: false, describedAt: big, by: id,
         sig: 's'.repeat(86),
@@ -283,5 +287,117 @@ describe('the frame', () => {
     expect(encodeInner({ kind: 'json', value: msg }).length).toBeLessThanOrEqual(MAX_INNER_BYTES);
     // One past the bound is refused whole.
     expect(RosterStateSchema.safeParse({ ...msg, left: [...msg.left, msg.left[0]] }).success).toBe(false);
+  });
+});
+
+describe('handing the primary role on', () => {
+  /** P hands its role to A at version 2 of `v1`. */
+  const handed = (v1 = group()): RosterState => ({ ...v1, roster: handOverRoster(v1.roster!, P, idOf(A))! });
+  /** `state` moved on by A, the primary since the hand-over. */
+  const byA = (state: RosterState, change: { add?: Identity[]; remove?: Identity[] }): RosterState => ({
+    ...state,
+    roster: nextRoster(state.roster!, A, {
+      add: (change.add ?? []).map((x) => ({ id: idOf(x), kind: 'desktop' })), remove: (change.remove ?? []).map(idOf),
+    }, 3)!,
+  });
+
+  it('keeps the group and its members, and makes the new primary the one that signs', () => {
+    const v2 = handed();
+    expect(v2.roster!.group).toBe(idOf(P));
+    expect(primaryOf(v2.roster!)).toBe(idOf(A));
+    expect(memberIds(v2)).toEqual(memberIds(group()));
+    expect(rosterMembers(v2).find((m) => m.primary)?.id).toBe(idOf(A));
+    // The old primary signs no more versions; the new one does.
+    expect(nextRoster(v2.roster!, P, { remove: [idOf(R)] }, 3)).toBeNull();
+    expect(verifyRoster(byA(v2, { remove: [R] }).roster!)).toBe(true);
+  });
+
+  it('a member asleep through the hand-over takes the new primary’s later version straight away', () => {
+    const v1 = group();
+    const v3 = byA(handed(v1), { remove: [R] });
+    expect(at(B, v1, v3, { from: idOf(A) }).roster).toEqual(v3.roster);
+  });
+
+  it('refuses a version the old primary signs after it handed the role on', () => {
+    const v2 = handed();
+    // P signs as if it never handed over: a version of its own, higher than A's.
+    const fork = forged(P, { group: idOf(P), founding: v2.roster!.founding, version: 9, members: v2.roster!.members });
+    expect(verifyRoster(fork)).toBe(true);
+    expect(at(B, v2, { ...v2, roster: fork }).roster).toEqual(v2.roster);
+    // And a chain of its own that gives the role to another: not an extension of what B holds.
+    const other = handOverRoster({ ...v2.roster!, handovers: undefined }, P, idOf(R), 9)!;
+    expect(verifyRoster(other)).toBe(true);
+    expect(at(B, v2, { ...v2, roster: other }).roster).toEqual(v2.roster);
+  });
+
+  it('refuses a hand-over that its primary did not sign', () => {
+    const v1 = group();
+    const h = { to: idOf(B), version: 2 };
+    const fake = { ...h, sig: toBase64Url(sign(B.secretKey, handoverBytes(idOf(P), v1.roster!.founding, h))) };
+    const doc = forged(B, { ...v1.roster!, version: 3, handovers: [fake] });
+    expect(verifyRoster(doc)).toBe(false);
+  });
+
+  it('never hands the role to a phone, to a non-member, or past the chain’s bound', () => {
+    const phone = generateIdentity();
+    const doc = nextRoster(group().roster!, P, { add: [{ id: idOf(phone), kind: 'phone' }] }, 2)!;
+    expect(handOverRoster(doc, P, idOf(phone))).toBeNull();
+    expect(handOverRoster(doc, P, idOf(generateIdentity()))).toBeNull();
+    expect(handOverRoster(doc, A, idOf(B))).toBeNull();
+    let chain = group().roster!;
+    const signers = [P, A];
+    for (let i = 0; i < ROSTER_MAX_HANDOVERS; i++) chain = handOverRoster(chain, signers[i % 2], idOf(signers[(i + 1) % 2]))!;
+    expect(verifyRoster(chain)).toBe(true);
+    expect(handOverRoster(chain, signers[ROSTER_MAX_HANDOVERS % 2], idOf(B))).toBeNull();
+  });
+
+  it('keeps the old primary’s descriptions, and lets the old primary leave as a member', () => {
+    const v1 = group();
+    const v2 = handed(v1);
+    expect(rosterMembers(at(B, v1, v2)).every((m) => m.name === about.name)).toBe(true);
+    const notice = leftNotice(P, v2.roster!, 5);
+    const taken = at(A, v2, { roster: null, descriptions: [], left: [notice] }, { from: idOf(P) });
+    expect(memberIds(taken)).not.toContain(idOf(P));
+    // The primary now still cannot leave by a notice: it dissolves.
+    expect(memberIds(at(B, v2, { roster: null, descriptions: [], left: [leftNotice(A, v2.roster!, 5)] }))).toContain(idOf(A));
+  });
+
+  it('a join made by the new primary’s code takes its roster, whose group is the founder’s', () => {
+    const joiner = generateIdentity();
+    const v3 = byA(handed(), { add: [joiner] });
+    const took = takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(A), from: idOf(A) });
+    expect(took.roster).toEqual(v3.roster);
+    // Sent on by the founder, it is not the primary's own word.
+    expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(A), from: idOf(P) }).roster).toBeNull();
+  });
+
+  it('a join waiting for the first roster takes it even when the role passed on before it came', () => {
+    const joiner = generateIdentity();
+    const v1 = group();
+    const added = { ...v1, roster: nextRoster(v1.roster!, P, { add: [{ id: idOf(joiner), kind: 'desktop' }] }, 2)! };
+    const v3 = { ...added, roster: handOverRoster(added.roster, P, idOf(A))! };
+    // The ceremony named P; the roster now comes from A, the primary since.
+    expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(P), from: idOf(A) }).roster).toEqual(v3.roster);
+    expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(P), from: idOf(B) }).roster).toBeNull();
+  });
+
+  it('the primary’s description outranks an earlier primary’s, however late that one is dated', () => {
+    const v2 = handed();
+    const phone = idOf(R);
+    const byOld = describeDevice(phone, { ...about, name: 'old' }, P, Number.MAX_SAFE_INTEGER);
+    const byNew = describeDevice(phone, { ...about, name: 'new' }, A, 3);
+    const held = at(B, v2, { ...v2, descriptions: [byNew] }, { from: idOf(A) });
+    const taken = at(B, held, { ...held, descriptions: [byOld] }, { from: idOf(P) });
+    expect(rosterMembers(taken).find((m) => m.id === phone)?.name).toBe('new');
+    // The device's own word still beats both.
+    const own = describeDevice(phone, { ...about, name: 'own' }, R, 4);
+    expect(rosterMembers(at(B, taken, { ...taken, descriptions: [own] })).find((m) => m.id === phone)?.name).toBe('own');
+  });
+
+  it('a dissolve by the new primary names it alone and verifies', () => {
+    const last = dissolveRoster(handed().roster!, A)!;
+    expect(verifyRoster(last)).toBe(true);
+    expect(last.members.map((m) => m.id)).toEqual([idOf(A)]);
+    expect(dissolveRoster(handed().roster!, P)).toBeNull();
   });
 });

@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.51.0] — 2026-11-30
+### Added
+- Settings → Devices: the group's primary can make another Mac or server in the group the primary (⋯ → Make primary… on its row), so you can move to a new Mac without breaking the group up and pairing every device again. A Mac or server that can't take the role yet says why in the same menu. On a server, `orbital devices handover <name>` does the same.
+
 ## [0.50.0] — 2026-11-23
 ### Added
 - A tips button on the map, above the error log, shows short hints about what Orbital can do, one at a time or all together. A quiet dot on it means there is a tip you have not seen yet.

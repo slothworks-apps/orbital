@@ -595,7 +595,7 @@ export type RemoteDeviceRow = typeof remoteDevices.$inferSelect;
  * the devices this one has a relay pair with.
  */
 export const groupRoster = sqliteTable('group_roster', {
-  /** The primary's id. */
+  /** The founder's id: the group's id, which a hand-over of the primary role does not change. */
   groupId: text('group_id').primaryKey(),
   /** The random id the primary chose when it founded this group. */
   founding: text('founding').notNull(),
@@ -603,6 +603,8 @@ export const groupRoster = sqliteTable('group_roster', {
   dissolved: integer('dissolved', { mode: 'boolean' }).notNull(),
   /** The primary's signature over the document. */
   sig: text('sig').notNull(),
+  /** The document's hand-overs of the primary role (`RosterDoc.handovers`) as JSON; null while there was none. */
+  handovers: text('handovers'),
 });
 
 /** The members the document names, with the kind each one's pairing proved and the version that added it. */
