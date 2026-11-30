@@ -324,7 +324,7 @@ async function remove({ call, io }: CliDeps, target: string, yes: boolean): Prom
   }
 }
 
-/** `devices handover <name-or-id>`: the primary's; Make manager's confirmation, `[y/N]`. */
+/** `devices handover <name-or-id>`: the primary's; Make primary's confirmation, `[y/N]`. */
 async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Promise<number> {
   const remote = await readStatus(call);
   const found = findDevice(remote, target);
@@ -334,7 +334,7 @@ async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Pr
   }
   const member = remote.group.members.find((m) => m.id === found.id);
   if (found.self || !member) {
-    io.err(found.self ? 'This device manages the group already.' : `${found.name} is not in this group.`);
+    io.err(found.self ? 'This device is the primary already.' : `${found.name} is not in this group.`);
     return 1;
   }
   if (!remote.group.isPrimary) {
@@ -342,7 +342,7 @@ async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Pr
     return 1;
   }
   if (member.kind === 'phone') {
-    io.err('A phone cannot manage the group.');
+    io.err('A phone cannot be the primary.');
     return 1;
   }
   const words = handOverWords(found.name);
@@ -352,7 +352,7 @@ async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Pr
   }
   const reply = await call('POST', `/api/remote/devices/${encodeURIComponent(found.id)}/handover`);
   if (reply.status === 200) {
-    io.out(`${found.name} manages the group now.`);
+    io.out(`${found.name} is the primary now.`);
     return 0;
   }
   const body = reply.body as { error?: string; primary?: { name: string } } | null;

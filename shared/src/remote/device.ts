@@ -7,6 +7,9 @@ export type DeviceKind = 'desktop' | 'headless' | 'phone';
 
 /** Named in the hello of a device that can take its group's primary role (`capabilitiesOf`). */
 export const HANDOVER_CAPABILITY = 'handover';
+
+/** The first Orbital for Mac (and server) that names `HANDOVER_CAPABILITY`: what a row too old to take the role is told to reach. */
+export const HANDOVER_SINCE = '0.51.0';
 export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | 'handover';
 
 /**

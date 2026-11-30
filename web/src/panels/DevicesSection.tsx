@@ -14,7 +14,7 @@ import {
   statusDuringCheck, type RelayLineKind,
 } from '../lib/remote'
 import {
-  canHandOverRow, canRemoveRow, cancelMemberUpdate, deviceRows, endedNotice, groupView, kindOs, memberServesUpdate, needsUpdateLine,
+  canRemoveRow, leadReason, offersPrimaryMenu, cancelMemberUpdate, deviceRows, endedNotice, groupView, kindOs, memberServesUpdate, needsUpdateLine,
   readMemberUpdate, startMemberUpdate, type DeviceRow, type GroupView,
 } from '../lib/devices'
 import {
@@ -23,7 +23,7 @@ import {
 import { useMemberUpdates, type UpdateIo, type UpdateTarget } from '../lib/useMemberUpdates'
 import { useNow } from '../lib/useNow'
 import {
-  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryAddLine, notPrimaryHandOverLine, notPrimaryRemoveLine,
+  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, MAKE_PRIMARY_ITEM, MAKE_PRIMARY_SUB, notPrimaryAddLine, notPrimaryHandOverLine, notPrimaryRemoveLine,
   relayChangeWords, relayLockedLine, removeWords, updateAvailableLine, updateSessionsWords,
 } from '@orbital/shared/remote/groupWords'
 import type { GroupEnded, GroupMember, RemoteStatus } from '../lib/types'
@@ -35,6 +35,7 @@ import { Dialog } from '../ui/Dialog'
 import { Input } from '../ui/Input'
 import { KindGlyph } from '../ui/KindGlyph'
 import { MemberDot } from '../ui/MemberDot'
+import { MenuButton } from '../ui/Menu'
 import { PrimaryLabel } from '../ui/PrimaryLabel'
 import { JoinArea } from './JoinCard'
 import { DEBOUNCE_MS, GroupLine, Row, SectionLabel, useGroupSharing } from './settingsRows'
@@ -392,6 +393,8 @@ export function DevicesSection({
               <span className={KICKER}>IN THIS GROUP · {rows.length}</span>
               <span className="flex-1" />
               {view.selfPrimary && <span className={ASIDE}>ONLY THE PRIMARY ADDS OR REMOVES</span>}
+              {/* `Feature - Hand over primary` 73c: on a member, where the list is kept. */}
+              {view.managedBy && <span className={ASIDE}>ADDED AND REMOVED ON {view.managedBy.toUpperCase()}</span>}
             </div>
             {ended && <EndedNotice ended={ended} />}
             {rows.length === 0 ? (
@@ -804,7 +807,61 @@ function GrantToggles({
   )
 }
 
-/** The in-place confirm's words: Remove's, or Make manager's. */
+/**
+ * The ⋯ beside Remove on a Mac or server row, on the primary (`Feature - Hand
+ * over primary` 73a, 73b): one item, Make primary…, or, when the row cannot
+ * take the role now, the item dimmed with the reason under it.
+ */
+function PrimaryMenu({ row, onOpen, onPick }: { row: DeviceRow; onOpen: () => void; onPick: () => void }) {
+  const reason = leadReason(row)
+  return (
+    <MenuButton
+      aria-label={`More for ${row.name}`}
+      widthPx={272}
+      align="right"
+      onOpenChange={(open) => {
+        if (open) onOpen()
+      }}
+      entries={[
+        {
+          key: 'primary',
+          label: 'Make primary',
+          disabled: reason !== null,
+          onSelect: onPick,
+          body: (
+            <span className="flex flex-col gap-[3px] py-0.5 text-left">
+              <span className={`fs-13 font-semibold ${reason ? 'text-ink-900/55' : 'text-ink-100'}`}>
+                {reason ? 'Make primary' : MAKE_PRIMARY_ITEM}
+              </span>
+              <span className={`fs-11.5 leading-[1.4] [text-wrap:pretty] ${reason ? 'text-ink-600/80' : 'text-ink-900/65'}`}>
+                {reason ?? MAKE_PRIMARY_SUB}
+              </span>
+            </span>
+          ),
+        },
+      ]}
+      renderTrigger={(props, open) => (
+        <button
+          type="button"
+          {...props}
+          aria-label={`More for ${row.name}`}
+          className={[
+            'grid size-8 flex-none place-items-center rounded-lg border text-ink-100',
+            open ? 'border-line/30 bg-line/10' : 'border-line/20 hover:bg-line/8',
+          ].join(' ')}
+        >
+          <span className="flex gap-[3px]">
+            <span className="size-[3px] rounded-full bg-current" />
+            <span className="size-[3px] rounded-full bg-current" />
+            <span className="size-[3px] rounded-full bg-current" />
+          </span>
+        </button>
+      )}
+    />
+  )
+}
+
+/** The in-place confirm's words: Remove's, or Make primary's. */
 function askWords(action: 'remove' | 'lead', name: string) {
   return action === 'lead' ? handOverWords(name) : removeWords(name)
 }
@@ -842,7 +899,7 @@ function Members({
   updates: ReturnType<typeof useMemberUpdates>
   selfId: string | null
 }) {
-  /** The row whose Remove or Make manager asks in place first. */
+  /** The row whose Remove or Make primary asks in place first. */
   const [asking, setAsking] = useState<{ id: string; action: 'remove' | 'lead' } | null>(null)
   const [removing, setRemoving] = useState(false)
   /**
@@ -882,7 +939,7 @@ function Members({
   }, [memberIds])
 
   /**
-   * The in-place confirm's Remove or Make manager. A refusal is said under
+   * The in-place confirm's Remove or Make primary. A refusal is said under
    * the row; `not_primary` means the status moved under the user: this
    * device is no primary any more.
    */
@@ -1035,32 +1092,32 @@ function Members({
                   </span>
                   {update.version && <span className={`pl-3.5 ${SUBLINE}`}>{update.version}</span>}
                 </span>
-                {canHandOverRow(view, m) && (
-                  <Button
-                    variant="outline"
-                    size="member"
-                    onClick={() => {
-                      setRefusal(null)
-                      setAskingUpdate(null)
-                      setAsking({ id: m.id, action: 'lead' })
-                    }}
-                  >
-                    Make manager
-                  </Button>
-                )}
-                {canRemoveRow(view, m) && (
-                  <Button
-                    variant="outline"
-                    size="member"
-                    onClick={() => {
-                      setRefusal(null)
-                      setAskingUpdate(null)
-                      setAsking({ id: m.id, action: 'remove' })
-                    }}
-                  >
-                    Remove
-                  </Button>
-                )}
+                {/* `Feature - Hand over primary` 73a: ⋯ and Remove side by side, 8px apart, in the primary's 121px action column. */}
+                <span className={`flex flex-none justify-end gap-2 ${view.role === 'primary' ? 'w-[121px]' : ''}`}>
+                  {offersPrimaryMenu(view, m) && (
+                    <PrimaryMenu
+                      row={m}
+                      onOpen={() => setRefusal(null)}
+                      onPick={() => {
+                        setAskingUpdate(null)
+                        setAsking({ id: m.id, action: 'lead' })
+                      }}
+                    />
+                  )}
+                  {canRemoveRow(view, m) && (
+                    <Button
+                      variant="outline"
+                      size="member"
+                      onClick={() => {
+                        setRefusal(null)
+                        setAskingUpdate(null)
+                        setAsking({ id: m.id, action: 'remove' })
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </span>
               </div>
             ) : (
               <div className="box-border flex min-h-[58px] items-center gap-2.5 bg-line/5 py-2 pl-4 pr-3">
@@ -1077,7 +1134,7 @@ function Members({
                   disabled={removing}
                   onClick={() => void confirmAsk(m.id, m.name, asking.action)}
                 >
-                  {asking.action === 'lead' ? 'Make manager' : 'Remove'}
+                  {asking.action === 'remove' ? 'Remove' : removing ? 'Making primary…' : 'Make primary'}
                 </Button>
               </div>
             )}
@@ -1139,7 +1196,8 @@ function Members({
               </div>
             )}
             {refusal?.id === m.id && (
-              <div role="alert" className="px-4 pb-2.5 fs-12.5 leading-[1.5] text-ink-600/85 [text-wrap:pretty]">
+              // `Feature - Hand over primary` 73b REFUSED: under the row, from the 42px indent.
+              <div role="alert" className="-mt-1 pb-[11px] pl-[42px] pr-3 fs-12.5 leading-[1.5] text-ink-600/85 [text-wrap:pretty]">
                 {refusal.text}
               </div>
             )}
@@ -1212,7 +1270,7 @@ function Managed({ primary, kind, updating }: { primary: string; kind: string; u
         </span>
         <span className="flex flex-1 flex-col gap-[5px]">
           <span className="fs-12.5 leading-[1.5] text-ink-600/82 [text-wrap:pretty]">
-            <span className="font-semibold text-ink-100">{primary}</span> manages this group — add and remove devices there.
+            <span className="font-semibold text-ink-100">{primary}</span> is the primary — add and remove devices there.
           </span>
           {/* Canvas 50r: a server primary adds and removes in its terminal. */}
           {kind === 'headless' && (

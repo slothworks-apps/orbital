@@ -6,7 +6,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [0.51.0] — 2026-11-30
 ### Added
-- Settings → Devices: the Mac or server that manages a group can hand that role to another Mac or server in it with Make manager, so you can move to a new Mac without breaking the group up and pairing every device again. On a server, `orbital devices handover <name>` does the same.
+- Settings → Devices: the group's primary can make another Mac or server in the group the primary (⋯ → Make primary… on its row), so you can move to a new Mac without breaking the group up and pairing every device again. A Mac or server that can't take the role yet says why in the same menu. On a server, `orbital devices handover <name>` does the same.
 
 ## [0.50.0] — 2026-11-23
 ### Added

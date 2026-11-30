@@ -45,7 +45,7 @@ Usage:
   orbital devices list                the group's members
   orbital devices rename <name>       rename this device
   orbital devices remove <name|id>    remove a member (on the primary)
-  orbital devices handover <name|id>  let another member manage the group (on the primary)
+  orbital devices handover <name|id>  make another member the primary (on the primary)
   orbital devices leave               leave the group (on the primary: dissolve it)
   orbital update [name]               update this server, or the member named, when a newer version is out
   orbital update --cancel [name]      cancel an update waiting for sessions to finish

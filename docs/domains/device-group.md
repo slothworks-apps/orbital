@@ -120,8 +120,9 @@ primary's group, and its phones stay paired with it as its own.
 
 ## Handing the role on
 
-The primary hands its role to a member with Make manager on that member's
-row, or `orbital devices handover <name|id>` on a server (spec
+The primary hands its role to a member with ⋯ → Make primary… on that
+member's row (`Feature - Hand over primary` 73a–73d; a row that cannot take
+it now shows the item dimmed with the reason), or `orbital devices handover <name|id>` on a server (spec
 `2026-11-30-hand-over-the-primary-role-design`, ADR
 `the-primary-role-is-handed-on-in-a-signed-chain`).
 

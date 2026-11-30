@@ -6,7 +6,8 @@
  * chips and filter (canvas 50e).
  */
 import { linksWith } from '@orbital/shared/remote/group'
-import { osLabel } from '@orbital/shared/remote/groupWords'
+import { cannotLeadReason, osLabel } from '@orbital/shared/remote/groupWords'
+import { HANDOVER_SINCE } from '@orbital/shared/remote/device'
 import {
   memberServesUpdate, type ServerUpdateCancelRefusal, type ServerUpdateRefusal, type ServerUpdateState, type UpdateWhen,
 } from '@orbital/shared/remote/serverUpdate'
@@ -127,8 +128,8 @@ export interface DeviceRow {
   osVersion: string | null
   /** The Orbital version its hello named; null when not known. */
   version: string | null
-  /** Its hello said it can take the primary role (`handover`); false when not known, and on a device outside the group. */
-  canLead: boolean
+  /** Its last hello said it can take the primary role (`handover`); null before one, false on a device outside the group. */
+  canLead: boolean | null
 }
 
 /**
@@ -162,7 +163,7 @@ export function deviceRows(
       needsUpdate,
       osVersion: m.osVersion ?? null,
       version: m.version ?? null,
-      canLead: m.canLead === true,
+      canLead: m.canLead ?? null,
     }
   })
   const unlisted = devices.filter((d) => !listed.has(d.id)).map((d): DeviceRow => ({
@@ -191,7 +192,7 @@ export interface GroupView {
   role: 'primary' | 'member' | 'alone'
   /** ADD A DEVICE: the code and the field that pastes another's. */
   canAdd: boolean
-  /** The name the add box's place gives on a member: `<primary> manages this group`. */
+  /** The name the add box's place gives on a member: `<primary> is the primary`. */
   managedBy: string | null
   /** Pair by hand on a row that is not linked. */
   pairsByHand: boolean
@@ -225,13 +226,24 @@ export function canRemoveRow(view: GroupView, row: Pick<DeviceRow, 'member'>): b
 }
 
 /**
- * Whether a row offers Make manager (spec 2026-11-30-hand-over-the-primary-role-design):
- * on the primary, a member that is no phone, is online now and said it can
- * take the role. A member that cannot yet shows nothing; the route refuses
- * the rest.
+ * Whether a row carries the ⋯ menu with Make primary… (`Feature - Hand over
+ * primary` 73a, WHO GETS ⋯): on the primary, every member that is no phone,
+ * whether or not it can take the role now (`leadReason` says why not).
  */
-export function canHandOverRow(view: GroupView, row: Pick<DeviceRow, 'member' | 'kind' | 'state' | 'canLead'>): boolean {
-  return view.role === 'primary' && row.member && row.kind !== 'phone' && row.state === 'online' && row.canLead
+export function offersPrimaryMenu(view: GroupView, row: Pick<DeviceRow, 'member' | 'kind'>): boolean {
+  return view.role === 'primary' && row.member && row.kind !== 'phone'
+}
+
+/**
+ * Why the row cannot take the primary role now, dimmed under the menu's item
+ * (73b, SAYING WHY); null when it can. Not online, or not greeted this
+ * device since it started, is `offline`; a hello without `handover` is an
+ * Orbital too old. The route refuses whatever slips past.
+ */
+export function leadReason(row: Pick<DeviceRow, 'name' | 'state' | 'canLead' | 'version'>): string | null {
+  if (row.state !== 'online' || row.canLead === null) return cannotLeadReason(row.name, 'offline', HANDOVER_SINCE, row.version)
+  if (!row.canLead) return cannotLeadReason(row.name, 'old', HANDOVER_SINCE, row.version)
+  return null
 }
 
 /**

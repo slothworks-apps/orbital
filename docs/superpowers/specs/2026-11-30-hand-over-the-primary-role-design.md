@@ -26,24 +26,33 @@ on the new Mac, and pair every device again, the phones included.
 
 ## What changes for the user
 
-On the primary, Settings → Devices shows **Make manager** on every member
-row that can take the role: a Mac or a server that is online now and runs a
-version that knows hand-overs. It asks in place first, as Remove does:
+Design: `Feature - Hand over primary` (73a–73d) in the Orbital canvas.
 
-> Let *studio* manage this group? It adds and removes devices from now on.
-> This device stays in the group as a member, and *studio* can then remove it.
+On the primary, Settings → Devices shows a ⋯ beside Remove on every Mac and
+server row. Its one item, **Make primary…** ("It adds and removes devices
+from then on."), asks in place, as Remove does:
+
+> Make *studio* the primary? It adds and removes devices from now on. This
+> device stays in the group as a member, and *studio* can then remove it.
+
+A row that cannot take the role now keeps its ⋯, and the item is dimmed
+with the reason under it: "*studio* has to be online first." or "Needs
+Orbital 0.51.0 or newer; it runs 0.50.0." A refusal after the confirm is a
+quiet line under the row.
 
 After the confirm, every device lists *studio* as PRIMARY. The old primary
-becomes an ordinary member: it shows "*studio* manages this group", offers
-Leave instead of Dissolve, and no longer adds or removes. The new primary
-can then remove it, or the old Mac can leave. The group, its pairs, its
-shared settings and every phone stay as they are.
+becomes an ordinary member. The add box turns into "*studio* is the primary
+— add and remove devices there.", the list note reads ADDED AND REMOVED ON
+STUDIO, Dissolve becomes Leave, and it no longer adds or removes. The role
+has one name everywhere: primary. The new primary can then remove the old
+one, or the old Mac can leave. The group, its pairs, its shared settings and
+every phone stay as they are.
 
 A headless server that is the primary does the same with
 `orbital devices handover <name|id>`.
 
 Moving to a new Mac is then: pair the new Mac with the old one (it joins the
-group), Make manager on the new Mac's row, then remove the old Mac from the
+group), Make primary… on the new Mac's row, then remove the old Mac from the
 new one.
 
 ## How it works
@@ -101,20 +110,19 @@ every later version.
 - **Who it is for:** anyone with a device group who replaces the Mac or
   server that manages it, or wants another device to manage it.
 - **Where it lives:** on by default. It is one more action on the
-  primary's member rows, next to Remove, and a CLI command. It replaces a
-  much worse path (dissolving and pairing every device again). Where the
-  action sits, and whether it is quieter than a second button, is the
-  design's to settle (the PR carries the Claude Design prompt).
+  primary's Mac and server rows, behind a ⋯ beside Remove, and a CLI
+  command. It replaces a much worse path (dissolving and pairing every
+  device again). Behind ⋯ it does not compete with Remove.
 - **What someone already using Orbital notices after updating:** on the
-  primary, a Make manager button on the row of every online Mac or server
-  that can take the role, next to Remove. Nothing else changes until it is
-  pressed.
+  primary, a ⋯ beside Remove on every Mac and server row. On a member, the
+  line that named the primary says "is the primary" instead of "manages
+  this group", and the list note says where devices are added and removed.
 - **What can be set:** nothing. There is nothing in the hand-over that
   people would want to set differently.
 
 ## The phone
 
-- The phone is never the primary, so it gets no Make manager. It takes the
+- The phone is never the primary, so it gets no Make primary. Its Settings → Devices line now reads "*studio* is the primary". It takes the
   new versions through the shared group code (`GroupClient`, `GroupMember`)
   and stores them through `RosterStateSchema`, so it follows the hand-over
   and shows the new primary's name. That needs the shared code in the phone

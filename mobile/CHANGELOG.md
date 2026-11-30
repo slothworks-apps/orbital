@@ -6,7 +6,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [0.28.0] — 2026-11-30
 ### Added
-- The phone follows when the Mac that manages its group hands that role to another Mac or server, and shows the new one as the group's manager. Needs Orbital for Mac 0.51.0 or later.
+- The phone follows when the group's primary makes another Mac or server the primary, and shows the new one as the primary. Needs Orbital for Mac 0.51.0 or later.
 
 ## [0.27.1] — 2026-11-25
 ### Fixed
