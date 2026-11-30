@@ -14,7 +14,8 @@ import { SettingsScreen } from './screens/SettingsScreen'
 import { SubagentScreen } from './screens/SubagentScreen'
 import { TaskScreen } from './screens/TaskScreen'
 import { UnpairedScreen } from './screens/UnpairedScreen'
-import { useMobile } from './state'
+import { useMobile, type Screen } from './state'
+import { useSyncExternalStore } from 'react'
 import { RestartFrame } from './update/RestartFrame'
 import { usePhoneUpdate } from './update/state'
 import { usePhoneUpdateNotice } from './update/UpdateNotice'
@@ -40,6 +41,30 @@ export function MobileApp() {
       </div>
     )
   }
+  const wide = useWide()
+  if (wide && SPLIT.has(screen)) {
+    return (
+      <div className="flex h-full bg-space font-sans text-text-bright">
+        {!locked && <Banner />}
+        <div className="h-full w-[380px] shrink-0 border-r border-white/10">
+          <SessionListScreen />
+        </div>
+        <div className="h-full min-w-0 flex-1">
+          {screen === 'list' && <EmptyDetail />}
+          {screen === 'session' && <SessionScreen />}
+          {screen === 'subagent' && <SubagentScreen />}
+          {screen === 'task' && <TaskScreen />}
+          {screen === 'media' && <MediaScreen />}
+          {screen === 'file' && <FileScreen />}
+          {screen === 'settings' && <SettingsScreen />}
+          {screen === 'new' && <NewSessionScreen />}
+        </div>
+        {!locked && <JoinRequestSheet />}
+        {locked && <LockScreen />}
+        {restarting && <RestartFrame version={restarting} />}
+      </div>
+    )
+  }
   return (
     <div className="h-full bg-space font-sans text-text-bright">
       {!locked && <Banner />}
@@ -60,5 +85,25 @@ export function MobileApp() {
       {locked && <LockScreen />}
       {restarting && <RestartFrame version={restarting} />}
     </div>
+  )
+}
+
+// SPIKE: tablet split — the list stays on the left, the open screen fills the right.
+const SPLIT = new Set<Screen>(['list', 'session', 'subagent', 'task', 'media', 'file', 'settings', 'new'])
+const WIDE = '(min-width: 768px)'
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(WIDE)
+      m.addEventListener('change', cb)
+      return () => m.removeEventListener('change', cb)
+    },
+    () => window.matchMedia(WIDE).matches,
+  )
+}
+
+function EmptyDetail() {
+  return (
+    <div className="flex h-full items-center justify-center text-sm text-text-muted">Select a session</div>
   )
 }
