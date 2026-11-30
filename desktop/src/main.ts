@@ -12,10 +12,9 @@ import {
   session,
   shell,
   Tray,
-  utilityProcess,
-  type UtilityProcess,
   type WebContents,
 } from 'electron';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +35,7 @@ import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/p
 import { NOTIFICATION_SETTINGS_URL, probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
 import { startSessionsFeed } from './lib/sessionsFeed';
+import { AdoptedServer, type ServerProcess } from './lib/serverProcess';
 import {
   decideDetach,
   decideNotificationClick,
@@ -156,6 +156,17 @@ const staticDir = app.isPackaged
 const migrationsDir = app.isPackaged
   ? join(process.resourcesPath, 'drizzle')
   : join(repoRoot, 'server', 'drizzle');
+/**
+ * What the server this build ships runs, as one id (`scripts/server-build-id.mjs`);
+ * null where the build has none. Read once: an update replaces the file under a running app.
+ */
+const serverBuildId = readServerBuildId(app.isPackaged
+  ? join(process.resourcesPath, 'server', 'build-id')
+  : join(__dirname, 'server-build-id'));
+/** Where the build id sits inside a downloaded update's zip. */
+const ZIPPED_BUILD_ID = '*/Contents/Resources/server/build-id';
+// How long the app waits on the server's answer before an update restart.
+const RESTART_PREP_TIMEOUT_MS = 3_000;
 // This one is the desktop workspace's own asset, not a sibling's, so
 // unpackaged it sits beside dist/ rather than up in the repo. `nativeImage`
 // finds the @2x file itself, and the `Template` in the name is what marks the
@@ -178,14 +189,16 @@ let mainWindowButtonsVisible = true;
  */
 const sessionWindows = new Map<string, BrowserWindow>();
 let tray: Tray | null = null;
-let child: UtilityProcess | null = null;
+let child: ServerProcess | null = null;
+/** Set once the server has been handed over for an update restart: the quit leaves it running. */
+let handedOver = false;
 let feed: { close(): void } | null = null;
 /** Every rule about what is worth saying lives in here, not in this file. */
 const notifier = new SessionNotifier({ notify: showNotification });
 /** What a quit would kill, folded off the same feed the notifier reads. */
 const working = new WorkingSessions();
 /** An update: whether to download it, and when it may restart the app (`lib/updates`). */
-const updates = new UpdateFlow({ skippedVersion: readSkippedVersion() });
+const updates = new UpdateFlow({ skippedVersion: readSkippedVersion(), current: app.getVersion() });
 /** True only when this process forked the server — shutdown kills only that. */
 let forked = false;
 let quitting = false;
@@ -344,11 +357,27 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function forkServer(): UtilityProcess {
-  const proc = utilityProcess.fork(serverEntry, [], {
+function readServerBuildId(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Start the server as Node through this app's own binary, detached, so it can
+ * outlive the app across an update restart that keeps it (spec
+ * 2026-10-20-update-restart-keeps-sessions-design § 1). A quit still stops it.
+ */
+function forkServer(): ServerProcess {
+  const proc = spawn(process.execPath, [serverEntry], {
     stdio: 'inherit',
+    detached: true,
     env: {
       ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      ...(serverBuildId ? { ORBITAL_BUILD_ID: serverBuildId } : {}),
       // An app launched from Finder inherits a bare PATH; the server rebuilds
       // it from the login shell so the CLI and the tools sessions run can be
       // found (spec 2026-09-16-electron-wrapper-design § 3).
@@ -365,7 +394,11 @@ function forkServer(): UtilityProcess {
       ORBITAL_PARENT_PID: String(process.pid),
     },
   });
+  return watchServer(proc);
+}
 
+/** What a server's death means while this app owns it, forked or adopted. */
+function watchServer<P extends ServerProcess>(proc: P): P {
   proc.on('exit', (code) => {
     switch (classifyChildExit({ quitting, current: child === proc, awaitingStart })) {
       case 'ignore':
@@ -377,11 +410,10 @@ function forkServer(): UtilityProcess {
         return;
       case 'offer-restart':
         child = null;
-        reportServerDeath(code).catch(failHard);
+        reportServerDeath(code ?? 1).catch(failHard);
         return;
     }
   });
-
   return proc;
 }
 
@@ -398,7 +430,7 @@ async function waitForHealth(): Promise<HealthInfo | null> {
 }
 
 /** Resolve when `proc` exits, or false once `ms` has passed without it doing so. */
-function exited(proc: UtilityProcess, ms: number): Promise<boolean> {
+function exited(proc: ServerProcess, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), ms);
     proc.once('exit', () => {
@@ -428,6 +460,55 @@ async function discardChild(): Promise<void> {
     return; // it went between the two checks
   }
   await exited(dying, CHILD_EXIT_TIMEOUT_MS);
+}
+
+/** A POST to one of the server's desktop routes; false on anything but a 2xx. */
+async function postToServer(path: string, body?: unknown): Promise<boolean> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+      method: 'POST',
+      headers: { ...authHeaders(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(RESTART_PREP_TIMEOUT_MS),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Take over a server handed over for this update; it reports this build's version from now on. */
+function adoptServer(): Promise<boolean> {
+  return postToServer('/api/desktop/adopt', { pid: process.pid, version: app.getVersion() });
+}
+
+/**
+ * Whether restarting into the downloaded update stops the server: false only
+ * when the zip carries the build id of the server this app runs. Anything
+ * unknown — a dev build, a zip without one, `unzip` failing — says yes.
+ */
+function updateRestartsServer(zip: string | undefined): Promise<boolean> {
+  if (!zip || !serverBuildId || !forked) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    execFile('/usr/bin/unzip', ['-p', zip, ZIPPED_BUILD_ID], { timeout: 10_000 }, (err, stdout) => {
+      resolve(err !== null || stdout.trim() !== serverBuildId);
+    });
+  });
+}
+
+/**
+ * Before an update restart (spec 2026-10-20-update-restart-keeps-sessions-design):
+ * one that keeps the server hands it over, so the quit leaves it running;
+ * one that stops it asks the server to write down the sessions it cuts off,
+ * for the next server to continue. A handover that fails falls back to that.
+ */
+async function prepareUpdateRestart(): Promise<void> {
+  if (!forked || !child) return;
+  if (!updates.restartsServer && (await postToServer('/api/desktop/handover'))) {
+    handedOver = true;
+    return;
+  }
+  await postToServer('/api/desktop/resume-after-restart');
 }
 
 /** True when a process with this pid exists, ours to signal or not. */
@@ -1117,12 +1198,21 @@ function startUpdates(): void {
   // version back to the prompt rather than leaving it restarting forever.
   autoUpdater.on('error', (err) => {
     console.error('Orbital could not update itself:', err);
+    // The restart did not happen: take back the server handed over for it,
+    // before it gives up waiting for an updated app and stops.
+    if (handedOver) {
+      handedOver = false;
+      void adoptServer();
+    }
     applyUpdateStep(updates.updaterError());
   });
   autoUpdater.on('download-progress', (progress) =>
     applyUpdateStep(updates.progress(progress.percent, progress.total)),
   );
-  autoUpdater.on('update-downloaded', (info) => applyUpdateStep(updates.downloaded(info.version)));
+  autoUpdater.on('update-downloaded', (info) => {
+    void updateRestartsServer(info.downloadedFile).then((serverRestart) =>
+      applyUpdateStep(updates.downloaded(info.version, { serverRestart })));
+  });
   // `quitAndInstall` has Squirrel.Mac close every window first and emit
   // `before-quit` only after. A window that hides on close would stop that
   // quit, and the quit dialog would ask again about sessions the user already
@@ -1222,7 +1312,7 @@ function applyUpdateStep(step: UpdateStep): void {
       applyUpdateStep(updates.idleSettled());
     }, IDLE_SETTLE_MS);
   }
-  if (step.restart) autoUpdater.quitAndInstall();
+  if (step.restart) void prepareUpdateRestart().then(() => autoUpdater.quitAndInstall());
 }
 
 /** Whether an IPC message came from one of Orbital's own windows. */
@@ -1257,6 +1347,7 @@ async function start(): Promise<void> {
     const decision = decideAttach({
       dev: DEV,
       appVersion: app.getVersion(),
+      buildId: serverBuildId,
       health: outcome.health,
       parentAlive: owner ? processAlive(owner.parentPid) : false,
     });
@@ -1269,7 +1360,10 @@ async function start(): Promise<void> {
       app.quit();
       return;
     }
-    if (decision === 'replace' && owner) {
+    if (decision === 'adopt' && owner && (await adoptServer())) {
+      forked = true;
+      child = watchServer(new AdoptedServer(owner.pid, processAlive));
+    } else if ((decision === 'replace' || decision === 'adopt') && owner) {
       if (!(await stopOrphan(owner.pid))) {
         dialog.showErrorBox(
           'Orbital’s old server would not stop',
@@ -1283,7 +1377,11 @@ async function start(): Promise<void> {
   }
   let health: HealthInfo = outcome.kind === 'orbital' ? outcome.health : {};
 
-  switch (decideStartup(outcome)) {
+  switch (forked ? 'adopted' : decideStartup(outcome)) {
+    case 'adopted':
+      // The server the copy before this update handed over: ours now, sessions and all.
+      break;
+
     case 'occupied':
       dialog.showErrorBox(
         `Port ${PORT} is taken`,
@@ -1590,10 +1688,9 @@ app.on('before-quit', (event) => {
   feed?.close();
   feed = null;
   notifier.dispose();
-  if (forked && child) {
-    child.kill();
-    child = null;
-  }
+  // A server handed over for the update stays up for the updated app to adopt.
+  if (forked && child && !handedOver) child.kill();
+  child = null;
 });
 
 // Last, after every window has had its `close`: a move still waiting out its

@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Restarting into an update keeps your sessions running when the update does not touch Orbital's server, which is most of the time. When it does, Restart and continue picks each interrupted session up where it left off. The update prompt names the version you have and the one you get.
 
 ## [0.35.0] — 2026-10-19
 ### Added

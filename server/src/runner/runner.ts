@@ -2994,4 +2994,13 @@ export class Runner {
   active(): string[] {
     return [...this.sessions.keys()];
   }
+
+  /**
+   * The sessions a restart would cut off mid-turn: `working`, or parked on a
+   * decision (a permission card, a question), whose card dies with the
+   * process. Not one whose turn has ended and waits for the next prompt.
+   */
+  midTurn(): string[] {
+    return [...this.sessions].filter(([, s]) => s.status === 'working' || s.decision != null).map(([id]) => id);
+  }
 }

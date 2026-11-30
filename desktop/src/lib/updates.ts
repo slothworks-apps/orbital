@@ -150,7 +150,16 @@ export type UpdatePrompt =
   | { phase: 'none' }
   | { phase: 'available'; version: string; totalMB: number }
   | { phase: 'downloading'; version: string; percent: number; totalMB: number }
-  | { phase: 'ready'; version: string; workingCount: number; buttons: 'one' | 'two' }
+  | {
+      phase: 'ready';
+      version: string;
+      /** The version running now, which the prompt names beside the new one. */
+      from: string;
+      /** Whether the restart stops the server, and with it the sessions it runs, or keeps it. */
+      server: 'restarts' | 'keeps';
+      workingCount: number;
+      buttons: 'one' | 'two';
+    }
   | { phase: 'waiting'; version: string; workingCount: number }
   | { phase: 'closed'; version: string }
   | { phase: 'restarting'; version: string };
@@ -160,7 +169,7 @@ export type UpdateView = UpdatePrompt & { checkedAt: number | null };
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
 
 function parsePrompt(raw: Record<string, unknown>): UpdatePrompt | null {
-  const { phase, version, totalMB, percent, workingCount, buttons } = raw;
+  const { phase, version, totalMB, percent, workingCount, buttons, from, server } = raw;
   if (phase === 'none') return { phase };
   if (typeof version !== 'string' || version === '') return null;
   switch (phase) {
@@ -169,8 +178,9 @@ function parsePrompt(raw: Record<string, unknown>): UpdatePrompt | null {
     case 'downloading':
       return isCount(percent) && percent <= 100 && isCount(totalMB) ? { phase, version, percent, totalMB } : null;
     case 'ready':
-      return isCount(workingCount) && (buttons === 'one' || buttons === 'two')
-        ? { phase, version, workingCount, buttons }
+      return isCount(workingCount) && (buttons === 'one' || buttons === 'two') && typeof from === 'string'
+        && (server === 'restarts' || server === 'keeps')
+        ? { phase, version, from, server, workingCount, buttons }
         : null;
     case 'waiting':
       return isCount(workingCount) ? { phase, version, workingCount } : null;
@@ -313,7 +323,12 @@ export type FoundStep = UpdateStep & { outcome: FoundOutcome };
 type Phase = UpdatePrompt['phase'];
 
 /**
- * The update's state machine. The working count is `WorkingSessions.count`,
+ * The update's state machine. Whether the restart stops the server is known
+ * once the update has downloaded (`downloaded`'s `serverRestart`): one that
+ * keeps it interrupts nothing, so its one Restart restarts at once whatever
+ * works (spec 2026-10-20-update-restart-keeps-sessions-design).
+ *
+ * The working count is `WorkingSessions.count`,
  * the quit guard's, which counts only Orbital-run sessions that are
  * `working`: a terminal session belongs to a CLI in someone's shell, and
  * restarting the app does not touch it; a session parked on a decision (a
@@ -332,6 +347,9 @@ export class UpdateFlow {
   private totalMB = 0;
   private percent = 0;
   private buttons: 'one' | 'two' = 'one';
+  /** Whether restarting into the downloaded version stops the server; unknown counts as yes. */
+  private serverRestart = true;
+  private readonly current: string;
   private workingCount = 0;
   /** False until the working count has been seeded, and again after a reconnect. */
   private countKnown = false;
@@ -346,8 +364,14 @@ export class UpdateFlow {
   /** A version downloading by itself (setting on), so a second check does not start it again. */
   private silentDownload: string | null = null;
 
-  constructor(init: { skippedVersion?: string | null } = {}) {
+  constructor(init: { skippedVersion?: string | null; current?: string } = {}) {
     this.skipped = init.skippedVersion ?? null;
+    this.current = init.current ?? '';
+  }
+
+  /** Whether the restart the flow last asked for stops the server. */
+  get restartsServer(): boolean {
+    return this.serverRestart;
   }
 
   get view(): UpdateView {
@@ -445,8 +469,11 @@ export class UpdateFlow {
     return this.phase === 'restarting' ? this.downloadFailed() : this.step();
   }
 
-  /** electron-updater finished downloading `version`. */
-  downloaded(version: string): UpdateStep {
+  /**
+   * electron-updater finished downloading `version`. `serverRestart` is false
+   * only when the download's server build id is the running server's.
+   */
+  downloaded(version: string, { serverRestart = true }: { serverRestart?: boolean } = {}): UpdateStep {
     if (this.phase === 'restarting') return this.step();
     if (version === this.silentDownload) this.silentDownload = null;
     if (version === this.dismissedVersion) return this.step();
@@ -455,6 +482,7 @@ export class UpdateFlow {
     }
     const before = this.snapshot();
     this.downloadedVersion = version;
+    this.serverRestart = serverRestart;
     // A newer version replaces whatever was on screen, a wait or a receipt
     // included, with a prompt for it.
     this.toReady(version);
@@ -504,7 +532,7 @@ export class UpdateFlow {
       case 'waiting:restart-now':
         return this.restart();
       case 'ready:restart-when-idle':
-        if (this.countKnown && this.workingCount === 0) return this.restart();
+        if (!this.serverRestart || (this.countKnown && this.workingCount === 0)) return this.restart();
         this.phase = 'waiting';
         break;
       case 'waiting:cancel-wait':
@@ -528,7 +556,7 @@ export class UpdateFlow {
   private toReady(version: string): void {
     this.phase = 'ready';
     this.version = version;
-    this.buttons = this.countKnown && this.workingCount === 0 ? 'one' : 'two';
+    this.buttons = !this.serverRestart || (this.countKnown && this.workingCount === 0) ? 'one' : 'two';
   }
 
   private prompt(): UpdatePrompt {
@@ -541,7 +569,10 @@ export class UpdateFlow {
       case 'downloading':
         return { phase: 'downloading', version, percent: this.percent, totalMB: this.totalMB };
       case 'ready':
-        return { phase: 'ready', version, workingCount: this.workingCount, buttons: this.buttons };
+        return {
+          phase: 'ready', version, from: this.current, server: this.serverRestart ? 'restarts' : 'keeps',
+          workingCount: this.workingCount, buttons: this.buttons,
+        };
       case 'waiting':
         return { phase: 'waiting', version, workingCount: this.workingCount };
       case 'closed':

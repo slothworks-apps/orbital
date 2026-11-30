@@ -301,7 +301,9 @@ describe('UpdateFlow', () => {
   describe('Ready', () => {
     it('has one button when nothing works as it appears, two otherwise', () => {
       ready('0.26.0', 0);
-      expect(flow.view).toEqual({ phase: 'ready', version: '0.26.0', workingCount: 0, buttons: 'one', checkedAt: null });
+      expect(flow.view).toEqual({
+        phase: 'ready', version: '0.26.0', from: '', server: 'restarts', workingCount: 0, buttons: 'one', checkedAt: null,
+      });
       flow = new UpdateFlow();
       ready('0.26.0', 2);
       expect(flow.view).toMatchObject({ phase: 'ready', workingCount: 2, buttons: 'two' });
@@ -321,6 +323,20 @@ describe('UpdateFlow', () => {
       flow.setWorkingCount(0, false);
       flow.downloaded('0.26.0');
       expect(flow.view).toMatchObject({ buttons: 'two' });
+    });
+
+    it('names the version it replaces', () => {
+      flow = new UpdateFlow({ current: '0.25.0' });
+      ready('0.26.0', 0);
+      expect(flow.view).toMatchObject({ from: '0.25.0', version: '0.26.0' });
+    });
+
+    it('with a server that stays, has one Restart that restarts at once over working sessions', () => {
+      flow.setWorkingCount(2, true);
+      flow.downloaded('0.26.0', { serverRestart: false });
+      expect(flow.view).toMatchObject({ server: 'keeps', buttons: 'one', workingCount: 2 });
+      expect(flow.restartsServer).toBe(false);
+      expect(flow.act('restart-when-idle').restart).toBe(true);
     });
 
     it('restarts at once on Restart now, working sessions or not', () => {
@@ -597,7 +613,7 @@ describe('parseUpdateView', () => {
       { phase: 'none', checkedAt: 5 },
       { phase: 'available', version: '0.26.0', totalMB: 130, checkedAt: 5 },
       { phase: 'downloading', version: '0.26.0', percent: 40, totalMB: 130, checkedAt: 5 },
-      { phase: 'ready', version: '0.26.0', workingCount: 2, buttons: 'two', checkedAt: null },
+      { phase: 'ready', version: '0.26.0', from: '0.25.0', server: 'keeps', workingCount: 2, buttons: 'two', checkedAt: null },
       { phase: 'waiting', version: '0.26.0', workingCount: 2, checkedAt: null },
       { phase: 'closed', version: '0.26.0', checkedAt: null },
       { phase: 'restarting', version: '0.26.0', checkedAt: null },

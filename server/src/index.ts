@@ -9,6 +9,8 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { CONFIG } from './config.js';
+import { DesktopOwner } from './desktop/owner.js';
+import { RESUME_PROMPT, takeResumeList, writeResumeList } from './desktop/resumeAfterRestart.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
 import { ClaudeDirsService, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
@@ -268,6 +270,8 @@ export async function buildServer(overrides: {
   exposeFederation?: (federation: FederationService) => void;
   /** Tests listen on the hub as a local window would. */
   exposeHub?: (hub: Hub) => void;
+  /** The desktop app that owns this server, when one does (`desktop/owner.ts`). */
+  owner?: DesktopOwner;
 } = {}): Promise<FastifyInstance> {
   const apiToken = overrides.apiToken;
   if (apiToken === undefined && !process.env.VITEST) {
@@ -284,6 +288,10 @@ export async function buildServer(overrides: {
   const billing: 'api-key' | 'subscription' =
     process.env.ORBITAL_USE_API_KEY === '1' ? 'api-key' : 'subscription';
   if (billing !== 'api-key') delete process.env.ANTHROPIC_API_KEY;
+  // The desktop app runs this server as Node through its own binary; left
+  // set, every shell and CLI a session starts would inherit it, and an
+  // Electron app started from there (`code`) would run as bare Node too.
+  delete process.env.ELECTRON_RUN_AS_NODE;
   // The other half of the environment this server depends on: launched from
   // Finder it inherits `/usr/bin:/bin:/usr/sbin:/sbin`, where neither `claude`
   // nor the git/npm a session shells out to can be found. Gated, so only the
@@ -1417,8 +1425,11 @@ export async function buildServer(overrides: {
     // reads both before it attaches, so it never adopts an orphan of a crashed
     // app or a server of another version (desktop `decideAttach`). Null on a
     // server started by hand, such as `npm run dev`.
+    // `desktop.buildId` and `desktop.handover` say whether an updated app may
+    // adopt it rather than replace it (spec
+    // 2026-10-20-update-restart-keeps-sessions-design § 1).
     version: process.env.ORBITAL_VERSION ?? null,
-    desktop: desktopParentPid() === null ? null : { pid: process.pid, parentPid: desktopParentPid() },
+    desktop: overrides.owner?.health ?? null,
     // Settings → General reads these two: they are facts about how this
     // server was started, not preferences, so they ride the health payload
     // rather than becoming settings rows nothing would ever write.
@@ -1429,6 +1440,28 @@ export async function buildServer(overrides: {
       dbPath: overrides.dbPath ?? CONFIG.dbPath,
     },
   }));
+  // The desktop app's update restart (spec 2026-10-20-update-restart-keeps-sessions-design).
+  // Its own routes: none is on the phone's allowlist.
+  app.post('/api/desktop/handover', async (_req, reply) => {
+    if (!overrides.owner) return reply.code(409).send({ error: 'no_owner' });
+    overrides.owner.handover();
+    return { ok: true };
+  });
+  app.post('/api/desktop/adopt', async (req, reply) => {
+    const { pid, version } = (req.body ?? {}) as { pid?: unknown; version?: unknown };
+    if (!overrides.owner || typeof pid !== 'number' || !overrides.owner.adopt(pid)) {
+      return reply.code(409).send({ error: 'not_handed_over' });
+    }
+    // The same server, now the updated app's: health and a phone's hello say its version.
+    if (typeof version === 'string' && version !== '') process.env.ORBITAL_VERSION = version;
+    return { ok: true };
+  });
+  app.post('/api/desktop/resume-after-restart', async () => {
+    const ids = runner.midTurn();
+    writeResumeList(dataDir, ids);
+    return { ids };
+  });
+
   // The mobile remote (spec 2026-09-30-mobile-remote-design § 3). Built
   // whether or not it is enabled — `start()` is what reads the switch — so the
   // routes always have something to ask. `inject` is how a phone's REST call
@@ -1438,7 +1471,10 @@ export async function buildServer(overrides: {
   const foreign = (id: string): boolean => federation.linkOf(id) !== null;
   const remote = new RemoteService({
     db, hub, dataDir, images, imagesDir, transcriptPath, trees, presence,
-    serverVersion: process.env.ORBITAL_VERSION ?? 'dev',
+    // Read at every hello: an adopting app changes it (`/api/desktop/adopt`).
+    get serverVersion() {
+      return process.env.ORBITAL_VERSION ?? 'dev';
+    },
     inject: async (req) => {
       const res = await app.inject(remoteInjectOptions(req, apiToken));
       return { statusCode: res.statusCode, body: res.body };
@@ -1533,50 +1569,59 @@ function desktopParentPid(): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
-/** How often a forked server checks that the desktop app that forked it is still there. */
-const PARENT_POLL_MS = 2_000;
-/** How long a server whose parent died gets to close cleanly before it just exits. */
+/** How long a server whose owner is gone gets to close cleanly before it just exits. */
 const ORPHAN_CLOSE_TIMEOUT_MS = 5_000;
 
 /**
  * A server the desktop app forked dies with it. The app kills it on a normal
  * quit; a crash or a force-quit kills nothing, and the orphan would keep the
- * port and the database for a next launch that may be another version. So the
- * child polls: reparented (to launchd) or the parent's pid gone means it is on
- * its own, and it closes.
+ * port and the database for a next launch that may be another version. So it
+ * watches its owner (`DesktopOwner`) and closes once the owner is gone and
+ * did not hand it over, or handed it over and nobody adopted it.
  */
-function exitWithParent(app: FastifyInstance, parentPid: number): void {
-  const startPpid = process.ppid;
-  const timer = setInterval(() => {
-    let alive = process.ppid === startPpid;
-    if (alive) {
-      try {
-        process.kill(parentPid, 0);
-      } catch (err) {
-        // EPERM means something is there that we may not signal: not ours,
-        // but not gone either — only ESRCH says the parent is gone.
-        alive = (err as NodeJS.ErrnoException).code !== 'ESRCH';
-      }
-    }
-    if (alive) return;
-    clearInterval(timer);
-    console.log('orbital: the desktop app that started this server is gone; stopping');
-    setTimeout(() => process.exit(0), ORPHAN_CLOSE_TIMEOUT_MS).unref();
-    app.close().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
-  }, PARENT_POLL_MS);
-  timer.unref();
+function closeOrphan(app: FastifyInstance): void {
+  console.log('orbital: the desktop app that owned this server is gone; stopping');
+  setTimeout(() => process.exit(0), ORPHAN_CLOSE_TIMEOUT_MS).unref();
+  app.close().then(
+    () => process.exit(0),
+    () => process.exit(1),
+  );
+}
+
+/**
+ * Continues the sessions an update restart cut off (`resumeAfterRestart.ts`):
+ * each gets the message through the composer's own route, so it is sent,
+ * published and shown exactly as a typed one.
+ */
+async function resumeCutSessions(app: FastifyInstance, apiToken: string): Promise<void> {
+  for (const id of takeResumeList(CONFIG.dataDir)) {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${encodeURIComponent(id)}/messages`,
+      headers: { host: `127.0.0.1:${CONFIG.port}`, authorization: `Bearer ${apiToken}` },
+      payload: { text: RESUME_PROMPT },
+    });
+    if (res.statusCode >= 400) console.warn(`orbital: could not continue session ${id} after the restart: ${res.statusCode}`);
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const apiToken = loadOrCreateApiToken(CONFIG.dataDir);
-  const app = await buildServer({ apiToken });
   const parentPid = desktopParentPid();
-  if (parentPid !== null) exitWithParent(app, parentPid);
+  let built: FastifyInstance | null = null;
+  const owner = parentPid === null ? undefined : new DesktopOwner(parentPid, {
+    buildId: process.env.ORBITAL_BUILD_ID || null,
+    onOrphaned: () => {
+      if (built) closeOrphan(built);
+      else process.exit(0);
+    },
+  });
+  const app = await buildServer({ apiToken, owner });
+  built = app;
+  owner?.watch();
   await app.listen({ host: '127.0.0.1', port: CONFIG.port });
   console.log(`orbital server on http://127.0.0.1:${CONFIG.port}`);
+  await resumeCutSessions(app, apiToken);
   // The link that sets the cookie: on this server when it serves the web app,
   // on vite's port in dev, where vite proxies `/api` here.
   const webOrigin = process.env.ORBITAL_STATIC_DIR

@@ -167,7 +167,9 @@ describe('decideWindowTarget', () => {
 
 describe('desktopOwner', () => {
   it('reads the pids of a server a desktop app forked', () => {
-    expect(desktopOwner({ desktop: { pid: 10, parentPid: 9 } })).toEqual({ pid: 10, parentPid: 9 });
+    expect(desktopOwner({ desktop: { pid: 10, parentPid: 9 } })).toEqual({ pid: 10, parentPid: 9, buildId: null, handover: false });
+    expect(desktopOwner({ desktop: { pid: 10, parentPid: 9, buildId: 'b1', handover: true } }))
+      .toEqual({ pid: 10, parentPid: 9, buildId: 'b1', handover: true });
   });
 
   it('reads no owner off a server started by hand, or an older one that does not say', () => {
@@ -188,32 +190,46 @@ describe('decideAttach', () => {
 
   it("attaches to the user's own server whatever its version", () => {
     expect(
-      decideAttach({ dev: false, appVersion: '0.24.0', health: { app: 'orbital', version: null }, parentAlive: false }),
+      decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: { app: 'orbital', version: null }, parentAlive: false }),
     ).toBe('attach');
   });
 
   it("replaces an orphan of a desktop app that is gone, even one of this app's version", () => {
     for (const version of ['0.23.0', '0.24.0']) {
-      expect(decideAttach({ dev: false, appVersion: '0.24.0', health: forked(version), parentAlive: false })).toBe(
+      expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: forked(version), parentAlive: false })).toBe(
         'replace',
       );
     }
   });
 
   it('attaches to the server of another running copy of this same version', () => {
-    expect(decideAttach({ dev: false, appVersion: '0.24.0', health: forked('0.24.0'), parentAlive: true })).toBe(
+    expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: forked('0.24.0'), parentAlive: true })).toBe(
       'attach',
     );
   });
 
   it('refuses the server of another running copy of a different version', () => {
-    expect(decideAttach({ dev: false, appVersion: '0.24.0', health: forked('0.23.0'), parentAlive: true })).toBe(
+    expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: forked('0.23.0'), parentAlive: true })).toBe(
       'refuse',
     );
   });
 
+  it('adopts a server handed over with the build id this app would run, its old app alive or not', () => {
+    const handedOver = (buildId: string | null) => ({
+      app: 'orbital', version: '0.23.0', desktop: { pid: 10, parentPid: 9, buildId, handover: true },
+    });
+    for (const parentAlive of [true, false]) {
+      expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: handedOver('b1'), parentAlive }))
+        .toBe('adopt');
+    }
+    expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: 'b1', health: handedOver('b2'), parentAlive: true }))
+      .toBe('replace');
+    expect(decideAttach({ dev: false, appVersion: '0.24.0', buildId: null, health: handedOver(null), parentAlive: false }))
+      .toBe('replace');
+  });
+
   it('always attaches in the dev shell, which never forks', () => {
-    expect(decideAttach({ dev: true, appVersion: '0.24.0', health: forked('0.23.0'), parentAlive: false })).toBe(
+    expect(decideAttach({ dev: true, appVersion: '0.24.0', buildId: 'b1', health: forked('0.23.0'), parentAlive: false })).toBe(
       'attach',
     );
   });

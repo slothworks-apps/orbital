@@ -18,17 +18,28 @@ export type HealthInfo = {
   desktop?: unknown;
 };
 
+export type DesktopOwner = {
+  pid: number;
+  parentPid: number;
+  /** What the server runs (`scripts/server-build-id.mjs`); null from a server too old to say. */
+  buildId: string | null;
+  /** Handed over by an app quitting for an update, waiting for the updated one. */
+  handover: boolean;
+};
+
 /** Who forked a server, read off its health; null when no desktop app did (or it did not say). */
-export function desktopOwner(health: HealthInfo): { pid: number; parentPid: number } | null {
+export function desktopOwner(health: HealthInfo): DesktopOwner | null {
   const d = health.desktop;
   if (typeof d !== 'object' || d === null) return null;
-  const { pid, parentPid } = d as { pid?: unknown; parentPid?: unknown };
+  const { pid, parentPid, buildId, handover } = d as Record<string, unknown>;
   const isPid = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
-  return isPid(pid) && isPid(parentPid) ? { pid, parentPid } : null;
+  if (!isPid(pid) || !isPid(parentPid)) return null;
+  return { pid, parentPid, buildId: typeof buildId === 'string' && buildId !== '' ? buildId : null, handover: handover === true };
 }
 
 export type AttachDecision =
   | 'attach' // use the server that answered, as before
+  | 'adopt' // handed over by this app before an update, and running what this build would: take it over
   | 'replace' // an orphan of a desktop app that is gone: stop it and fork our own
   | 'refuse'; // another running Orbital app's server, of another version: say so and quit
 
@@ -52,16 +63,24 @@ export type AttachDecision =
  *   different one is refused, since its server is not ours to stop and this
  *   build must not run against it.
  *
+ * - One handed over by the app that quit for this update, running exactly
+ *   what this build would run (the same `buildId`), is adopted: its sessions
+ *   keep running (spec 2026-10-20-update-restart-keeps-sessions-design § 1).
+ *   With another id it is an orphan to replace, whatever its parent does.
+ *
  * `parentAlive` is asked of the owner's `parentPid` by the caller.
  */
 export function decideAttach(input: {
   dev: boolean;
   appVersion: string;
+  buildId: string | null;
   health: HealthInfo;
   parentAlive: boolean;
 }): AttachDecision {
   if (input.dev) return 'attach';
-  if (!desktopOwner(input.health)) return 'attach';
+  const owner = desktopOwner(input.health);
+  if (!owner) return 'attach';
+  if (owner.handover) return owner.buildId !== null && owner.buildId === input.buildId ? 'adopt' : 'replace';
   if (!input.parentAlive) return 'replace';
   return input.health.version === input.appVersion ? 'attach' : 'refuse';
 }

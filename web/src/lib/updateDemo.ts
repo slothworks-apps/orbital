@@ -10,14 +10,14 @@ import type { UpdateAction, UpdateBridge, UpdatePrompt, UpdateState } from './de
  *
  * Drive it from the console or Playwright:
  *
- *   __orbitalUpdateDemo('avail' | 'dl' | 'one' | 'two' | 'wait' | 'closed' | 'none',
+ *   __orbitalUpdateDemo('avail' | 'dl' | 'keep' | 'one' | 'two' | 'wait' | 'closed' | 'none',
  *                       { version?, n?, percent?, mb? })
  *
  * The buttons move it the way main would, roughly; Check now answers
  * "up to date".
  */
 
-type DemoName = 'avail' | 'dl' | 'one' | 'two' | 'wait' | 'closed' | 'none'
+type DemoName = 'avail' | 'dl' | 'keep' | 'one' | 'two' | 'wait' | 'closed' | 'none'
 type DemoOptions = { version?: string; n?: number; percent?: number; mb?: number }
 
 export function installUpdateDemo(): void {
@@ -33,10 +33,12 @@ export function installUpdateDemo(): void {
         return { phase: 'available', version, totalMB: mb }
       case 'dl':
         return { phase: 'downloading', version, percent, totalMB: mb }
+      case 'keep':
+        return { phase: 'ready', version, from: '0.25.0', server: 'keeps', workingCount: n, buttons: 'one' }
       case 'one':
-        return { phase: 'ready', version, workingCount: n, buttons: 'one' }
+        return { phase: 'ready', version, from: '0.25.0', server: 'restarts', workingCount: n, buttons: 'one' }
       case 'two':
-        return { phase: 'ready', version, workingCount: n, buttons: 'two' }
+        return { phase: 'ready', version, from: '0.25.0', server: 'restarts', workingCount: n, buttons: 'two' }
       case 'wait':
         return { phase: 'waiting', version, workingCount: n }
       case 'closed':

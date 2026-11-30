@@ -26,6 +26,10 @@ extraResources:
     to: server/index.mjs
   - from: ../server/drizzle
     to: drizzle
+  # What the server runs, as one id (scripts/server-build-id.mjs): an update
+  # with the same id keeps the server running across the restart.
+  - from: dist/server-build-id
+    to: server/build-id
   - from: ../web/dist
     to: web
   # The menu bar's template image, both scales — `nativeImage` looks the @2x

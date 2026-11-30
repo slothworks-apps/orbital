@@ -22,28 +22,36 @@ describe('updateNoticeContent', () => {
   })
 
   it('Ready with one button restarts only when nothing is working', () => {
-    const c = updateNoticeContent({ phase: 'ready', version: v, workingCount: 0, buttons: 'one' })
+    const c = updateNoticeContent({ phase: 'ready', version: v, from: '0.25.0', server: 'restarts', workingCount: 0, buttons: 'one' })
     expect(c?.primary).toEqual({ label: 'Restart', action: 'restart-when-idle' })
     expect(c?.secondary).toBeUndefined()
     expect(c?.close?.action).toBe('close')
   })
 
-  it('Ready with two buttons counts what now interrupts, live, keeping its buttons', () => {
-    const at = (n: number) => updateNoticeContent({ phase: 'ready', version: v, workingCount: n, buttons: 'two' })
-    expect(at(1)?.text).toBe('Orbital 0.26.0 is downloaded. Restarting now interrupts 1 working session.')
-    expect(at(3)?.text).toBe('Orbital 0.26.0 is downloaded. Restarting now interrupts 3 working sessions.')
-    expect(at(0)?.text).toBe('Orbital 0.26.0 is downloaded. No session is working now, so restarting interrupts nothing.')
+  it('Ready with two buttons counts what it cuts off and continues, live, keeping its buttons', () => {
+    const at = (n: number) => updateNoticeContent({ phase: 'ready', version: v, from: '0.25.0', server: 'restarts', workingCount: n, buttons: 'two' })
+    expect(at(1)?.label).toBe('UPDATE · ORBITAL 0.25.0 → 0.26.0')
+    expect(at(1)?.text).toBe('Orbital 0.26.0 is downloaded. Its server restarts too: 1 working session stops and picks up where it left off.')
+    expect(at(3)?.text).toBe('Orbital 0.26.0 is downloaded. Its server restarts too: 3 working sessions stop and pick up where they left off.')
+    expect(at(0)?.text).toBe('Orbital 0.26.0 is downloaded. Its server restarts too; no session is working now, so nothing is interrupted.')
     for (const n of [0, 3]) {
-      expect(at(n)?.primary?.action).toBe('restart-when-idle')
-      expect(at(n)?.secondary?.action).toBe('restart-now')
+      expect(at(n)?.primary).toEqual({ label: 'Restart and continue', action: 'restart-now' })
+      expect(at(n)?.secondary).toEqual({ label: 'Restart when sessions finish', action: 'restart-when-idle' })
     }
+  })
+
+  it('Ready with a server that stays says nothing is interrupted, whatever works', () => {
+    const c = updateNoticeContent({ phase: 'ready', version: v, from: '0.25.0', server: 'keeps', workingCount: 3, buttons: 'one' })
+    expect(c?.text).toBe('Orbital 0.26.0 is downloaded. Only the app restarts; every session keeps running.')
+    expect(c?.primary).toEqual({ label: 'Restart', action: 'restart-when-idle' })
+    expect(c?.secondary).toBeUndefined()
   })
 
   it('Waiting is off the map', () => {
     const waiting = { phase: 'waiting', version: v, workingCount: 2 } as const
     expect(updateNoticeOnMap(waiting)).toBe(false)
     expect(updateNoticeContent(waiting)).toBeNull()
-    expect(updateNoticeOnMap({ phase: 'ready', version: v, workingCount: 2, buttons: 'two' })).toBe(true)
+    expect(updateNoticeOnMap({ phase: 'ready', version: v, from: '0.25.0', server: 'restarts', workingCount: 2, buttons: 'two' })).toBe(true)
   })
 
   it('the receipt: OK ends it, no ×', () => {
@@ -82,7 +90,7 @@ describe('updateCheckLine', () => {
   })
 
   it('names a prompt already on the map when this visit has not checked', () => {
-    const prompt = { phase: 'ready', version: '0.26.0', workingCount: 0, buttons: 'one' } as const
+    const prompt = { phase: 'ready', version: '0.26.0', from: '0.25.0', server: 'restarts', workingCount: 0, buttons: 'one' } as const
     expect(updateCheckLine({ ...base, checkedAt: now, prompt })).toBe('Orbital 0.26.0 found · offered on the map')
   })
 

@@ -90,11 +90,21 @@ export function updateNoticeContent(prompt: UpdatePrompt): UpdateNoticeContent |
         },
       }
     }
-    case 'ready':
+    case 'ready': {
+      // Which version replaces which (spec 2026-10-20-update-restart-keeps-sessions-design § 3).
+      const label = prompt.from ? `UPDATE · ORBITAL ${prompt.from} → ${v}` : head
+      if (prompt.server === 'keeps') {
+        return {
+          label,
+          text: `Orbital ${v} is downloaded. Only the app restarts; every session keeps running.`,
+          primary: { label: 'Restart', action: 'restart-when-idle' },
+          close: closeReady,
+        }
+      }
       if (prompt.buttons === 'one') {
         return {
-          label: head,
-          text: `Orbital ${v} is downloaded. No session is working, so restarting interrupts nothing.`,
+          label,
+          text: `Orbital ${v} is downloaded. Its server restarts too; no session is working, so nothing is interrupted.`,
           // Restarts at once when nothing works — and waits, rather than
           // interrupting, if a session started since the prompt appeared.
           primary: { label: 'Restart', action: 'restart-when-idle' },
@@ -102,15 +112,17 @@ export function updateNoticeContent(prompt: UpdatePrompt): UpdateNoticeContent |
         }
       }
       return {
-        label: head,
+        label,
         text:
           prompt.workingCount > 0
-            ? `Orbital ${v} is downloaded. Restarting now interrupts ${workingSessions(prompt.workingCount)}.`
-            : `Orbital ${v} is downloaded. No session is working now, so restarting interrupts nothing.`,
-        secondary: { label: 'Restart now', action: 'restart-now' },
-        primary: { label: 'Restart when sessions finish', action: 'restart-when-idle' },
+            ? `Orbital ${v} is downloaded. Its server restarts too: ${workingSessions(prompt.workingCount)} ${prompt.workingCount === 1 ? 'stops and picks' : 'stop and pick'} up where ${prompt.workingCount === 1 ? 'it' : 'they'} left off.`
+            : `Orbital ${v} is downloaded. Its server restarts too; no session is working now, so nothing is interrupted.`,
+        // A restart now continues what it cuts off; one that only cuts is not offered.
+        secondary: { label: 'Restart when sessions finish', action: 'restart-when-idle' },
+        primary: { label: 'Restart and continue', action: 'restart-now' },
         close: closeReady,
       }
+    }
     case 'closed':
       return {
         label: head,

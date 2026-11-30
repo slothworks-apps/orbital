@@ -47,7 +47,16 @@ export type UpdatePrompt =
   | { phase: 'none' }
   | { phase: 'available'; version: string; totalMB: number }
   | { phase: 'downloading'; version: string; percent: number; totalMB: number }
-  | { phase: 'ready'; version: string; workingCount: number; buttons: 'one' | 'two' }
+  | {
+      phase: 'ready'
+      version: string
+      /** The version running now. */
+      from: string
+      /** Whether restarting stops the server, and the sessions it runs, or keeps it. */
+      server: 'restarts' | 'keeps'
+      workingCount: number
+      buttons: 'one' | 'two'
+    }
   | { phase: 'waiting'; version: string; workingCount: number }
   | { phase: 'closed'; version: string }
   | { phase: 'restarting'; version: string }
