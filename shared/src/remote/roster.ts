@@ -309,11 +309,15 @@ function holds(doc: RosterDoc, n: LeftNotice): boolean {
   return member !== undefined && member.addedVersion <= n.version;
 }
 
-/** Of two descriptions of one device: the device's own over the primary's, then the later, then the larger. */
-function better(a: Description, b: Description): Description {
-  const ownA = a.by === a.id;
-  const ownB = b.by === b.id;
-  if (ownA !== ownB) return ownB ? b : a;
+/**
+ * Of two descriptions of one device: the device's own over the primary's
+ * now (`primary`), that over an earlier primary's, then the later, then the
+ * larger. A primary that handed its role on cannot outrank the one after it
+ * by dating its word ahead.
+ */
+function better(a: Description, b: Description, primary: string): Description {
+  const rank = (d: Description) => (d.by === d.id ? 2 : d.by === primary ? 1 : 0);
+  if (rank(a) !== rank(b)) return rank(b) > rank(a) ? b : a;
   if (a.describedAt !== b.describedAt) return b.describedAt > a.describedAt ? b : a;
   return descriptionKey(b) > descriptionKey(a) ? b : a;
 }
@@ -333,7 +337,7 @@ export function normalize(state: RosterState): RosterState {
   for (const d of state.descriptions) {
     if (!named(doc, d.id) || (d.by !== d.id && !primaries.includes(d.by))) continue;
     const held = descriptions.get(d.id);
-    descriptions.set(d.id, held ? better(held, d) : d);
+    descriptions.set(d.id, held ? better(held, d, primaryOf(doc)) : d);
   }
   const left = new Map<string, LeftNotice>();
   for (const n of state.left) {
@@ -371,8 +375,9 @@ export function rosterMembers(state: RosterState): MemberView[] {
 /** The best description of `id` held, or null. */
 export function descriptionOf(state: RosterState, id: string): Description | null {
   const primaries = state.roster ? primariesOf(state.roster) : [];
+  const primary = state.roster ? primaryOf(state.roster) : '';
   const all = state.descriptions.filter((d) => d.id === id && (d.by === id || primaries.includes(d.by)));
-  return all.length === 0 ? null : all.reduce(better);
+  return all.length === 0 ? null : all.reduce((a, b) => better(a, b, primary));
 }
 
 /**
@@ -411,10 +416,11 @@ export type GroupEnded = z.infer<typeof GroupEndedSchema>;
 /**
  * Whether `doc` is of the group `m` names. While a ceremony named only the
  * primary (`founding` null), `m.group` is that primary, which may be another
- * than the founder once the role was handed on.
+ * than the founder once the role was handed on, or one that handed it on
+ * since.
  */
 export function ofGroup(doc: Pick<RosterDoc, 'group' | 'founding' | 'handovers'>, m: Membership): boolean {
-  if (m.founding === null) return doc.group === m.group || primaryOf(doc) === m.group;
+  if (m.founding === null) return primariesOf(doc).includes(m.group);
   return doc.group === m.group && m.founding === doc.founding;
 }
 
@@ -438,9 +444,10 @@ export type TakeOptions = {
  *   hand-overs begin with those of the document held: a primary that
  *   handed its role on cannot sign the group back to itself.
  * - Its founding not known yet (a ceremony named only the primary): one
- *   that names this device, not dissolved, whose primary now is the one the
- *   ceremony named and sent by it itself; its founding is then the group's
- *   (`GroupMember.setRoster`).
+ *   that names this device, not dissolved, of a chain the primary the
+ *   ceremony named is part of (`ofGroup`), sent by that primary itself or
+ *   by the primary now, should the role have passed on before the first
+ *   roster came; its founding is then the group's (`GroupMember.setRoster`).
  * A device in no group, or whose group ended, adopts nothing: it joins only
  * through a ceremony (`GroupMember.joinGroup`). The versions of a founding
  * this device left stay refused up to where it left (`Membership.left`).
@@ -457,7 +464,8 @@ export function takeRoster(held: RosterState, incoming: RosterState, opts: TakeO
     if (stale) {
       // A version of the founding it left, at or below where it left: refused.
     } else if (m.founding === null) {
-      if (!theirs.dissolved && named(theirs, opts.self) && opts.from === m.group && primaryOf(theirs) === m.group) doc = theirs;
+      const sender = opts.from === m.group || opts.from === primaryOf(theirs);
+      if (!theirs.dissolved && named(theirs, opts.self) && sender) doc = theirs;
     } else {
       const relearn = doc === null && theirs.version === m.version;
       const newer = theirs.version > m.version && (doc === null || (theirs.version > doc.version && extendsChain(doc, theirs)));
@@ -473,7 +481,7 @@ export function takeRoster(held: RosterState, incoming: RosterState, opts: TakeO
   for (const d of incoming.descriptions) {
     if (!named(doc, d.id) || (d.by !== d.id && !primaries.includes(d.by))) continue;
     const i = descriptions.findIndex((x) => x.id === d.id);
-    if (i >= 0 && better(descriptions[i], d) === descriptions[i]) continue;
+    if (i >= 0 && better(descriptions[i], d, primaryOf(doc)) === descriptions[i]) continue;
     if (!ok(`d${JSON.stringify(d)}`, () => verifyDescription(d, primaries))) continue;
     if (i >= 0) descriptions[i] = d;
     else descriptions.push(d);

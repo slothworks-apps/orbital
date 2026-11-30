@@ -2,7 +2,7 @@
 id: 2026-11-30-hand-over-the-primary-role-design
 title: Hand the primary role of a device group to another member
 type: spec
-status: active
+status: done
 domain: remote
 related:
   - transfer-the-primary-role
@@ -66,11 +66,20 @@ The decision is ADR [[the-primary-role-is-handed-on-in-a-signed-chain]].
   so every roster signed before this change still verifies.
 - Descriptions signed by any primary of the chain still count, so the
   devices the old primary described (a shipped phone) keep their names.
+  The current primary's description outranks an earlier primary's, however
+  late that one is dated; a device's own description outranks both.
 - A member that was the founder and is no longer the primary may leave by a
   left notice, like any member.
 - A join by the new primary's code works: the ceremony names the primary,
-  and the first roster is taken when its current primary is that device,
-  even though its group id is the founder's.
+  and the first roster is taken when that device is in its chain, sent by
+  it or by the primary now, even though its group id is the founder's. A
+  join that waits while the role passes on still takes the first roster.
+- A founder that rejoins its own group through the new primary's code
+  takes the group's shared settings, as any joining device does
+  (`joinsGroup`).
+- A member that is handed the role while it waits to leave dissolves the
+  group instead of leaving it, when the hand-over reached it before the
+  acknowledgement of its notice.
 - `ROSTER_MAX_HANDOVERS` bounds the chain, so a whole roster still fits one
   channel frame. Past it, the group has to be founded again.
 
@@ -92,12 +101,14 @@ every later version.
 - **Who it is for:** anyone with a device group who replaces the Mac or
   server that manages it, or wants another device to manage it.
 - **Where it lives:** on by default. It is one more action on the
-  primary's member rows, next to Remove, and a CLI command. It takes no
-  room until it is used, and it replaces a much worse path (dissolving and
-  pairing every device again).
-- **What someone already using Orbital notices after updating:** a Make
-  manager button on the rows of online Macs and servers, on the primary
-  only. Nothing else changes until it is pressed.
+  primary's member rows, next to Remove, and a CLI command. It replaces a
+  much worse path (dissolving and pairing every device again). Where the
+  action sits, and whether it is quieter than a second button, is the
+  design's to settle (the PR carries the Claude Design prompt).
+- **What someone already using Orbital notices after updating:** on the
+  primary, a Make manager button on the row of every online Mac or server
+  that can take the role, next to Remove. Nothing else changes until it is
+  pressed.
 - **What can be set:** nothing. There is nothing in the hand-over that
   people would want to set differently.
 
@@ -111,15 +122,35 @@ every later version.
 - A phone on an older bundle keeps the last version it took until it
   updates, as any member on an older version does. It keeps its pairs, so it
   keeps working with the Macs it is paired with.
+- A phone on a bundle older than 0.28.0 cannot join a group by the code of
+  a primary that is not its founder: its ceremony names the primary, and an
+  older bundle takes only a roster whose group id is that device. The
+  pairing is made, and then dropped when the code runs out. This includes a
+  fresh install before its first over-the-air update. The same goes for a
+  Mac older than 0.51.0. Updating it first is the way through.
 - No new route reaches the phone: `/api/remote/devices/:id/handover` is not
   on the allowlist, because only the primary itself hands its role on.
 
 ## Known limits
 
-- A member asleep through the hand-over that hears from the old primary
-  before anyone else can still be told a different story by that old
-  primary, if it is stolen and unlocked. This is the same exposure as a
-  member asleep at its own removal (`device-group` → Known limits).
+- **A stolen old primary can split off a member that missed the
+  hand-over.** Holding the founder's key (or any earlier primary's), it can
+  sign a version without the hand-over, or with a hand-over of its own, at
+  a higher version. A member that never took the real hand-over, and is
+  still paired with the old primary, takes it if it hears it first. From
+  then on it refuses the real chain, which does not extend the one it
+  holds, until the person removes it and pairs it again. A member that took
+  the hand-over refuses such a version. No rule can tell the real chain
+  from the fork for a member that saw neither: the old primary signed both.
+  So retire an old primary only after every member has come online since
+  the hand-over. The same holds for a member whose stored document no
+  longer reads.
+- **Leaving while the role is handed to you.** When a member's left notice
+  and the hand-over that names it cross, so that the others take the notice
+  first and the member hears the hand-over only after it became alone, the
+  group is left with a primary that left. Nobody can then add or remove,
+  and each member leaves on its own. It needs both people acting within
+  seconds on two devices.
 - The relay is still fixed while in a group (idea
   `move-a-group-to-another-relay`).
 

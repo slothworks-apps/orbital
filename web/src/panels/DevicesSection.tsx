@@ -23,7 +23,7 @@ import {
 import { useMemberUpdates, type UpdateIo, type UpdateTarget } from '../lib/useMemberUpdates'
 import { useNow } from '../lib/useNow'
 import {
-  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryAddLine, notPrimaryRemoveLine,
+  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryAddLine, notPrimaryHandOverLine, notPrimaryRemoveLine,
   relayChangeWords, relayLockedLine, removeWords, updateAvailableLine, updateSessionsWords,
 } from '@orbital/shared/remote/groupWords'
 import type { GroupEnded, GroupMember, RemoteStatus } from '../lib/types'
@@ -804,6 +804,11 @@ function GrantToggles({
   )
 }
 
+/** The in-place confirm's words: Remove's, or Make manager's. */
+function askWords(action: 'remove' | 'lead', name: string) {
+  return action === 'lead' ? handOverWords(name) : removeWords(name)
+}
+
 /**
  * IN THIS GROUP's rows (canvas 50a ROWS, 50l, 50q): glyph, name with PRIMARY
  * on the primary's row, kind and OS on the quiet line under it, and the
@@ -820,11 +825,6 @@ function GrantToggles({
  * there, Update first asks in place, as Remove does, with the local
  * Restart's three choices.
  */
-/** The in-place confirm's words: Remove's, or Make manager's. */
-function askWords(action: 'remove' | 'lead', name: string) {
-  return action === 'lead' ? handOverWords(name) : removeWords(name)
-}
-
 function Members({
   rows,
   view,
@@ -881,35 +881,30 @@ function Members({
     }
   }, [memberIds])
 
-  async function remove(id: string) {
+  /**
+   * The in-place confirm's Remove or Make manager. A refusal is said under
+   * the row; `not_primary` means the status moved under the user: this
+   * device is no primary any more.
+   */
+  async function confirmAsk(id: string, name: string, action: 'remove' | 'lead') {
     if (removing) return
     setRemoving(true)
     try {
-      const res = await api.removeDevice(id)
+      let refusal: string | null = null
+      if (action === 'remove') {
+        const res = await api.removeDevice(id)
+        if (typeof res === 'object') refusal = notPrimaryRemoveLine(res.primary.name)
+      } else {
+        const res = await api.handOverGroup(id)
+        if ('ok' in res || res.error === 'not_found') refusal = null
+        else if (res.error === 'not_primary') refusal = notPrimaryHandOverLine(res.primary.name)
+        else refusal = handOverRefusedLine(name, res.error)
+      }
       setAsking(null)
-      // The status moved under the user: this device is no primary any more.
-      if (typeof res === 'object') setRefusal({ id, text: notPrimaryRemoveLine(res.primary.name) })
+      if (refusal) setRefusal({ id, text: refusal })
       else onSaved()
     } catch (err) {
-      reportError(err, 'Failed to remove the device')
-    } finally {
-      setRemoving(false)
-    }
-  }
-
-  /** Make manager's confirm: the role goes to `id`; a refusal is said under its row. */
-  async function handOver(id: string, name: string) {
-    if (removing) return
-    setRemoving(true)
-    try {
-      const res = await api.handOverGroup(id)
-      setAsking(null)
-      if ('ok' in res) onSaved()
-      else if (res.error === 'not_primary') setRefusal({ id, text: notPrimaryRemoveLine(res.primary.name) })
-      else if (res.error === 'offline' || res.error === 'cannot_lead') setRefusal({ id, text: handOverRefusedLine(name, res.error) })
-      else onSaved()
-    } catch (err) {
-      reportError(err, 'Failed to hand the group over')
+      reportError(err, action === 'remove' ? 'Failed to remove the device' : 'Failed to hand the group over')
     } finally {
       setRemoving(false)
     }
@@ -1080,7 +1075,7 @@ function Members({
                   variant="ink"
                   size="member"
                   disabled={removing}
-                  onClick={() => void (asking.action === 'lead' ? handOver(m.id, m.name) : remove(m.id))}
+                  onClick={() => void confirmAsk(m.id, m.name, asking.action)}
                 >
                   {asking.action === 'lead' ? 'Make manager' : 'Remove'}
                 </Button>

@@ -173,17 +173,13 @@ function devices(args: string[], yes: boolean): Command | Usage {
       const name = rest.join(' ').trim();
       return name === '' ? { kind: 'usage', message: 'Usage: orbital devices rename <name>' } : { kind: 'rename', name };
     }
-    case 'remove': {
-      const target = rest.join(' ').trim();
-      return target === ''
-        ? { kind: 'usage', message: 'Usage: orbital devices remove <name-or-id>' }
-        : { kind: 'remove', target, yes };
-    }
+    case 'remove':
     case 'handover': {
+      // Unquoted words make one name, as typed.
       const target = rest.join(' ').trim();
       return target === ''
-        ? { kind: 'usage', message: 'Usage: orbital devices handover <name-or-id>' }
-        : { kind: 'handover', target, yes };
+        ? { kind: 'usage', message: `Usage: orbital devices ${sub} <name-or-id>` }
+        : { kind: sub, target, yes };
     }
     case undefined:
       return { kind: 'usage', message: 'Usage: orbital devices add|list|rename|remove|handover|leave|join' };

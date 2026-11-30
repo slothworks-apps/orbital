@@ -371,6 +371,29 @@ describe('handing the primary role on', () => {
     expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(A), from: idOf(P) }).roster).toBeNull();
   });
 
+  it('a join waiting for the first roster takes it even when the role passed on before it came', () => {
+    const joiner = generateIdentity();
+    const v1 = group();
+    const added = { ...v1, roster: nextRoster(v1.roster!, P, { add: [{ id: idOf(joiner), kind: 'desktop' }] }, 2)! };
+    const v3 = { ...added, roster: handOverRoster(added.roster, P, idOf(A))! };
+    // The ceremony named P; the roster now comes from A, the primary since.
+    expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(P), from: idOf(A) }).roster).toEqual(v3.roster);
+    expect(takeRoster(EMPTY_ROSTER, v3, { self: idOf(joiner), membership: joining(P), from: idOf(B) }).roster).toBeNull();
+  });
+
+  it('the primary’s description outranks an earlier primary’s, however late that one is dated', () => {
+    const v2 = handed();
+    const phone = idOf(R);
+    const byOld = describeDevice(phone, { ...about, name: 'old' }, P, Number.MAX_SAFE_INTEGER);
+    const byNew = describeDevice(phone, { ...about, name: 'new' }, A, 3);
+    const held = at(B, v2, { ...v2, descriptions: [byNew] }, { from: idOf(A) });
+    const taken = at(B, held, { ...held, descriptions: [byOld] }, { from: idOf(P) });
+    expect(rosterMembers(taken).find((m) => m.id === phone)?.name).toBe('new');
+    // The device's own word still beats both.
+    const own = describeDevice(phone, { ...about, name: 'own' }, R, 4);
+    expect(rosterMembers(at(B, taken, { ...taken, descriptions: [own] })).find((m) => m.id === phone)?.name).toBe('own');
+  });
+
   it('a dissolve by the new primary names it alone and verifies', () => {
     const last = dissolveRoster(handed().roster!, A)!;
     expect(verifyRoster(last)).toBe(true);

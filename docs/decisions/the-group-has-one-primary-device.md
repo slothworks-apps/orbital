@@ -41,7 +41,7 @@ the membership.
   code. A phone is never primary; a group starts on a desktop or a
   server.
 - **The roster is one document** the primary signs: the group's id (the
-  primary's id), a version that only grows, and every member with its
+  founder's id, which stays the group's when the role is handed on), a version that only grows, and every member with its
   `kind` (as the ceremony proved it). A member takes a roster only when it
   is signed by its group's primary and its version is higher than the one
   it holds — from whichever device passes it on. Nothing is merged.

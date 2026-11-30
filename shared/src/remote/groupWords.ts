@@ -93,18 +93,24 @@ export function removeWords(name: string): { question: string; body: string } {
 export function handOverWords(name: string): { question: string; body: string } {
   return {
     question: `Let ${name} manage this group?`,
-    body: 'It adds and removes devices from now on. This device stays in the group as a member, and ${name} can then remove it.',
+    body: `It adds and removes devices from now on. This device stays in the group as a member, and ${name} can then remove it.`,
   };
 }
 
 /**
  * Why the primary could not hand its role to `name`: it is not online now,
- * or it runs an Orbital too old to take the role.
+ * it runs an Orbital too old to take the role, or the group was handed on
+ * as often as it can be.
  */
-export function handOverRefusedLine(name: string, why: 'offline' | 'cannot_lead'): string {
-  return why === 'offline'
-    ? `${name} isn’t online. It has to be on to take over the group.`
-    : `${name} needs a newer Orbital to manage the group. Update it first.`;
+export function handOverRefusedLine(name: string, why: 'offline' | 'cannot_lead' | 'chain_full'): string {
+  if (why === 'offline') return `${name} isn’t online. It has to be on to take over the group.`;
+  if (why === 'cannot_lead') return `${name} needs a newer Orbital to manage the group. Update it first.`;
+  return 'This group has changed hands as often as it can. Dissolve it and pair the devices again to move it.';
+}
+
+/** `not_primary` to Make manager: only `primary` hands the group over. */
+export function notPrimaryHandOverLine(primary: string): string {
+  return `Only ${primary} can hand this group over.`;
 }
 
 /**

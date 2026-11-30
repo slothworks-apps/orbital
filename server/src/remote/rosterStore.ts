@@ -79,12 +79,16 @@ export class RosterStore {
 
 /**
  * Whether writing `next` over `prev` is this device joining a group: a
- * member of one it did not found (`self` is not its primary), of a founding
- * it was not a member of. A join made by a ceremony waits with no founding
- * until the primary's first roster; taking that roster is the join.
+ * member of a founding it was not a member of, reached through a ceremony
+ * (`prev` a join waiting with no founding) or of a group it did not found.
+ * A join made by a ceremony waits with no founding until the primary's first
+ * roster; taking that roster is the join — even of the group this device
+ * founded, which it rejoins through the primary it handed its role to.
  */
 export function joinsGroup(prev: Membership | null, next: Membership | null, self: string | null): boolean {
-  if (next === null || !next.member || next.founding === null || self === null || next.group === self) return false;
+  if (next === null || !next.member || next.founding === null || self === null) return false;
+  const ceremony = prev !== null && prev.member && prev.founding === null;
+  if (next.group === self && !ceremony) return false;
   return !(prev !== null && prev.member && prev.group === next.group && prev.founding === next.founding);
 }
 

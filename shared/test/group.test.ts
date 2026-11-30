@@ -1110,6 +1110,27 @@ describe('GroupMember handing the primary role on', () => {
     expect(mac.group.primary()?.id).toBe(MAC);
   });
 
+  it('a member handed the role while it waits to leave dissolves the group rather than leave it without a primary', async () => {
+    const start = roster(OTHER);
+    const self = build({ roster: start, paired: [row(MAC), row(OTHER)] });
+    const toMac = fakeChannel();
+    const toOther = fakeChannel();
+    self.channels.set(MAC, toMac.channel);
+    self.channels.set(OTHER, toOther.channel);
+    const leaving = self.group.leave();
+    const notice = roster$(toOther.sent.find((m) => m.t === 'roster'))!;
+    // The hand-over reaches SELF before any member acknowledges its notice.
+    const mac = build({ identity: MAC_KEY, roster: start, paired: [row(SELF), row(OTHER)] });
+    expect(mac.group.handOver(SELF)).toEqual({ ok: true });
+    self.group.onGroup(MAC, toMac.channel, { t: 'roster', ...mac.state() });
+    expect(self.group.isPrimary()).toBe(true);
+    self.group.onGroup(OTHER, toOther.channel, ackOf(notice));
+    expect(await leaving).toEqual({ ok: true });
+    expect(self.state()).toEqual(EMPTY_ROSTER);
+    const last = roster$(toOther.sent.filter((m) => m.t === 'roster').at(-1))!;
+    expect(last.roster).toMatchObject({ dissolved: true, group: MAC });
+  });
+
   it('the old primary, now a member, leaves rather than dissolves', async () => {
     const start = roster();
     const mac = build({ identity: MAC_KEY, roster: start, paired: [row(SELF)] });

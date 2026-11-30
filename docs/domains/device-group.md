@@ -46,7 +46,7 @@ travel:
 - **Descriptions** (`name`, `os`, `links`, `describedAt`), each signed by
   the device itself, or by a primary (any of the chain, `primariesOf`) for
   a device that never describes itself (a shipped phone, a Mac from before
-  groups). The device's own
+  groups). The current primary's outranks an earlier primary's. The device's own
   beats the primary's; with one signer the later wins. `kind` is only
   ever what the ceremony proved — a device-bound proof's sealed device,
   or `phone` for a plain proof — never a hello.
@@ -342,8 +342,16 @@ a server.
 - **A stolen, unlocked primary** controls the group. Losing the primary
   means every member leaves and founds again; a primary still at hand can
   hand its role on first.
-- **A stolen old primary** can still mislead a member that slept through
-  the hand-over and hears from it first.
+- **A stolen old primary** can split off, for good, a member that slept
+  through the hand-over, is still paired with it and hears from it first:
+  the member takes a forked chain and then refuses the real one (spec
+  `2026-11-30-hand-over-the-primary-role-design` → Known limits).
+- **A phone or a Mac too old to read hand-overs** (phone before 0.28.0,
+  Mac before 0.51.0) cannot join by the code of a primary that is not the
+  founder: the pairing is made and dropped when the code runs out.
+- **A left notice crossing the hand-over to the member that left** leaves
+  the group with a primary that left, unless the hand-over reached it
+  first; then it dissolves the group instead.
 - **A member on a version from before hand-overs** does not read a document
   with hand-overs: it keeps the last version it read until it updates.
 - **Adding needs the primary** awake and at hand.

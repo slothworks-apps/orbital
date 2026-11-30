@@ -6,7 +6,7 @@
  * does not take.
  */
 import {
-  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryRemoveLine, relayChangeWords, relayLockedLine,
+  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryHandOverLine, notPrimaryRemoveLine, relayChangeWords, relayLockedLine,
   removeWords,
   updateSessionsWords, updateWaitingWords,
 } from '@orbital/shared/remote/groupWords';
@@ -338,7 +338,7 @@ async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Pr
     return 1;
   }
   if (!remote.group.isPrimary) {
-    io.err(`Only ${remote.group.primary?.name ?? 'the primary'} hands over this group.`);
+    io.err(notPrimaryHandOverLine(remote.group.primary?.name ?? 'the primary'));
     return 1;
   }
   if (member.kind === 'phone') {
@@ -359,10 +359,11 @@ async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Pr
   switch (body?.error) {
     case 'offline':
     case 'cannot_lead':
+    case 'chain_full':
       io.err(handOverRefusedLine(found.name, body.error));
       return 1;
     case 'not_primary':
-      io.err(`Only ${body.primary?.name ?? 'the primary'} hands over this group.`);
+      io.err(notPrimaryHandOverLine(body.primary?.name ?? 'the primary'));
       return 1;
     case 'not_found':
       io.err(`${found.name} is not here any more.`);

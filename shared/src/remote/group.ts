@@ -73,9 +73,12 @@ export type RemoveResult = { ok: true } | { error: 'not_found' | 'offline' | 'fa
  * The answer to handing the primary role on: `not_found` when `id` is no
  * member, `cannot_lead` when it is a phone, this device itself, or a device
  * too old to take the role, `offline` when the host needs it reachable and
- * it is not, `failed` when the roster could not be written or is at a bound.
+ * it is not, `chain_full` when the role was handed on `ROSTER_MAX_HANDOVERS`
+ * times already (or the version is at its bound), so only founding the
+ * group again moves it, `failed` when the roster could not be written.
  */
-export type HandOverResult = { ok: true } | { error: 'not_found' | 'cannot_lead' | 'offline' | 'failed' } | NotPrimary;
+export type HandOverResult =
+  | { ok: true } | { error: 'not_found' | 'cannot_lead' | 'offline' | 'chain_full' | 'failed' } | NotPrimary;
 
 /**
  * A relay pair this device holds: the server's `remote_devices` row, as
@@ -662,7 +665,11 @@ export class GroupMember {
         return;
       }
       const next = handOverRoster(doc, identity, id, this.highest());
-      if (!next) return;
+      if (!next) {
+        this.host.log(`could not hand the primary role to ${id.slice(0, 8)}: the group is at its bound`);
+        result = { error: 'chain_full' };
+        return;
+      }
       this.setRoster({ ...state, roster: next });
       result = { ok: true };
     });
@@ -702,21 +709,9 @@ export class GroupMember {
     // A member that holds no document (one stored was dropped, or a join whose roster never came)
     // cannot tell its group: `failed`, and forgetting the group on this device stays the way out.
     if (!doc || doc.dissolved) return this.storage.membership.get()?.member ? { error: 'failed' } : { ok: true };
+    if (primaryOf(doc) === self) return this.dissolve(identity);
     const members = memberIds(state).filter((id) => id !== self);
     const links = new Map(rosterMembers(state).map((m) => [m.id, m.links]));
-    if (primaryOf(doc) === self) {
-      try {
-        const last = dissolveRoster(doc, identity, this.highest());
-        if (!last) throw new Error('the roster is at its last version');
-        const ending: RosterState = { roster: last, descriptions: [], left: [] };
-        this.becomeAlone(ending, members, links, last.version);
-      } catch (err) {
-        this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
-        return { error: 'failed' };
-      }
-      await Promise.all([...this.revoking]);
-      return { ok: true };
-    }
     const ending: RosterState = { roster: null, descriptions: [], left: [leftNotice(identity, doc, this.host.now())] };
     const reached = members.filter((id) => this.storage.paired.get(id) !== null && this.host.channel(id)?.groups === true);
     if (reached.length === 0) return { error: 'offline' };
@@ -732,8 +727,40 @@ export class GroupMember {
     });
     this.leaving = null;
     if (acked === null) return { error: 'offline' };
+    // The role was handed to this device while it waited: a primary's notice holds nowhere, so it dissolves instead.
+    try {
+      const now = this.storage.roster.read().roster;
+      if (now && !now.dissolved && primaryOf(now) === self) return this.dissolve(identity);
+    } catch (err) {
+      this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
+      return { error: 'failed' };
+    }
     try {
       this.becomeAlone(ending, members, links, doc.version, acked);
+    } catch (err) {
+      this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
+      return { error: 'failed' };
+    }
+    await Promise.all([...this.revoking]);
+    return { ok: true };
+  }
+
+  /**
+   * The primary leaving: it signs a last version that names it alone, and
+   * ends every pair with a member once that version reached it.
+   */
+  private async dissolve(identity: Identity): Promise<RemoveResult> {
+    const self = deviceId(identity.publicKey);
+    try {
+      const state = this.storage.roster.read();
+      const doc = state.roster;
+      if (!doc) return { error: 'failed' };
+      const members = memberIds(state).filter((id) => id !== self);
+      const links = new Map(rosterMembers(state).map((m) => [m.id, m.links]));
+      const last = dissolveRoster(doc, identity, this.highest());
+      if (!last) throw new Error('the roster is at its last version');
+      const ending: RosterState = { roster: last, descriptions: [], left: [] };
+      this.becomeAlone(ending, members, links, last.version);
     } catch (err) {
       this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
       return { error: 'failed' };

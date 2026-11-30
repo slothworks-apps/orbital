@@ -61,8 +61,10 @@ now is the last entry's `to`, or the founder (`primaryOf`).
   to a member online with the `handover` capability.
 - **Descriptions only from the current primary.** It would drop the names
   the old primary gave to devices that never describe themselves (a shipped
-  phone). Descriptions by any primary of the chain count. A description
-  changes nothing but a name, and a device's own description beats it.
+  phone). Descriptions by any primary of the chain count, but the current
+  primary's outranks an earlier one's whatever its date, so an old primary
+  cannot override it (a description also carries `links`). A device's own
+  description beats both.
 
 ## Consequences
 
@@ -73,6 +75,9 @@ now is the last entry's `to`, or the founder (`primaryOf`).
 - A member on a version from before hand-overs does not read a document
   with hand-overs. It keeps the last version it read and catches up after it
   updates.
-- A stolen old primary can still mislead a member that slept through the
-  hand-over and hears from it first, as a removed device can mislead a
-  member asleep at its removal.
+- A stolen old primary can split off, for good, a member that slept
+  through the hand-over and hears from it first: it signs a fork that
+  member takes, and the member then refuses the real chain. Members that
+  took the hand-over refuse the fork. This is worse than a removed device,
+  which can sign nothing a member takes, so an old primary is retired only
+  after the members have caught up (spec → Known limits).
