@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.51.0] — 2026-11-30
+### Added
+- Settings → Devices: the Mac or server that manages a group can hand that role to another Mac or server in it with Make manager, so you can move to a new Mac without breaking the group up and pairing every device again. On a server, `orbital devices handover <name>` does the same.
+
 ## [0.50.0] — 2026-11-23
 ### Added
 - A tips button on the map, above the error log, shows short hints about what Orbital can do, one at a time or all together. A quiet dot on it means there is a tip you have not seen yet.

@@ -12,6 +12,8 @@ related:
   - the-relay-pairs-two-devices-that-both-sign
   - a-device-has-one-identity-and-one-channel-per-pair
   - move-a-group-to-another-relay
+  - the-primary-role-is-handed-on-in-a-signed-chain
+  - 2026-11-30-hand-over-the-primary-role-design
 tags:
   - remote
   - relay
@@ -28,19 +30,23 @@ wrote and merged (ADR `roster-entries-are-signed`, superseded).
 
 ## The primary and the roster
 
-One device of the group is its **primary**: the one that founded it. Only
-the primary writes who is in the group.
+One device of the group is its **primary**: the one that founded it, until
+it hands the role to another member (Handing the role on, below). Only the
+primary writes who is in the group.
 
 The **roster** is one document the primary signs (`RosterDoc` in
-`shared/src/remote/roster.ts`): `group` (the primary's id), `founding`
-(random, chosen when the group is founded), `version`, `members` (each
-`id`, `kind`, `addedAt`, `addedVersion`), and `dissolved` once the
-primary ends the group. The primary is always a member and never a
-phone. Beside the document travel:
+`shared/src/remote/roster.ts`): `group` (the founder's id, the group's id
+for good), `founding` (random, chosen when the group is founded),
+`version`, `members` (each `id`, `kind`, `addedAt`, `addedVersion`),
+`dissolved` once the primary ends the group, and `handovers` once the role
+was handed on. The primary (`primaryOf`) is the last hand-over's `to`, or
+the founder. It is always a member and never a phone. Beside the document
+travel:
 
 - **Descriptions** (`name`, `os`, `links`, `describedAt`), each signed by
-  the device itself, or by the primary for a device that never describes
-  itself (a shipped phone, a Mac from before groups). The device's own
+  the device itself, or by a primary (any of the chain, `primariesOf`) for
+  a device that never describes itself (a shipped phone, a Mac from before
+  groups). The device's own
   beats the primary's; with one signer the later wins. `kind` is only
   ever what the ceremony proved — a device-bound proof's sealed device,
   or `phone` for a plain proof — never a hello.
@@ -111,6 +117,37 @@ A Mac from before this change that holds paired phones founds its group
 with them at its first start. A primary whose other members are only its
 own phones is not "in a group" (`inGroup`): it may still join another
 primary's group, and its phones stay paired with it as its own.
+
+## Handing the role on
+
+The primary hands its role to a member with Make manager on that member's
+row, or `orbital devices handover <name|id>` on a server (spec
+`2026-11-30-hand-over-the-primary-role-design`, ADR
+`the-primary-role-is-handed-on-in-a-signed-chain`).
+
+- **Who can take it:** a member that is no phone, is online, and whose
+  hello named `handover` (`canLead` in the status). The server refuses the
+  rest with `offline` or `cannot_lead`; another member than the primary
+  with `not_primary`.
+- **The version:** the primary signs the next version itself
+  (`handOverRoster`), with a hand-over entry it signs too: `to`, and the
+  version from which `to` is the primary. Every later version is signed by
+  `to`. It reaches every member like any other version.
+- **Checking:** a document is checked from the founder along the chain,
+  each hand-over signed by the primary before it. A document is taken only
+  when its chain begins with the chain of the document held
+  (`extendsChain`), so an old primary cannot sign the group back to itself.
+- **After it:** the old primary is an ordinary member. It leaves by a left
+  notice, and the new primary may remove it. The group id, the founding,
+  the pairs and the shared settings stay as they were.
+- **Joining afterwards:** a ceremony names the primary, so a join waits
+  for a roster whose primary now is that device (`ofGroup` with no
+  founding yet), and then records the founder's id as its group.
+- **Bounds:** `ROSTER_MAX_HANDOVERS` hand-overs per group. A document with
+  none is signed over the same bytes as before hand-overs.
+- **Storage:** the chain is the `handovers` JSON column of `group_roster`
+  (migration `0042_roster_handovers`). On the phone it is part of
+  `orbital.group`.
 
 ## Linking
 
@@ -302,9 +339,13 @@ a server.
 
 - **A member asleep at a removal** still links with the removed device
   until a newer version reaches it, from any member.
-- **A stolen, unlocked primary** controls the group; there is no handover
-  yet (idea `transfer-the-primary-role`). Losing the primary means every
-  member leaves and founds again.
+- **A stolen, unlocked primary** controls the group. Losing the primary
+  means every member leaves and founds again; a primary still at hand can
+  hand its role on first.
+- **A stolen old primary** can still mislead a member that slept through
+  the hand-over and hears from it first.
+- **A member on a version from before hand-overs** does not read a document
+  with hand-overs: it keeps the last version it read until it updates.
 - **Adding needs the primary** awake and at hand.
 - **Two members a relay cannot pair** (a relay before `/pair/mutual`)
   stay `not linked`: only the primary pairs by hand.
@@ -349,7 +390,7 @@ The device grants each member the groups it trusts, set in Settings → Devices 
 
 | piece | file |
 |---|---|
-| the document, descriptions, notices, `takeRoster` | `shared/src/remote/roster.ts` |
+| the document, descriptions, notices, hand-overs, `takeRoster` | `shared/src/remote/roster.ts` |
 | the member: roster writes, sync, linking, exits, leave | `shared/src/remote/group.ts` (`GroupMember`) |
 | showing and redeeming codes, who founds and adds | `shared/src/remote/ceremony.ts` |
 | the phone's host | `shared/src/remote/groupClient.ts` |

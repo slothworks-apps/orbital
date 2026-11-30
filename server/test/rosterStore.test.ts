@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { deviceId, generateIdentity } from '@orbital/shared/remote/keys';
 import {
-  EMPTY_ROSTER, describeDevice, dissolveRoster, foundRoster, leftNotice, rosterDigest, takeRoster, type RosterState,
+  EMPTY_ROSTER, describeDevice, dissolveRoster, foundRoster, handOverRoster, leftNotice, primaryOf, rosterDigest, takeRoster,
+  verifyRoster, type RosterState,
 } from '@orbital/shared/remote/roster';
 import { GroupExitStore, GroupMembershipStore, RosterStore } from '../src/remote/rosterStore.js';
 import { openTmpDb } from './tmp.js';
-import { groupExits } from '../src/db/schema.js';
+import { groupExits, groupRoster } from '../src/db/schema.js';
 
 describe('RosterStore', () => {
   it('stores the document, the descriptions and the left notices, signatures included, and says whether a replace changed it', () => {
@@ -34,6 +35,21 @@ describe('RosterStore', () => {
     expect(store.replace({ roster: dissolveRoster(doc, primary)!, descriptions: [], left: [] })).toBe(true);
     expect(store.read().roster).toMatchObject({ dissolved: true, version: 2 });
     expect(store.replace(EMPTY_ROSTER)).toBe(true);
+    expect(store.read()).toEqual(EMPTY_ROSTER);
+  });
+
+  it('stores the hand-overs of the primary role, so the document still verifies; ones that no longer read drop it', () => {
+    const [primary, a] = [generateIdentity(), generateIdentity()];
+    const doc = foundRoster(primary, 'desktop', [{ id: deviceId(a.publicKey), kind: 'desktop' }], 1)!;
+    const handed = handOverRoster(doc, primary, deviceId(a.publicKey))!;
+    const db = openTmpDb('roster-handovers');
+    const store = new RosterStore(db);
+    expect(store.replace({ roster: handed, descriptions: [], left: [] })).toBe(true);
+    const back = store.read().roster!;
+    expect(back).toEqual(handed);
+    expect(verifyRoster(back)).toBe(true);
+    expect(primaryOf(back)).toBe(deviceId(a.publicKey));
+    db.update(groupRoster).set({ handovers: '[{"to":1}]' }).run();
     expect(store.read()).toEqual(EMPTY_ROSTER);
   });
 

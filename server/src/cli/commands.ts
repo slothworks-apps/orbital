@@ -6,7 +6,8 @@
  * does not take.
  */
 import {
-  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, notPrimaryRemoveLine, relayChangeWords, relayLockedLine, removeWords,
+  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryRemoveLine, relayChangeWords, relayLockedLine,
+  removeWords,
   updateSessionsWords, updateWaitingWords,
 } from '@orbital/shared/remote/groupWords';
 import { PAIR_NAME_MAX_CHARS } from '@orbital/shared/remote/relayApi';
@@ -76,6 +77,8 @@ async function run(cmd: Command, deps: CliDeps): Promise<number> {
       return rename(deps, cmd.name);
     case 'remove':
       return remove(deps, cmd.target, cmd.yes);
+    case 'handover':
+      return handOver(deps, cmd.target, cmd.yes);
     case 'leave':
       return leave(deps, cmd.yes);
     case 'update':
@@ -317,6 +320,55 @@ async function remove({ call, io }: CliDeps, target: string, yes: boolean): Prom
       return 1;
     default:
       io.err(`Couldn't remove ${found.name}. Try again.`);
+      return 1;
+  }
+}
+
+/** `devices handover <name-or-id>`: the primary's; Make manager's confirmation, `[y/N]`. */
+async function handOver({ call, io }: CliDeps, target: string, yes: boolean): Promise<number> {
+  const remote = await readStatus(call);
+  const found = findDevice(remote, target);
+  if ('error' in found) {
+    io.err(found.error);
+    return 1;
+  }
+  const member = remote.group.members.find((m) => m.id === found.id);
+  if (found.self || !member) {
+    io.err(found.self ? 'This device manages the group already.' : `${found.name} is not in this group.`);
+    return 1;
+  }
+  if (!remote.group.isPrimary) {
+    io.err(`Only ${remote.group.primary?.name ?? 'the primary'} hands over this group.`);
+    return 1;
+  }
+  if (member.kind === 'phone') {
+    io.err('A phone cannot manage the group.');
+    return 1;
+  }
+  const words = handOverWords(found.name);
+  if (!yes && !(await confirm(io, `${words.question} ${words.body}`))) {
+    io.out('Nothing changed.');
+    return 1;
+  }
+  const reply = await call('POST', `/api/remote/devices/${encodeURIComponent(found.id)}/handover`);
+  if (reply.status === 200) {
+    io.out(`${found.name} manages the group now.`);
+    return 0;
+  }
+  const body = reply.body as { error?: string; primary?: { name: string } } | null;
+  switch (body?.error) {
+    case 'offline':
+    case 'cannot_lead':
+      io.err(handOverRefusedLine(found.name, body.error));
+      return 1;
+    case 'not_primary':
+      io.err(`Only ${body.primary?.name ?? 'the primary'} hands over this group.`);
+      return 1;
+    case 'not_found':
+      io.err(`${found.name} is not here any more.`);
+      return 1;
+    default:
+      io.err(`Couldn't hand the group to ${found.name}. Try again.`);
       return 1;
   }
 }

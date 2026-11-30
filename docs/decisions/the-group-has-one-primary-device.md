@@ -9,6 +9,7 @@ related:
   - joining-one-member-joins-the-group
   - 2026-10-16-device-group-design
   - transfer-the-primary-role
+  - the-primary-role-is-handed-on-in-a-signed-chain
 tags:
   - remote
   - security
@@ -59,8 +60,10 @@ the membership.
   leaving dissolves the group: it signs a last version that names nobody,
   and every member becomes a group of one.
 - **Losing the primary.** Any member can leave and found a new group, of
-  which it is the primary. Handing the role over while the primary is
-  alive is not built yet ([[transfer-the-primary-role]]).
+  which it is the primary. While the primary is alive, it can hand its
+  role to another member
+  ([[the-primary-role-is-handed-on-in-a-signed-chain]]): the group then
+  keeps its id, and that id no longer names its primary.
 
 ## Ruled out
 

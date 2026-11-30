@@ -15,6 +15,7 @@ export type Command =
   | { kind: 'list' }
   | { kind: 'rename'; name: string }
   | { kind: 'remove'; target: string; yes: boolean }
+  | { kind: 'handover'; target: string; yes: boolean }
   | { kind: 'leave'; yes: boolean }
   | { kind: 'update'; target: string | null; yes: boolean; when: 'now' | 'idle' }
   | { kind: 'updateCancel'; target: string | null }
@@ -44,6 +45,7 @@ Usage:
   orbital devices list                the group's members
   orbital devices rename <name>       rename this device
   orbital devices remove <name|id>    remove a member (on the primary)
+  orbital devices handover <name|id>  let another member manage the group (on the primary)
   orbital devices leave               leave the group (on the primary: dissolve it)
   orbital update [name]               update this server, or the member named, when a newer version is out
   orbital update --cancel [name]      cancel an update waiting for sessions to finish
@@ -52,7 +54,7 @@ Usage:
   orbital help                        this text
 
 Options:
-  -y, --yes        skip the confirmation (relay, remove, leave, update, experimental on): update now
+  -y, --yes        skip the confirmation (relay, remove, handover, leave, update, experimental on): update now
   --when-idle      update once no session there is working or waiting for you (update)
   --cancel         cancel an update waiting for sessions to finish (update)
   --secret         ask for the relay secret, not echoed (relay set)
@@ -64,7 +66,7 @@ It talks to the server on 127.0.0.1 with the token in its data dir: on the port 
 $ORBITAL_PORT, else the one the orbital user unit sets, else the default.`;
 
 /** Commands that ask before they act, and so take `--yes`. */
-const CONFIRMS: ReadonlySet<Command['kind']> = new Set(['relaySet', 'relaySecret', 'remove', 'leave', 'update', 'experimentalSet']);
+const CONFIRMS: ReadonlySet<Command['kind']> = new Set(['relaySet', 'relaySecret', 'remove', 'handover', 'leave', 'update', 'experimentalSet']);
 
 type Flags = { yes: boolean; secret: boolean; secretStdin: boolean; clear: boolean; whenIdle: boolean; cancel: boolean };
 
@@ -177,8 +179,14 @@ function devices(args: string[], yes: boolean): Command | Usage {
         ? { kind: 'usage', message: 'Usage: orbital devices remove <name-or-id>' }
         : { kind: 'remove', target, yes };
     }
+    case 'handover': {
+      const target = rest.join(' ').trim();
+      return target === ''
+        ? { kind: 'usage', message: 'Usage: orbital devices handover <name-or-id>' }
+        : { kind: 'handover', target, yes };
+    }
     case undefined:
-      return { kind: 'usage', message: 'Usage: orbital devices add|list|rename|remove|leave|join' };
+      return { kind: 'usage', message: 'Usage: orbital devices add|list|rename|remove|handover|leave|join' };
     default:
       return { kind: 'usage', message: `Unknown devices command: ${sub}` };
   }

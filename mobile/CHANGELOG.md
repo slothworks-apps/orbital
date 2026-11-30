@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-11-30
+### Added
+- The phone follows when the Mac that manages its group hands that role to another Mac or server, and shows the new one as the group's manager. Needs Orbital for Mac with Make manager.
+
 ## [0.27.1] — 2026-11-25
 ### Fixed
 - The tag filter on the session list stays on when you open a session and come back.

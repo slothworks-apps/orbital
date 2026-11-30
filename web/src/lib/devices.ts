@@ -127,6 +127,8 @@ export interface DeviceRow {
   osVersion: string | null
   /** The Orbital version its hello named; null when not known. */
   version: string | null
+  /** Its hello said it can take the primary role (`handover`); false when not known, and on a device outside the group. */
+  canLead: boolean
 }
 
 /**
@@ -160,6 +162,7 @@ export function deviceRows(
       needsUpdate,
       osVersion: m.osVersion ?? null,
       version: m.version ?? null,
+      canLead: m.canLead === true,
     }
   })
   const unlisted = devices.filter((d) => !listed.has(d.id)).map((d): DeviceRow => ({
@@ -172,6 +175,7 @@ export function deviceRows(
     needsUpdate: d.needsUpdate,
     osVersion: null,
     version: null,
+    canLead: false,
   }))
   return [...fromRoster, ...unlisted]
 }
@@ -218,6 +222,16 @@ export function groupView(group: Pick<RemoteStatus['group'], 'primary' | 'isPrim
  */
 export function canRemoveRow(view: GroupView, row: Pick<DeviceRow, 'member'>): boolean {
   return view.role === 'primary' || !row.member
+}
+
+/**
+ * Whether a row offers Make manager (spec 2026-11-30-hand-over-the-primary-role-design):
+ * on the primary, a member that is no phone, is online now and said it can
+ * take the role. A member that cannot yet shows nothing; the route refuses
+ * the rest.
+ */
+export function canHandOverRow(view: GroupView, row: Pick<DeviceRow, 'member' | 'kind' | 'state' | 'canLead'>): boolean {
+  return view.role === 'primary' && row.member && row.kind !== 'phone' && row.state === 'online' && row.canLead
 }
 
 /**

@@ -14,7 +14,7 @@ import {
   statusDuringCheck, type RelayLineKind,
 } from '../lib/remote'
 import {
-  canRemoveRow, cancelMemberUpdate, deviceRows, endedNotice, groupView, kindOs, memberServesUpdate, needsUpdateLine,
+  canHandOverRow, canRemoveRow, cancelMemberUpdate, deviceRows, endedNotice, groupView, kindOs, memberServesUpdate, needsUpdateLine,
   readMemberUpdate, startMemberUpdate, type DeviceRow, type GroupView,
 } from '../lib/devices'
 import {
@@ -23,8 +23,8 @@ import {
 import { useMemberUpdates, type UpdateIo, type UpdateTarget } from '../lib/useMemberUpdates'
 import { useNow } from '../lib/useNow'
 import {
-  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, notPrimaryAddLine, notPrimaryRemoveLine, relayChangeWords, relayLockedLine,
-  removeWords, updateAvailableLine, updateSessionsWords,
+  UPDATE_NOW, UPDATE_WHEN_IDLE, exitWords, handOverRefusedLine, handOverWords, notPrimaryAddLine, notPrimaryRemoveLine,
+  relayChangeWords, relayLockedLine, removeWords, updateAvailableLine, updateSessionsWords,
 } from '@orbital/shared/remote/groupWords'
 import type { GroupEnded, GroupMember, RemoteStatus } from '../lib/types'
 import type { UpdateWhen } from '@orbital/shared/remote/serverUpdate'
@@ -820,6 +820,11 @@ function GrantToggles({
  * there, Update first asks in place, as Remove does, with the local
  * Restart's three choices.
  */
+/** The in-place confirm's words: Remove's, or Make manager's. */
+function askWords(action: 'remove' | 'lead', name: string) {
+  return action === 'lead' ? handOverWords(name) : removeWords(name)
+}
+
 function Members({
   rows,
   view,
@@ -837,7 +842,8 @@ function Members({
   updates: ReturnType<typeof useMemberUpdates>
   selfId: string | null
 }) {
-  const [asking, setAsking] = useState<string | null>(null)
+  /** The row whose Remove or Make manager asks in place first. */
+  const [asking, setAsking] = useState<{ id: string; action: 'remove' | 'lead' } | null>(null)
   const [removing, setRemoving] = useState(false)
   /**
    * The member whose Update waits on the sessions confirm, and the count it
@@ -886,6 +892,24 @@ function Members({
       else onSaved()
     } catch (err) {
       reportError(err, 'Failed to remove the device')
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  /** Make manager's confirm: the role goes to `id`; a refusal is said under its row. */
+  async function handOver(id: string, name: string) {
+    if (removing) return
+    setRemoving(true)
+    try {
+      const res = await api.handOverGroup(id)
+      setAsking(null)
+      if ('ok' in res) onSaved()
+      else if (res.error === 'not_primary') setRefusal({ id, text: notPrimaryRemoveLine(res.primary.name) })
+      else if (res.error === 'offline' || res.error === 'cannot_lead') setRefusal({ id, text: handOverRefusedLine(name, res.error) })
+      else onSaved()
+    } catch (err) {
+      reportError(err, 'Failed to hand the group over')
     } finally {
       setRemoving(false)
     }
@@ -970,7 +994,7 @@ function Members({
               confirming ? 'bg-line/5' : '',
             ].join(' ')}
           >
-            {asking !== m.id ? (
+            {asking?.id !== m.id ? (
               <div className="box-border flex min-h-[58px] items-center gap-3.5 py-2 pl-4 pr-3">
                 <span className={`flex ${nameInk}`}>
                   <KindGlyph kind={m.kind} />
@@ -1016,6 +1040,19 @@ function Members({
                   </span>
                   {update.version && <span className={`pl-3.5 ${SUBLINE}`}>{update.version}</span>}
                 </span>
+                {canHandOverRow(view, m) && (
+                  <Button
+                    variant="outline"
+                    size="member"
+                    onClick={() => {
+                      setRefusal(null)
+                      setAskingUpdate(null)
+                      setAsking({ id: m.id, action: 'lead' })
+                    }}
+                  >
+                    Make manager
+                  </Button>
+                )}
                 {canRemoveRow(view, m) && (
                   <Button
                     variant="outline"
@@ -1023,7 +1060,7 @@ function Members({
                     onClick={() => {
                       setRefusal(null)
                       setAskingUpdate(null)
-                      setAsking(m.id)
+                      setAsking({ id: m.id, action: 'remove' })
                     }}
                   >
                     Remove
@@ -1033,18 +1070,23 @@ function Members({
             ) : (
               <div className="box-border flex min-h-[58px] items-center gap-2.5 bg-line/5 py-2 pl-4 pr-3">
                 <span className="flex-1 fs-12.5 leading-[1.45] text-ink-100 [text-wrap:pretty]">
-                  {removeWords(m.name).question}{' '}
-                  <span className="text-ink-900/70">{removeWords(m.name).body}</span>
+                  {askWords(asking.action, m.name).question}{' '}
+                  <span className="text-ink-900/70">{askWords(asking.action, m.name).body}</span>
                 </span>
                 <Button variant="outline" size="member" disabled={removing} onClick={() => setAsking(null)}>
                   Cancel
                 </Button>
-                <Button variant="ink" size="member" disabled={removing} onClick={() => void remove(m.id)}>
-                  Remove
+                <Button
+                  variant="ink"
+                  size="member"
+                  disabled={removing}
+                  onClick={() => void (asking.action === 'lead' ? handOver(m.id, m.name) : remove(m.id))}
+                >
+                  {asking.action === 'lead' ? 'Make manager' : 'Remove'}
                 </Button>
               </div>
             )}
-            {asking !== m.id && line && (
+            {asking?.id !== m.id && line && (
               <div className="-mt-1 flex min-h-8 items-center gap-2.5 pb-2.5 pl-[42px] pr-3">
                 <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                   <span
@@ -1066,7 +1108,7 @@ function Members({
                 )}
               </div>
             )}
-            {asking !== m.id && confirming && (
+            {asking?.id !== m.id && confirming && (
               // Canvas 50q/50t CONFIRM: the words, then the local Restart's three choices under them.
               <div className="-mt-0.5 flex flex-col gap-2 pb-3 pl-[42px] pr-3">
                 <span className="fs-12.5 leading-[1.45] text-ink-100 [text-wrap:pretty]">
@@ -1106,7 +1148,7 @@ function Members({
                 {refusal.text}
               </div>
             )}
-            {asking !== m.id && (
+            {asking?.id !== m.id && (
               <GrantToggles memberId={m.id} name={m.name} grants={grants[m.id]} saving={saving} onToggle={toggleGrant} />
             )}
             {saveError?.memberId === m.id && (

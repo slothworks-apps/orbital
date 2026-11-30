@@ -87,6 +87,27 @@ export function removeWords(name: string): { question: string; body: string } {
 }
 
 /**
+ * Make manager's confirmation on a member's row, on the primary (spec
+ * 2026-11-30-hand-over-the-primary-role-design): `name` takes the role.
+ */
+export function handOverWords(name: string): { question: string; body: string } {
+  return {
+    question: `Let ${name} manage this group?`,
+    body: 'It adds and removes devices from now on. This device stays in the group as a member, and ${name} can then remove it.',
+  };
+}
+
+/**
+ * Why the primary could not hand its role to `name`: it is not online now,
+ * or it runs an Orbital too old to take the role.
+ */
+export function handOverRefusedLine(name: string, why: 'offline' | 'cannot_lead'): string {
+  return why === 'offline'
+    ? `${name} isn’t online. It has to be on to take over the group.`
+    : `${name} needs a newer Orbital to manage the group. Update it first.`;
+}
+
+/**
  * Dissolve on the primary, Leave on a member (canvas 50a, 50l `leave*`, 50p
  * F–H): the box's words, and its confirmation's. `count`: the other members;
  * `primary`: the primary's name.
