@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Settings → General → Editors shows which editors Orbital is connected to and the folders they have open. With none connected, it says what the composer gets from VS Code or a JetBrains IDE and links the Claude Code extension each of them needs.
 
 ## [0.51.0] — 2026-11-30
 ### Added

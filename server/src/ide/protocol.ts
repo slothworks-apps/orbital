@@ -102,6 +102,19 @@ export interface IdeEditor {
   workspaceRoot: string;
 }
 
+/** One connected editor window as Settings → Editors lists it: no token, no port. */
+export interface IdeEditorWindow {
+  ideName: string;
+  /** Absolute, as the lock has them. */
+  workspaceFolders: string[];
+}
+
+/**
+ * The hub topic the list of connected editors is republished on whenever it
+ * changes, carrying what `GET /api/ide/editors` would answer then.
+ */
+export const IDE_TOPIC = 'ide';
+
 /** The port a lock file's name carries, or null when it is not a lock. */
 export function lockPortOf(fileName: string): number | null {
   const match = LOCK_FILE.exec(fileName);

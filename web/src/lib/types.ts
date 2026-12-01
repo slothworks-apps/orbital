@@ -592,6 +592,16 @@ export interface IdeEditor {
   workspaceRoot: string
 }
 
+/**
+ * One editor window Orbital is connected to, as Settings → Editors lists it.
+ * Mirrors `IdeEditorWindow` in `server/src/ide/protocol.ts`.
+ */
+export interface IdeEditorWindow {
+  ideName: string
+  /** Absolute, as the lock has them. */
+  workspaceFolders: string[]
+}
+
 /** How severe the editor thinks one of its findings is. */
 export type IdeDiagnosticSeverity = 'error' | 'warning' | 'info' | 'hint'
 

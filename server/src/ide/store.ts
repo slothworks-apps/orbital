@@ -26,6 +26,7 @@ import {
   type IdeDiagnostic,
   type IdeDiffOutcome,
   type IdeEditor,
+  type IdeEditorWindow,
   type IdeLock,
   type IdeSelection,
 } from './protocol.js';
@@ -236,6 +237,22 @@ export class IdeStore extends EventEmitter {
     found.sort((a, b) =>
       a.entry === holder ? -1 : b.entry === holder ? 1 : b.entry.activeAt - a.entry.activeAt);
     return found.map(({ entry, root }) => ({ id: editorIdOf(entry), ideName: entry.lock.ideName, workspaceRoot: root }));
+  }
+
+  /**
+   * Every editor window Orbital holds a live connection to, for Settings →
+   * Editors (spec 2026-12-01-editor-setup-hint-design). Ready entries only,
+   * like `locate`: a lock whose handshake never came back is no editor. Never
+   * the token or the port. In a stable order, so a list that did not change
+   * reads the same.
+   */
+  connectedEditors(): IdeEditorWindow[] {
+    return [...this.byPort.values()]
+      .filter((entry) => entry.ready)
+      .map((entry) => ({ ideName: entry.lock.ideName, workspaceFolders: [...entry.lock.workspaceFolders] }))
+      .sort((a, b) =>
+        a.ideName.localeCompare(b.ideName) ||
+        (a.workspaceFolders[0] ?? '').localeCompare(b.workspaceFolders[0] ?? ''));
   }
 
   /** The `cwd`s that resolved to this workspace — its sessions' addresses. */
@@ -549,6 +566,9 @@ export class IdeStore extends EventEmitter {
       }
       this.reresolve();
     });
+    // Only a connected editor was ever in the list; a lock that never
+    // finished its handshake leaves it as it was.
+    if (entry.ready) this.emit('editors');
   }
 
   /** The most recently used ready editor that has this root open, if any. */
@@ -573,6 +593,7 @@ export class IdeStore extends EventEmitter {
       for (const root of entry.lock.workspaceFolders) this.entryByRoot.set(root, entry);
       this.reresolve();
     });
+    this.emit('editors');
   }
 
   /**

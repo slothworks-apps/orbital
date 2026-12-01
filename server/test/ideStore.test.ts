@@ -273,6 +273,31 @@ describe('IdeStore: locks appearing and disappearing', () => {
   });
 });
 
+describe('IdeStore: the connected editors, for Settings', () => {
+  it('lists only editors whose handshake finished, without their token or port', () => {
+    store.applyLockEvent(writeLock(1, ['/w/stale']), 'add');
+    connect(2, ['/w/b', '/w/c'], { ideName: 'Visual Studio Code' });
+    connect(3, ['/w/a']);
+    expect(store.connectedEditors()).toEqual([
+      { ideName: 'Visual Studio Code', workspaceFolders: ['/w/b', '/w/c'] },
+      { ideName: 'WebStorm', workspaceFolders: ['/w/a'] },
+    ]);
+  });
+
+  it('says the list changed when an editor connects or a connected one goes, and not for a lock that never answered', () => {
+    const changes = vi.fn();
+    store.on('editors', changes);
+    store.applyLockEvent(writeLock(1, ['/w/stale']), 'add');
+    store.applyLockEvent('1.lock', 'unlink');
+    expect(changes).not.toHaveBeenCalled();
+    connect(2, ['/w/a']);
+    expect(changes).toHaveBeenCalledTimes(1);
+    made[made.length - 1].connection.emit('closed');
+    expect(changes).toHaveBeenCalledTimes(2);
+    expect(store.connectedEditors()).toEqual([]);
+  });
+});
+
 describe('IdeStore: the selection flood', () => {
   beforeEach(() => {
     vi.useFakeTimers();
