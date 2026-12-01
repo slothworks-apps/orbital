@@ -58,6 +58,18 @@ editor taken by a terminal CLI (§ VS Code of the bridge spec). Seeing the
 connected editors and their folders already answers the commonest of those;
 the rest is a later idea if it turns out to be needed.
 
+One consequence is visible and accepted: VS Code serves one client at a
+time, so when a `claude` in its terminal takes the editor, Orbital's
+connection closes and the row reads `no editor connected`, install links
+included, until the store's retry gets the editor back. A lock rewritten
+with a new token does the same for the moment between the old connection
+going and the new one's handshake. The row says what Orbital holds, not what
+is installed.
+
+A server shutting down does not publish the editors going: `close` drops
+every connection without telling the open Settings rows, which read the
+list afresh when their socket opens again.
+
 The canvas places the row after Claude directories, which has since moved
 to Profiles; it is the last row of the group instead. Its columns are the
 group's own, not the canvas's 280 px, so it lines up with the rows above it.
@@ -69,8 +81,10 @@ installing from Orbital.
 
 `IdeStore` gains a listing of its ready connections — `ideName` and
 `workspaceFolders` per connection, never the token or the port — served at
-`GET /api/ide/editors`, and the same list republished on a WS topic when a
-connection becomes ready or goes away. Lock files that never completed a
+`GET /api/ide/editors`, and the same list republished on the `ide` WS topic
+(`shared/src/ide.ts`) when a connection becomes ready or goes away. The row
+reads the route whenever its socket opens, so a change missed while the
+socket was down is caught up on. Lock files that never completed a
 handshake are not listed, consistent with the store treating them as "no
 editor".
 

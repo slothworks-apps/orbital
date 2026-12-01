@@ -128,6 +128,8 @@ export class IdeStore extends EventEmitter {
   /** Which lock directory each port's lock was read from. */
   private lockDirByPort = new Map<number, string>();
   private started = false;
+  /** `close` is dropping every lock: a server going down tells nobody the editors went. */
+  private closing = false;
   private watch: boolean;
   private coalesceMs: number;
   private connect: (lock: IdeLock) => IdeConnection;
@@ -459,7 +461,12 @@ export class IdeStore extends EventEmitter {
     this.rootByCwd.clear();
     this.cwdsByRoot.clear();
     this.seenCwds.clear();
-    for (const port of [...this.byPort.keys()]) this.dropLock(port);
+    this.closing = true;
+    try {
+      for (const port of [...this.byPort.keys()]) this.dropLock(port);
+    } finally {
+      this.closing = false;
+    }
   }
 
   private listLocks(lockDir: string): string[] {
@@ -568,7 +575,7 @@ export class IdeStore extends EventEmitter {
     });
     // Only a connected editor was ever in the list; a lock that never
     // finished its handshake leaves it as it was.
-    if (entry.ready) this.emit('editors');
+    if (entry.ready && !this.closing) this.emit('editors');
   }
 
   /** The most recently used ready editor that has this root open, if any. */

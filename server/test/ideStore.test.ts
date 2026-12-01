@@ -296,6 +296,15 @@ describe('IdeStore: the connected editors, for Settings', () => {
     expect(changes).toHaveBeenCalledTimes(2);
     expect(store.connectedEditors()).toEqual([]);
   });
+
+  it('stays quiet about the editors while the store closes', () => {
+    connect(1, ['/w/a']);
+    connect(2, ['/w/b']);
+    const changes = vi.fn();
+    store.on('editors', changes);
+    store.close();
+    expect(changes).not.toHaveBeenCalled();
+  });
 });
 
 describe('IdeStore: the selection flood', () => {

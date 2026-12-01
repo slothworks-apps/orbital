@@ -1,36 +1,49 @@
 import { useEffect, useState } from 'react'
+import { IDE_TOPIC, type IdeEditorWindow, type IdeEditorsEvent } from '@orbital/shared/ide'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { homePath } from '../lib/format'
 import { getSocket } from '../lib/socket'
-import type { IdeEditorWindow } from '../lib/types'
-import { Row } from './settingsRows'
-
-/** The server's topic for the connected editors (`IDE_TOPIC` in `server/src/ide/protocol.ts`). */
-const IDE_TOPIC = 'ide'
+import { MemberDot } from '../ui/MemberDot'
+import { Kicker, Row } from './settingsRows'
 
 const VS_CODE_EXTENSION_URL = 'https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code'
 const JETBRAINS_PLUGIN_URL = 'https://docs.claude.com/en/docs/claude-code/jetbrains'
 
-/** The editor windows Orbital is connected to, read once and then followed on the `ide` topic. */
+/**
+ * The editor windows Orbital is connected to: read whenever the socket opens,
+ * so a change missed while it was down is caught up on, and followed on the
+ * `ide` topic in between.
+ */
 function useConnectedEditors(): IdeEditorWindow[] | null {
   const [editors, setEditors] = useState<IdeEditorWindow[] | null>(null)
   useEffect(() => {
+    const socket = getSocket()
     let live = true
-    // A push that lands before the first read answers is newer than that answer.
-    let pushed = false
-    const off = getSocket().subscribe(IDE_TOPIC, (msg: { type?: string; editors?: IdeEditorWindow[] }) => {
+    // Bumped by every push and every read, so an answer older than either is dropped.
+    let latest = 0
+    const read = () => {
+      const asked = ++latest
+      api
+        .ideEditors()
+        .then((answer) => {
+          if (live && asked === latest && Array.isArray(answer?.editors)) setEditors(answer.editors)
+        })
+        .catch((err) => reportError(err, 'Failed to read the connected editors'))
+    }
+    const off = socket.subscribe(IDE_TOPIC, (msg: Partial<IdeEditorsEvent>) => {
       if (msg?.type !== 'ide_editors' || !Array.isArray(msg.editors)) return
-      pushed = true
+      latest++
       setEditors(msg.editors)
     })
-    api
-      .ideEditors()
-      .then(({ editors: next }) => live && !pushed && setEditors(next))
-      .catch((err) => reportError(err, 'Failed to read the connected editors'))
+    // Called at once with the current status: an open socket reads now.
+    const offStatus = socket.onStatusChange((status) => {
+      if (status === 'open') read()
+    })
     return () => {
       live = false
       off()
+      offStatus()
     }
   }, [])
   return editors
@@ -46,19 +59,6 @@ function ExternalLink({ href, children }: { href: string; children: string }) {
     >
       {children}
     </a>
-  )
-}
-
-/** The status line's dot: filled like a device that is online, hollow like one that is not (74b). */
-function StatusDot({ on }: { on: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={[
-        'box-border block h-[7px] w-[7px] flex-none rounded-full',
-        on ? 'bg-ink-500/85' : 'border-[1.3px] border-ink-900/60',
-      ].join(' ')}
-    />
   )
 }
 
@@ -97,14 +97,15 @@ export function EditorsRow() {
         }
       >
         <span className="flex items-center gap-2 pt-0.5 font-mono fs-11 leading-[1.5] text-ink-500/82">
-          <StatusDot on={!none} />
+          {/* 74b: the device dot — filled ink while connected, a hollow ring like an offline device. */}
+          <MemberDot state={none ? 'offline' : 'update'} sizePx={7} />
           {statusLabel(editors.length)}
         </span>
       </Row>
       {!none && (
         <>
           <div className="py-1.5">
-            <span className="font-mono fs-10 tracking-[0.18em] text-ink-900/60">CONNECTED · THIS MAC</span>
+            <Kicker>CONNECTED · THIS MAC</Kicker>
           </div>
           {editors.map((editor, i) => (
             <div key={i} className="grid grid-cols-[1fr_320px] items-start gap-6 border-t border-line/8 py-2.5">

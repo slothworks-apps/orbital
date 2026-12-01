@@ -1,9 +1,9 @@
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
+import type { IdeEditorWindow } from '@orbital/shared/ide'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
   ApiSession,
-  IdeEditorWindow,
   AttachmentUpload,
   LimitsSnapshot,
   ClaudeDirInfo,
