@@ -296,19 +296,6 @@ export const ROUTES: Route[] = [
   },
   {
     method: 'GET',
-    path: '/api/health',
-    calledBy: 'Settings → General (billing, the watched directory)',
-    // No paths: the demo has no Mac whose directories it could name.
-    answer: () => ({ billing: 'subscription' }) satisfies Answer<'getHealth'>,
-  },
-  {
-    method: 'GET',
-    path: '/api/session-instructions/tips',
-    calledBy: 'Settings → Sessions (the instruction tips)',
-    answer: () => ({ tips: [] }) satisfies Answer<'getSessionInstructionTips'>,
-  },
-  {
-    method: 'GET',
     path: '/api/gh-status',
     calledBy: 'Settings → Appearance (the pull-request line)',
     answer: () => ({ status: 'ready' }) satisfies Answer<'ghStatus'>,
@@ -343,12 +330,6 @@ export const ROUTES: Route[] = [
     path: '/api/errors',
     calledBy: 'store.loadInitial (the error log)',
     answer: () => ({ errors: [], unseen: 0 }) satisfies Answer<'listErrors'>,
-  },
-  {
-    method: 'POST',
-    path: '/api/errors/seen',
-    calledBy: 'the error log (mark all read)',
-    answer: () => ({ ok: true, unseen: 0 }) satisfies Answer<'markErrorsSeen'>,
   },
 ]
 

@@ -26,6 +26,17 @@ CI builds and typechecks the site for such a change (`site` job in
 `.github/workflows/ci.yml`), the same way it would for a change inside
 `site/` itself.
 
+## The demos show the app, not its plumbing
+
+A demo is a quick, live look at what Orbital looks like: the map, the
+sessions, the transcript, the composer. It leaves out what only makes sense
+with a Mac behind it and would work half or not at all on demo data:
+Settings, the error log, the tips. Leave such a surface out together with
+the button that opens it (`Sidebar`'s `showSettings`, `SpaceMap`'s
+`showTips` and `showErrorLog`), rather than faking answers for it. When a
+new surface would need many fake routes to look alive, that is the sign it
+does not belong in the demo.
+
 ## The privacy text is the maintainer's
 
 `site/content/privacy.md` is not placeholder copy: it is drafted from

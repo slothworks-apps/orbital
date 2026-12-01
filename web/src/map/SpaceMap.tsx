@@ -530,10 +530,14 @@ function SpaceBackdrop() {
 }
 
 /**
- * `showTips` false leaves the tips button out of the zoom column: the
- * website's demo draws this map without the server or All tips behind it.
+ * `showTips` and `showErrorLog` false leave the tips and error-log buttons out
+ * of the zoom column: the website's demo draws this map without the server,
+ * All tips or the error log behind it.
  */
-export function SpaceMap({ showTips = true }: { showTips?: boolean } = {}) {
+export function SpaceMap({
+  showTips = true,
+  showErrorLog = true,
+}: { showTips?: boolean; showErrorLog?: boolean } = {}) {
   const model = useSceneModel()
   const select = useOrbital((s) => s.select)
   const setDialog = useOrbital((s) => s.setDialog)
@@ -1470,32 +1474,34 @@ export function SpaceMap({ showTips = true }: { showTips?: boolean } = {}) {
           {/* Tips sit on top: they matter least (canvas `Feature - Tips` 68b). */}
           {showTips && <TipsButton dim={columnDim.tips} />}
 
-          <div className={columnDimClass(columnDim.errors)}>
-            <button
-              type="button"
-              aria-label={errorsUnseen > 0 ? `Error log — ${errorsUnseen} unseen` : 'Error log'}
-              title={`Error log · ${shortcutLabel('global.errors')}`}
-              onClick={() => setDialog('errors')}
-              className={[
-                columnButtonClass(errorLogOpen, errorsUnseen > 0),
-                'fs-16 font-bold leading-none',
-              ].join(' ')}
-            >
-              <span aria-hidden>!</span>
-              {errorsUnseen > 0 && (
-                <span
-                  aria-hidden
-                  className={[
-                    'absolute -top-1.5 grid h-4 min-w-[16px] place-items-center rounded-full border border-space/80 bg-danger font-mono fs-9.5 font-medium tracking-[0.02em] text-white',
-                    // The wider 99+ badge hangs 4px further out (5c).
-                    errorsUnseen > 99 ? '-right-2.5 px-[5px]' : '-right-1.5 px-1',
-                  ].join(' ')}
-                >
-                  {errorsUnseen > 99 ? '99+' : errorsUnseen}
-                </span>
-              )}
-            </button>
-          </div>
+          {showErrorLog && (
+            <div className={columnDimClass(columnDim.errors)}>
+              <button
+                type="button"
+                aria-label={errorsUnseen > 0 ? `Error log — ${errorsUnseen} unseen` : 'Error log'}
+                title={`Error log · ${shortcutLabel('global.errors')}`}
+                onClick={() => setDialog('errors')}
+                className={[
+                  columnButtonClass(errorLogOpen, errorsUnseen > 0),
+                  'fs-16 font-bold leading-none',
+                ].join(' ')}
+              >
+                <span aria-hidden>!</span>
+                {errorsUnseen > 0 && (
+                  <span
+                    aria-hidden
+                    className={[
+                      'absolute -top-1.5 grid h-4 min-w-[16px] place-items-center rounded-full border border-space/80 bg-danger font-mono fs-9.5 font-medium tracking-[0.02em] text-white',
+                      // The wider 99+ badge hangs 4px further out (5c).
+                      errorsUnseen > 99 ? '-right-2.5 px-[5px]' : '-right-1.5 px-1',
+                    ].join(' ')}
+                  >
+                    {errorsUnseen > 99 ? '99+' : errorsUnseen}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
 
           <div
               className={[
