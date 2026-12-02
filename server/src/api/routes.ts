@@ -122,6 +122,8 @@ import {
 
 export interface RouteContext {
   db: OrbitalDb;
+  /** The learned model → context-window map, as `ShapeContext` takes it. */
+  contextWindows?: () => Record<string, number>;
   registry: LiveSessions;
   runner: Runner;
   /**

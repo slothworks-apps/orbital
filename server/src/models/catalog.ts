@@ -173,10 +173,29 @@ export function shapeModels(
       shortVersion,
       variant: variantMatch ? variantMatch[1].toUpperCase() : null,
       blurb: blurb || description.trim(),
-      contextWindow: contextWindows[resolvedModel] ?? SEED_CONTEXT_WINDOWS[stripVariant(resolvedModel)] ?? null,
+      contextWindow: contextWindowOf(resolvedModel, contextWindows),
     });
   }
   return out;
+}
+
+/**
+ * One model's context window: the LEARNED value for the exact id, else the
+ * documented seed for the stripped id, else null — the order `shapeModels`
+ * explains.
+ */
+export function contextWindowOf(resolvedModel: string, learned: Record<string, number>): number | null {
+  return learned[resolvedModel] ?? SEED_CONTEXT_WINDOWS[stripVariant(resolvedModel)] ?? null;
+}
+
+/** The stored model → context-window map; an unreadable one reads as empty. */
+export function readContextWindows(settings: Pick<SettingsStore, 'get'>): Record<string, number> {
+  try {
+    const parsed = JSON.parse(settings.get(CONTEXT_WINDOWS_KEY) || '{}') as Record<string, number> | null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Picks the usable `contextWindow` figures out of a result message's `modelUsage`. */
@@ -199,13 +218,8 @@ export function extractContextWindows(modelUsage: unknown): Record<string, numbe
 export function recordContextWindows(settings: SettingsStore, modelUsage: unknown): void {
   const learned = extractContextWindows(modelUsage);
   if (!Object.keys(learned).length) return;
-  let current: Record<string, number> = {};
-  try {
-    const parsed = JSON.parse(settings.get(CONTEXT_WINDOWS_KEY) || '{}') as Record<string, number> | null;
-    current = parsed ?? {};
-  } catch {
-    // An unreadable map is replaced by what this turn learned.
-  }
+  // An unreadable map is replaced by what this turn learned.
+  const current = readContextWindows(settings);
   let changed = false;
   for (const [model, tokens] of Object.entries(learned)) {
     if (current[model] !== tokens) {

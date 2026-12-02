@@ -68,6 +68,18 @@ describe('contextWindowFor', () => {
     ).toBe(1_000_000)
   })
 
+  it("prefers the window the session's own Mac reports", () => {
+    // A group member's session on a model this Mac never ran: no catalog row,
+    // nothing learned here — only the session knows its window.
+    expect(contextWindowFor(session({ model: 'fable', resolvedModel: 'claude-fable-5-2', contextWindow: 1_000_000 }), MODELS)).toBe(
+      1_000_000
+    )
+  })
+
+  it('falls back to this Mac when the session carries no window (an older Mac)', () => {
+    expect(contextWindowFor(session({ model: 'sonnet', contextWindow: null }), MODELS)).toBe(200_000)
+  })
+
   it('never widens through the stripped suffix, even via the learned map', () => {
     // Same rule as the catalog lookup: `claude-opus-5` must not inherit
     // `claude-opus-5[1m]`'s window.

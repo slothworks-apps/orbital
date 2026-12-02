@@ -139,12 +139,18 @@ export function sessionModelLabel(session: ApiSession, models: OrbitalModel[]): 
  * denominator (fix: revived-session-shows-no-context-gauge). Still an
  * exact match of a measured value, so the ADR's "no invented denominator"
  * holds.
+ *
+ * Before either, the session's own `contextWindow`: the window as the Mac
+ * running it knows it. Without it, a session of another group member on a
+ * model this Mac never ran (Fable on one account, not on the other) had no
+ * denominator here and drew no gauge at all.
  */
 export function contextWindowFor(
   session: ApiSession,
   models: OrbitalModel[],
   learned: Record<string, number> = {}
 ): number | null {
+  if (session.contextWindow != null && session.contextWindow > 0) return session.contextWindow
   const exact =
     modelByValue(session.model, models) ??
     (session.resolvedModel ? models.find((m) => m.resolvedModel === session.resolvedModel) : undefined)

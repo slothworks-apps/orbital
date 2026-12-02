@@ -127,4 +127,40 @@ describe('context used tokens, end to end', () => {
       await app.close();
     }
   });
+  it('carries the window this device learned for the model that ran', async () => {
+    // Another group member, or the phone, may never have run this model and
+    // knows no window for it; the session has to bring its own.
+    const { claudeDir, dbPath } = tempClaudeDir();
+    const fn = ({ prompt, options }: { prompt: AsyncIterable<any>; options: any }) => {
+      const sid = options?.sessionId ?? options?.resume;
+      async function* gen() {
+        for await (const _ of prompt) {
+          yield { type: 'system', subtype: 'init', session_id: sid, model: 'claude-unseeded-9' };
+          yield {
+            type: 'assistant', session_id: sid, parent_tool_use_id: null,
+            message: { id: 'c1', role: 'assistant', content: [{ type: 'text', text: 'x' }], usage: { input_tokens: 40_000, output_tokens: 10 } },
+          };
+          yield {
+            type: 'result', subtype: 'success', session_id: sid,
+            usage: { input_tokens: 40_000, output_tokens: 10 },
+            modelUsage: { 'claude-unseeded-9': { contextWindow: 640_000 } },
+          };
+        }
+      }
+      return gen() as any;
+    };
+    const app = await buildServer({ claudeDir, dbPath, queryFn: fn as any });
+    try {
+      const created = await app.inject({
+        method: 'POST', url: '/api/sessions',
+        payload: { cwd: '/w', prompt: 'go', permissionMode: 'acceptEdits' },
+      });
+      const { sessionId } = created.json();
+      await vi.waitFor(async () => {
+        expect((await sessionOf(app, sessionId))?.contextWindow).toBe(640_000);
+      }, { timeout: 3000 });
+    } finally {
+      await app.close();
+    }
+  });
 });

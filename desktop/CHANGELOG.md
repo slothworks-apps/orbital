@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Fixed
+- A session running on another Mac in your group shows how full its context is, on the map and in its detail, even when this Mac has never used that model.
 
 ## [0.51.0] — 2026-11-30
 ### Added
