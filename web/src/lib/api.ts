@@ -1850,6 +1850,22 @@ export const api = {
   },
 
   /**
+   * The primary hands its role to the member `id` (spec
+   * 2026-11-30-hand-over-the-primary-role-design). `not_primary`: this
+   * device is no primary any more; `offline`, `cannot_lead` or `chain_full`:
+   * the member is not online, cannot take the role, or the group was handed
+   * on as often as it can be.
+   */
+  async handOverGroup(id: string): Promise<{ ok: true } | NotPrimary | { error: 'offline' | 'cannot_lead' | 'chain_full' | 'not_found' }> {
+    const res = await remoteCall<{ ok: true }, 'not_found' | 'not_primary' | 'offline' | 'cannot_lead' | 'chain_full'>(
+      'POST', apiPath`/api/remote/devices/${id}/handover`, undefined,
+      { 403: ['not_primary'], 404: ['not_found'], 409: ['offline', 'cannot_lead', 'chain_full'] },
+    )
+    if (!('error' in res)) return { ok: true }
+    return res as NotPrimary | { error: 'offline' | 'cannot_lead' | 'chain_full' | 'not_found' }
+  },
+
+  /**
    * This device leaves its group (spec 2026-10-16-device-group-design § 4).
    * `offline`: the relay must be online for the others to hear of it.
    */

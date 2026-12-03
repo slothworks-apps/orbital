@@ -6,7 +6,15 @@
 import { FORK_IN_CAPABILITY } from '../fork.js';
 
 export type DeviceKind = 'desktop' | 'headless' | 'phone';
-export type Capability = 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | typeof FORK_IN_CAPABILITY;
+
+/** Named in the hello of a device that can take its group's primary role (`capabilitiesOf`). */
+export const HANDOVER_CAPABILITY = 'handover';
+
+/** The first Orbital for Mac (and server) that names `HANDOVER_CAPABILITY`: what a row too old to take the role is told to reach. */
+export const HANDOVER_SINCE = '0.51.0';
+export type Capability =
+  | 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | 'handover'
+  | typeof FORK_IN_CAPABILITY;
 
 /**
  * The member of the group a session runs on, as the device showing it names
@@ -38,13 +46,15 @@ export const RESPONDER_FIRST_ID = 2 ** 31;
  * (always `[]`) never takes a group message (`Channel.groups`).
  * `settings-sync`: it shares the group's settings
  * (`SETTINGS_SYNC_CAPABILITY`, spec 2026-10-24-group-shared-settings-design).
+ * `handover`: it can take the group's primary role from the primary
+ * (`HANDOVER_CAPABILITY`, spec 2026-11-30-hand-over-the-primary-role-design).
  * `fork-in`: it takes a forked session's transcript from another member
  * (spec 2026-11-29-fork-and-handoff-design § On another device).
  */
 export function capabilitiesOf(kind: DeviceKind): Capability[] {
   if (kind === 'phone') return [];
-  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', FORK_IN_CAPABILITY];
-  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', FORK_IN_CAPABILITY];
+  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY];
+  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY];
 }
 
 /**

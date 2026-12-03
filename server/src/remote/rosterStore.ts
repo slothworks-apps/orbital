@@ -6,13 +6,27 @@
  * so the service pushes only real changes.
  */
 import { eq } from 'drizzle-orm';
-import { EMPTY_ROSTER, RosterStateSchema, normalize, rosterDigest, rosterKey, type Membership, type RosterState } from '@orbital/shared/remote/roster';
+import {
+  EMPTY_ROSTER, RosterDocSchema, RosterStateSchema, normalize, rosterDigest, rosterKey, type Handover, type Membership, type RosterState,
+} from '@orbital/shared/remote/roster';
 import type { GroupExit } from '@orbital/shared/remote/group';
 import { groupDescriptions, groupExits, groupLeft, groupMembers, groupMembership, groupRoster, pendingRevokes } from '../db/schema.js';
 import type { OrbitalDb } from '../db/database.js';
 import { resetSharedStamps } from '../settings/sharedSettings.js';
 
 const byId = <T extends { id: string }>(x: T, y: T) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+
+const StoredHandovers = RosterDocSchema.shape.handovers.unwrap();
+
+/** The stored hand-overs, or undefined when they do not read. */
+function storedHandovers(json: string): Handover[] | undefined {
+  try {
+    const parsed = StoredHandovers.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export class RosterStore {
   constructor(private readonly db: OrbitalDb) {}
@@ -21,9 +35,13 @@ export class RosterStore {
   read(): RosterState {
     const head = this.db.select().from(groupRoster).all()[0];
     if (!head) return EMPTY_ROSTER;
+    const handovers = head.handovers === null ? null : storedHandovers(head.handovers);
+    // Hand-overs that no longer read: the document is dropped, and taken again from any member.
+    if (handovers === undefined) return EMPTY_ROSTER;
     const members = this.db.select().from(groupMembers).all().sort(byId);
     const roster = {
-      group: head.groupId, founding: head.founding, version: head.version, members, ...(head.dissolved ? { dissolved: true as const } : {}), sig: head.sig,
+      group: head.groupId, founding: head.founding, version: head.version, members, ...(head.dissolved ? { dissolved: true as const } : {}),
+      ...(handovers ? { handovers } : {}), sig: head.sig,
     };
     const descriptions = this.db.select().from(groupDescriptions).all().sort(byId)
       .map(({ describedBy, ...d }) => ({ ...d, by: describedBy }));
@@ -49,6 +67,7 @@ export class RosterStore {
       if (!doc) return;
       tx.insert(groupRoster).values({
         groupId: doc.group, founding: doc.founding, version: doc.version, dissolved: doc.dissolved === true, sig: doc.sig,
+        handovers: doc.handovers?.length ? JSON.stringify(doc.handovers) : null,
       }).run();
       for (const m of doc.members) tx.insert(groupMembers).values(m).run();
       for (const { by, ...d } of state.descriptions) tx.insert(groupDescriptions).values({ ...d, describedBy: by }).run();
@@ -60,12 +79,16 @@ export class RosterStore {
 
 /**
  * Whether writing `next` over `prev` is this device joining a group: a
- * member of one it did not found (`self` is not its primary), of a founding
- * it was not a member of. A join made by a ceremony waits with no founding
- * until the primary's first roster; taking that roster is the join.
+ * member of a founding it was not a member of, reached through a ceremony
+ * (`prev` a join waiting with no founding) or of a group it did not found.
+ * A join made by a ceremony waits with no founding until the primary's first
+ * roster; taking that roster is the join — even of the group this device
+ * founded, which it rejoins through the primary it handed its role to.
  */
 export function joinsGroup(prev: Membership | null, next: Membership | null, self: string | null): boolean {
-  if (next === null || !next.member || next.founding === null || self === null || next.group === self) return false;
+  if (next === null || !next.member || next.founding === null || self === null) return false;
+  const ceremony = prev !== null && prev.member && prev.founding === null;
+  if (next.group === self && !ceremony) return false;
   return !(prev !== null && prev.member && prev.group === next.group && prev.founding === next.founding);
 }
 

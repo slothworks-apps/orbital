@@ -3,7 +3,8 @@
  * § 2–§ 4, ADR the-group-has-one-primary-device): it keeps the roster the
  * primary signs, syncs it over its channels, links with every member through
  * the relay's `/pair/mutual`, revokes pairs and retries what failed. Only the
- * primary adds and removes members; any member leaves. The server and the
+ * primary adds and removes members, and hands its role to another member
+ * (`handOver`); any member leaves. The server and the
  * phone run the same logic; everything host-specific — storage, the relay,
  * the channels, watchers, timers' owner — comes in through `GroupStorage`
  * and `GroupHost`. No DOM and no Node.
@@ -15,8 +16,9 @@ import type { GroupMessage, HelloMessage } from './messages.js';
 import type { RelayAction } from './relayApi.js';
 import type { LinkStatus } from './relayLink.js';
 import {
-  EMPTY_ROSTER, ROSTER_MAX_ENTRIES, describeDevice, descriptionOf, dissolveRoster, exitDigest, foundRoster, leftNotice,
-  memberIds, nextRoster, normalize, ofGroup, rosterKey, rosterMembers, takeRoster, type GroupEnded, type Membership,
+  EMPTY_ROSTER, ROSTER_MAX_ENTRIES, describeDevice, descriptionOf, dissolveRoster, exitDigest, foundRoster, handOverRoster,
+  leftNotice, memberIds, nextRoster, normalize, ofGroup, primaryOf, rosterKey, rosterMembers, takeRoster, type GroupEnded,
+  type Membership,
   type MemberView, type NewMember, type RosterAbout, type RosterState,
 } from './roster.js';
 
@@ -68,6 +70,17 @@ export type NotPrimary = { error: 'not_primary'; primary: PrimaryRef };
 export type RemoveResult = { ok: true } | { error: 'not_found' | 'offline' | 'failed' } | NotPrimary;
 
 /**
+ * The answer to handing the primary role on: `not_found` when `id` is no
+ * member, `cannot_lead` when it is a phone, this device itself, or a device
+ * too old to take the role, `offline` when the host needs it reachable and
+ * it is not, `chain_full` when the role was handed on `ROSTER_MAX_HANDOVERS`
+ * times already (or the version is at its bound), so only founding the
+ * group again moves it, `failed` when the roster could not be written.
+ */
+export type HandOverResult =
+  | { ok: true } | { error: 'not_found' | 'cannot_lead' | 'offline' | 'chain_full' | 'failed' } | NotPrimary;
+
+/**
  * A relay pair this device holds: the server's `remote_devices` row, as
  * much of it as the group reads. `kind` null: paired through the code of a
  * Mac from before kinds. `lastSeenAt`: when it was last on the relay.
@@ -96,6 +109,8 @@ export type MemberRow = MemberView & {
  * `osVersion`: the OS and its version its last hello named (`Ubuntu
  * 24.04`; this device's own for itself), null when not known; absent as
  * `version` is. `settingsSync`: its last hello named `settings-sync` (true
+ * for this device), null before one; absent as `version` is. `canLead`: its
+ * last hello named `handover`, so the primary may hand it the role (true
  * for this device), null before one; absent as `version` is.
  * `relayLocked`: this device is in a group, so the relay URL and secret
  * cannot change. `primary`: the group's primary, which
@@ -110,7 +125,7 @@ export type MemberRow = MemberView & {
  */
 export type GroupStatus = {
   members: (MemberRow & {
-    tooOld: boolean; version?: string | null; osVersion?: string | null; settingsSync?: boolean | null;
+    tooOld: boolean; version?: string | null; osVersion?: string | null; settingsSync?: boolean | null; canLead?: boolean | null;
     /** Its last hello named `fork-in`: a fork may move there. Absent as `version` is. */
     forkIn?: boolean | null;
   })[];
@@ -396,7 +411,8 @@ export class GroupMember {
       const state = this.storage.roster.read();
       const doc = state.roster;
       if (!doc || doc.dissolved) return null;
-      return { id: doc.group, name: descriptionOf(state, doc.group)?.name ?? doc.group.slice(0, 8) };
+      const id = primaryOf(doc);
+      return { id, name: descriptionOf(state, id)?.name ?? id.slice(0, 8) };
     } catch {
       return null;
     }
@@ -625,6 +641,44 @@ export class GroupMember {
   }
 
   /**
+   * Hands this device's primary role to the member `id` (ADR
+   * the-primary-role-is-handed-on-in-a-signed-chain): the primary signs a
+   * version that names `id` the primary from it on, and every member takes
+   * it as any version, so the group, its pairs and its settings stay as
+   * they are. This device stays a member; removing it is then the new
+   * primary's. Refused on a member that is not the primary (`not_primary`).
+   */
+  handOver(id: string): HandOverResult {
+    const refused = this.notPrimary();
+    if (refused) return refused;
+    const identity = this.host.identity();
+    if (!identity) return { error: 'failed' };
+    let result: HandOverResult = { error: 'failed' };
+    this.tryRoster('hand the primary role on', () => {
+      const state = this.storage.roster.read();
+      const doc = state.roster;
+      const member = rosterMembers(state).find((m) => m.id === id);
+      if (!doc || doc.dissolved || !member) {
+        result = { error: 'not_found' };
+        return;
+      }
+      if (member.kind === 'phone' || id === deviceId(identity.publicKey)) {
+        result = { error: 'cannot_lead' };
+        return;
+      }
+      const next = handOverRoster(doc, identity, id, this.highest());
+      if (!next) {
+        this.host.log(`could not hand the primary role to ${id.slice(0, 8)}: the group is at its bound`);
+        result = { error: 'chain_full' };
+        return;
+      }
+      this.setRoster({ ...state, roster: next });
+      result = { ok: true };
+    });
+    return result;
+  }
+
+  /**
    * This device leaves its group. The primary dissolves it: it signs a last
    * version that names it alone, and ends every pair with a member once that
    * version reached it. A member signs a left notice and sends it to every
@@ -657,21 +711,9 @@ export class GroupMember {
     // A member that holds no document (one stored was dropped, or a join whose roster never came)
     // cannot tell its group: `failed`, and forgetting the group on this device stays the way out.
     if (!doc || doc.dissolved) return this.storage.membership.get()?.member ? { error: 'failed' } : { ok: true };
+    if (primaryOf(doc) === self) return this.dissolve(identity);
     const members = memberIds(state).filter((id) => id !== self);
     const links = new Map(rosterMembers(state).map((m) => [m.id, m.links]));
-    if (doc.group === self) {
-      try {
-        const last = dissolveRoster(doc, identity, this.highest());
-        if (!last) throw new Error('the roster is at its last version');
-        const ending: RosterState = { roster: last, descriptions: [], left: [] };
-        this.becomeAlone(ending, members, links, last.version);
-      } catch (err) {
-        this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
-        return { error: 'failed' };
-      }
-      await Promise.all([...this.revoking]);
-      return { ok: true };
-    }
     const ending: RosterState = { roster: null, descriptions: [], left: [leftNotice(identity, doc, this.host.now())] };
     const reached = members.filter((id) => this.storage.paired.get(id) !== null && this.host.channel(id)?.groups === true);
     if (reached.length === 0) return { error: 'offline' };
@@ -687,8 +729,40 @@ export class GroupMember {
     });
     this.leaving = null;
     if (acked === null) return { error: 'offline' };
+    // The role was handed to this device while it waited: a primary's notice holds nowhere, so it dissolves instead.
+    try {
+      const now = this.storage.roster.read().roster;
+      if (now && !now.dissolved && primaryOf(now) === self) return this.dissolve(identity);
+    } catch (err) {
+      this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
+      return { error: 'failed' };
+    }
     try {
       this.becomeAlone(ending, members, links, doc.version, acked);
+    } catch (err) {
+      this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
+      return { error: 'failed' };
+    }
+    await Promise.all([...this.revoking]);
+    return { ok: true };
+  }
+
+  /**
+   * The primary leaving: it signs a last version that names it alone, and
+   * ends every pair with a member once that version reached it.
+   */
+  private async dissolve(identity: Identity): Promise<RemoveResult> {
+    const self = deviceId(identity.publicKey);
+    try {
+      const state = this.storage.roster.read();
+      const doc = state.roster;
+      if (!doc) return { error: 'failed' };
+      const members = memberIds(state).filter((id) => id !== self);
+      const links = new Map(rosterMembers(state).map((m) => [m.id, m.links]));
+      const last = dissolveRoster(doc, identity, this.highest());
+      if (!last) throw new Error('the roster is at its last version');
+      const ending: RosterState = { roster: last, descriptions: [], left: [] };
+      this.becomeAlone(ending, members, links, last.version);
     } catch (err) {
       this.host.log(`could not leave the group: ${err instanceof Error ? err.message : String(err)}`);
       return { error: 'failed' };
@@ -752,7 +826,7 @@ export class GroupMember {
   private honoured(state: RosterState): RosterState {
     const identity = this.host.identity();
     const doc = state.roster;
-    if (!identity || !doc || doc.group !== deviceId(identity.publicKey) || state.left.length === 0) return state;
+    if (!identity || !doc || primaryOf(doc) !== deviceId(identity.publicKey) || state.left.length === 0) return state;
     const next = nextRoster(doc, identity, { remove: state.left.map((n) => n.id) }, this.host.now(), this.highest());
     return next ? normalize({ ...state, roster: next }) : state;
   }
@@ -793,11 +867,12 @@ export class GroupMember {
     const was = memberIds(before);
     const wasMember = was.includes(self) || prior === null;
     const now = new Set(memberIds(after));
-    if ((doc.dissolved && doc.group !== self) || (wasMember && !now.has(self) && !doc.dissolved)) {
+    const primary = primaryOf(doc);
+    if ((doc.dissolved && primary !== self) || (wasMember && !now.has(self) && !doc.dissolved)) {
       const members = [...new Set([...was, ...doc.members.map((m) => m.id)])].filter((id) => id !== self);
       // The primary's name as this device last held it: a dissolved document travels with no descriptions.
-      const name = descriptionOf(before, doc.group)?.name ?? descriptionOf(after, doc.group)?.name ?? doc.group.slice(0, 8);
-      const ended: GroupEnded = { why: doc.dissolved ? 'dissolved' : 'removed', by: { id: doc.group, name } };
+      const name = descriptionOf(before, primary)?.name ?? descriptionOf(after, primary)?.name ?? primary.slice(0, 8);
+      const ended: GroupEnded = { why: doc.dissolved ? 'dissolved' : 'removed', by: { id: primary, name } };
       this.becomeAlone(after, members, links, doc.version, undefined, ended);
       return;
     }
@@ -1075,7 +1150,7 @@ export class GroupMember {
       const doc = state.roster;
       if (memberIds(state).includes(id)) return true;
       if (!doc || doc.dissolved) return this.host.about().kind !== 'phone';
-      return doc.group === self && doc.members.length < ROSTER_MAX_ENTRIES;
+      return primaryOf(doc) === self && doc.members.length < ROSTER_MAX_ENTRIES;
     } catch {
       return false;
     }

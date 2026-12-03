@@ -27,6 +27,13 @@ export const ROSTER_MAX_ENTRIES = 128;
 export const ROSTER_MAX_VERSION = 2 ** 31;
 
 /**
+ * The most times a group's primary role is handed on (`handOverRoster`):
+ * every later document carries the whole chain from the founder, so it is
+ * bounded; past it the group is founded again.
+ */
+export const ROSTER_MAX_HANDOVERS = 16;
+
+/**
  * The longest `kind` and `os` the roster carries: what a pairing cuts a
  * platform to, and a hello its `kind` and `os` (`HELLO_KIND_MAX_CHARS`). A
  * name is bound by `PAIR_NAME_MAX_CHARS`, as a pairing and a hello cut it.
@@ -59,10 +66,24 @@ export const RosterMemberSchema = z.object({
 export type RosterMember = z.infer<typeof RosterMemberSchema>;
 
 /**
- * The document the primary signs (`rosterBytes`); `group` is the primary's
- * id, `founding` the random id it chose when it founded this group: together
- * they name the group, so nothing from an earlier group of the same primary
- * holds in a later one.
+ * One hand-over of the primary role (ADR the-primary-role-is-handed-on-in-a-signed-chain):
+ * from the version `version` on, `to` is the group's primary. Signed by the
+ * primary it replaces (`handoverBytes`), so a member that never saw the
+ * document that made it can still check it.
+ */
+export const HandoverSchema = z.object({
+  to: IdSchema,
+  version: VersionSchema,
+  sig: SignatureSchema,
+});
+export type Handover = z.infer<typeof HandoverSchema>;
+
+/**
+ * The document the primary signs (`rosterBytes`); `group` is the id of the
+ * device that founded it, `founding` the random id it chose then: together
+ * they name the group, so nothing from an earlier group of the same founder
+ * holds in a later one. The founder is the primary until `handovers` names
+ * another (`primaryOf`).
  */
 export const RosterDocSchema = z.object({
   group: IdSchema,
@@ -72,11 +93,13 @@ export const RosterDocSchema = z.object({
   members: z.array(RosterMemberSchema).max(ROSTER_MAX_ENTRIES),
   /** The primary left: this version names it alone, and every member becomes alone. */
   dissolved: z.literal(true).optional(),
+  /** Every hand-over of the primary role since the founding, oldest first; absent while there was none. */
+  handovers: z.array(HandoverSchema).min(1).max(ROSTER_MAX_HANDOVERS).optional(),
   sig: SignatureSchema,
 });
 export type RosterDoc = z.infer<typeof RosterDocSchema>;
 
-/** What a device says about itself, signed by `by`: the device itself, or its group's primary. */
+/** What a device says about itself, signed by `by`: the device itself, or one of its group's primaries (`primariesOf`). */
 export const DescriptionSchema = z.object({
   id: IdSchema,
   name: z.string().max(PAIR_NAME_MAX_CHARS),
@@ -123,12 +146,51 @@ export type MemberView = RosterMember & RosterAbout & {
 
 const encoder = new TextEncoder();
 
-/** The bytes the primary signs: a fixed-order array, domain-separated by its tag. */
+/**
+ * The bytes the primary signs: a fixed-order array, domain-separated by its
+ * tag. A document with no hand-over reads as it did before hand-overs, so
+ * every signature made then still holds.
+ */
 export function rosterBytes(doc: Omit<RosterDoc, 'sig'>): Uint8Array {
-  return encoder.encode(JSON.stringify([
-    'orbital-roster-v5', doc.group, doc.founding, doc.version, doc.members.map((m) => [m.id, m.kind, m.addedAt, m.addedVersion]),
-    doc.dissolved === true,
-  ]));
+  const parts: unknown[] = [
+    doc.group, doc.founding, doc.version, doc.members.map((m) => [m.id, m.kind, m.addedAt, m.addedVersion]), doc.dissolved === true,
+  ];
+  if (!doc.handovers?.length) return encoder.encode(JSON.stringify(['orbital-roster-v5', ...parts]));
+  return encoder.encode(JSON.stringify(['orbital-roster-v6', ...parts, doc.handovers.map((h) => [h.to, h.version, h.sig])]));
+}
+
+/** The bytes a primary signs to hand its role to `to` from `version` on. */
+export function handoverBytes(group: string, founding: string, h: Omit<Handover, 'sig'>): Uint8Array {
+  return encoder.encode(JSON.stringify(['orbital-handover-v1', group, founding, h.to, h.version]));
+}
+
+/**
+ * Who signs the document at `version` of `doc`'s group: the founder, then
+ * each device a hand-over before that version named. The document that
+ * makes a hand-over is still signed by the primary it replaces.
+ */
+function signerAt(doc: Pick<RosterDoc, 'group' | 'handovers'>, version: number): string {
+  let signer = doc.group;
+  for (const h of doc.handovers ?? []) if (h.version < version) signer = h.to;
+  return signer;
+}
+
+/** The group's primary now: the one that signs its next version, and alone adds and removes members. */
+export function primaryOf(doc: Pick<RosterDoc, 'group' | 'handovers'>): string {
+  const chain = doc.handovers ?? [];
+  return chain.length === 0 ? doc.group : chain[chain.length - 1].to;
+}
+
+/** Every device that was the group's primary, the founder first: each may have described a device. */
+export function primariesOf(doc: Pick<RosterDoc, 'group' | 'handovers'>): string[] {
+  return [doc.group, ...(doc.handovers ?? []).map((h) => h.to)];
+}
+
+/** Whether `later`'s hand-overs begin with every one of `earlier`'s: the chain only grows. */
+export function extendsChain(earlier: Pick<RosterDoc, 'handovers'>, later: Pick<RosterDoc, 'handovers'>): boolean {
+  const a = earlier.handovers ?? [];
+  const b = later.handovers ?? [];
+  return a.length <= b.length && a.every((h, i) => h.to === b[i].to && h.version === b[i].version && h.sig === b[i].sig);
 }
 
 /** The bytes a description's signer signs. */
@@ -155,31 +217,54 @@ function checks(id: string, bytes: Uint8Array, signature: string): boolean {
 const byId = <T extends { id: string }>(x: T, y: T) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 
 /**
+ * Whether every hand-over is one its primary could have signed: at growing
+ * versions no later than the document's, each to another device, each
+ * signed by the primary it replaces, starting at the founder.
+ */
+function verifyChain(doc: RosterDoc): boolean {
+  let primary = doc.group;
+  let version = 0;
+  for (const h of doc.handovers ?? []) {
+    if (h.version <= version || h.version > doc.version || h.to === primary || publicKeyOf(h.to) === null) return false;
+    if (!checks(primary, handoverBytes(doc.group, doc.founding, h), h.sig)) return false;
+    primary = h.to;
+    version = h.version;
+  }
+  return true;
+}
+
+/**
  * Whether a document is one the primary could have signed: members sorted
  * by id, each once and each a device id added at a version no later than
  * this one, the primary among them and not a phone, a dissolved one naming
- * the primary alone, and the primary's signature good.
+ * the primary alone, every hand-over good, and the signature good of the
+ * primary at this version (`signerAt`).
  */
 export function verifyRoster(doc: RosterDoc): boolean {
   const { members } = doc;
   for (let i = 1; i < members.length; i++) if (!(members[i - 1].id < members[i].id)) return false;
   if (members.some((m) => m.addedVersion > doc.version)) return false;
-  const primary = members.find((m) => m.id === doc.group);
+  const primary = members.find((m) => m.id === primaryOf(doc));
   if (!primary || primary.kind === 'phone') return false;
   if (doc.dissolved && members.length !== 1) return false;
   if (!members.every((m) => publicKeyOf(m.id) !== null)) return false;
-  return checks(doc.group, rosterBytes(doc), doc.sig);
+  if (!verifyChain(doc)) return false;
+  return checks(signerAt(doc, doc.version), rosterBytes(doc), doc.sig);
 }
 
-/** Signed by the device itself or by `group`'s primary, and good. */
-export function verifyDescription(d: Description, group: string | null): boolean {
-  if (d.by !== d.id && d.by !== group) return false;
+/** Signed by the device itself or by one of its group's primaries (`primariesOf`), and good. */
+export function verifyDescription(d: Description, primaries: readonly string[]): boolean {
+  if (d.by !== d.id && !primaries.includes(d.by)) return false;
   return checks(d.by, descriptionBytes(d), d.sig);
 }
 
-/** Signed by the device that left, which is not the primary (the primary leaving dissolves the group). */
+/**
+ * Signed by the device that left. Whether it may leave is the document's to
+ * say (`holds`): the primary leaving dissolves the group instead, and a
+ * founder that handed the role on leaves as any member does.
+ */
 export function verifyLeft(n: LeftNotice): boolean {
-  return n.id !== n.group && checks(n.id, leftBytes(n), n.sig);
+  return checks(n.id, leftBytes(n), n.sig);
 }
 
 /**
@@ -206,6 +291,7 @@ const named = (doc: RosterDoc, id: string) => doc.members.some((m) => m.id === i
 /** Each part in a fixed order, so the same part reads the same whatever its keys' order. */
 const docKey = (d: RosterDoc) => [
   d.group, d.founding, d.version, d.members.map((m) => [m.id, m.kind, m.addedAt, m.addedVersion]), d.dissolved === true, d.sig,
+  ...(d.handovers?.length ? [d.handovers.map((h) => [h.to, h.version, h.sig])] : []),
 ];
 const descriptionKey = (d: Description) => JSON.stringify([d.id, d.name, d.os, d.links, d.describedAt, d.by, d.sig]);
 const leftKey = (n: LeftNotice) => [n.id, n.group, n.founding, n.version, n.at, n.sig];
@@ -218,16 +304,20 @@ const leftKey = (n: LeftNotice) => [n.id, n.group, n.founding, n.version, n.at, 
  * the device: once the primary leaves it out, the notice has nothing left to say.
  */
 function holds(doc: RosterDoc, n: LeftNotice): boolean {
-  if (doc.dissolved || n.group !== doc.group || n.founding !== doc.founding || n.id === doc.group) return false;
+  if (doc.dissolved || n.group !== doc.group || n.founding !== doc.founding || n.id === primaryOf(doc)) return false;
   const member = doc.members.find((m) => m.id === n.id);
   return member !== undefined && member.addedVersion <= n.version;
 }
 
-/** Of two descriptions of one device: the device's own over the primary's, then the later, then the larger. */
-function better(a: Description, b: Description): Description {
-  const ownA = a.by === a.id;
-  const ownB = b.by === b.id;
-  if (ownA !== ownB) return ownB ? b : a;
+/**
+ * Of two descriptions of one device: the device's own over the primary's
+ * now (`primary`), that over an earlier primary's, then the later, then the
+ * larger. A primary that handed its role on cannot outrank the one after it
+ * by dating its word ahead.
+ */
+function better(a: Description, b: Description, primary: string): Description {
+  const rank = (d: Description) => (d.by === d.id ? 2 : d.by === primary ? 1 : 0);
+  if (rank(a) !== rank(b)) return rank(b) > rank(a) ? b : a;
   if (a.describedAt !== b.describedAt) return b.describedAt > a.describedAt ? b : a;
   return descriptionKey(b) > descriptionKey(a) ? b : a;
 }
@@ -242,11 +332,12 @@ function better(a: Description, b: Description): Description {
 export function normalize(state: RosterState): RosterState {
   const doc = state.roster;
   if (!doc) return EMPTY_ROSTER;
+  const primaries = primariesOf(doc);
   const descriptions = new Map<string, Description>();
   for (const d of state.descriptions) {
-    if (!named(doc, d.id) || (d.by !== d.id && d.by !== doc.group)) continue;
+    if (!named(doc, d.id) || (d.by !== d.id && !primaries.includes(d.by))) continue;
     const held = descriptions.get(d.id);
-    descriptions.set(d.id, held ? better(held, d) : d);
+    descriptions.set(d.id, held ? better(held, d, primaryOf(doc)) : d);
   }
   const left = new Map<string, LeftNotice>();
   for (const n of state.left) {
@@ -276,22 +367,24 @@ export function rosterMembers(state: RosterState): MemberView[] {
   return doc.members.filter((m) => ids.has(m.id)).map((m) => {
     const d = descriptionOf(state, m.id);
     return {
-      ...m, name: d?.name ?? m.id.slice(0, 8), os: d?.os ?? '', links: d?.links ?? false, primary: m.id === doc.group,
+      ...m, name: d?.name ?? m.id.slice(0, 8), os: d?.os ?? '', links: d?.links ?? false, primary: m.id === primaryOf(doc),
     };
   });
 }
 
 /** The best description of `id` held, or null. */
 export function descriptionOf(state: RosterState, id: string): Description | null {
-  const group = state.roster?.group ?? null;
-  const all = state.descriptions.filter((d) => d.id === id && (d.by === id || d.by === group));
-  return all.length === 0 ? null : all.reduce(better);
+  const primaries = state.roster ? primariesOf(state.roster) : [];
+  const primary = state.roster ? primaryOf(state.roster) : '';
+  const all = state.descriptions.filter((d) => d.id === id && (d.by === id || primaries.includes(d.by)));
+  return all.length === 0 ? null : all.reduce((a, b) => better(a, b, primary));
 }
 
 /**
  * The group this device belongs to, kept apart from the document
- * (`GroupStorage.membership`): its primary, its founding id (null while a
- * ceremony named only the primary), the highest version taken of it, and
+ * (`GroupStorage.membership`): its founder's id — while a ceremony named
+ * only the primary, that primary's, which a hand-over may have made other
+ * than the founder — its founding id (null while a ceremony named only the primary), the highest version taken of it, and
  * whether this device is still a member (false once it left, was removed or
  * the group was dissolved, at `version`). `left`: a ceremony joined the
  * primary of a group this device had left; that founding's versions up to
@@ -320,9 +413,15 @@ export const GroupEndedSchema = z.object({
 });
 export type GroupEnded = z.infer<typeof GroupEndedSchema>;
 
-/** Whether `doc` is of the group `m` names. */
-export function ofGroup(doc: Pick<RosterDoc, 'group' | 'founding'>, m: Membership): boolean {
-  return doc.group === m.group && (m.founding === null || m.founding === doc.founding);
+/**
+ * Whether `doc` is of the group `m` names. While a ceremony named only the
+ * primary (`founding` null), `m.group` is that primary, which may be another
+ * than the founder once the role was handed on, or one that handed it on
+ * since.
+ */
+export function ofGroup(doc: Pick<RosterDoc, 'group' | 'founding' | 'handovers'>, m: Membership): boolean {
+  if (m.founding === null) return primariesOf(doc).includes(m.group);
+  return doc.group === m.group && m.founding === doc.founding;
 }
 
 export type TakeOptions = {
@@ -341,10 +440,14 @@ export type TakeOptions = {
  * device is a member of a group, and only a document its primary signed:
  * - Its founding known: of that founding, at a version above the highest
  *   taken of it — or that very version, while no document is held (one
- *   stored was dropped): the primary signs one document per version.
+ *   stored was dropped): the primary signs one document per version. Its
+ *   hand-overs begin with those of the document held: a primary that
+ *   handed its role on cannot sign the group back to itself.
  * - Its founding not known yet (a ceremony named only the primary): one
- *   that names this device, not dissolved, sent by that primary itself; its
- *   founding is then the group's (`GroupMember.setRoster`).
+ *   that names this device, not dissolved, of a chain the primary the
+ *   ceremony named is part of (`ofGroup`), sent by that primary itself or
+ *   by the primary now, should the role have passed on before the first
+ *   roster came; its founding is then the group's (`GroupMember.setRoster`).
  * A device in no group, or whose group ended, adopts nothing: it joins only
  * through a ceremony (`GroupMember.joinGroup`). The versions of a founding
  * this device left stay refused up to where it left (`Membership.left`).
@@ -356,27 +459,30 @@ export function takeRoster(held: RosterState, incoming: RosterState, opts: TakeO
   const m = opts.membership;
   let doc = held.roster && (m === null || ofGroup(held.roster, m)) ? held.roster : null;
   const theirs = incoming.roster;
-  if (theirs && m !== null && m.member && theirs.group === m.group && ok(`r${JSON.stringify(theirs)}`, () => verifyRoster(theirs))) {
+  if (theirs && m !== null && m.member && ofGroup(theirs, m) && ok(`r${JSON.stringify(theirs)}`, () => verifyRoster(theirs))) {
     const stale = m.left !== undefined && theirs.founding === m.left.founding && theirs.version <= m.left.version;
     if (stale) {
       // A version of the founding it left, at or below where it left: refused.
     } else if (m.founding === null) {
-      if (!theirs.dissolved && named(theirs, opts.self) && opts.from === m.group) doc = theirs;
-    } else if (theirs.founding === m.founding) {
+      const sender = opts.from === m.group || opts.from === primaryOf(theirs);
+      if (!theirs.dissolved && named(theirs, opts.self) && sender) doc = theirs;
+    } else {
       const relearn = doc === null && theirs.version === m.version;
-      if (relearn || (theirs.version > m.version && (doc === null || theirs.version > doc.version))) doc = theirs;
+      const newer = theirs.version > m.version && (doc === null || (theirs.version > doc.version && extendsChain(doc, theirs)));
+      if (relearn || newer) doc = theirs;
     }
   }
   // A document of a group this device holds no longer (it joined another by a ceremony) is not kept.
   if (doc === null && held.roster && m !== null && !ofGroup(held.roster, m) && m.member) return held;
   if (!doc) return EMPTY_ROSTER;
   const base = normalize({ ...held, roster: doc });
+  const primaries = primariesOf(doc);
   const descriptions = [...base.descriptions];
   for (const d of incoming.descriptions) {
-    if (!named(doc, d.id) || (d.by !== d.id && d.by !== doc.group)) continue;
+    if (!named(doc, d.id) || (d.by !== d.id && !primaries.includes(d.by))) continue;
     const i = descriptions.findIndex((x) => x.id === d.id);
-    if (i >= 0 && better(descriptions[i], d) === descriptions[i]) continue;
-    if (!ok(`d${JSON.stringify(d)}`, () => verifyDescription(d, doc.group))) continue;
+    if (i >= 0 && better(descriptions[i], d, primaryOf(doc)) === descriptions[i]) continue;
+    if (!ok(`d${JSON.stringify(d)}`, () => verifyDescription(d, primaries))) continue;
     if (i >= 0) descriptions[i] = d;
     else descriptions.push(d);
   }
@@ -414,9 +520,9 @@ export type NewMember = Pick<RosterMember, 'id' | 'kind'>;
 
 function signRoster(signer: Identity, doc: Omit<RosterDoc, 'sig'>): RosterDoc {
   const members = [...doc.members].sort(byId);
-  const unsigned = doc.dissolved
-    ? { group: doc.group, founding: doc.founding, version: doc.version, members, dissolved: true as const }
-    : { group: doc.group, founding: doc.founding, version: doc.version, members };
+  const unsigned: Omit<RosterDoc, 'sig'> = { group: doc.group, founding: doc.founding, version: doc.version, members };
+  if (doc.dissolved) unsigned.dissolved = true;
+  if (doc.handovers?.length) unsigned.handovers = doc.handovers;
   return { ...unsigned, sig: signed(signer, rosterBytes(unsigned)) };
 }
 
@@ -452,9 +558,9 @@ export function foundRoster(signer: Identity, kind: string, others: NewMember[],
 export function nextRoster(
   doc: RosterDoc, signer: Identity, change: { add?: NewMember[]; remove?: string[] }, now: number, highest = 0,
 ): RosterDoc | null {
-  if (deviceId(signer.publicKey) !== doc.group || doc.dissolved) return null;
+  if (deviceId(signer.publicKey) !== primaryOf(doc) || doc.dissolved) return null;
   const remove = new Set(change.remove ?? []);
-  if (remove.has(doc.group)) return null;
+  if (remove.has(primaryOf(doc))) return null;
   const version = Math.max(doc.version, highest) + 1;
   const members = doc.members.filter((m) => !remove.has(m.id));
   for (const a of change.add ?? []) {
@@ -462,15 +568,38 @@ export function nextRoster(
     members.push({ id: a.id, kind: a.kind, addedAt: now, addedVersion: version });
   }
   if (members.length > ROSTER_MAX_ENTRIES || version > ROSTER_MAX_VERSION) return null;
-  return signRoster(signer, { group: doc.group, founding: doc.founding, version, members });
+  return signRoster(signer, { group: doc.group, founding: doc.founding, version, members, handovers: doc.handovers });
+}
+
+/**
+ * The next version, signed by the primary, that hands its role to the
+ * member `to`: from it on, `to` signs every version and alone adds and
+ * removes members, and `signer` stays a member like any other. Null when
+ * `signer` is not the primary, the group was dissolved, `to` is not a
+ * member or is a phone or the primary itself, or a bound would be passed.
+ */
+export function handOverRoster(doc: RosterDoc, signer: Identity, to: string, highest = 0): RosterDoc | null {
+  const self = deviceId(signer.publicKey);
+  if (self !== primaryOf(doc) || doc.dissolved || to === self) return null;
+  const member = doc.members.find((m) => m.id === to);
+  if (!member || member.kind === 'phone') return null;
+  const chain = doc.handovers ?? [];
+  const version = Math.max(doc.version, highest) + 1;
+  if (chain.length >= ROSTER_MAX_HANDOVERS || version > ROSTER_MAX_VERSION) return null;
+  const h = { to, version };
+  const handover: Handover = { ...h, sig: signed(signer, handoverBytes(doc.group, doc.founding, h)) };
+  return signRoster(signer, { group: doc.group, founding: doc.founding, version, members: doc.members, handovers: [...chain, handover] });
 }
 
 /** The last version of a group whose primary left: it names the primary alone. Null as `nextRoster`. */
 export function dissolveRoster(doc: RosterDoc, signer: Identity, highest = 0): RosterDoc | null {
   const version = Math.max(doc.version, highest) + 1;
-  if (deviceId(signer.publicKey) !== doc.group || doc.dissolved || version > ROSTER_MAX_VERSION) return null;
-  const primary = doc.members.filter((m) => m.id === doc.group);
-  return signRoster(signer, { group: doc.group, founding: doc.founding, version, members: primary, dissolved: true });
+  const self = primaryOf(doc);
+  if (deviceId(signer.publicKey) !== self || doc.dissolved || version > ROSTER_MAX_VERSION) return null;
+  const primary = doc.members.filter((m) => m.id === self);
+  return signRoster(signer, {
+    group: doc.group, founding: doc.founding, version, members: primary, dissolved: true, handovers: doc.handovers,
+  });
 }
 
 /**

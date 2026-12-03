@@ -1067,3 +1067,85 @@ describe('GroupMember founding and joining', () => {
     expect(rosterMembers(g.state()).find((m) => m.id === PHONE)).toMatchObject({ name: 'renamed', os: 'ios', links: false });
   });
 });
+
+describe('GroupMember handing the primary role on', () => {
+  it('the primary hands its role to a member, which then removes the old primary; the group stays', async () => {
+    const start = roster(OTHER);
+    const mac = build({ identity: MAC_KEY, roster: start, paired: [row(SELF), row(OTHER)] });
+    const self = build({ roster: start, paired: [row(MAC), row(OTHER)] });
+    const other = build({ identity: OTHER_KEY, roster: start, paired: [row(MAC), row(SELF)] });
+    const net = wire(mac, self, other);
+    net.ready();
+    net.flush();
+
+    expect(mac.group.handOver(SELF)).toEqual({ ok: true });
+    net.flush();
+    for (const g of [mac, self, other]) {
+      expect(g.group.primary()?.id).toBe(SELF);
+      expect(g.state().roster!.group).toBe(MAC);
+      expect(memberIds(g.state()).sort()).toEqual([MAC, SELF, OTHER].sort());
+    }
+    expect(self.group.isPrimary()).toBe(true);
+    expect(mac.group.isPrimary()).toBe(false);
+    // The old primary now adds and removes nothing, and hands nothing on.
+    expect(await mac.group.remove(OTHER)).toMatchObject({ error: 'not_primary', primary: { id: SELF } });
+    expect(mac.group.handOver(OTHER)).toMatchObject({ error: 'not_primary' });
+
+    // The new primary removes the old one; the others stay in the group.
+    expect(await self.group.remove(MAC)).toEqual({ ok: true });
+    net.flush();
+    expect(memberIds(other.state()).sort()).toEqual([SELF, OTHER].sort());
+    expect(other.group.primary()?.id).toBe(SELF);
+    expect(other.membership()).toMatchObject({ group: MAC, member: true });
+    expect(mac.membership()?.member).toBe(false);
+    expect(mac.group.ended()).toMatchObject({ why: 'removed', by: { id: SELF } });
+  });
+
+  it('refuses a phone, a device that is no member, and this device itself', () => {
+    const start = roster([PHONE, { kind: 'phone', links: true }]);
+    const mac = build({ identity: MAC_KEY, roster: start });
+    expect(mac.group.handOver(PHONE)).toEqual({ error: 'cannot_lead' });
+    expect(mac.group.handOver(MAC)).toEqual({ error: 'cannot_lead' });
+    expect(mac.group.handOver(OTHER)).toEqual({ error: 'not_found' });
+    expect(mac.group.primary()?.id).toBe(MAC);
+  });
+
+  it('a member handed the role while it waits to leave dissolves the group rather than leave it without a primary', async () => {
+    const start = roster(OTHER);
+    const self = build({ roster: start, paired: [row(MAC), row(OTHER)] });
+    const toMac = fakeChannel();
+    const toOther = fakeChannel();
+    self.channels.set(MAC, toMac.channel);
+    self.channels.set(OTHER, toOther.channel);
+    const leaving = self.group.leave();
+    const notice = roster$(toOther.sent.find((m) => m.t === 'roster'))!;
+    // The hand-over reaches SELF before any member acknowledges its notice.
+    const mac = build({ identity: MAC_KEY, roster: start, paired: [row(SELF), row(OTHER)] });
+    expect(mac.group.handOver(SELF)).toEqual({ ok: true });
+    self.group.onGroup(MAC, toMac.channel, { t: 'roster', ...mac.state() });
+    expect(self.group.isPrimary()).toBe(true);
+    self.group.onGroup(OTHER, toOther.channel, ackOf(notice));
+    expect(await leaving).toEqual({ ok: true });
+    expect(self.state()).toEqual(EMPTY_ROSTER);
+    const last = roster$(toOther.sent.filter((m) => m.t === 'roster').at(-1))!;
+    expect(last.roster).toMatchObject({ dissolved: true, group: MAC });
+  });
+
+  it('the old primary, now a member, leaves rather than dissolves', async () => {
+    const start = roster();
+    const mac = build({ identity: MAC_KEY, roster: start, paired: [row(SELF)] });
+    const self = build({ roster: start, paired: [row(MAC)] });
+    const net = wire(mac, self);
+    net.ready();
+    net.flush();
+    mac.group.handOver(SELF);
+    net.flush();
+    const leaving = mac.group.leave();
+    net.flush();
+    expect(await leaving).toEqual({ ok: true });
+    net.flush();
+    expect(memberIds(self.state())).toEqual([SELF]);
+    expect(self.state().roster!.dissolved).toBeUndefined();
+    expect(self.group.primary()?.id).toBe(SELF);
+  });
+});

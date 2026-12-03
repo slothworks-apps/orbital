@@ -37,6 +37,7 @@ describe('parseArgs', () => {
     expect(parseArgs(['devices', 'list'])).toEqual({ kind: 'list' });
     expect(parseArgs(['devices', 'rename', 'gpu', 'box'])).toEqual({ kind: 'rename', name: 'gpu box' });
     expect(parseArgs(['devices', 'remove', 'mac'])).toEqual({ kind: 'remove', target: 'mac', yes: false });
+    expect(parseArgs(['devices', 'handover', 'mac', 'studio', '-y'])).toEqual({ kind: 'handover', target: 'mac studio', yes: true });
     expect(parseArgs(['devices', 'leave', '--yes'])).toEqual({ kind: 'leave', yes: true });
     expect(parseArgs(['-y', 'update'])).toEqual({ kind: 'update', target: null, yes: true, when: 'now' });
     expect(parseArgs(['update', 'nuc'])).toEqual({ kind: 'update', target: 'nuc', yes: false, when: 'now' });
@@ -89,7 +90,7 @@ describe('parseArgs', () => {
   it('refuses what it does not take', () => {
     for (const argv of [
       ['bogus'], ['status', 'x'], ['relay', 'get'], ['relay', 'set'], ['relay', 'set', 'a', 'b'], ['join', 'a', 'b'],
-      ['devices'], ['devices', 'nuke'], ['devices', 'rename'], ['devices', 'remove', ' '], ['--force'],
+      ['devices'], ['devices', 'nuke'], ['devices', 'rename'], ['devices', 'remove', ' '], ['devices', 'handover'], ['--force'],
       ['status', '--yes'], ['devices', 'list', '-y'],
     ]) {
       expect(parseArgs(argv).kind, argv.join(' ')).toBe('usage');
