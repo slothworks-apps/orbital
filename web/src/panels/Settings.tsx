@@ -118,6 +118,7 @@ import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
 import { ViewsSettingsRows } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
+import { EditorsRow } from './EditorsRow'
 import { browserBridgeOfferedHere } from '../lib/useBrowserBridge'
 import { UpdatesSection } from './UpdatesSection'
 import { LimitSunsSetting } from './LimitSunsSetting'
@@ -1347,6 +1348,9 @@ export function Settings({ open, onClose }: SettingsProps) {
                           )}
                         </Row>
                       )}
+                      {/* Canvas 74a puts it after Claude directories, which has
+                    since moved to Profiles: last in the group. */}
+                      <EditorsRow />
 
                       </ScopeSection>
                       {/* The kicker is unconditional — the retention row below it

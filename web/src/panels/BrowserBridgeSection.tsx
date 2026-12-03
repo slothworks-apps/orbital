@@ -13,7 +13,7 @@ import { homePath } from '../lib/format'
 import { onBrowserStatus } from '../lib/useBrowserBridge'
 import { Button } from '../ui/Button'
 import { Toggle } from '../ui/Checkbox'
-import { Row } from './settingsRows'
+import { Kicker, Row } from './settingsRows'
 
 /**
  * Settings → Labs → Browser bridge (spec 2026-11-05-browser-bridge-design
@@ -78,11 +78,6 @@ export function BrowserBridgeRows({
       {enabled && <BrowserPairings status={status} onStatus={setStatus} />}
     </>
   )
-}
-
-/** 64f's kicker: mono 10 at .18em in the muted ink. */
-function Kicker({ children }: { children: string }) {
-  return <span className="font-mono fs-10 tracking-[0.18em] text-ink-900/68">{children}</span>
 }
 
 /** The day as the rows say it: `3 Nov`, with the year only when it is not this one. */

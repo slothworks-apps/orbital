@@ -95,6 +95,13 @@ export const ROUTES: Route[] = [
   },
   {
     method: 'GET',
+    path: '/api/ide/editors',
+    calledBy: 'Settings → General → Editors',
+    // The demo runs beside no editor, so the row shows what the bridge needs.
+    answer: () => ({ editors: [] }),
+  },
+  {
+    method: 'GET',
     path: '/api/projects',
     calledBy: 'the new-session dialog and screen (recent directories, last model per directory)',
     answer: ({ server }) => ({ projects: projects(server.sessions()) satisfies Answer<'listProjects'> }),

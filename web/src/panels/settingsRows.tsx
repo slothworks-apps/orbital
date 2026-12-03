@@ -196,6 +196,11 @@ export function SectionLabel({
  * `dimmed` is a row with nothing to act on yet (canvas `Feature -
  * Notifications off` 1c, background-only while every event is off): its words
  * at .45, the same as a disabled control beside them. */
+/** A list's heading under a row, such as PAIRED BROWSERS · THIS MAC (canvas 64f, reused by 74a). */
+export function Kicker({ children }: { children: string }) {
+  return <span className="font-mono fs-10 tracking-[0.18em] text-ink-900/68">{children}</span>
+}
+
 export function Row({
   title,
   desc,

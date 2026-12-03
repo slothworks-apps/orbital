@@ -43,6 +43,7 @@ import { GitStore } from './git/store.js';
 import { WorkingTrees } from './git/workingTrees.js';
 import { BranchStatusStore } from './git/branchStatusStore.js';
 import { IdeStore } from './ide/store.js';
+import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
@@ -579,6 +580,9 @@ export async function buildServer(overrides: {
 
   git.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
   ide.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
+  // Settings → Editors follows the connected editors live (spec 2026-12-01-editor-setup-hint-design).
+  ide.on('editors', () =>
+    hub.publish(IDE_TOPIC, { type: 'ide_editors', editors: ide.connectedEditors() } satisfies IdeEditorsEvent));
   branchStatus.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
 
   // One store for both message producers, so a live image and its reloaded

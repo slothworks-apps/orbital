@@ -1,4 +1,5 @@
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
+import type { IdeEditorWindow } from '@orbital/shared/ide'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -1658,6 +1659,11 @@ export const api = {
   // shows (or quietly waits out), not an error to toast.
   async getRemote(): Promise<RemoteStatus> {
     return request('GET', '/api/remote')
+  },
+
+  /** The editor windows Orbital is connected to (spec 2026-12-01-editor-setup-hint-design). */
+  async ideEditors(): Promise<{ editors: IdeEditorWindow[] }> {
+    return request<{ editors: IdeEditorWindow[] }>('GET', '/api/ide/editors')
   },
 
   /** The browser bridge's switch and paired extensions (spec 2026-11-05-browser-bridge-design § Pairing). */

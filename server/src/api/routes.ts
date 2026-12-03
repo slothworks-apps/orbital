@@ -1416,6 +1416,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   });
 
   /**
+   * Every editor window Orbital is connected to, for Settings → Editors
+   * (spec 2026-12-01-editor-setup-hint-design). Changes follow on the `ide`
+   * topic. Not on the phone's allowlist: installing an editor extension is a
+   * thing done at the Mac.
+   */
+  app.get('/api/ide/editors', () => ({ editors: ctx.ide.connectedEditors() }));
+
+  /**
    * The tabs open in the editor covering this session's workspace, in the
    * editor's own order (spec 2026-09-23-ide-bridge-design § Open files).
    *
