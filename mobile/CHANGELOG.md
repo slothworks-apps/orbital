@@ -3,10 +3,13 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Changed
+- New session's model choice shows the models this profile used most recently as cards, with Other listing every model the account offers and taking a custom model ID. With an older Mac the cards follow the default model and the account's list.
 ### Fixed
 - A session shows how full its context is even when it runs on a Mac in your group other than the one the phone is paired with, on a model that Mac has never used. Needs the update of Orbital for Mac that carries the same fix.
 - While a reply is coming in, a swipe up holds the transcript where you put it instead of being pulled back to the bottom.
 - The transcript no longer jumps back to the bottom when the connection to the Mac comes back while you are reading further up.
+- New session and the model switch show the models your Mac's Claude Code offers right now, including one added by a CLI update since the app opened.
 
 ## [0.28.0] — 2026-11-30
 ### Added
