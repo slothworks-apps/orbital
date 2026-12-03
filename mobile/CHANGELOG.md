@@ -7,6 +7,9 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [0.28.0] — 2026-11-30
 ### Added
 - The phone follows when the group's primary makes another Mac or server the primary, and shows the new one as the primary. Needs Orbital for Mac 0.51.0 or later.
+## [0.28.0] — 2026-11-26
+### Changed
+- A tap on a notification that arrived while the app was asleep opens its session instead of the list. Needs a Mac on the new version.
 
 ## [0.27.1] — 2026-11-25
 ### Fixed
