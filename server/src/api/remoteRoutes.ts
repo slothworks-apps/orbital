@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { SettingsStore } from '../models/catalog.js';
 import type { Presence } from '../remote/presence.js';
-import type { RemoteService, RemoveResult } from '../remote/service.js';
+import type { HandOverResult, RemoteService, RemoveResult } from '../remote/service.js';
 import { ALL_GRANT_GROUPS, getMemberGrants, parseGrants } from '../remote/grants.js';
 
 const REMOTE_GRANTS_KEY = 'remote_grants';
@@ -100,6 +100,13 @@ export function registerRemoteRoutes(
     return removed(reply, await remote.remove(id));
   });
 
+  // The primary hands its role to a member (spec 2026-11-30-hand-over-the-primary-role-design): 403 `not_primary`
+  // names the primary, 404 for no such member, 409 for a member offline or unable to take the role.
+  app.post('/api/remote/devices/:id/handover', (req, reply) => {
+    const { id } = req.params as { id: string };
+    return removed(reply, remote.handOver(id));
+  });
+
   // This device leaves its group (spec 2026-10-16-device-group-design § 4).
   app.post('/api/remote/leave', async (_req, reply) => removed(reply, await remote.leave()));
 
@@ -165,12 +172,12 @@ export function registerRemoteRoutes(
 }
 
 /**
- * A removal's answer: 404 for no such device, 403 from a member that is not
- * the primary, 409 for leaving while offline, 500 for a roster that could
- * not be written.
+ * A removal's or a hand-over's answer: 404 for no such device, 403 from a
+ * member that is not the primary, 409 for leaving while offline or a member
+ * that cannot take the role now, 500 for a roster that could not be written.
  */
-function removed(reply: FastifyReply, res: RemoveResult) {
+function removed(reply: FastifyReply, res: RemoveResult | HandOverResult) {
   if (!('error' in res)) return res;
-  const code = { not_found: 404, not_primary: 403, offline: 409, failed: 500 }[res.error];
+  const code = { not_found: 404, not_primary: 403, offline: 409, cannot_lead: 409, chain_full: 409, failed: 500 }[res.error];
   return reply.code(code).send(res);
 }

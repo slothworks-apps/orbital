@@ -8,6 +8,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ### Fixed
 - New session and the model switch show the models your Mac's Claude Code offers right now, including one added by a CLI update since the app opened.
 
+## [0.28.0] — 2026-11-30
+### Added
+- The phone follows when the group's primary makes another Mac or server the primary, and shows the new one as the primary. Needs Orbital for Mac 0.51.0 or later.
+
 ## [0.27.1] — 2026-11-25
 ### Fixed
 - The tag filter on the session list stays on when you open a session and come back.

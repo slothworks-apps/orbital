@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { deviceId, publicKeyOf, type Identity } from '@orbital/shared/remote/keys';
 import { FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
 import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/relayApi';
-import { initiates, osName } from '@orbital/shared/remote/device';
+import { HANDOVER_CAPABILITY, initiates, osName } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
 import { parseNotificationSettings } from '@orbital/shared/notifications';
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings';
@@ -17,7 +17,7 @@ import type { Channel } from '@orbital/shared/remote/channel';
 import { helloVersion, type HelloMessage } from '@orbital/shared/remote/messages';
 import { EMPTY_ROSTER, ROSTER_KIND_MAX_CHARS, type MemberView, type RosterState } from '@orbital/shared/remote/roster';
 import {
-  GroupMember, type GroupStatus, type GroupStorage, type RemoveResult, type SelfAbout,
+  GroupMember, type GroupStatus, type GroupStorage, type HandOverResult, type RemoveResult, type SelfAbout,
 } from '@orbital/shared/remote/group';
 import {
   PairingCeremony, type JoinResult, type Joining, type PairConfirmResult, type PendingPair, type StartPairingResult,
@@ -52,7 +52,7 @@ export type PhoneRefusal = PhoneTooOld & { at: number };
  */
 export const RELAY_TOO_OLD_RECHECK_MS = 5 * 60_000;
 
-export type { RemoveResult } from '@orbital/shared/remote/group';
+export type { HandOverResult, RemoveResult } from '@orbital/shared/remote/group';
 
 export type RemoteStatus = {
   enabled: boolean;
@@ -462,6 +462,8 @@ export class RemoteService {
         osVersion: m.self ? this.opts.osVersion ?? null : this.hellos.get(m.id)?.osVersion ?? null,
         // Whether Settings may name it among the members that share settings; null before its first hello.
         settingsSync: m.self ? true : sharesSettings(this.hellos.get(m.id) ?? null),
+        // Whether the primary may hand it the role: its hello says it reads a hand-over; null before its first hello.
+        canLead: m.self ? true : leads(this.hellos.get(m.id) ?? null),
       }));
       const primary = this.group.primary();
       // Before `joinExpired`: reading the join under way is what drops one whose code ran out.
@@ -549,6 +551,22 @@ export class RemoteService {
       // If grant cleanup fails, log it but don't break removal.
       console.warn(`[remote] failed to drop grants for removed member ${memberId}`);
     }
+  }
+
+  /**
+   * See `GroupMember.handOver`: only on the primary, and only to a member
+   * that is online now and whose hello says it takes the role (`handover`),
+   * so the group is never left with a primary that does not know it is one.
+   */
+  handOver(id: string): HandOverResult {
+    const refused = this.group.notPrimary();
+    if (refused) return refused;
+    if (!this.group.isLiveMember(id)) return { error: 'not_found' };
+    if (!this.client?.peersOnline.has(id) || !this.channels.get(id)) return { error: 'offline' };
+    if (leads(this.hellos.get(id) ?? null) !== true) return { error: 'cannot_lead' };
+    const result = this.group.handOver(id);
+    if ('ok' in result) console.log(`[remote] handed the primary role to ${id.slice(0, 8)}`);
+    return result;
   }
 
   /** See `GroupMember.leave`: only while the relay is online; the primary leaving dissolves the group. */
@@ -845,6 +863,11 @@ export class RemoteService {
       }
     }
   }
+}
+
+/** Whether a member's last hello named `handover`; null while none has come since this server started. */
+function leads(hello: HelloMessage | null): boolean | null {
+  return hello === null ? null : hello.capabilities?.includes(HANDOVER_CAPABILITY) === true;
 }
 
 /** Whether a member's last hello named `settings-sync`; null while none has come since this server started. */

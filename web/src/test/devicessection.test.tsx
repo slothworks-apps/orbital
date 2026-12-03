@@ -112,7 +112,7 @@ describe('DevicesSection', () => {
     expect(screen.queryByLabelText('Relay URL')).not.toBeInTheDocument()
     expect(screen.getByText('One relay for the whole group. Leave the group to change it.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Leave…' })).toBeInTheDocument()
-    expect(screen.getByText(/manages this group — add and remove devices there\./)).toBeInTheDocument()
+    expect(screen.getByText(/is the primary — add and remove devices there\./)).toBeInTheDocument()
     expect(screen.queryByLabelText("Another device's code")).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
   })

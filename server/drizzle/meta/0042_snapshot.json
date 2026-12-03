@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b6d4e65b-ba18-4d82-84cc-370fde4af0e2",
+  "id": "936c3d61-a2b2-4968-8548-5b761526340c",
   "prevId": "c22710cd-03af-4ed9-9ecd-d09c4a6ee14b",
   "tables": {
     "background_tasks": {
@@ -675,6 +675,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "handovers": {
+          "name": "handovers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
@@ -2210,14 +2217,6 @@
           "name": "idx_sessions_last_at",
           "columns": [
             "\"last_at\" DESC"
-          ],
-          "isUnique": false
-        },
-        "idx_sessions_claude_dir_last_at": {
-          "name": "idx_sessions_claude_dir_last_at",
-          "columns": [
-            "claude_dir_id",
-            "last_at"
           ],
           "isUnique": false
         }

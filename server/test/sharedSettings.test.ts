@@ -441,6 +441,10 @@ describe('joining a group', () => {
     expect(joinsGroup(null, { ...joined, group: LAPTOP }, LAPTOP)).toBe(false);
     expect(joinsGroup(null, joining, LAPTOP)).toBe(false);
     expect(joinsGroup(joined, { ...joined, member: false }, LAPTOP)).toBe(false);
+    // The founder that handed its role on and was removed, rejoining by the new primary's code: a join.
+    const founded = { group: LAPTOP, founding: 'f0', version: 7, member: true };
+    expect(joinsGroup({ group: PRIMARY, founding: null, version: 0, member: true, expires: 1 }, founded, LAPTOP)).toBe(true);
+    expect(joinsGroup({ ...founded, member: false }, founded, LAPTOP)).toBe(false);
   });
 
   it('resets every shared stamp in the write that records it, and leaves the per-device ones', () => {

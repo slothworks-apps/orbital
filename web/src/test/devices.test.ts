@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  LOCAL_DEVICE, asOfLabel, canRemoveRow, deviceChips, deviceOf, deviceRows, devicesOn, groupView, kindOs,
+  LOCAL_DEVICE, asOfLabel, canRemoveRow, leadReason, offersPrimaryMenu, deviceChips, deviceOf, deviceRows, devicesOn, groupView, kindOs,
   memberStateWords, memberServesUpdate, readMemberUpdate, startMemberUpdate,
   isMemberOffline, namesShown, showDeviceRow, toggleDevice,
   agoWords, deviceLock, ideHere, pillWords, runsOn, stateAsOf, withMachine, withMachineOffline,
@@ -585,5 +585,23 @@ describe('memberServesUpdate', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('the ⋯ with Make primary…', () => {
+  it('is on the primary’s Mac and server rows only, and says why a row cannot take the role now', () => {
+    const primary = groupView({ primary: { id: 'me', name: 'me' }, isPrimary: true }, 2)
+    const member = groupView({ primary: { id: 'p', name: 'p' }, isPrimary: false }, 2)
+    expect(offersPrimaryMenu(primary, { member: true, kind: 'desktop' })).toBe(true)
+    expect(offersPrimaryMenu(primary, { member: true, kind: 'phone' })).toBe(false)
+    expect(offersPrimaryMenu(primary, { member: false, kind: 'desktop' })).toBe(false)
+    expect(offersPrimaryMenu(member, { member: true, kind: 'desktop' })).toBe(false)
+    const row = { name: 'imac', state: 'online' as const, canLead: true, version: '0.51.0' }
+    expect(leadReason(row)).toBeNull()
+    expect(leadReason({ ...row, state: 'offline' })).toBe('imac has to be online first.')
+    // Online but not greeted yet: it cannot be told apart from one that is away.
+    expect(leadReason({ ...row, canLead: null })).toBe('imac has to be online first.')
+    expect(leadReason({ ...row, canLead: false, version: '0.50.0' })).toMatch(/or newer; it runs 0\.50\.0\.$/)
+    expect(leadReason({ ...row, canLead: false, version: null })).toMatch(/or newer\.$/)
   })
 })

@@ -1,0 +1,1 @@
+ALTER TABLE `group_roster` ADD `handovers` text;

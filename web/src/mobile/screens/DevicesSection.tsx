@@ -201,7 +201,7 @@ export function DevicesSection() {
 
       {inGroup && primary && (
         <p className="px-1 pt-2.5 fs-12.5 leading-[1.5] text-ink-900/72 [text-wrap:pretty]">
-          <span className="font-semibold text-ink-100">{primary.name}</span> manages this group — add and remove devices
+          <span className="font-semibold text-ink-100">{primary.name}</span> is the primary — add and remove devices
           there.
         </p>
       )}

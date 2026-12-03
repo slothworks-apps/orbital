@@ -192,6 +192,23 @@ describe('/api/remote', () => {
     expect([removed.statusCode, removed.json().error]).toEqual([403, 'not_primary']);
     await member.close();
   });
+  it('handing the primary role on: only the primary, only to a member, only while it is online', async () => {
+    const member = await server(true, 'http://127.0.0.1:1', (db, dir) => withMember(db, dir, false));
+    const { members } = (await member.inject({ method: 'GET', url: '/api/remote' })).json().group as { members: { id: string; self: boolean }[] };
+    const peer = members.find((m) => !m.self)!.id;
+    const refused = await member.inject({ method: 'POST', url: `/api/remote/devices/${peer}/handover` });
+    expect([refused.statusCode, refused.json().error]).toEqual([403, 'not_primary']);
+    await member.close();
+    const primary = await server(true, 'http://127.0.0.1:1', (db, dir) => withMember(db, dir));
+    const status = (await primary.inject({ method: 'GET', url: '/api/remote' })).json().group as { members: { id: string; self: boolean }[] };
+    const other = status.members.find((m) => !m.self)!.id;
+    expect((await primary.inject({ method: 'POST', url: '/api/remote/devices/nope/handover' })).statusCode).toBe(404);
+    // The relay is unreachable here: the member is not online, so the role stays.
+    const offline = await primary.inject({ method: 'POST', url: `/api/remote/devices/${other}/handover` });
+    expect([offline.statusCode, offline.json().error]).toEqual([409, 'offline']);
+    expect((await primary.inject({ method: 'GET', url: '/api/remote' })).json().group).toMatchObject({ isPrimary: true });
+    await primary.close();
+  });
   it('cancelling a join answers ok while one waits, and 404 when none does', async () => {
     const app = await server(true);
     const cancel = vi.spyOn(RemoteService.prototype, 'cancelJoin').mockReturnValueOnce(true);
