@@ -16,6 +16,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - A test suite or build an agent waits on is stopped after 10 minutes unless the agent asks for longer, at most 30 minutes, so a hung one no longer keeps the session busy for half an hour.
 - New session's model field is always one row of cards again: the models this profile used most recently, then Other, which lists every model the account offers and takes a custom model ID. How many cards show depends on the window's width.
 ### Fixed
+- An image or file a session named from the project root opens and shows in the session's media even after the agent moved several folders deep, instead of reading as no longer on disk.
 - A session running on another Mac in your group shows how full its context is, on the map and in its detail, even when this Mac has never used that model.
 - While a reply is coming in, scrolling up holds the transcript where you put it instead of being pulled back to the bottom.
 - The transcript no longer drops the older messages you scrolled up to when the connection to the server comes back.
@@ -25,8 +26,6 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [0.51.0] — 2026-11-30
 ### Added
 - Settings → Devices: the group's primary can make another Mac or server in the group the primary (⋯ → Make primary… on its row), so you can move to a new Mac without breaking the group up and pairing every device again. A Mac or server that can't take the role yet says why in the same menu. On a server, `orbital devices handover <name>` does the same.
-### Fixed
-- An image or file a session named from the project root opens and shows in the session's media even after the agent moved several folders deep, instead of reading as no longer on disk.
 
 ## [0.50.0] — 2026-11-23
 ### Added
