@@ -3,6 +3,7 @@ import {
   ModelCatalog,
   shapeModels,
   extractContextWindows,
+  learnedContextWindow,
   CATALOG_KEY,
   CONTEXT_WINDOWS_KEY,
   REFRESH_INTERVAL_MS,
@@ -498,5 +499,22 @@ describe('ModelCatalog.validate', () => {
     await vi.advanceTimersByTimeAsync(VALIDATE_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ ok: false, model: 'claude-opus-4-6', reason: 'validation timed out' });
     expect(closed.count).toBe(1);
+  });
+});
+
+describe('learnedContextWindow', () => {
+  it('answers only what a turn measured for the exact id', () => {
+    expect(learnedContextWindow('claude-fable-5-2', { 'claude-fable-5-2': 1_000_000 })).toBe(1_000_000);
+  });
+
+  it('never falls back to the seed or a stripped suffix', () => {
+    // The seed knows `claude-opus-5`, and `[1m]` strips to it; neither is a
+    // measurement of this session's model (adr: models-come-from-the-sdk).
+    expect(learnedContextWindow('claude-opus-5', {})).toBeNull();
+    expect(learnedContextWindow('claude-opus-5', { 'claude-opus-5[1m]': 1_000_000 })).toBeNull();
+  });
+
+  it('does not read inherited keys as a window', () => {
+    expect(learnedContextWindow('constructor', {})).toBeNull();
   });
 });

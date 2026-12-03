@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { effectiveTagIds } from '../tags/rules.js';
 import { contextReportAt } from '../contextReport/store.js';
-import { contextWindowOf } from '../models/catalog.js';
+import { learnedContextWindow } from '../models/catalog.js';
 import { compactionFailures, pendingRewinds, sessionHarnesses } from '../db/schema.js';
 import { activeIndex, gateOf } from '../harness/logic.js';
 import type { HarnessGate } from '../harness/types.js';
@@ -66,6 +66,16 @@ export interface ShapeContext {
   contextWindows?: () => Record<string, number>;
 }
 
+/**
+ * The same context, reading the learned context windows once: for shaping a
+ * whole list, where every row would otherwise read and parse them again.
+ */
+export function shapingMany<T extends ShapeContext>(ctx: T): T {
+  if (!ctx.contextWindows) return ctx;
+  const windows = ctx.contextWindows();
+  return { ...ctx, contextWindows: () => windows };
+}
+
 /** The working-tree wire type, beside the session shape that carries it. */
 export type { OtherTree } from '../git/workingTrees.js';
 
@@ -110,7 +120,7 @@ export interface ApiSession {
   contextUsedTokens: number | null;
   /**
    * The context window of the model that ran, in tokens, as the device that
-   * runs the session knows it — or null. Carried on the session because
+   * runs the session MEASURED it for that exact id — or null. Carried on the session because
    * another device showing it (a group member, the phone) may never have run
    * that model and has no window of its own for it. Absent from an older Mac;
    * the client then falls back to its own catalog.
@@ -457,7 +467,7 @@ export function toApiSession(
     permissionMode: row.permission_mode,
     model: row.model, resolvedModel: row.resolved_model,
     contextUsedTokens: row.context_used_tokens,
-    contextWindow: row.resolved_model && ctx.contextWindows ? contextWindowOf(row.resolved_model, ctx.contextWindows()) : null,
+    contextWindow: row.resolved_model && ctx.contextWindows ? learnedContextWindow(row.resolved_model, ctx.contextWindows()) : null,
     contextReportAt: contextReportAt(ctx.db, row.id),
     pinnedAt: row.pinned_at,
     endedAt: row.ended_at,

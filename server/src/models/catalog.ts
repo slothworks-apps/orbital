@@ -173,19 +173,21 @@ export function shapeModels(
       shortVersion,
       variant: variantMatch ? variantMatch[1].toUpperCase() : null,
       blurb: blurb || description.trim(),
-      contextWindow: contextWindowOf(resolvedModel, contextWindows),
+      contextWindow: contextWindows[resolvedModel] ?? SEED_CONTEXT_WINDOWS[stripVariant(resolvedModel)] ?? null,
     });
   }
   return out;
 }
 
 /**
- * One model's context window: the LEARNED value for the exact id, else the
- * documented seed for the stripped id, else null — the order `shapeModels`
- * explains.
+ * The window this device MEASURED for exactly `resolvedModel`, or null. No
+ * seed and no stripped suffix: what a session carries is only what a real
+ * turn reported for its exact id, per `docs/decisions/models-come-from-the-sdk.md`.
  */
-export function contextWindowOf(resolvedModel: string, learned: Record<string, number>): number | null {
-  return learned[resolvedModel] ?? SEED_CONTEXT_WINDOWS[stripVariant(resolvedModel)] ?? null;
+export function learnedContextWindow(resolvedModel: string, learned: Record<string, number>): number | null {
+  if (!Object.hasOwn(learned, resolvedModel)) return null;
+  const value = learned[resolvedModel];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /** The stored model → context-window map; an unreadable one reads as empty. */
@@ -453,7 +455,7 @@ export class ModelCatalog {
   }
 
   private contextWindows(): Record<string, number> {
-    return this.readJson<Record<string, number>>(CONTEXT_WINDOWS_KEY, {});
+    return readContextWindows(this.settings);
   }
 
   private readJson<T>(key: string, fallback: T): T {

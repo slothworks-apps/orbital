@@ -36,9 +36,18 @@ the phone, which reads the catalog of the Mac it is paired with.
 
 ## Fix
 
-The session carries its own window. `toApiSession` sets `contextWindow`
-from the learned map of the device that runs the session (`contextWindowOf`
-in `server/src/models/catalog.ts`: learned exact id, else the documented
-seed), keyed by the model that actually ran. The federation passes it on
-untouched. `contextWindowFor` tries it first and falls back to the local
-catalog when it is absent — a session of a Mac without this fix.
+The session carries its own window. `toApiSession` sets `contextWindow` to
+what the device that runs the session measured for its exact
+`resolvedModel` (`learnedContextWindow` in `server/src/models/catalog.ts`):
+no seed and no stripped id, the same "no invented denominator" rule the
+client keeps. The federation passes it on untouched.
+
+`contextWindowFor` ranks it below a catalog match on the requested `value`
+and above every other lookup. The requested value wins because a session
+switched to another model keeps the `resolvedModel` it started on (a switch
+sends no new init), so its own window would be the old model's. A session of
+a Mac without this fix has no `contextWindow` and falls back to the local
+lookup as before.
+
+A list of sessions reads the learned map once (`shapingMany`), not once per
+row.

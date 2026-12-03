@@ -140,19 +140,23 @@ export function sessionModelLabel(session: ApiSession, models: OrbitalModel[]): 
  * exact match of a measured value, so the ADR's "no invented denominator"
  * holds.
  *
- * Before either, the session's own `contextWindow`: the window as the Mac
- * running it knows it. Without it, a session of another group member on a
- * model this Mac never ran (Fable on one account, not on the other) had no
- * denominator here and drew no gauge at all.
+ * Between the two catalog matches sits the session's own `contextWindow`:
+ * what the Mac running it measured for its exact resolved id. Without it, a
+ * session of another group member on a model this Mac never ran (Fable on
+ * one account, not on the other) had no denominator here and drew no gauge
+ * at all. It ranks below the match on the requested `value`, because the
+ * resolved id is the one the session STARTED on: a session switched to
+ * another model keeps its old `resolvedModel` (no new init), and its window
+ * would be the old model's.
  */
 export function contextWindowFor(
   session: ApiSession,
   models: OrbitalModel[],
   learned: Record<string, number> = {}
 ): number | null {
+  const byValue = modelByValue(session.model, models)?.contextWindow
+  if (byValue != null) return byValue
   if (session.contextWindow != null && session.contextWindow > 0) return session.contextWindow
-  const exact =
-    modelByValue(session.model, models) ??
-    (session.resolvedModel ? models.find((m) => m.resolvedModel === session.resolvedModel) : undefined)
-  return exact?.contextWindow ?? (session.resolvedModel ? (learned[session.resolvedModel] ?? null) : null)
+  const byResolved = session.resolvedModel ? models.find((m) => m.resolvedModel === session.resolvedModel) : undefined
+  return byResolved?.contextWindow ?? (session.resolvedModel ? (learned[session.resolvedModel] ?? null) : null)
 }
