@@ -5,6 +5,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [Unreleased]
 ### Changed
 - A dev server or watcher an agent leaves running keeps running until you or the agent stop it, or the session ends; Claude Code no longer stops it after 30 minutes.
+- A test suite or build an agent waits on is stopped after 10 minutes unless the agent asks for longer, at most 30 minutes, so a hung one no longer keeps the session busy for half an hour.
 ### Fixed
 - Sessions started from Orbital get the Artifact tool, and report Claude Code's own running state, as they were meant to; a session started under a Claude directory missed both.
 

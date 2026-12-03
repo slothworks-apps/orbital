@@ -38,29 +38,37 @@ an environment variable reaches it.
 1. **The cap is lifted.** Every session Orbital runs gets
    `BASH_MAX_TIMEOUT_MS` set to `KEPT_SHELL_TIMEOUT_MS` (2^31 − 1 ms,
    about 24.8 days, the longest timer the CLI can arm), whatever Claude
-   directory it runs under.
+   directory it runs under — unless that environment already sets it. A
+   value the user set is their choice and stays, and item 4 then
+   leaves the foreground cap to the CLI.
 2. **A kept shell asks for the longest deadline.** The `PreToolUse` hook
    that enforces the `[wait]`/`[keep]` marker gives a `[keep]` background
-   `Bash` without a positive numeric `timeout` that timeout, through
-   `updatedInput`, with no permission decision: the CLI then asks
-   `canUseTool` as it would have, and Orbital's permission cards are
-   unchanged.
-3. **Everything else is as the CLI decides.** A `[wait]` shell keeps the
-   CLI's default deadline; a `[keep]` shell whose agent gave its own
-   `timeout` keeps that one. A kept shell still ends when it is stopped
-   from the task list, when the agent stops it, and when its session's CLI
-   process ends.
+   `Bash` without a positive numeric `timeout` the value
+   `KEPT_SHELL_TIMEOUT_MS`, through `updatedInput`, with no permission
+   decision: the CLI then asks `canUseTool` as it would have, and Orbital's
+   permission cards are unchanged. A `[keep]` shell whose agent gave its own
+   `timeout` keeps it.
+3. **A waited-on shell is bounded.** A `[wait]` shell without a `timeout`
+   gets `WAIT_SHELL_DEFAULT_TIMEOUT_MS`; one asking for more than
+   `WAIT_SHELL_MAX_TIMEOUT_MS` is cut to it. The session instructions say
+   both, so the agent asks for a longer timeout for a task it expects to
+   take longer. A test suite that hangs no longer holds the session
+   `working` for the CLI's full default deadline.
+4. **A foreground call keeps the CLI's own cap.** Raising
+   `BASH_MAX_TIMEOUT_MS` also raises the longest `timeout` the CLI offers a
+   foreground `Bash`, and a foreground call blocks the turn until that
+   timeout moves it to the background. While Orbital owns the variable,
+   the hook cuts a foreground `timeout` above `FOREGROUND_MAX_TIMEOUT_MS`,
+   the CLI's cap without it, to that value.
 
-Raising `BASH_MAX_TIMEOUT_MS` also raises the cap an agent may ask for in a
-foreground `Bash`. Agents rarely ask for more than the 10 minutes they
-could before, and a foreground command that outlives its timeout is moved
-to the background, not left blocking.
+A kept shell still ends when it is stopped from the task list, when the
+agent stops it, and when its session's CLI process ends.
 
-A kept shell keeps its session awake (the Runner's `keepsAwake`), so a
-forgotten dev server now keeps its session's CLI process alive until it is
-stopped, where the deadline used to end it after 30 minutes. It is listed
-with the session's background tasks, and the session instructions already
-ask the agent to stop what it started.
+A `BASH_MAX_TIMEOUT_MS` set in the `env` of a Claude directory's
+`settings.json` is applied by the CLI over the process environment, which
+Orbital does not read. Such a value replaces Orbital's, and a kept shell
+is stopped at the CLI's background cap (2 hours) again, with no sign in
+Orbital.
 
 Terminal sessions are not changed: Orbital shows them and does not run
 them, and the hook and the environment reach only the sessions it runs.
@@ -70,8 +78,18 @@ them, and the hook and the environment reach only the sessions it runs.
 For anyone who lets an agent run a dev server or a watcher in an Orbital
 session. On by default, with no setting: nobody wants a server killed at
 an arbitrary deadline, and a shell left running on purpose is what
-`[keep]` says. After updating, a dev server started by an agent keeps
-running past 30 minutes.
+`[keep]` says.
+
+After updating, a dev server started by an agent keeps running past 30
+minutes, and a waited-on shell is stopped sooner unless the agent asks for
+longer. The cost: a kept shell keeps its session awake (the Runner's
+`keepsAwake`), so a server the agent forgets to stop keeps its session's
+CLI process alive until it is stopped, where the CLI's deadline used to
+end it after 30 minutes. It stays listed with the session's background
+tasks, and the session instructions ask the agent to stop what it
+started.
+
+A `BASH_MAX_TIMEOUT_MS` the user set in the environment is kept.
 
 ## Phone
 
@@ -81,11 +99,13 @@ routes.
 
 ## Testing
 
-- The hook: a `[keep]` background `Bash` without a positive numeric
-  `timeout` gets `KEPT_SHELL_TIMEOUT_MS` and no decision; with its own
-  timeout, a `[wait]` shell and a foreground `Bash` pass untouched.
-- The Runner: Orbital's variables reach the session both under a Claude
-  directory's environment and under the server's.
+- The hook: a `[keep]` shell without a positive numeric `timeout` gets
+  `KEPT_SHELL_TIMEOUT_MS`; a `[wait]` shell gets the default or is cut to
+  the maximum; a foreground call is cut to the CLI's cap only while Orbital
+  owns it; every change comes with no decision.
+- The environment: Orbital's variables reach the session under a Claude
+  directory's environment and under the server's; a user's own
+  `BASH_MAX_TIMEOUT_MS` stays.
 
 ## Built
 
