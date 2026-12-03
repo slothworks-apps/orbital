@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk';
-import { SHELL_INTENT_DENIAL, shellIntentHooks } from '../src/runner/shellIntentHook.js';
+import { KEPT_SHELL_TIMEOUT_MS, SHELL_INTENT_DENIAL, shellIntentHooks } from '../src/runner/shellIntentHook.js';
 
 // Spec 2026-10-08-kept-shells-design § Behaviour 2.
 async function decide(toolName: string, toolInput: Record<string, unknown>) {
@@ -35,12 +35,23 @@ describe('the background shell intent hook', () => {
     // own permission flow (`canUseTool`).
     for (const [tool, input] of [
       ['Bash', { command: 'npm test', description: '[wait] Run the tests', run_in_background: true }],
-      ['Bash', { command: 'npm run dev', description: '[KEEP] Start the dev server', run_in_background: true }],
+      ['Bash', { command: 'npm run dev', description: '[keep] Start the dev server', run_in_background: true, timeout: 60_000 }],
+      ['Bash', { command: 'npm run dev', description: '[keep] Start the dev server', timeout: 0 }],
       ['Bash', { command: 'ls', description: 'List files' }],
       ['Bash', { command: 'ls', run_in_background: false }],
       ['Monitor', { command: 'tail -f log', run_in_background: true }],
     ] as const) {
       expect(await decide(tool, input)).toEqual({});
+    }
+  });
+
+  // Spec 2026-12-03-kept-shells-run-until-stopped.
+  it('gives a kept shell without a timeout of its own the longest one, and no decision', async () => {
+    for (const timeout of [undefined, 0, -5, '600000']) {
+      const call = { command: 'npm run dev', description: '[KEEP] Start the dev server', run_in_background: true, timeout };
+      expect(await decide('Bash', call)).toEqual({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...call, timeout: KEPT_SHELL_TIMEOUT_MS } },
+      });
     }
   });
 });

@@ -17,6 +17,16 @@ export const SHELL_INTENT_DENIAL =
   'or with [keep] if you are leaving it running (a dev server, a watcher, anything that does not end on ' +
   'its own). A [wait] shell keeps the session shown as working; a [keep] shell does not.';
 
+/**
+ * How long a kept shell may run: the longest timer Node and Bun can arm
+ * (2^31 - 1 ms, about 24.8 days), so in practice until it is stopped or its
+ * session ends. The CLI stops every background shell at a deadline, its
+ * `timeout`, and caps that at `BASH_MAX_TIMEOUT_MS`; Orbital raises that cap
+ * to this in every session's environment (`ORBITAL_SESSION_ENV`) and gives a
+ * `[keep]` shell without a `timeout` of its own this one.
+ */
+export const KEPT_SHELL_TIMEOUT_MS = 2 ** 31 - 1;
+
 /** The same rule, up front, in the session instructions — so a denial is the exception. */
 export const SHELL_INTENT_INSTRUCTION =
   'Start the description of every Bash call you run in the background with [wait] when you will wait ' +
@@ -26,12 +36,22 @@ export const SHELL_INTENT_INSTRUCTION =
 
 /**
  * The hook. A pass is `{}`, never an `allow`: an allow from a hook would
- * skip `canUseTool`, and with it Orbital's permission cards.
+ * skip `canUseTool`, and with it Orbital's permission cards. A `[keep]`
+ * shell without a `timeout` passes with `updatedInput` and no decision —
+ * the CLI then asks `canUseTool` about the updated call as it would about
+ * the original.
  */
 function checkBackgroundShell(input: HookInput): Promise<HookJSONOutput> {
   if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'Bash') return Promise.resolve({});
   const toolInput = input.tool_input && typeof input.tool_input === 'object' ? (input.tool_input as Record<string, unknown>) : {};
-  if (toolInput.run_in_background !== true || shellIntentOf(toolInput.description) !== undefined) return Promise.resolve({});
+  if (toolInput.run_in_background !== true) return Promise.resolve({});
+  const intent = shellIntentOf(toolInput.description);
+  if (intent === 'keep' && !(typeof toolInput.timeout === 'number' && toolInput.timeout > 0)) {
+    return Promise.resolve({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...toolInput, timeout: KEPT_SHELL_TIMEOUT_MS } },
+    });
+  }
+  if (intent !== undefined) return Promise.resolve({});
   return Promise.resolve({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',

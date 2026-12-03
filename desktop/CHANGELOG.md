@@ -3,6 +3,10 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- A dev server or watcher an agent leaves running keeps running until you or the agent stop it, or the session ends; Claude Code no longer stops it after 30 minutes.
+### Fixed
+- Sessions started from Orbital get the Artifact tool, and report Claude Code's own running state, as they were meant to; a session started under a Claude directory missed both.
 
 ## [0.51.0] — 2026-11-30
 ### Added

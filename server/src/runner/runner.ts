@@ -38,7 +38,7 @@ import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, orbitalMcpServer, type Spawner } from './spawnTool.js';
 import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
 import { CONTROL_READ_TOOLS, type ControlCall } from './controlTools.js';
-import { shellIntentHooks } from './shellIntentHook.js';
+import { KEPT_SHELL_TIMEOUT_MS, shellIntentHooks } from './shellIntentHook.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 
 /**
@@ -48,6 +48,24 @@ import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/view
  * holding up — every subsequent message of the session — matters more than
  * the small accuracy it buys.
  */
+/**
+ * What Orbital adds to every session's environment, over the server's own or
+ * a Claude directory's (`envFor`):
+ * - `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`: `session_state_changed` is sent
+ *   only when asked for (`cliState`).
+ * - `CLAUDE_CODE_ARTIFACT` gives the session the Artifact tool, which reads
+ *   the account's private claude.ai artifacts (adr
+ *   orbital-sessions-get-the-artifact-tool).
+ * - `BASH_MAX_TIMEOUT_MS` lifts the CLI's cap on how long a background shell
+ *   may run, so a `[keep]` shell is not stopped at the CLI's default deadline
+ *   (`KEPT_SHELL_TIMEOUT_MS`, spec 2026-12-03-kept-shells-run-until-stopped).
+ */
+const ORBITAL_SESSION_ENV = {
+  CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+  CLAUDE_CODE_ARTIFACT: '1',
+  BASH_MAX_TIMEOUT_MS: String(KEPT_SHELL_TIMEOUT_MS),
+} as const;
+
 const CONTEXT_USAGE_TIMEOUT_MS = 2_000;
 
 /**
@@ -1804,12 +1822,8 @@ export class Runner {
       // `Stop` hooks can be cancelled (`stopHooks`). An older CLI ignores it,
       // and a message then waits behind the hook as it always did.
       includeHookEvents: true,
-      // `session_state_changed` is sent only when asked for (`cliState`).
       // A whole environment, not an addition: `env` replaces the child's.
-      // `CLAUDE_CODE_ARTIFACT` gives the session the Artifact tool, which
-      // reads the account's private claude.ai artifacts (adr
-      // orbital-sessions-get-the-artifact-tool).
-      env: { ...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_ARTIFACT: '1' },
+      env: { ...process.env, ...ORBITAL_SESSION_ENV },
       // Without this the SDK treats every "ask" decision as terminal and
       // auto-denies it, which is what used to push `AskUserQuestion` into
       // plain prose (spec 2026-09-20-interactive-decisions-design).
@@ -1830,8 +1844,10 @@ export class Runner {
     if (this.claudeExecutablePath) options.pathToClaudeCodeExecutable = this.claudeExecutablePath;
     // The directory reaches the CLI only through its environment: it reads
     // `CLAUDE_CONFIG_DIR` at start-up and nowhere else.
+    // Orbital's own variables go over it, or a directory's environment
+    // would drop them.
     const env = opts.claudeDirId !== undefined ? this.envFor?.(opts.claudeDirId) : undefined;
-    if (env) options.env = env;
+    if (env) options.env = { ...env, ...ORBITAL_SESSION_ENV };
     // Beside the servers the CLI loads from settings, not instead of them:
     // `strictMcpConfig` stays off. One `orbital` server holds every tool
     // Orbital gives a session: `spawn_session`, `list_sessions` and

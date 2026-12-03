@@ -14,6 +14,7 @@ import type { PermissionWait } from '../src/stats/compute.js';
 import { statusOf, type ShapeContext } from '../src/api/shape.js';
 import { entriesToMessages } from '../src/transcript/parser.js';
 import { configuredHookCommands, hookMatchQuery } from '../src/runner/hookCommand.js';
+import { KEPT_SHELL_TIMEOUT_MS } from '../src/runner/shellIntentHook.js';
 import { MAX_SUBAGENT_MESSAGES, SubagentTranscripts } from '../src/transcript/subagents.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -759,6 +760,38 @@ describe('Runner', () => {
     });
     await printed.start({ cwd, prompt: 'x', permissionMode: 'acceptEdits', claudeDirId: 2 });
     expect(changed.options().settings).toEqual({ disabledMcpjsonServers: ['alpha', 'beta'] });
+  });
+
+  // A Claude directory's environment replaces the server's, and used to drop
+  // Orbital's own variables with it — the Artifact tool, the CLI's state
+  // events and the kept shells' deadline (spec
+  // 2026-12-03-kept-shells-run-until-stopped).
+  it('adds Orbital`s variables to a Claude directory`s environment as well as to the server`s', async () => {
+    const orbitalVars = {
+      CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+      CLAUDE_CODE_ARTIFACT: '1',
+      BASH_MAX_TIMEOUT_MS: String(KEPT_SHELL_TIMEOUT_MS),
+    };
+    const capture = () => {
+      let captured: any;
+      const fn = (args: any) => {
+        captured = args.options;
+        return fakeQueryFn().fn(args);
+      };
+      return { fn, options: () => captured };
+    };
+    const ofDir = capture();
+    const runner = new Runner({
+      hub: new Hub(), queryFn: ofDir.fn as any, newSessionId: () => 'web-1',
+      envFor: (id) => (id === 2 ? { CLAUDE_CONFIG_DIR: '/dir-2', PATH: '/bin' } : undefined),
+    });
+    await runner.start({ cwd: makeTmpDir('runner-env'), prompt: 'x', permissionMode: 'acceptEdits', claudeDirId: 2 });
+    expect(ofDir.options().env).toEqual({ CLAUDE_CONFIG_DIR: '/dir-2', PATH: '/bin', ...orbitalVars });
+
+    const ofServer = capture();
+    const plain = new Runner({ hub: new Hub(), queryFn: ofServer.fn as any, newSessionId: () => 'web-2' });
+    await plain.start({ cwd: makeTmpDir('runner-env-plain'), prompt: 'x', permissionMode: 'acceptEdits' });
+    expect(ofServer.options().env).toMatchObject(orbitalVars);
   });
 
   // The packaged app spawns the user's own CLI rather than the SDK's bundled
