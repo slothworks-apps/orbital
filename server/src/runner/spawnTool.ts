@@ -81,7 +81,11 @@ export function spawnSessionTool(parentId: string, spawn: Spawner) {
 export function orbitalMcpServer(
   parentId: string,
   backs: { spawn?: Spawner; keeper?: SessionKeeper; control?: ControlCall },
-  extra?: { tools?: SdkMcpToolDefinition<any>[]; instructions?: string; getDeviceName?: (id: string) => string | null },
+  extra?: {
+    tools?: SdkMcpToolDefinition<any>[]; instructions?: string; getDeviceName?: (id: string) => string | null;
+    /** Whether a Labs switch is on, read at each call: an operation of one that is off is not offered. */
+    labsOn?: (key: string) => boolean;
+  },
 ) {
   const { spawn, keeper, control } = backs;
   const server = createSdkMcpServer({
@@ -90,7 +94,7 @@ export function orbitalMcpServer(
     tools: [
       ...(spawn ? [spawnSessionTool(parentId, spawn)] : []),
       ...(keeper ? [listSessionsTool(parentId, keeper), archiveSessionTool(parentId, keeper)] : []),
-      ...(control ? controlTools(parentId, control, extra?.getDeviceName) : []),
+      ...(control ? controlTools(parentId, control, extra?.getDeviceName, extra?.labsOn) : []),
       ...(extra?.tools ?? []),
     ],
   });

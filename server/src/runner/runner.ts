@@ -1125,6 +1125,8 @@ export class Runner {
   private mcpjsonFingerprints?: McpjsonFingerprints;
   /** See the `getDeviceName` dep. */
   private getDeviceName?: (id: string) => string | null;
+  /** See the `labsOn` dep. */
+  private labsOn?: (key: string) => boolean;
   /** The Claude directory each session this process started runs under. */
   private claudeDirs = new Map<string, number>();
   /**
@@ -1432,6 +1434,8 @@ export class Runner {
     mcpjsonFingerprints?: McpjsonFingerprints;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
+    /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
+    labsOn?: (key: string) => boolean;
   }) {
     this.hub = deps.hub;
     this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
@@ -1468,6 +1472,7 @@ export class Runner {
     this.ide = deps.ide;
     this.onCompaction = deps.onCompaction;
     this.getDeviceName = deps.getDeviceName;
+    this.labsOn = deps.labsOn;
     this.readContextUsed = deps.readContextUsed;
     this.appendix = deps.appendix;
     this.mcpConfig = deps.mcpConfig;
@@ -1722,10 +1727,18 @@ export class Runner {
     claudeDirId?: number;
     /** Started with a progress list; a resume passes what its row says. */
     progressList?: boolean;
+    /**
+     * With `resume`: a new session that starts from a copy of that
+     * conversation (spec 2026-11-29-fork-and-handoff-design § Fork). Its id
+     * is the caller's pinned one, or a fresh one.
+     */
+    forkSession?: boolean;
   }): Promise<string> {
-    // A resume keeps the transcript's own id; otherwise the caller's pinned
-    // id if it brought one, and a freshly minted one if it did not.
-    const sessionId = opts.resume ?? opts.sessionId ?? this.newSessionId();
+    // A resume keeps the transcript's own id, a fork takes a new one;
+    // otherwise the caller's pinned id if it brought one, and a freshly
+    // minted one if it did not.
+    const forks = opts.forkSession === true && !!opts.resume;
+    const sessionId = (forks ? undefined : opts.resume) ?? opts.sessionId ?? this.newSessionId();
     if (this.sessions.has(sessionId)) {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
@@ -1820,7 +1833,8 @@ export class Runner {
     // `sessionId` and `resume` are mutually exclusive in the SDK; resuming
     // already fixes the id, so it is only pinned for a fresh session.
     if (opts.resume) options.resume = opts.resume;
-    else options.sessionId = sessionId;
+    if (forks) options.forkSession = true;
+    if (!opts.resume || forks) options.sessionId = sessionId;
     if (opts.model) options.model = opts.model;
     if (opts.resume && opts.resumeSessionAt) {
       options.resumeSessionAt = opts.resumeSessionAt;
@@ -1842,6 +1856,7 @@ export class Runner {
         [ORBITAL_MCP_SERVER]: orbitalMcpServer(sessionId, { spawn: this.spawner, keeper, control }, {
           ...(harnessTools ?? {}),
           getDeviceName: this.getDeviceName,
+          ...(this.labsOn ? { labsOn: this.labsOn } : {}),
         }),
       };
     }

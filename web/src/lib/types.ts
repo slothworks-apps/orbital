@@ -1644,6 +1644,7 @@ export type ErrorKind =
   /** A live session refused the context report request from the read-out, or answered it with nothing readable. */
   | 'context_report_failed'
   | 'view_files_failed'
+  | 'handoff_failed'
 
 export interface ErrorRecord {
   id: number

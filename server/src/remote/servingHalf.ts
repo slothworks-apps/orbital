@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BlobChunk, ChannelReply, ChannelServer } from '@orbital/shared/remote/channel';
 import {
-  chunkBlob, type AnswerMessage, type AskMessage, type NotificationSettings,
+  TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type NotificationSettings,
 } from '@orbital/shared/remote/messages';
 import { LIMITS_TOPIC, isOwnLimitsEntry } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC } from '@orbital/shared/presence';
@@ -111,6 +111,10 @@ export type ServingHalfOptions = {
    * Get the current remote_grants setting for checking member permissions.
    */
   getGrants?: () => string | undefined;
+  /** The peer's kind from its pairing; a transcript is taken only from a member that is not a phone. */
+  peerKind?: string | null;
+  /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design); absent, none is taken. */
+  forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
 };
 
 type VirtualSocket = EventEmitter & { send(data: string): void; peer: string };
@@ -278,7 +282,16 @@ export class ServingHalf implements ChannelServer {
         this.onFileGet(msg);
         return;
       case 'blob_put':
-        if (msg.bytes > BLOB_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+        if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
+          // Only a member that may start sessions here, never a phone: the fork-in it leads to needs the same grant.
+          if (!this.opts.forkIn || !this.opts.peerKind || this.opts.peerKind === 'phone'
+            || !memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'spawn')) {
+            return this.answer({ t: 'blob_put_done', id: msg.id, error: 'not_image' });
+          }
+          if (msg.bytes > TRANSCRIPT_PUT_MAX_BYTES || !this.opts.forkIn.fits(msg.bytes)) {
+            return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+          }
+        } else if (msg.bytes > BLOB_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
         if (this.uploads.size >= MAX_OPEN_UPLOADS) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'busy' });
         this.uploads.set(msg.id, { mediaType: msg.mediaType, expected: msg.bytes, parts: [], received: 0, nextSeq: 0 });
         return;
@@ -394,7 +407,7 @@ export class ServingHalf implements ChannelServer {
     up.nextSeq++;
     up.parts.push(chunk.bytes);
     up.received += chunk.bytes.length;
-    // `expected` was already capped at BLOB_PUT_MAX_BYTES by `blob_put`.
+    // `expected` was already capped by `blob_put`.
     if (up.received > up.expected) {
       this.uploads.delete(chunk.id);
       return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'too_large' });
@@ -402,7 +415,19 @@ export class ServingHalf implements ChannelServer {
     if (!chunk.last) return;
     this.uploads.delete(chunk.id);
     if (up.received !== up.expected) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'size_mismatch' });
-    const entry = this.opts.images.putBytes(up.mediaType, Buffer.concat(up.parts.map((p) => Buffer.from(p))));
+    const bytes = Buffer.concat(up.parts.map((p) => Buffer.from(p)));
+    if (up.mediaType === TRANSCRIPT_MEDIA_TYPE && this.opts.forkIn) {
+      try {
+        const staged = this.opts.forkIn.stage(bytes);
+        return this.answer(staged
+          ? { t: 'blob_put_done', id: chunk.id, entry: staged }
+          : { t: 'blob_put_done', id: chunk.id, error: 'too_large' });
+      } catch (err) {
+        this.fail('transcript stage', err);
+        return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'internal' });
+      }
+    }
+    const entry = this.opts.images.putBytes(up.mediaType, bytes);
     if (!entry) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'not_image' });
     this.answer({ t: 'blob_put_done', id: chunk.id, entry });
   }

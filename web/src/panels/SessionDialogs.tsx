@@ -1,5 +1,6 @@
 import { endClosesPanel, useOrbital } from '../store/store'
 import { ClearDialog } from './ClearDialog'
+import { ForkDialog } from './ForkDialog'
 import { EndDialog } from './EndDialog'
 import { TakeOverDialog } from './TakeOverDialog'
 import { RemoveWorktreeDialog } from './WorktreeCleanup'
@@ -24,6 +25,12 @@ export function SessionDialogs({ standalone = false }: { standalone?: boolean })
     <>
       <TakeOverDialog open={dialog === 'take-over'} sessionId={sessionId} onClose={close} />
       <ClearDialog open={dialog === 'clear'} sessionId={sessionId} onClose={close} />
+      <ForkDialog
+        open={dialog === 'fork' || dialog === 'handoff'}
+        mode={dialog === 'handoff' ? 'handoff' : 'fork'}
+        sessionId={sessionId}
+        onClose={close}
+      />
       <RemoveWorktreeDialog open={dialog === 'remove-worktree'} sessionId={sessionId} onClose={close} />
       <EndDialog
         open={dialog === 'end'}

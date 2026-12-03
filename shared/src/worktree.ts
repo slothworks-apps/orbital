@@ -36,11 +36,16 @@ export const WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS = WORKTREE_ADD_TIMEOUT_MS + 60_0
  * gets on a tunnel, or null for any other request, which keeps the
  * channel's own. A launch is slow only when its body asks for a worktree.
  */
+/** How long a fork or a handoff may take over a channel (spec 2026-11-29-fork-and-handoff-design). */
+export const FORK_REQUEST_TIMEOUT_MS = 5 * 60_000;
+
 export function slowRequestTimeoutMs(method: string, path: string, body?: unknown): number | null {
   if (method !== 'POST') return null;
   const q = path.indexOf('?');
   const pathname = q < 0 ? path : path.slice(0, q);
   if (pathname === '/api/worktree/fetch') return WORKTREE_FETCH_REQUEST_TIMEOUT_MS;
+  // A handoff waits for its summary, a fork on another member for the transcript's trip.
+  if (pathname === '/api/sessions/fork-in' || /^\/api\/sessions\/[^/]+\/fork$/.test(pathname)) return FORK_REQUEST_TIMEOUT_MS;
   if (pathname === '/api/sessions' && body !== null && typeof body === 'object'
     && (body as { worktree?: unknown }).worktree != null) {
     return WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS;

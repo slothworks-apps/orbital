@@ -9,7 +9,7 @@
  * server, because the phone routes a request by its session the same way.
  */
 export const RESERVED_SEGMENTS: ReadonlySet<string> = new Set([
-  'retention-preview', 'count', 'defaults', 'restart', 'preview', 'draft', 'harness-templates',
+  'retention-preview', 'count', 'defaults', 'restart', 'preview', 'draft', 'harness-templates', 'fork-in',
 ]);
 
 /** The session a per-session hub topic is about: `session:<id>`, `subagent:<id>:…`, `task-output:<id>:…`. */

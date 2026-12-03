@@ -9,6 +9,7 @@
  * device is never taken in, and nothing here is passed on to another member
  * (no chaining: `ServingHalf` withholds what this holds).
  */
+import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence';
 import {
@@ -369,6 +370,29 @@ export class FederationService implements LimitsMembers {
       return { status: res.status, body: { ...payload, session: this.localize(link, payload.session) } };
     }
     return res;
+  }
+
+  /**
+   * A fork moving to `machine` (spec 2026-11-29-fork-and-handoff-design § On
+   * another device): the transcript to its staging, then `fork-in` with the
+   * ref. 409 `member_cannot_fork` when its hello does not name `fork-in`.
+   */
+  async forkOnMember(machine: string, transcript: Uint8Array, body: Record<string, unknown>): Promise<TunnelResponse> {
+    const link = this.links.get(machine);
+    if (!link) return { status: 404, body: { error: 'unknown_device' } };
+    const channel = link.channel;
+    if (!channel?.ready) return { status: 409, body: { error: 'member_offline' } };
+    if (channel.peer?.capabilities?.includes(FORK_IN_CAPABILITY) !== true) return { status: 409, body: { error: 'member_cannot_fork' } };
+    let put: Awaited<ReturnType<typeof channel.putTranscript>>;
+    try {
+      put = await channel.putTranscript(transcript);
+    } catch (err) {
+      if (err instanceof TunnelError) return { status: 502, body: { error: 'member_unreachable' } };
+      throw err;
+    }
+    if (put.kind === 'too_large') return { status: 413, body: { error: 'transcript_too_large' } };
+    if (put.kind !== 'ok') return { status: 409, body: { error: 'member_cannot_fork' } };
+    return this.request(link, 'POST', '/api/sessions/fork-in', { ...body, ref: put.ref });
   }
 
   /** `PUT /api/sessions/:id/tags` on a member: this device's tag ids become the member's, by name. */

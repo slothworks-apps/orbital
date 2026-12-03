@@ -6,6 +6,8 @@
  * it. Machine paths, layout and desktop notifications stay on each device.
  */
 
+import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
+
 /**
  * The hello capability of a device that takes part: it answers
  * `GET`/`POST /api/settings/shared` (settings and tags), pushes its changes
@@ -40,6 +42,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'progress_list_enabled',
   // Labs (spec 2026-11-18-generated-views-design).
   'views_enabled',
+  // Labs (spec 2026-11-29-fork-and-handoff-design).
+  FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY,
 ];
 
 /**

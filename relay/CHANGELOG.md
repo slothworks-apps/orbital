@@ -3,8 +3,6 @@
 All notable changes to the relay image. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `relay/package.json`.
 
 ## [Unreleased]
-
-## [0.7.0] — 2026-11-26
 ### Changed
 - A notification carries the session's anonymous token where the phone can read it on a tap.
 

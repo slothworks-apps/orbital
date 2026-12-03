@@ -4,7 +4,9 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Added
+- A phone that taps a notification sent while it was asleep is told which session it was, so it opens that session.
 - Settings → General → Editors shows which editors Orbital is connected to and the folders they have open. With none connected, it says what the composer gets from VS Code or a JetBrains IDE and links the Claude Code extension each of them needs.
+- Labs → Fork and handoff: right-click a session to fork it — a new session with a copy of the whole conversation while the original keeps running — or to hand it off — the session writes what it is doing and what is left, a new session starts from that with a clean context, and the original ends. Either one takes an optional note, can start on another device of the group, and can be done by a session itself through Orbital's tools.
 ### Changed
 - Clear asks before starting a new session whenever the session has an unfinished harness, even if you turned the confirmation off; you choose there whether the harness goes on in the new session.
 - A dev server or watcher an agent leaves running keeps running until you or the agent stop it, or the session ends; Claude Code no longer stops it after 30 minutes.
@@ -22,10 +24,6 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Settings → Devices: the group's primary can make another Mac or server in the group the primary (⋯ → Make primary… on its row), so you can move to a new Mac without breaking the group up and pairing every device again. A Mac or server that can't take the role yet says why in the same menu. On a server, `orbital devices handover <name>` does the same.
 ### Fixed
 - An image or file a session named from the project root opens and shows in the session's media even after the agent moved several folders deep, instead of reading as no longer on disk.
-
-## [0.51.0] — 2026-11-26
-### Added
-- A phone that taps a notification sent while it was asleep is told which session it was, so it opens that session.
 
 ## [0.50.0] — 2026-11-23
 ### Added

@@ -3,7 +3,10 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- The session sheet offers Fork and Hand off, with a note, when Labs → Fork and handoff is on on the Mac.
 ### Changed
+- A tap on a notification that arrived while the app was asleep opens its session instead of the list. Needs Orbital for Mac 0.52.0 or later.
 - New session's model choice shows the models this profile used most recently as cards, with Other listing every model the account offers and taking a custom model ID. With an older Mac the cards follow the default model and the account's list.
 ### Fixed
 - A session shows how full its context is even when it runs on a Mac in your group other than the one the phone is paired with, on a model that Mac has never used. Needs the update of Orbital for Mac that carries the same fix.
@@ -14,10 +17,6 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [0.28.0] — 2026-11-30
 ### Added
 - The phone follows when the group's primary makes another Mac or server the primary, and shows the new one as the primary. Needs Orbital for Mac 0.51.0 or later.
-## [0.28.0] — 2026-11-26
-### Changed
-- A tap on a notification that arrived while the app was asleep opens its session instead of the list. Needs a Mac on the new version.
-
 ## [0.27.1] — 2026-11-25
 ### Fixed
 - The tag filter on the session list stays on when you open a session and come back.

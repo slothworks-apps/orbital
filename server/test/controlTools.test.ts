@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildServer } from '../src/index.js';
 import { CONTROL_OPERATIONS, type ControlOperation } from '../src/control/catalog.js';
-import { type ControlRequest, controlRequest, controlTools, onMachine } from '../src/runner/controlTools.js';
+import { type ControlRequest, controlRequest, controlTools, offeredOperations, onMachine } from '../src/runner/controlTools.js';
 import { remoteInjectOptions } from '../src/remote/inject.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -14,6 +14,7 @@ const CATALOG: ControlOperation[] = [
   { name: 'toggle_mcp', area: 'mcp', method: 'POST', path: '/api/sessions/:id/mcp/:name/enabled', does: '' },
   { name: 'update_settings', area: 'settings', method: 'PATCH', path: '/api/settings', does: '', deniedKeys: (k) => k.startsWith('remote_') },
   { name: 'delete_tag', area: 'tags', method: 'DELETE', path: '/api/tags/:id', does: '' },
+  { name: 'handoff_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', does: '', fixed: { mode: 'handoff' }, marksCaller: true },
 ];
 
 const req = (name: string, params: Record<string, unknown> | undefined, kind: 'read' | 'act' = 'read') =>
@@ -54,6 +55,20 @@ describe('controlRequest', () => {
   it('will not stop the calling session, but will stop another', () => {
     expect(req('end_session', { id: 'caller' }, 'act').ok).toBe(false);
     expect(req('end_session', { id: 'other' }, 'act').ok).toBe(true);
+  });
+
+  it('sends an operation\'s fixed keys, and says so only when it acts on the calling session', () => {
+    expect(req('handoff_session', { id: 'caller', mode: 'fork', caller: false, summary: 's' }, 'act'))
+      .toEqual({ ok: true, method: 'POST', url: '/api/sessions/caller/fork', payload: { summary: 's', caller: true, mode: 'handoff' } });
+    expect(req('handoff_session', { id: 'other', caller: true }, 'act'))
+      .toEqual({ ok: true, method: 'POST', url: '/api/sessions/other/fork', payload: { mode: 'handoff' } });
+  });
+
+  it('leaves out an operation of a Labs feature while its switch is off', () => {
+    const catalog: ControlOperation[] = [...CATALOG, { name: 'fork_session', area: 'sessions', method: 'POST', path: '/x/:id', does: '', labs: 'fork_enabled' }];
+    expect(offeredOperations((k) => k !== 'fork_enabled', catalog).map((o) => o.name)).not.toContain('fork_session');
+    expect(offeredOperations((k) => k === 'fork_enabled', catalog).map((o) => o.name)).toContain('fork_session');
+    expect(controlRequest('caller', 'fork_session', { id: 's' }, 'act', offeredOperations(() => false, catalog)).ok).toBe(false);
   });
 
   it('strips machine parameter before path processing', () => {

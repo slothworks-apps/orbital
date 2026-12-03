@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -61,4 +62,9 @@ export function resolveClaudeDir(input: {
     if (expanded !== '') return isAbsolute(expanded) ? resolve(expanded) : expanded;
   }
   return join(home, '.claude');
+}
+
+/** Whether `path` is absolute and names an existing directory. */
+export function isExistingDirectory(path: string): boolean {
+  return isAbsolute(path) && statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 }

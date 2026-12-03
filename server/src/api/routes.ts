@@ -12,8 +12,12 @@ import { parseTranscript } from '../transcript/parser.js';
 import { presentBranch, readTranscriptBranch, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
+import { registerForkRoutes } from '../fork/routes.js';
+import type { HandoffOutcome } from '../fork/summary.js';
+import { findTranscript, type TranscriptStaging } from '../fork/transcript.js';
+import { GitCommands } from '../worktree/git.js';
 import { deleteTag } from '../tags/sharedTags.js';
-import { expandHome } from '../paths.js';
+import { expandHome, isExistingDirectory } from '../paths.js';
 import {
   NamedPathCache, readFilePreview, readImageFile, readInSandboxes, resolveForSession, sessionTranscriptFiles,
 } from '../files/preview.js';
@@ -283,6 +287,16 @@ export interface RouteContext {
   setups?: SetupStore;
   /** `POST /api/sessions` on a group member, for `spawn_session`'s `machine` (spec 2026-10-19-member-grants-design § 3). */
   spawnOnMember?: (machine: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+  /**
+   * Fork and handoff (spec 2026-11-29-fork-and-handoff-design): the handoff's
+   * helper query, a fork sent to a member with its transcript, and where a
+   * member's transcript is staged.
+   */
+  fork?: {
+    writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; claudeDirId: number; instructions: string }) => Promise<HandoffOutcome>;
+    forkOnMember?: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+    staging: TranscriptStaging;
+  };
 }
 
 /** What the routes use of one Claude directory's running context. */
@@ -641,6 +655,27 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.get(ctx.claudeDirs.defaultId()))?.path ?? '';
   /** A session's own directory while it is configured, else the default — what a launch runs under. */
   const launchDirOf = (id: number): number => (ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.defaultId());
+  /**
+   * The hand-picked tags of `from` on `to`, and the rule tags taken off by
+   * hand kept off; the rule tags themselves follow from the folder. What
+   * Clear, a fork and a handoff carry over.
+   */
+  const copyManualTags = (from: string, to: string): void => {
+    db.insert(sessionTags)
+      .select(
+        db
+          .select({
+            sessionId: sql<string>`${to}`.as('sessionId'),
+            tagId: sessionTags.tagId,
+            origin: sessionTags.origin,
+          })
+          .from(sessionTags)
+          .where(and(eq(sessionTags.sessionId, from), inArray(sessionTags.origin, ['manual', 'manual_removed']))),
+      )
+      .onConflictDoNothing()
+      .run();
+    regenerateRuleTags(db);
+  };
   /** Clear's harness carry-over, set once the harness routes are registered (at the end). */
   let carry: CarryHarness | null = null;
   /** A launch's harness (spec 2026-11-09-harness-from-new-session-design), set with `carry`. */
@@ -1677,7 +1712,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // The same test the session-spawning tool makes (`ctx.runner.spawner`
     // below), answered as a code the client words for itself.
     if (body.requireDirectory === true
-      && !(isAbsolute(cwd) && statSync(cwd, { throwIfNoEntry: false })?.isDirectory())) {
+      && !isExistingDirectory(cwd)) {
       return reply.code(400).send({ error: 'no_such_directory' });
     }
     // The browser may mint the id itself and subscribe to `session:<id>`
@@ -2058,6 +2093,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     progressListChoice?: boolean;
     /** The row was written at the launch (a worktree setup's): it moves to `cwd` rather than being inserted. */
     launched?: boolean;
+    /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
+    forkSession?: boolean;
   }): Promise<string> {
     const { cwd, spawnedBy, tagId, purpose, title, launched, progressListChoice, harness, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
@@ -3069,20 +3106,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .run();
     // The manual picks and the rule tags taken off by hand; the rule tags
     // themselves follow from the folder once the rules are applied below.
-    db.insert(sessionTags)
-      .select(
-        db
-          .select({
-            sessionId: sql<string>`${newId}`.as('sessionId'),
-            tagId: sessionTags.tagId,
-            origin: sessionTags.origin,
-          })
-          .from(sessionTags)
-          .where(and(eq(sessionTags.sessionId, id), inArray(sessionTags.origin, ['manual', 'manual_removed']))),
-      )
-      .onConflictDoNothing()
-      .run();
-    regenerateRuleTags(db);
+    copyManualTags(id, newId);
     const newRow = db.select(sessionColumns).from(sessions).where(eq(sessions.id, newId)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, newRow) });
     if (carryHarness !== true) return { ok: true, sessionId: newId };
@@ -3090,6 +3114,73 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       && (await carry(id, newId)).ok;
     return { ok: true, sessionId: newId, harnessCarried };
   });
+
+  if (ctx.fork) {
+    const fork = ctx.fork;
+    const gitCommands = new GitCommands();
+    /**
+     * The row of a session a fork or a handoff started, as Orbital's own. Its
+     * transcript can reach the indexer before `launchSession` writes the row
+     * (a member's fork is on disk before it starts), and the indexer's row
+     * reads as a terminal's with no mode or model.
+     */
+    const claimRow = (id: string, opts: { cwd: string; permissionMode: PermissionMode; model?: string }) => {
+      db.update(sessions)
+        .set({ source: 'web', cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model ?? null })
+        .where(eq(sessions.id, id))
+        .run();
+    };
+    registerForkRoutes(app, {
+      settings: ctx.settings,
+      selfId: () => ctx.remote.selfId(),
+      source: (id) => {
+        const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
+        if (!row) return null;
+        return {
+          cwd: row.cwd, title: row.title ?? '', model: row.model ?? null,
+          permissionMode: (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as PermissionMode,
+          claudeDirId: launchDirOf(row.claude_dir_id), source: row.source,
+        };
+      },
+      inSetup: (id) => !!setupStore.pending(id),
+      launch: async ({ from, ...opts }) => {
+        const sessionId = await launchSession(opts);
+        claimRow(sessionId, opts);
+        copyManualTags(from, sessionId);
+        publishSession(sessionId);
+        return sessionId;
+      },
+      launchImported: async ({ sessionId, ...opts }) => {
+        const started = await launchSession({ ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId() });
+        claimRow(started, opts);
+        publishSession(started);
+        return started;
+      },
+      end: (id) => endSession(id),
+      endFailed: (id, err) => {
+        ctx.errors.record({
+          source: 'server', kind: 'handoff_failed', sessionId: id,
+          message: 'The handoff started its new session, but this one could not be ended. End it yourself.',
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      },
+      transcriptPathOf: (id) => {
+        const row = db.select({ projectDir: sessions.projectDir, claudeDirId: sessions.claudeDirId })
+          .from(sessions).where(eq(sessions.id, id)).get();
+        if (!row) return null;
+        if (row.projectDir) return ctx.transcriptPath(id, row.projectDir, row.claudeDirId);
+        // A session Orbital just started is not indexed yet: its file is in some project folder of its directory.
+        return findTranscript(join(claudeDirPathOf(launchDirOf(row.claudeDirId)), 'projects'), id);
+      },
+      writeHandoff: (id, source, instructions) =>
+        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, claudeDirId: source.claudeDirId, instructions }),
+      uncommittedFiles: (cwd) => gitCommands.uncommittedFiles(cwd),
+      ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
+      ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
+      staging: fork.staging,
+      importProjectsDir: () => join(claudeDirPathOf(ctx.claudeDirs.defaultId()), 'projects'),
+    });
+  }
 
   app.patch('/api/sessions/:id', (req, reply) => {
     const { id } = req.params as { id: string };

@@ -1,5 +1,6 @@
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
+import type { ForkMode } from '@orbital/shared/fork'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -856,6 +857,22 @@ export const api = {
       startNew,
       ...(opts.carryHarness ? { carryHarness: true } : {}),
     })
+  },
+
+  /**
+   * Fork or hand off a session (spec 2026-11-29-fork-and-handoff-design):
+   * `to` a member's id to start the new session there, `cwd` its folder.
+   */
+  async forkSession(
+    id: string,
+    body: { mode: ForkMode; note?: string; to?: string; cwd?: string },
+  ): Promise<{ ok: boolean; sessionId: string; machine?: string; originalEnded?: boolean }> {
+    return request('POST', apiPath`/api/sessions/${id}/fork`, body)
+  },
+
+  /** How many paths are uncommitted in the session's folder; null outside a repository. */
+  async forkCheck(id: string): Promise<{ uncommitted: number | null }> {
+    return request('GET', apiPath`/api/sessions/${id}/fork-check`)
   },
 
   async renameSession(id: string, title: string): Promise<{ ok: boolean }> {

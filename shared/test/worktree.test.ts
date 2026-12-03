@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REQUEST_TIMEOUT_MS } from '../src/remote/channel.js';
 import {
-  WORKTREE_FETCH_REQUEST_TIMEOUT_MS, WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS, leafOf, repoOfWorktreeDir,
+  FORK_REQUEST_TIMEOUT_MS, WORKTREE_FETCH_REQUEST_TIMEOUT_MS, WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS, leafOf, repoOfWorktreeDir,
   slowRequestTimeoutMs, stripOrigin, worktreeChoice,
 } from '../src/worktree.js';
 
@@ -16,6 +16,19 @@ describe('the slow worktree routes', () => {
     expect(slowRequestTimeoutMs('GET', '/api/worktree/fetch')).toBeNull();
     expect(slowRequestTimeoutMs('POST', '/api/sessions/x/end', { worktree: {} })).toBeNull();
     expect(WORKTREE_FETCH_REQUEST_TIMEOUT_MS).toBeGreaterThan(REQUEST_TIMEOUT_MS);
+  });
+});
+
+// Spec 2026-11-29-fork-and-handoff-design: a handoff waits for its summary.
+describe('the slow fork routes', () => {
+  it('are a session\'s fork and a member\'s fork-in, nothing beside them', () => {
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/abc/fork', { mode: 'handoff' })).toBe(FORK_REQUEST_TIMEOUT_MS);
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/abc/fork?machine=m')).toBe(FORK_REQUEST_TIMEOUT_MS);
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/fork-in', {})).toBe(FORK_REQUEST_TIMEOUT_MS);
+    expect(slowRequestTimeoutMs('GET', '/api/sessions/abc/fork')).toBeNull();
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/abc/fork-check')).toBeNull();
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/a/b/fork')).toBeNull();
+    expect(FORK_REQUEST_TIMEOUT_MS).toBeGreaterThan(REQUEST_TIMEOUT_MS);
   });
 });
 
