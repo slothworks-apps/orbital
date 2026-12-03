@@ -8,6 +8,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Settings → General → Editors shows which editors Orbital is connected to and the folders they have open. With none connected, it says what the composer gets from VS Code or a JetBrains IDE and links the Claude Code extension each of them needs.
 - Labs → Fork and handoff: right-click a session to fork it — a new session with a copy of the whole conversation while the original keeps running — or to hand it off — the session writes what it is doing and what is left, a new session starts from that with a clean context, and the original ends. Either one takes an optional note, can start on another device of the group, and can be done by a session itself through Orbital's tools.
 ### Changed
+- Updated dependencies, including the Claude Agent SDK.
 - Clear asks before starting a new session whenever the session has an unfinished harness, even if you turned the confirmation off; you choose there whether the harness goes on in the new session.
 - A dev server or watcher an agent leaves running keeps running until you or the agent stop it, or the session ends; Claude Code no longer stops it after 30 minutes.
 - A test suite or build an agent waits on is stopped after 10 minutes unless the agent asks for longer, at most 30 minutes, so a hung one no longer keeps the session busy for half an hour.
