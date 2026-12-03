@@ -2954,6 +2954,53 @@ describe('resyncAfterReconnect', () => {
   })
 })
 
+describe('a re-read of the newest page keeps the older pages held', () => {
+  const older: ChatMessage[] = [
+    { id: 'o1', role: 'user', text: 'older question' },
+    { id: 'o2', role: 'assistant', text: 'older answer' },
+  ]
+  const m1: ChatMessage = { id: 'm1', role: 'user', text: 'first of the page' }
+  const m2: ChatMessage = { id: 'm2', role: 'assistant', text: 'second' }
+  const m3: ChatMessage = { id: 'm3', role: 'assistant', text: 'arrived meanwhile' }
+
+  function holdPaged() {
+    useOrbital.setState((state) => ({
+      transcripts: { s1: [...older, m1, m2] },
+      historyLoaded: { s1: true },
+      ui: { ...state.ui, selectedId: 's1' },
+    }))
+  }
+
+  it('reloadTranscript stitches the page under what was paged in above it', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m1, m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('keeps the rows the newer page slid past, not only pages loaded older', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('resyncAfterReconnect stitches the same way', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m1, m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().resyncAfterReconnect()
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('replaces everything when the page shares no row with what was held', async () => {
+    holdPaged()
+    const far: ChatMessage = { id: 'far', role: 'assistant', text: 'a whole page later' }
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [far], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([far])
+  })
+})
+
 describe('checkTranscript', () => {
   const prompt: ChatMessage = { id: 'local:1', role: 'user', text: 'Question' }
   const reply: ChatMessage = { id: 'uuid-2:0', role: 'assistant', text: 'The reply' }

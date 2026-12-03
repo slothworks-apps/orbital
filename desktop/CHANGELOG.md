@@ -9,6 +9,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Clear asks before starting a new session whenever the session has an unfinished harness, even if you turned the confirmation off; you choose there whether the harness goes on in the new session.
 ### Fixed
 - A session running on another Mac in your group shows how full its context is, on the map and in its detail, even when this Mac has never used that model.
+- While a reply is coming in, scrolling up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer drops the older messages you scrolled up to when the connection to the server comes back.
 
 ## [0.51.0] — 2026-11-30
 ### Added

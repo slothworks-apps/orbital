@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   approach,
   compensatePrepend,
+  createScroller,
+  USER_SCROLL_SETTLE_MS,
   enteringKeys,
   LET_GO_BELOW_PX,
   nextBottomIndicator,
@@ -140,5 +142,85 @@ describe('nextBottomIndicator', () => {
   it('clears on a switch', () => {
     expect(nextBottomIndicator('new', 'reset')).toBe('hidden')
     expect(nextBottomIndicator('above', 'reset')).toBe('hidden')
+  })
+})
+
+describe('createScroller under the reader\'s finger', () => {
+  // jsdom lays nothing out, so the container's metrics are set by hand: a
+  // transcript three screens tall, read one screen above its bottom.
+  function container() {
+    const el = document.createElement('div')
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 3000 })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: 2000 })
+    return el
+  }
+  let now = 0
+  afterEach(() => vi.restoreAllMocks())
+  function clock() {
+    now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+  }
+
+  it('does not follow new content while a finger is on the transcript', () => {
+    clock()
+    const el = container()
+    const scroller = createScroller(el)
+    el.dispatchEvent(new Event('touchstart'))
+    scroller.toBottom()
+    expect(scroller.isAnimating()).toBe(false)
+    expect(el.scrollTop).toBe(2000)
+    scroller.destroy()
+  })
+
+  it('does not jump to far content either while the finger is down', () => {
+    clock()
+    const el = container()
+    el.scrollTop = 0
+    const scroller = createScroller(el)
+    el.dispatchEvent(new Event('touchstart'))
+    scroller.toBottom()
+    expect(el.scrollTop).toBe(0)
+    scroller.destroy()
+  })
+
+  it('leaves a fling\'s momentum alone until its scrolling settles', () => {
+    clock()
+    const el = container()
+    const scroller = createScroller(el)
+    el.dispatchEvent(new Event('touchstart'))
+    el.dispatchEvent(new Event('touchend'))
+    now += USER_SCROLL_SETTLE_MS - 1
+    el.dispatchEvent(new Event('scroll'))
+    now += USER_SCROLL_SETTLE_MS - 1
+    scroller.toBottom()
+    expect(scroller.isAnimating()).toBe(false)
+
+    now += 2
+    scroller.toBottom()
+    expect(scroller.isAnimating()).toBe(true)
+    scroller.destroy()
+  })
+
+  it('follows again once the reader let go and nothing moved', () => {
+    clock()
+    const el = container()
+    const scroller = createScroller(el)
+    el.dispatchEvent(new Event('touchstart'))
+    el.dispatchEvent(new Event('touchend'))
+    now += USER_SCROLL_SETTLE_MS
+    scroller.toBottom()
+    expect(scroller.isAnimating()).toBe(true)
+    scroller.destroy()
+  })
+
+  it('still lands a session\'s first paint at the bottom', () => {
+    clock()
+    const el = container()
+    const scroller = createScroller(el)
+    el.dispatchEvent(new Event('touchstart'))
+    scroller.toBottom({ instant: true })
+    expect(el.scrollTop).toBe(2200)
+    scroller.destroy()
   })
 })

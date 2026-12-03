@@ -5,6 +5,8 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [Unreleased]
 ### Fixed
 - A session shows how full its context is even when it runs on a Mac in your group other than the one the phone is paired with, on a model that Mac has never used. Needs the update of Orbital for Mac that carries the same fix.
+- While a reply is coming in, a swipe up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer jumps back to the bottom when the connection to the Mac comes back while you are reading further up.
 
 ## [0.28.0] — 2026-11-30
 ### Added
