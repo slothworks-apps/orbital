@@ -104,6 +104,8 @@ export function ModelRow({
    * opens in this dialog. Any close drops a check still under way, so its
    * answer never lands on a card picked since or pulls focus back.
    */
+  const pendingRef = useRef(onPendingChange)
+  pendingRef.current = onPendingChange
   const customId = useCustomModel({
     onValidated: (id) => {
       close(true)
@@ -118,14 +120,15 @@ export function ModelRow({
       setOpen(false)
       setTyping(false)
       cancelCheck()
+      // Said now, not by the effect below: that runs a commit later, and in
+      // between the dialog would show the id taken with Launch still held.
+      pendingRef.current?.(false)
       if (restoreFocus) otherRef.current?.focus()
     },
     [cancelCheck],
   )
 
   const pending = open && typing && customId.text.trim() !== '' && customId.status !== 'valid'
-  const pendingRef = useRef(onPendingChange)
-  pendingRef.current = onPendingChange
   useEffect(() => {
     pendingRef.current?.(pending)
   }, [pending])
@@ -136,6 +139,7 @@ export function ModelRow({
   useEscapeLayer(open && typing, () => {
     setTyping(false)
     cancelCheck()
+    pendingRef.current?.(false)
     otherRef.current?.focus()
   })
 
