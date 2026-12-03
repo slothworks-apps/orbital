@@ -76,6 +76,8 @@ export const defaultObserverFactory: ObserverFactory = (callback) =>
 export interface SidebarProps {
   /** Injectable IntersectionObserver factory; defaults to the real thing. */
   observerFactory?: ObserverFactory
+  /** False leaves both Settings buttons out: the website's demo has no Settings behind them. */
+  showSettings?: boolean
 }
 
 /**
@@ -507,7 +509,7 @@ function SectionHeading({
  * carrying 3a's origin filter in its heading — and a footer session count +
  * "tags & rules" entry point.
  */
-export function Sidebar({ observerFactory = defaultObserverFactory }: SidebarProps) {
+export function Sidebar({ observerFactory = defaultObserverFactory, showSettings = true }: SidebarProps) {
   const collapsed = useOrbital((s) => s.ui.sidebarCollapsed)
   // The main desktop window's chrome: row 1 makes room for the traffic
   // lights, and the mark dims while the window is behind another (canvas
@@ -780,15 +782,17 @@ export function Sidebar({ observerFactory = defaultObserverFactory }: SidebarPro
         <span className="flex-1" />
         <StatsLink size="rail" />
         <LimitsLink size="rail" />
-        <button
-          type="button"
-          aria-label="Open settings"
-          title={`Settings · ${shortcutLabel('global.settings')}`}
-          onClick={() => setDialog('settings')}
-          className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg border border-line/14 bg-line/5 transition-colors duration-[180ms] hover:bg-line/13"
-        >
-          <SettingsRing size={12} />
-        </button>
+        {showSettings && (
+          <button
+            type="button"
+            aria-label="Open settings"
+            title={`Settings · ${shortcutLabel('global.settings')}`}
+            onClick={() => setDialog('settings')}
+            className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg border border-line/14 bg-line/5 transition-colors duration-[180ms] hover:bg-line/13"
+          >
+            <SettingsRing size={12} />
+          </button>
+        )}
       </div>
 
       <div
@@ -985,16 +989,18 @@ export function Sidebar({ observerFactory = defaultObserverFactory }: SidebarPro
         {/* Settings keeps the word; tags & rules moved inside the dialog as a
             section, so the link that used to sit here would land on the same
             screen. */}
-        <button
-          type="button"
-          aria-label="Open settings"
-          title={`Settings · ${shortcutLabel('global.settings')}`}
-          onClick={() => setDialog('settings')}
-          className="flex h-fit min-h-6 items-center gap-[7px] rounded-[7px] border border-line/14 bg-line/5 px-[9px] tracking-[0.14em] text-ink-500/80 transition-colors duration-[180ms] hover:bg-line/12 hover:text-ink-100"
-        >
-          <SettingsRing size={9} />
-          SETTINGS
-        </button>
+        {showSettings && (
+          <button
+            type="button"
+            aria-label="Open settings"
+            title={`Settings · ${shortcutLabel('global.settings')}`}
+            onClick={() => setDialog('settings')}
+            className="flex h-fit min-h-6 items-center gap-[7px] rounded-[7px] border border-line/14 bg-line/5 px-[9px] tracking-[0.14em] text-ink-500/80 transition-colors duration-[180ms] hover:bg-line/12 hover:text-ink-100"
+          >
+            <SettingsRing size={9} />
+            SETTINGS
+          </button>
+        )}
       </div>
       </div>
     </Panel>
