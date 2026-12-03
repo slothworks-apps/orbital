@@ -3,6 +3,9 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Fixed
+- While a reply is coming in, a swipe up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer jumps back to the bottom when the connection to the Mac comes back while you are reading further up.
 
 ## [0.28.0] — 2026-11-30
 ### Added

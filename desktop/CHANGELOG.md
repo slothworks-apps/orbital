@@ -3,6 +3,9 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Fixed
+- While a reply is coming in, scrolling up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer drops the older messages you scrolled up to when the connection to the server comes back.
 
 ## [0.51.0] — 2026-11-30
 ### Added
