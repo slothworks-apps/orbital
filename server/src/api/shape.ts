@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { effectiveTagIds } from '../tags/rules.js';
 import { contextReportAt } from '../contextReport/store.js';
+import { learnedContextWindow } from '../models/catalog.js';
 import { compactionFailures, pendingRewinds, sessionHarnesses } from '../db/schema.js';
 import { activeIndex, gateOf } from '../harness/logic.js';
 import type { HarnessGate } from '../harness/types.js';
@@ -57,6 +58,22 @@ export interface ShapeContext {
   trees?: Pick<WorkingTrees, 'places' | 'sessionsAt'>;
   /** The progress lists. Optional so a context built without one shapes every session as having none. */
   progress?: Pick<ProgressService, 'figureOf'>;
+  /**
+   * The model → context-window map this device learned from its turns.
+   * Optional so a context built without one shapes every session with a
+   * null `contextWindow`.
+   */
+  contextWindows?: () => Record<string, number>;
+}
+
+/**
+ * The same context, reading the learned context windows once: for shaping a
+ * whole list, where every row would otherwise read and parse them again.
+ */
+export function shapingMany<T extends ShapeContext>(ctx: T): T {
+  if (!ctx.contextWindows) return ctx;
+  const windows = ctx.contextWindows();
+  return { ...ctx, contextWindows: () => windows };
 }
 
 /** The working-tree wire type, beside the session shape that carries it. */
@@ -97,10 +114,18 @@ export interface ApiSession {
    * Context tokens at the end of the session's last turn, or null when it was
    * never measured — which every terminal session permanently is, only
    * Orbital's own sessions having usage to read (spec `context-fill-arc`).
-   * The map's arc divides it by the client-side context window; a null on
+   * The map's arc divides it by `contextWindow`; a null on
    * either side means no arc, never an invented one.
    */
   contextUsedTokens: number | null;
+  /**
+   * The context window of the model that ran, in tokens, as the device that
+   * runs the session MEASURED it for that exact id — or null. Carried on the session because
+   * another device showing it (a group member, the phone) may never have run
+   * that model and has no window of its own for it. Absent from an older Mac;
+   * the client then falls back to its own catalog.
+   */
+  contextWindow?: number | null;
   /**
    * When the session's kept `/context` report was taken (epoch ms), or null
    * when none is kept (`contextReport/store.ts`). With a live Orbital session,
@@ -442,6 +467,7 @@ export function toApiSession(
     permissionMode: row.permission_mode,
     model: row.model, resolvedModel: row.resolved_model,
     contextUsedTokens: row.context_used_tokens,
+    contextWindow: row.resolved_model && ctx.contextWindows ? learnedContextWindow(row.resolved_model, ctx.contextWindows()) : null,
     contextReportAt: contextReportAt(ctx.db, row.id),
     pinnedAt: row.pinned_at,
     endedAt: row.ended_at,

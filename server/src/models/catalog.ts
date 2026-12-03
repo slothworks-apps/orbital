@@ -179,6 +179,27 @@ export function shapeModels(
   return out;
 }
 
+/**
+ * The window this device MEASURED for exactly `resolvedModel`, or null. No
+ * seed and no stripped suffix: what a session carries is only what a real
+ * turn reported for its exact id, per `docs/decisions/models-come-from-the-sdk.md`.
+ */
+export function learnedContextWindow(resolvedModel: string, learned: Record<string, number>): number | null {
+  if (!Object.hasOwn(learned, resolvedModel)) return null;
+  const value = learned[resolvedModel];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** The stored model → context-window map; an unreadable one reads as empty. */
+export function readContextWindows(settings: Pick<SettingsStore, 'get'>): Record<string, number> {
+  try {
+    const parsed = JSON.parse(settings.get(CONTEXT_WINDOWS_KEY) || '{}') as Record<string, number> | null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 /** Picks the usable `contextWindow` figures out of a result message's `modelUsage`. */
 export function extractContextWindows(modelUsage: unknown): Record<string, number> {
   const out: Record<string, number> = {};
@@ -199,13 +220,8 @@ export function extractContextWindows(modelUsage: unknown): Record<string, numbe
 export function recordContextWindows(settings: SettingsStore, modelUsage: unknown): void {
   const learned = extractContextWindows(modelUsage);
   if (!Object.keys(learned).length) return;
-  let current: Record<string, number> = {};
-  try {
-    const parsed = JSON.parse(settings.get(CONTEXT_WINDOWS_KEY) || '{}') as Record<string, number> | null;
-    current = parsed ?? {};
-  } catch {
-    // An unreadable map is replaced by what this turn learned.
-  }
+  // An unreadable map is replaced by what this turn learned.
+  const current = readContextWindows(settings);
   let changed = false;
   for (const [model, tokens] of Object.entries(learned)) {
     if (current[model] !== tokens) {
@@ -439,7 +455,7 @@ export class ModelCatalog {
   }
 
   private contextWindows(): Record<string, number> {
-    return this.readJson<Record<string, number>>(CONTEXT_WINDOWS_KEY, {});
+    return readContextWindows(this.settings);
   }
 
   private readJson<T>(key: string, fallback: T): T {

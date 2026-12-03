@@ -112,6 +112,13 @@ export interface ApiSession {
    */
   contextUsedTokens?: number | null
   /**
+   * The context window of the model that ran, as the Mac running the session
+   * knows it, or null. What `contextWindowFor` tries first: the Mac showing
+   * the session — a group member, or the phone's Mac — may never have run that
+   * model. Absent from an older Mac. Mirrors `server/src/api/shape.ts`.
+   */
+  contextWindow?: number | null
+  /**
    * When the session's kept `/context` report was taken (epoch ms), or null
    * when the Mac keeps none — the newer of a typed `/context` and one taken
    * from the context read-out. Absent from an older Mac, which keeps none and

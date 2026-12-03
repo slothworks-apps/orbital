@@ -55,7 +55,7 @@ import { keepContextReport, keptContextReport } from '../contextReport/store.js'
 import type { LiveSessions } from '../watcher/registry.js';
 import { endCli, type EndCliOutcome } from '../watcher/endCli.js';
 import type { Hub } from './hub.js';
-import { sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
+import { shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
 import type { GitStore } from '../git/store.js';
 import { LINES_SETTING, PR_SETTING, type BranchStatusStore } from '../git/branchStatusStore.js';
 import type { IdeStore } from '../ide/store.js';
@@ -122,6 +122,8 @@ import {
 
 export interface RouteContext {
   db: OrbitalDb;
+  /** The learned model → context-window map, as `ShapeContext` takes it. */
+  contextWindows?: () => Record<string, number>;
   registry: LiveSessions;
   runner: Runner;
   /**
@@ -755,7 +757,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     rows = rows.filter((r) => !(r.purpose === 'harness_draft' && r.ended_at !== null));
     if (q.source) rows = rows.filter((r) => r.source === q.source);
     if (q.q) rows = rows.filter((r) => r.title.toLowerCase().includes(q.q.toLowerCase()));
-    let sessionsOut = rows.map((r) => toApiSession(ctx, r));
+    const shaping = shapingMany(ctx);
+    let sessionsOut = rows.map((r) => toApiSession(shaping, r));
     if (q.tag) {
       const tagIds = q.tag.split(',').map((t) => Number(t));
       sessionsOut = sessionsOut.filter((s) => s.tagIds.some((id) => tagIds.includes(id)));

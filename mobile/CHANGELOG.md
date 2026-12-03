@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Fixed
+- A session shows how full its context is even when it runs on a Mac in your group other than the one the phone is paired with, on a model that Mac has never used. Needs the update of Orbital for Mac that carries the same fix.
 
 ## [0.28.0] — 2026-11-30
 ### Added

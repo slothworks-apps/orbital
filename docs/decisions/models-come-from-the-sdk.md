@@ -61,6 +61,15 @@ re-derives this stripped-id fallback itself — `contextWindowFor` in
 `web/src/lib/models.ts` returns `null` on anything short of an exact match,
 and the panel simply draws no bar when that happens.
 
+A session also carries a `contextWindow` of its own, set by the device that
+runs it: the value that device LEARNED for the session's exact
+`resolvedModel`, never the seed and never a stripped id. It exists because
+the device showing a session may not be the one running it (a group member,
+the phone's Mac) and may never have run that model. `contextWindowFor` ranks
+it below a catalog match on the requested `value` — a switched session keeps
+the `resolvedModel` it started on — and above the match on the resolved id
+(fix: group-member-session-shows-no-context-gauge).
+
 We also tried the SDK's own `getContextUsage()` control request as a source.
 It reports `maxTokens: 1_000_000` for every model, including Haiku, because
 it describes the session's ceiling rather than the specific model's window —

@@ -76,7 +76,7 @@ import { gateOf } from './harness/logic.js';
 import type { HarnessGate, SessionHarness } from './harness/types.js';
 import { Narrator, type NarrateQueryFn } from './walkthrough/narrator.js';
 import { composeAppendix } from './runner/sessionInstructions.js';
-import { ModelCatalog, catalogKeyFor, recordContextWindows } from './models/catalog.js';
+import { ModelCatalog, catalogKeyFor, readContextWindows, recordContextWindows } from './models/catalog.js';
 import { LimitsService } from './limits/service.js';
 import { AUTO_CONTINUE_KEY, CONTINUE_TEXT_KEY, autoContinueOf, continueTextOf } from './limits/logic.js';
 import { LoginService } from './login/service.js';
@@ -364,6 +364,9 @@ export async function buildServer(overrides: {
   // § 1): row 1 is seeded from what the single-directory server watched. Their
   // contexts start further down, once everything a context feeds exists.
   seedClaudeDirs(db);
+  // What this device's turns taught it about context windows; every session
+  // it shapes carries its model's, for devices that never ran that model.
+  const contextWindows = () => readContextWindows(settingsStore);
   const hub = new Hub();
   // One log for both sides of the wire; it publishes its own changes on the
   // `errors` topic, so it needs the hub and nothing else.
@@ -545,7 +548,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, setups });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, setups, contextWindows });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -1796,7 +1799,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, foreign, browser,
+    views, foreign, browser, contextWindows,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.

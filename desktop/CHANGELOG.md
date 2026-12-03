@@ -7,6 +7,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Settings → General → Editors shows which editors Orbital is connected to and the folders they have open. With none connected, it says what the composer gets from VS Code or a JetBrains IDE and links the Claude Code extension each of them needs.
 ### Changed
 - Clear asks before starting a new session whenever the session has an unfinished harness, even if you turned the confirmation off; you choose there whether the harness goes on in the new session.
+### Fixed
+- A session running on another Mac in your group shows how full its context is, on the map and in its detail, even when this Mac has never used that model.
 
 ## [0.51.0] — 2026-11-30
 ### Added
