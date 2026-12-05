@@ -73,6 +73,14 @@ export const SCROLL_HALF_LIFE_MS = 90
  */
 const INSTANT_ABOVE_VIEWPORTS = 1.5
 
+/**
+ * How long the reader's own scrolling has to be still before the transcript
+ * follows new rows again. A fling keeps scrolling after the finger lifts, and
+ * the browser fires `scroll` events all through it; following in the middle
+ * would kill the momentum and pull the reader back down.
+ */
+export const USER_SCROLL_SETTLE_MS = 150
+
 /** Sub-pixel remainder at which the animation is over (see `approach`). */
 const SNAP_EPSILON_PX = 0.5
 
@@ -107,7 +115,10 @@ const JUMP_LAND_SHORT_PX = 120
 const JUMP_LAND_SHORT_MS = 240
 
 export interface Scroller {
-  /** Ease (or, per the rules above, jump) to the bottom of the content. */
+  /**
+   * Ease (or, per the rules above, jump) to the bottom of the content. Does
+   * nothing while the reader holds the transcript, unless `instant`.
+   */
   toBottom(options?: { instant?: boolean }): void
   /**
    * The reader's jump back to the bottom (the indicator, ⌘↓). Retargets like
@@ -145,7 +156,13 @@ function prefersReducedMotion(): boolean {
  * that is still growing.
  *
  * Any real scroll input (wheel, touch, keyboard) cancels immediately: the
- * reader reaching for the scrollbar always outranks the animation.
+ * reader reaching for the scrollbar always outranks the animation. And it
+ * holds the transcript where the reader put it: while a finger is down, and
+ * until the scrolling it set off has been still for `USER_SCROLL_SETTLE_MS`,
+ * `toBottom` does nothing. Cancelling alone is not enough — a streaming reply
+ * calls `toBottom` many times a second, each call would start the loop again,
+ * and the transcript's listener ignores scroll events while the loop runs,
+ * so the reader's swipe never registered as leaving the bottom.
  */
 export function createScroller(el: HTMLElement): Scroller {
   let frame: number | null = null
@@ -171,14 +188,40 @@ export function createScroller(el: HTMLElement): Scroller {
     frame = requestAnimationFrame(step)
   }
 
-  const onUserScroll = () => stop()
+  let touching = false
+  // When the reader's own scrolling last moved, for the settle after a fling.
+  let userMovedAt = Number.NEGATIVE_INFINITY
+  const held = () => touching || performance.now() - userMovedAt < USER_SCROLL_SETTLE_MS
+
+  const onUserScroll = () => {
+    stop()
+    userMovedAt = performance.now()
+  }
+  const onTouchStart = () => {
+    touching = true
+    onUserScroll()
+  }
+  const onTouchEnd = () => {
+    touching = false
+    userMovedAt = performance.now()
+  }
+  // Scrolling the loop did not produce while the reader holds the
+  // transcript is theirs: a fling's momentum, which keeps the hold alive.
+  const onScroll = () => {
+    if (frame === null && held()) userMovedAt = performance.now()
+  }
 
   el.addEventListener('wheel', onUserScroll, { passive: true })
-  el.addEventListener('touchstart', onUserScroll, { passive: true })
+  el.addEventListener('touchstart', onTouchStart, { passive: true })
+  el.addEventListener('touchend', onTouchEnd, { passive: true })
+  el.addEventListener('touchcancel', onTouchEnd, { passive: true })
   el.addEventListener('keydown', onUserScroll)
+  el.addEventListener('scroll', onScroll, { passive: true })
 
   return {
     toBottom(options) {
+      // A first paint is not following along, so it lands regardless.
+      if (!options?.instant && held()) return
       const target = el.scrollHeight - el.clientHeight
       const distance = target - el.scrollTop
       if (distance <= 0) {
@@ -231,8 +274,11 @@ export function createScroller(el: HTMLElement): Scroller {
     destroy() {
       stop()
       el.removeEventListener('wheel', onUserScroll)
-      el.removeEventListener('touchstart', onUserScroll)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
       el.removeEventListener('keydown', onUserScroll)
+      el.removeEventListener('scroll', onScroll)
     },
   }
 }

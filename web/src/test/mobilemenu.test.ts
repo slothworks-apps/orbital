@@ -50,6 +50,13 @@ describe('menuFor', () => {
     expect(menuFor(session({ status: 'idle' }), false, true).items).not.toContain('takeover')
   })
 
+  // Spec 2026-11-29-fork-and-handoff-design: every session forks; only one Orbital runs hands off.
+  it('offers Fork to every session and Hand off to Orbital\'s own, only while the switch is on', () => {
+    expect(menuFor(session({ status: 'working' }), false, false, true).items).toEqual(['rename', 'tag', 'pin', 'fork', 'handoff', 'clear', 'end'])
+    expect(menuFor(session({ source: 'terminal' }), false, true, true).items).toEqual(['rename', 'tag', 'pin', 'fork', 'takeover'])
+    expect(menuFor(session({ status: 'working' }), false, false, false).items).not.toContain('fork')
+  })
+
   it('keeps the same items asleep, all inert', () => {
     expect(menuFor(session(), true)).toEqual({ items: ['rename', 'tag', 'pin', 'clear', 'end'], terminalNote: false, inert: true })
     expect(menuFor(session({ source: 'terminal' }), true).inert).toBe(true)

@@ -19,10 +19,16 @@ needs a token stored in Orbital's data folder (`~/Library/Application
 Support/orbital`).
 
 - It reads the session transcripts Claude Code writes under `~/.claude`. It
-  never changes or deletes them.
+  never changes or deletes them. With Labs → Fork and handoff on, forking a
+  session to another of your Macs or servers writes a new transcript there,
+  for the new session, in that device's `~/.claude`; the original is left as
+  it is.
 - It keeps its own index of your sessions, your settings, and the images and
   files you attach to a session in that data folder. Images and attachments
   are kept under a size cap.
+- A session forked to it from another of your devices arrives as that
+  session's transcript, kept in that data folder until the fork starts and
+  for at most an hour.
 - When your phone shows an image a session names, the Mac makes a small
   preview of it for the phone and keeps it in that data folder for up to 30
   days.
@@ -121,7 +127,7 @@ once both have asked.
 
 **What is end-to-end encrypted.** Everything about your sessions - the
 session list, transcripts, files and images you open, messages you send,
-photos you attach - the list of devices in your group, and the settings and
+photos you attach, a session's transcript you fork to another device - the list of devices in your group, and the settings and
 tags your Macs share with each other travel between
 two of your devices sealed with keys only those two devices hold (signed X25519 key exchange, AES-256-GCM, fresh
 keys for every connection). The relay passes these messages along and cannot

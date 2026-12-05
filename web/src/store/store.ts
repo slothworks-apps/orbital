@@ -279,7 +279,7 @@ export interface OrbitalUiState {
   hiddenDeviceIds?: string[]
   wsStatus: string
   /** `tips`: All tips (spec 2026-11-16-tips-design); the one-tip card is not a dialog. */
-  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips'
+  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips' | 'fork' | 'handoff'
   /**
    * The session Clear, End or Take over is open for when it is not the
    * selected one — the context menu opens them over the map without
@@ -381,6 +381,8 @@ export interface OrbitalState {
    * catalog — the exact-id fallback denominator for a session whose resolved
    * model matches no catalog row (fix: revived-session-shows-no-context-gauge). */
   contextWindows: Record<string, number>
+  /** The default directory's recently used model ids, newest first (`GET /api/models`). */
+  recentModels: string[]
   /**
    * The configured Claude directories, names only, and the two the New
    * session choice falls back to — read once from `GET /api/sessions/defaults`,
@@ -1084,6 +1086,21 @@ function unwrittenTurns(current: readonly ChatMessage[], fetched: readonly ChatM
 }
 
 /**
+ * The rows held above a freshly read newest page: everything before the
+ * page's first row, when the transcript held holds that row too. A re-read
+ * replaces only the newest page, so the pages the reader paged in above it —
+ * and the rows the page slid past since it was last read — stay where the
+ * reader may be reading them. A page that shares no row with what was held
+ * cannot be stitched without a hole, and starts over on its own.
+ */
+function heldAbove(current: readonly ChatMessage[], fetched: readonly ChatMessage[]): ChatMessage[] {
+  const first = fetched[0]
+  if (!first) return []
+  const at = current.findIndex((m) => m.id === first.id)
+  return at > 0 ? current.slice(0, at) : []
+}
+
+/**
  * How many times each session's live notice changed since this page loaded,
  * by whatever path. A page asked for before the newest change carries an
  * older notice than the store holds, and does not seat it.
@@ -1501,6 +1518,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   rules: [],
   models: [],
   contextWindows: {},
+  recentModels: [],
   claudeDirs: [],
   defaultClaudeDir: null,
   lastClaudeDir: null,
@@ -1555,7 +1573,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         api.getSettings(),
         // Best-effort: a failed probe with nothing cached yields [], and every
         // surface that reads the catalog has an empty state for exactly that.
-        api.listModels().catch(() => ({ models: [] as OrbitalModel[], contextWindows: {} })),
+        api.listModels().catch(() => ({ models: [] as OrbitalModel[], contextWindows: {}, recentModels: [] as string[] })),
         // Also best-effort, and for a sharper reason than the catalog's: this
         // is the error surface. It failing must not be the thing that stops
         // the app from mounting and showing the other errors.
@@ -1591,6 +1609,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       settingsLoaded: true,
       models: modelsPayload.models,
       contextWindows: modelsPayload.contextWindows,
+      recentModels: modelsPayload.recentModels,
       errors: errorPage?.errors ?? [],
       errorsUnseen: errorPage?.unseen ?? 0,
       sessionsTotal,
@@ -1632,7 +1651,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       api.listSessionPage({ ended: 'exclude' }),
       opts.endedToo ? api.listSessionPage({ ended: 'only' }) : null,
       api.listTags(),
-      api.listModels().catch(() => ({ models: [] as OrbitalModel[], contextWindows: {} })),
+      api.listModels().catch(() => ({ models: [] as OrbitalModel[], contextWindows: {}, recentModels: [] as string[] })),
     ])
     const pendingBefore = get().pendingDecisions
     // A Mac that ignores `ended` answers both with every session; the map keeps one of each.
@@ -1641,6 +1660,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     set((state) => ({
       models: modelsPayload.models,
       contextWindows: modelsPayload.contextWindows,
+      recentModels: modelsPayload.recentModels,
       // Read fresh from the Macs: a draft whose decision is gone from a Mac
       // that answered is settled; one on a Mac asleep or that did not answer is kept.
       decisionDrafts: draftsStillPending(state.decisionDrafts, state.pendingDecisions, state.sessions, pendingBefore, unanswered),
@@ -1710,8 +1730,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       // The transcript caches are REPLACED, not merged: `select`'s merge
       // prepends the messages it has not seen, which is exactly the wrong
       // place for a tail missed during the outage. A cache rebuilt from REST
-      // cannot be mis-ordered. Pages pulled in by `loadOlder` are lost with
-      // it, at the cost of scrolling up through them again.
+      // cannot be mis-ordered. Pages pulled in by `loadOlder` are kept above
+      // it when the new page overlaps them (`heldAbove`): dropping them took
+      // the rows the reader was reading out from under the viewport.
       const selectedId = get().ui.selectedId
       // The snapshot carries only what runs, so the open session's ended
       // subagents and tasks are read again (and the session itself, when the
@@ -1726,8 +1747,13 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           ? {
               transcripts: {
                 [selectedId]: withQueuedTurns(
-                  // What the socket delivered while the page was out stays.
-                  [...fetched.messages, ...unwrittenTurns(state.transcripts[selectedId] ?? [], fetched.messages)],
+                  [
+                    // The pages paged in above stay, when the new page reaches them.
+                    ...heldAbove(state.transcripts[selectedId] ?? [], fetched.messages),
+                    ...fetched.messages,
+                    // What the socket delivered while the page was out stays.
+                    ...unwrittenTurns(state.transcripts[selectedId] ?? [], fetched.messages),
+                  ],
                   fetched.queued,
                 ),
               },
@@ -1786,7 +1812,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       const current = state.transcripts[id] ?? []
       const pending = unwrittenTurns(current, fetched)
       return {
-        transcripts: { ...state.transcripts, [id]: withQueuedTurns([...fetched, ...pending], page.queued) },
+        transcripts: {
+          ...state.transcripts,
+          [id]: withQueuedTurns([...heldAbove(current, fetched), ...fetched, ...pending], page.queued),
+        },
         ...seatedLiveNotice(state, id, page, asked),
       }
     })

@@ -12,6 +12,7 @@ import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/
 import { HANDOVER_CAPABILITY, initiates, osName } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
 import { parseNotificationSettings } from '@orbital/shared/notifications';
+import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings';
 import type { Channel } from '@orbital/shared/remote/channel';
 import { helloVersion, type HelloMessage } from '@orbital/shared/remote/messages';
@@ -40,6 +41,9 @@ import { wakeSecret, wakeToken } from './wake.js';
 import type { Presence } from './presence.js';
 import { BAD_SECRET_ERROR, NO_RELAY_URL_ERROR } from './errors.js';
 import { memberTooOld } from './memberGate.js';
+
+/** How many sessions' wake tokens `sessionForWake` answers for. */
+const WOKEN_KEPT = 500;
 import { parseGrants } from './grants.js';
 
 /** A phone refused at `hello` for an app too old: both versions, and when it was last refused. */
@@ -133,6 +137,8 @@ export type RemoteServiceOptions = {
    * (§ 10). Absent, none is.
    */
   foreign?: (sessionId: string) => boolean;
+  /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
+  forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
 };
 
 export class RemoteService {
@@ -145,6 +151,13 @@ export class RemoteService {
   /** Pairs that end once the document that ends them is acknowledged. */
   private readonly exits: GroupExitStore;
   private readonly watchers = new Map<string, DeviceWatcher>();
+  /**
+   * The session behind each wake token this device sent, as hex, newest last:
+   * a phone tapping the relay's push asks which session it was
+   * (`GET /api/wake/:tag`). Held in memory only; a restart forgets it and the
+   * tap opens the list, as before.
+   */
+  private readonly woken = new Map<string, string>();
   private readonly channels = new Map<string, Channel>();
   /**
    * The pairing ceremonies: a code shown here and the device that redeemed
@@ -369,6 +382,17 @@ export class RemoteService {
     return this.ownId();
   }
 
+  /** The session a wake token this device sent stands for, or null when it sent none such since it started. */
+  sessionForWake(tag: string): string | null {
+    return this.woken.get(tag.toLowerCase()) ?? null;
+  }
+
+  private rememberWake(tag: string, sessionId: string): void {
+    this.woken.delete(tag);
+    this.woken.set(tag, sessionId);
+    if (this.woken.size > WOKEN_KEPT) this.woken.delete(this.woken.keys().next().value!);
+  }
+
   /** The group's members, this device included (alone, the only one); none when the roster cannot be read. */
   liveMembers(): MemberView[] {
     try {
@@ -461,9 +485,10 @@ export class RemoteService {
         version: m.self ? this.opts.serverVersion : helloVersion(this.hellos.get(m.id) ?? null),
         osVersion: m.self ? this.opts.osVersion ?? null : this.hellos.get(m.id)?.osVersion ?? null,
         // Whether Settings may name it among the members that share settings; null before its first hello.
-        settingsSync: m.self ? true : sharesSettings(this.hellos.get(m.id) ?? null),
+        settingsSync: m.self ? true : helloNames(this.hellos.get(m.id) ?? null, SETTINGS_SYNC_CAPABILITY),
+        forkIn: m.self ? true : helloNames(this.hellos.get(m.id) ?? null, FORK_IN_CAPABILITY),
         // Whether the primary may hand it the role: its hello says it reads a hand-over; null before its first hello.
-        canLead: m.self ? true : leads(this.hellos.get(m.id) ?? null),
+        canLead: m.self ? true : helloNames(this.hellos.get(m.id) ?? null, HANDOVER_CAPABILITY),
       }));
       const primary = this.group.primary();
       // Before `joinExpired`: reading the join under way is what drops one whose code ran out.
@@ -563,7 +588,7 @@ export class RemoteService {
     if (refused) return refused;
     if (!this.group.isLiveMember(id)) return { error: 'not_found' };
     if (!this.client?.peersOnline.has(id) || !this.channels.get(id)) return { error: 'offline' };
-    if (leads(this.hellos.get(id) ?? null) !== true) return { error: 'cannot_lead' };
+    if (helloNames(this.hellos.get(id) ?? null, HANDOVER_CAPABILITY) !== true) return { error: 'cannot_lead' };
     const result = this.group.handOver(id);
     if ('ok' in result) console.log(`[remote] handed the primary role to ${id.slice(0, 8)}`);
     return result;
@@ -755,6 +780,8 @@ export class RemoteService {
       // Get current grants for this device from settings (spec 2026-10-19-member-grants-design § 1).
       getGrants: () => this.opts.settings.get('remote_grants'),
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
+      peerKind: device.kind,
+      ...(this.opts.forkIn ? { forkIn: this.opts.forkIn } : {}),
     });
     opened.on((event) => {
       // A closed channel is terminal: the next frame from this device builds a fresh one.
@@ -826,9 +853,12 @@ export class RemoteService {
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
       // Sent whether or not the phone is connected: the relay forwards to a
       // connected phone (which ignores an empty body) and pushes otherwise.
-      onWake: (sessionId) => !this.group.exiting(id) && this.client?.sendData(encodeFrame({
-        peer: phoneKey, flags: FLAG_WAKE | FLAG_STATE, wake: wakeToken(secret, sessionId), body: new Uint8Array(0),
-      })),
+      onWake: (sessionId) => {
+        if (this.group.exiting(id)) return;
+        const wake = wakeToken(secret, sessionId);
+        this.rememberWake(Buffer.from(wake).toString('hex'), sessionId);
+        this.client?.sendData(encodeFrame({ peer: phoneKey, flags: FLAG_WAKE | FLAG_STATE, wake, body: new Uint8Array(0) }));
+      },
     });
     void this.opts.inject({ method: 'GET', url: '/api/sessions?limit=200' }).then((res) => {
       let initial: unknown[] = [];
@@ -865,12 +895,7 @@ export class RemoteService {
   }
 }
 
-/** Whether a member's last hello named `handover`; null while none has come since this server started. */
-function leads(hello: HelloMessage | null): boolean | null {
-  return hello === null ? null : hello.capabilities?.includes(HANDOVER_CAPABILITY) === true;
-}
-
-/** Whether a member's last hello named `settings-sync`; null while none has come since this server started. */
-function sharesSettings(hello: HelloMessage | null): boolean | null {
-  return hello === null ? null : hello.capabilities?.includes(SETTINGS_SYNC_CAPABILITY) === true;
+/** Whether a member's last hello named `capability`; null while none has come since this server started. */
+function helloNames(hello: HelloMessage | null, capability: string): boolean | null {
+  return hello === null ? null : hello.capabilities?.includes(capability) === true;
 }

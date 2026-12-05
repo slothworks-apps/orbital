@@ -17,6 +17,14 @@ describe('contextMenuGroups', () => {
     ])
   })
 
+  it('puts Fork with the labels and Hand off with the deliberate ones, with Labs on', () => {
+    expect(actions(contextMenuGroups(session(), { ...online, forks: true }))).toEqual([
+      ['open', 'detach'],
+      ['rename', 'regenerate', 'tag', 'pin', 'fork', 'copy-path'],
+      ['handoff', 'clear', 'end'],
+    ])
+  })
+
   it('drops End once the session has ended, and keeps Clear', () => {
     expect(actions(contextMenuGroups(session({ status: 'ended' }), online))[2]).toEqual(['clear'])
   })

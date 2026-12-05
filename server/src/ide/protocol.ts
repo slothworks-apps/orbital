@@ -102,6 +102,8 @@ export interface IdeEditor {
   workspaceRoot: string;
 }
 
+export type { IdeEditorWindow } from '@orbital/shared/ide';
+
 /** The port a lock file's name carries, or null when it is not a lock. */
 export function lockPortOf(fileName: string): number | null {
   const match = LOCK_FILE.exec(fileName);

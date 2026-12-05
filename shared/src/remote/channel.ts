@@ -18,7 +18,7 @@ import {
   GCM_TAG_BYTES, HANDSHAKE_BYTES, NONCE_BYTES, startHandshake, type Handshake, type Role, type SessionCipher,
 } from './handshake.js';
 import {
-  PROTOCOL_VERSION, chunkBlob, decodeInner, encodeInner, parseChannelMessage, peerServes,
+  PROTOCOL_VERSION, TRANSCRIPT_MEDIA_TYPE, chunkBlob, decodeInner, encodeInner, parseChannelMessage, peerServes,
   type AnswerMessage, type AskMessage, type FileAs, type GroupMessage, type HelloMessage, type ImageRefEntry,
   type Inner, type NotificationSettings,
 } from './messages.js';
@@ -363,6 +363,16 @@ export class Channel {
     });
   }
 
+  /**
+   * Sends a session's transcript for a fork to a member that names `fork-in`
+   * (spec 2026-11-29-fork-and-handoff-design § On another device): the same
+   * chunked upload, staged there apart from the images. Answers its ref.
+   */
+  async putTranscript(bytes: Uint8Array): Promise<{ kind: 'ok'; ref: string } | { kind: 'too_large' } | { kind: 'not_image' }> {
+    const res = await this.putBlob(bytes, TRANSCRIPT_MEDIA_TYPE);
+    return res.kind === 'ok' ? { kind: 'ok', ref: res.entry.ref } : res;
+  }
+
   getNotifications(): Promise<NotificationSettings> {
     return this.askNotifications({ t: 'notifications_get' });
   }
@@ -529,7 +539,8 @@ export class Channel {
         if (msg.entry) {
           this.puts.delete(msg.id);
           clearTimeout(waiter.timer);
-          waiter.resolve({ kind: 'ok', entry: msg.entry });
+          // A transcript's entry has only `ref` and `bytes`; `putTranscript` reads no more.
+          waiter.resolve({ kind: 'ok', entry: msg.entry as ImageRefEntry });
         } else if (msg.error === 'too_large' || msg.error === 'not_image') {
           this.puts.delete(msg.id);
           clearTimeout(waiter.timer);

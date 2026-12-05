@@ -42,5 +42,8 @@ export async function mockApiModule(): Promise<typeof apiModule> {
   api.getMessagesPage = vi.fn(async (...args: Parameters<typeof actual.api.getMessagesPage>) => ({
     messages: (await api.getMessages(...args)) ?? [],
   }))
+  // Settings → General reads the connected editors whenever it opens; an
+  // answer of `undefined` would surface as an error toast in every test of it.
+  api.ideEditors = vi.fn(async () => ({ editors: [] }))
   return { ...actual, api }
 }

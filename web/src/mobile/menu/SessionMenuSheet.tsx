@@ -10,6 +10,9 @@ import { useMobile } from '../state'
 import { sessionSupports } from '../version'
 import { useEndWorktreeRow } from '../../lib/useEndWorktreeRow'
 import { Checkbox } from '../../ui/Checkbox'
+import { TextArea } from '../../ui/Input'
+import { forkEnabled } from '../../lib/experimental'
+import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../../lib/fork'
 import { useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
 import { BottomSheet, ConfirmBody } from '../ui'
 import { noteOutcome } from './MenuOutcome'
@@ -21,7 +24,7 @@ import { startWithoutWorktreeOnPhone } from './withoutWorktree'
 import { carriesHarness, clearKeepsLines, endStopsLines } from './sessionMenu'
 import { SHEET_LABEL, TagSheet } from './TagSheet'
 
-type View = 'menu' | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard'
+type View = 'menu' | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
 
 /**
  * The ⋯ sheet (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j): one
@@ -52,7 +55,9 @@ export function SessionMenuSheet({
   // Every item, tool images too: the total, as 24g puts it beside the row.
   const mediaCount = useMedia((s) => s.lists[session.id]?.length ?? 0)
   const tag = tags.find((t) => t.id === session.tagIds[0])
-  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id))
+  const forks = useOrbital((s) => forkEnabled(s.settings)) && sessionSupports('fork', session.id)
+  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks)
+  const [note, setNote] = useState('')
   const canTakeOver = shape.items.includes('takeover')
   const pinned = session.pinnedAt != null
   // Canvas 63h PHONE END SHEET: End offers to remove the worktree, as the
@@ -121,6 +126,27 @@ export function SessionMenuSheet({
       reportError(err, 'Failed to take over the session')
     }
     onClose()
+  }
+
+  // The desktop's Fork and Hand off, on the session's own device (spec
+  // 2026-11-29-fork-and-handoff-design § Phone).
+  const fork = async (mode: ForkMode) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await api.forkSession(id, { mode, ...(note.trim() ? { note: note.trim() } : {}) })
+      onClose()
+      if (result.originalEnded === false && mode === 'handoff') useOrbital.setState({ toast: { kind: 'error', message: ORIGINAL_NOT_ENDED } })
+      if (result.sessionId) useMobile.getState().openSession(result.sessionId)
+    } catch (err) {
+      reportError(err, FORK_WORDS[mode].failed)
+      onClose()
+    }
+  }
+  /** Back to the menu; a note written for one of the two is not carried to the other. */
+  const leaveFork = () => {
+    setNote('')
+    setView('menu')
   }
 
   // `ClearDialog`'s Clear & start new, with its default: an unfinished harness goes on in the new session.
@@ -260,6 +286,30 @@ export function SessionMenuSheet({
         busy={busy}
       />
     )
+  } else if (view === 'fork' || view === 'handoff') {
+    const words = FORK_WORDS[view]
+    body = (
+      <ConfirmBody
+        eyebrow={view === 'fork' ? '/FORK' : '/HANDOFF'}
+        title={words.title}
+        body={words.body}
+        extra={
+          <TextArea
+            aria-label="Note"
+            size="lg"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={`Note · ${words.note}`}
+            className="mt-3 w-full"
+          />
+        }
+        confirmLabel={busy ? words.pending : words.action}
+        onConfirm={() => void fork(view)}
+        onCancel={leaveFork}
+        busy={busy}
+      />
+    )
   } else if (view === 'rename') {
     body = <RenameSheet title={session.title} onSave={rename} onCancel={() => setView('menu')} />
   } else if (view === 'tag') {
@@ -298,6 +348,12 @@ export function SessionMenuSheet({
           hint={<AsksFirst />}
           onPress={() => setView('takeover')}
         />
+      ),
+      fork: (
+        <Row key="fork" glyph={<span className="text-ink-500/70">⑂</span>} label="Fork" hint={<AsksFirst />} onPress={() => setView('fork')} />
+      ),
+      handoff: (
+        <Row key="handoff" glyph={<span className="text-ink-500/70">⇥</span>} label="Hand off" hint={<AsksFirst />} onPress={() => setView('handoff')} />
       ),
       clear: (
         <Row

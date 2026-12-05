@@ -4,6 +4,18 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-03
+### Added
+- The session sheet offers Fork and Hand off, with a note, when Labs → Fork and handoff is on on the Mac.
+### Changed
+- A tap on a notification that arrived while the app was asleep opens its session instead of the list. Needs Orbital for Mac 0.52.0 or later.
+- New session's model choice shows the models this profile used most recently as cards, with Other listing every model the account offers and taking a custom model ID. With an older Mac the cards follow the default model and the account's list.
+### Fixed
+- A session shows how full its context is even when it runs on a Mac in your group other than the one the phone is paired with, on a model that Mac has never used. Needs the update of Orbital for Mac that carries the same fix.
+- While a reply is coming in, a swipe up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer jumps back to the bottom when the connection to the Mac comes back while you are reading further up.
+- New session and the model switch show the models your Mac's Claude Code offers right now, including one added by a CLI update since the app opened.
+
 ## [0.28.0] — 2026-11-30
 ### Added
 - The phone follows when the group's primary makes another Mac or server the primary, and shows the new one as the primary. Needs Orbital for Mac 0.51.0 or later.

@@ -4,6 +4,25 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.52.0] — 2026-12-03
+### Added
+- A phone that taps a notification sent while it was asleep is told which session it was, so it opens that session.
+- Settings → General → Editors shows which editors Orbital is connected to and the folders they have open. With none connected, it says what the composer gets from VS Code or a JetBrains IDE and links the Claude Code extension each of them needs.
+- Labs → Fork and handoff: right-click a session to fork it — a new session with a copy of the whole conversation while the original keeps running — or to hand it off — the session writes what it is doing and what is left, a new session starts from that with a clean context, and the original ends. Either one takes an optional note, can start on another device of the group, and can be done by a session itself through Orbital's tools.
+### Changed
+- Updated dependencies, including the Claude Agent SDK.
+- Clear asks before starting a new session whenever the session has an unfinished harness, even if you turned the confirmation off; you choose there whether the harness goes on in the new session.
+- A dev server or watcher an agent leaves running keeps running until you or the agent stop it, or the session ends; Claude Code no longer stops it after 30 minutes.
+- A test suite or build an agent waits on is stopped after 10 minutes unless the agent asks for longer, at most 30 minutes, so a hung one no longer keeps the session busy for half an hour.
+- New session's model field is always one row of cards again: the models this profile used most recently, then Other, which lists every model the account offers and takes a custom model ID. How many cards show depends on the window's width.
+### Fixed
+- An image or file a session named from the project root opens and shows in the session's media even after the agent moved several folders deep, instead of reading as no longer on disk.
+- A session running on another Mac in your group shows how full its context is, on the map and in its detail, even when this Mac has never used that model.
+- While a reply is coming in, scrolling up holds the transcript where you put it instead of being pulled back to the bottom.
+- The transcript no longer drops the older messages you scrolled up to when the connection to the server comes back.
+- Sessions started from Orbital get the Artifact tool, and report Claude Code's own running state, as they were meant to; a session started under a Claude directory missed both.
+- New session and the model switcher show the models your Claude Code offers right now: a model added by a CLI update appears without reloading the window.
+
 ## [0.51.0] — 2026-11-30
 ### Added
 - Settings → Devices: the group's primary can make another Mac or server in the group the primary (⋯ → Make primary… on its row), so you can move to a new Mac without breaking the group up and pairing every device again. A Mac or server that can't take the role yet says why in the same menu. On a server, `orbital devices handover <name>` does the same.

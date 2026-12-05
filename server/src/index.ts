@@ -43,6 +43,7 @@ import { GitStore } from './git/store.js';
 import { WorkingTrees } from './git/workingTrees.js';
 import { BranchStatusStore } from './git/branchStatusStore.js';
 import { IdeStore } from './ide/store.js';
+import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
@@ -58,6 +59,8 @@ import { TerminalStore, type TerminalStoreOptions } from './terminal/store.js';
 import { RecentToolsStore } from './transcript/recentTools.js';
 import { OutputFollower } from './files/taskOutput.js';
 import { MAX_PROMPT_CHARS, NAME_RULES_KEY, SessionTitler, type TitleQueryFn } from './titler/titler.js';
+import { writeHandoff } from './fork/summary.js';
+import { TranscriptStaging } from './fork/transcript.js';
 import { nameBranch } from './worktree/naming.js';
 import { worktreeContextOf } from './worktree/service.js';
 import { SetupStore } from './worktree/setup.js';
@@ -75,7 +78,7 @@ import { gateOf } from './harness/logic.js';
 import type { HarnessGate, SessionHarness } from './harness/types.js';
 import { Narrator, type NarrateQueryFn } from './walkthrough/narrator.js';
 import { composeAppendix } from './runner/sessionInstructions.js';
-import { ModelCatalog, catalogKeyFor, recordContextWindows } from './models/catalog.js';
+import { ModelCatalog, catalogKeyFor, readContextWindows, recordContextWindows } from './models/catalog.js';
 import { LimitsService } from './limits/service.js';
 import { AUTO_CONTINUE_KEY, CONTINUE_TEXT_KEY, autoContinueOf, continueTextOf } from './limits/logic.js';
 import { LoginService } from './login/service.js';
@@ -363,6 +366,9 @@ export async function buildServer(overrides: {
   // § 1): row 1 is seeded from what the single-directory server watched. Their
   // contexts start further down, once everything a context feeds exists.
   seedClaudeDirs(db);
+  // What this device's turns taught it about context windows; every session
+  // it shapes carries its model's, for devices that never ran that model.
+  const contextWindows = () => readContextWindows(settingsStore);
   const hub = new Hub();
   // One log for both sides of the wire; it publishes its own changes on the
   // `errors` topic, so it needs the hub and nothing else.
@@ -544,7 +550,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, setups });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, setups, contextWindows });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -579,6 +585,9 @@ export async function buildServer(overrides: {
 
   git.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
   ide.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
+  // Settings → Editors follows the connected editors live (spec 2026-12-01-editor-setup-hint-design).
+  ide.on('editors', () =>
+    hub.publish(IDE_TOPIC, { type: 'ide_editors', editors: ide.connectedEditors() } satisfies IdeEditorsEvent));
   branchStatus.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
 
   // One store for both message producers, so a live image and its reloaded
@@ -865,6 +874,8 @@ export async function buildServer(overrides: {
       }),
   });
 
+  // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
+  const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
   const runner = new Runner({
     hub,
     queryFn: overrides.queryFn,
@@ -1141,6 +1152,7 @@ export async function buildServer(overrides: {
       });
     },
     getDeviceName: (id: string) => remote.status().group.members.find((m) => m.id === id)?.name ?? null,
+    labsOn: (key: string) => settingsStore.get(key) === 'true',
   });
 
   // Transcript path for a session, once the indexer knows which project
@@ -1735,6 +1747,7 @@ export async function buildServer(overrides: {
     allSettings: () => Object.fromEntries(db.select().from(settingsTable).all().map((r) => [r.key, r.value])),
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
+    forkIn: forkStaging,
   });
   overrides.exposeRemote?.(remote);
   // Every other member's sessions in this hub (spec 2026-10-16-device-group-design § 7).
@@ -1792,7 +1805,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, foreign, browser,
+    views, foreign, browser, contextWindows,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
@@ -1857,6 +1870,16 @@ export async function buildServer(overrides: {
       if (!link) return { status: 404, body: { error: 'unknown_device' } };
       const res = await federation.request(link, 'POST', '/api/sessions', body);
       return res;
+    },
+    fork: {
+      // Under the session's own account (adr helper-queries-run-under-the-sessions-account).
+      writeHandoff: (sessionId, opts) =>
+        writeHandoff(overrides.titleQueryFn ?? query, {
+          sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
+          claudeExecutablePath: claudeCli.path, env: envForDir(opts.claudeDirId),
+        }),
+      forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
+      staging: forkStaging,
     },
   });
   // The session's own way into these routes (spec

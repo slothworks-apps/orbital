@@ -22,12 +22,14 @@ export type MenuItem =
   | 'copy-prompt'
   | 'error-log'
   | 'takeover'
+  | 'fork'
+  | 'handoff'
   | 'clear'
   | 'end'
   | 'discard'
 
 /** The deliberate rows, under the divider. */
-export const DELIBERATE_ITEMS: ReadonlySet<MenuItem> = new Set(['takeover', 'clear', 'end', 'discard'])
+export const DELIBERATE_ITEMS: ReadonlySet<MenuItem> = new Set(['takeover', 'handoff', 'clear', 'end', 'discard'])
 
 export interface MenuShape {
   items: MenuItem[]
@@ -56,6 +58,12 @@ export function menuFor(
   session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup'>,
   asleep: boolean,
   macTakesOver = false,
+  /**
+   * Labs → Fork and handoff is on and the session's Mac serves it (spec
+   * 2026-11-29-fork-and-handoff-design): every session forks, one Orbital
+   * runs hands off too — a terminal's CLI is not Orbital's to end.
+   */
+  forks = false,
 ): MenuShape {
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
@@ -65,7 +73,9 @@ export function menuFor(
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
+  if (forks) items.push('fork')
   if (!terminal) {
+    if (forks) items.push('handoff')
     items.push('clear')
     if (session.status !== 'ended') items.push('end')
   } else if (macTakesOver && canTakeOver(session)) {

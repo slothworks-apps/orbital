@@ -51,6 +51,8 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions/count', 'sessions'],
   ['GET', '/api/sessions/defaults', 'sessions'],
   ['GET', '/api/sessions/:id', 'sessions'],
+  // The session a tapped relay push stands for (spec 2026-11-26-push-tap-opens-the-session-design).
+  ['GET', '/api/wake/:tag', 'sessions'],
   ['PATCH', '/api/sessions/:id', 'sessions'],
   ['GET', '/api/sessions/:id/messages', 'sessions'],
   ['GET', '/api/sessions/:id/media', 'sessions'],
@@ -75,6 +77,10 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/sessions/:id/reopen', 'sessions'],
   ['POST', '/api/sessions/:id/take-over', 'sessions'],
   ['POST', '/api/sessions/:id/clear', 'sessions'],
+  // Fork and handoff (spec 2026-11-29-fork-and-handoff-design); `fork-in` answers only a member and starts a session, as a spawn does.
+  ['POST', '/api/sessions/:id/fork', 'sessions'],
+  ['GET', '/api/sessions/:id/fork-check', 'sessions'],
+  ['POST', '/api/sessions/fork-in', 'spawn'],
   ['POST', '/api/sessions/:id/retitle', 'sessions'],
   // A session's harness, the whole set the detail panel uses.
   ['GET', '/api/sessions/:id/harness', 'sessions'],
@@ -141,6 +147,9 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // included: only for who may launch (spec 2026-11-09-harness-from-new-session-design).
   ['GET', '/api/sessions/harness-templates', 'spawn'],
   ['GET', '/api/models', 'spawn'],
+  // New session's Custom ID…: one stripped turn, less than the session the
+  // same grant may start (spec 2026-11-27-recent-model-cards-design § Phone).
+  ['POST', '/api/models/validate', 'spawn'],
   ['GET', '/api/commands', 'spawn'],
   // The New Session question about a project's `.mcp.json` servers; its
   // answers ride `POST /api/sessions` (spec 2026-10-08-mcpjson-approval-design).
@@ -206,7 +215,6 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/errors/seen', 'manage'],
   ['GET', '/api/gh-status', 'manage'],
   ['POST', '/api/branch-status/refresh', 'manage'],
-  ['POST', '/api/models/validate', 'manage'],
   ['GET', '/api/sessions/retention-preview', 'manage'],
   ['GET', '/api/session-instructions/tips', 'manage'],
 

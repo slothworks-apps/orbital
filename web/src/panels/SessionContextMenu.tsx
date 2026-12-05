@@ -8,12 +8,14 @@ import { machineOffline } from '../lib/devices'
 import { copyPathOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
+import { forkEnabled } from '../lib/experimental'
 import { tagColor, workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
 import type { Tag } from '../lib/types'
 import {
   askToClear,
+  clearAsks,
   askToRename,
   askToTakeOver,
   changeTag,
@@ -122,7 +124,13 @@ function SessionMenu({
 }) {
   const session = useOrbital((s) => s.sessions[sessionId])
   const tags = useOrbital(useShallow((s) => s.tags))
-  const asksBeforeClear = useOrbital((s) => s.settings.confirm_before_clear !== 'false')
+  const asksBeforeClear = useOrbital((s) => clearAsks(s, sessionId))
+  // Only where the session's device serves the route: a member that names `fork-in` does (spec 2026-11-29-fork-and-handoff-design).
+  const forks = useOrbital((s) => {
+    if (!forkEnabled(s.settings)) return false
+    const machine = s.sessions[sessionId]?.machine
+    return !machine || s.remote?.group?.members?.find((m) => m.id === machine.id)?.forkIn === true
+  })
   const offline = useOrbital((s) => {
     const it = s.sessions[sessionId]
     return it ? machineOffline(it, s.remote?.group?.members) : false
@@ -189,6 +197,10 @@ function SessionMenu({
           disabled,
           onSelect: () => askToClear(id),
         }
+      case 'fork':
+        return { key: action, label: 'Fork…', disabled, onSelect: () => useOrbital.getState().setDialog('fork', id) }
+      case 'handoff':
+        return { key: action, label: 'Hand off…', disabled, onSelect: () => useOrbital.getState().setDialog('handoff', id) }
       case 'end':
         return { key: action, label: 'End session…', icon: <EndGlyph />, disabled, onSelect: () => useOrbital.getState().setDialog('end', id) }
       // A worktree launch that has not started (spec
@@ -241,6 +253,7 @@ function SessionMenu({
       offline,
       detachable: hasDesktopBridge(),
       worktree: session.git?.worktree === true,
+      forks,
     })
     entries = []
     for (const [i, group] of groups.entries()) {

@@ -38,7 +38,7 @@ import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, orbitalMcpServer, type Spawner } from './spawnTool.js';
 import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
 import { CONTROL_READ_TOOLS, type ControlCall } from './controlTools.js';
-import { shellIntentHooks } from './shellIntentHook.js';
+import { sessionEnv, shellIntentHooks } from './shellIntentHook.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 
 /**
@@ -1125,6 +1125,8 @@ export class Runner {
   private mcpjsonFingerprints?: McpjsonFingerprints;
   /** See the `getDeviceName` dep. */
   private getDeviceName?: (id: string) => string | null;
+  /** See the `labsOn` dep. */
+  private labsOn?: (key: string) => boolean;
   /** The Claude directory each session this process started runs under. */
   private claudeDirs = new Map<string, number>();
   /**
@@ -1432,6 +1434,8 @@ export class Runner {
     mcpjsonFingerprints?: McpjsonFingerprints;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
+    /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
+    labsOn?: (key: string) => boolean;
   }) {
     this.hub = deps.hub;
     this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
@@ -1468,6 +1472,7 @@ export class Runner {
     this.ide = deps.ide;
     this.onCompaction = deps.onCompaction;
     this.getDeviceName = deps.getDeviceName;
+    this.labsOn = deps.labsOn;
     this.readContextUsed = deps.readContextUsed;
     this.appendix = deps.appendix;
     this.mcpConfig = deps.mcpConfig;
@@ -1722,10 +1727,18 @@ export class Runner {
     claudeDirId?: number;
     /** Started with a progress list; a resume passes what its row says. */
     progressList?: boolean;
+    /**
+     * With `resume`: a new session that starts from a copy of that
+     * conversation (spec 2026-11-29-fork-and-handoff-design § Fork). Its id
+     * is the caller's pinned one, or a fresh one.
+     */
+    forkSession?: boolean;
   }): Promise<string> {
-    // A resume keeps the transcript's own id; otherwise the caller's pinned
-    // id if it brought one, and a freshly minted one if it did not.
-    const sessionId = opts.resume ?? opts.sessionId ?? this.newSessionId();
+    // A resume keeps the transcript's own id, a fork takes a new one;
+    // otherwise the caller's pinned id if it brought one, and a freshly
+    // minted one if it did not.
+    const forks = opts.forkSession === true && !!opts.resume;
+    const sessionId = (forks ? undefined : opts.resume) ?? opts.sessionId ?? this.newSessionId();
     if (this.sessions.has(sessionId)) {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
@@ -1773,6 +1786,11 @@ export class Runner {
       }
     }
     const facts: StartFacts = { progressList: opts.progressList === true };
+    // The directory reaches the CLI only through its environment: it reads
+    // `CLAUDE_CONFIG_DIR` at start-up and nowhere else. Orbital's own
+    // variables go over whichever environment the session runs under.
+    const dirEnv = opts.claudeDirId !== undefined ? this.envFor?.(opts.claudeDirId) : undefined;
+    const session = sessionEnv(dirEnv ?? process.env);
     const options: Record<string, unknown> = {
       cwd: opts.cwd,
       permissionMode: opts.permissionMode,
@@ -1804,12 +1822,8 @@ export class Runner {
       // `Stop` hooks can be cancelled (`stopHooks`). An older CLI ignores it,
       // and a message then waits behind the hook as it always did.
       includeHookEvents: true,
-      // `session_state_changed` is sent only when asked for (`cliState`).
       // A whole environment, not an addition: `env` replaces the child's.
-      // `CLAUDE_CODE_ARTIFACT` gives the session the Artifact tool, which
-      // reads the account's private claude.ai artifacts (adr
-      // orbital-sessions-get-the-artifact-tool).
-      env: { ...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', CLAUDE_CODE_ARTIFACT: '1' },
+      env: session.env,
       // Without this the SDK treats every "ask" decision as terminal and
       // auto-denies it, which is what used to push `AskUserQuestion` into
       // plain prose (spec 2026-09-20-interactive-decisions-design).
@@ -1819,7 +1833,8 @@ export class Runner {
     // `sessionId` and `resume` are mutually exclusive in the SDK; resuming
     // already fixes the id, so it is only pinned for a fresh session.
     if (opts.resume) options.resume = opts.resume;
-    else options.sessionId = sessionId;
+    if (forks) options.forkSession = true;
+    if (!opts.resume || forks) options.sessionId = sessionId;
     if (opts.model) options.model = opts.model;
     if (opts.resume && opts.resumeSessionAt) {
       options.resumeSessionAt = opts.resumeSessionAt;
@@ -1828,10 +1843,6 @@ export class Runner {
     // Absent, the SDK spawns its own bundled binary — which is what dev
     // wants and what the packaged app cannot have (spec § 2).
     if (this.claudeExecutablePath) options.pathToClaudeCodeExecutable = this.claudeExecutablePath;
-    // The directory reaches the CLI only through its environment: it reads
-    // `CLAUDE_CONFIG_DIR` at start-up and nowhere else.
-    const env = opts.claudeDirId !== undefined ? this.envFor?.(opts.claudeDirId) : undefined;
-    if (env) options.env = env;
     // Beside the servers the CLI loads from settings, not instead of them:
     // `strictMcpConfig` stays off. One `orbital` server holds every tool
     // Orbital gives a session: `spawn_session`, `list_sessions` and
@@ -1845,6 +1856,7 @@ export class Runner {
         [ORBITAL_MCP_SERVER]: orbitalMcpServer(sessionId, { spawn: this.spawner, keeper, control }, {
           ...(harnessTools ?? {}),
           getDeviceName: this.getDeviceName,
+          ...(this.labsOn ? { labsOn: this.labsOn } : {}),
         }),
       };
     }
@@ -1861,7 +1873,11 @@ export class Runner {
     // before `canUseTool` is asked; everything else passes the hook with no
     // decision of its own (spec 2026-10-08-kept-shells-design § 2). A
     // feature's own hooks run beside it.
-    const hooks = shellIntentHooks();
+    // The same hook holds `timeout`s: a `[keep]` shell's lifted, a `[wait]`
+    // shell's bounded, a foreground call's held to the CLI's default cap
+    // while Orbital owns `BASH_MAX_TIMEOUT_MS` (spec
+    // 2026-12-03-kept-shells-run-until-stopped).
+    const hooks = shellIntentHooks({ ownsTimeoutCap: session.ownsTimeoutCap });
     if (harnessTools?.preToolUse?.length) hooks.PreToolUse = [...(hooks.PreToolUse ?? []), ...harnessTools.preToolUse];
     options.hooks = hooks;
     // The SDK starts every `.mcp.json` server nobody turned down, where the

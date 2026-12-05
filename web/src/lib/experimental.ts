@@ -9,6 +9,7 @@
  * Settings is open.
  */
 
+import { FORK_ENABLED_KEY } from '@orbital/shared/fork'
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views'
 import type { KeyboardEventLike } from './keymap'
 
@@ -50,6 +51,12 @@ export const LIMIT_SUNS_ENABLED_KEY = 'limit_suns_enabled'
  * the New session dialog offers no switch and the server refuses the flag.
  */
 export const PROGRESS_LIST_ENABLED_KEY = 'progress_list_enabled'
+/**
+ * Labs: Fork and Hand off in a session's menus (spec
+ * 2026-11-29-fork-and-handoff-design), with the instructions each sends —
+ * empty, the server's built-in ones.
+ */
+export { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from '@orbital/shared/fork'
 /** Where each sun sits: JSON, account key to map coordinates. The server's default is `{}`. */
 export const LIMIT_SUN_POSITIONS_KEY = 'map_limit_sun_positions'
 /** The suns' style, `eclipse` (the server's default) or `dim` (canvas 60e). */
@@ -101,6 +108,10 @@ export function terminalEnabled(settings: Settings): boolean {
 
 export function limitSunsEnabled(settings: Settings): boolean {
   return settings[LIMIT_SUNS_ENABLED_KEY] === 'true'
+}
+
+export function forkEnabled(settings: Settings): boolean {
+  return settings[FORK_ENABLED_KEY] === 'true'
 }
 
 export function progressListEnabled(settings: Settings): boolean {

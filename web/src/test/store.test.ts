@@ -80,6 +80,7 @@ const initialSnapshot: OrbitalState = {
   rules: [],
   models: [],
   contextWindows: {},
+  recentModels: [],
   claudeDirs: [],
   defaultClaudeDir: null,
   lastClaudeDir: null,
@@ -140,7 +141,7 @@ beforeEach(() => {
   vi.mocked(api.listTags).mockResolvedValue([])
   vi.mocked(api.listTagRules).mockResolvedValue([])
   vi.mocked(api.getSettings).mockResolvedValue({})
-  vi.mocked(api.listModels).mockResolvedValue({ models: [], contextWindows: {} })
+  vi.mocked(api.listModels).mockResolvedValue({ models: [], contextWindows: {}, recentModels: [] })
   vi.mocked(api.listErrors).mockResolvedValue({ errors: [], unseen: 0 })
   // Every ENDED toggle saves; tests that care about the save assert on it,
   // the rest just need it not to reject.
@@ -196,6 +197,7 @@ describe('loadInitial', () => {
         { value: 'sonnet', resolvedModel: 'claude-sonnet-5', family: 'Sonnet', version: 'Sonnet 5', shortVersion: 'Sonnet 5', variant: null, blurb: 'Efficient', contextWindow: 200_000 },
       ],
       contextWindows: { 'claude-fable-5': 1_000_000 },
+      recentModels: [],
     })
     await useOrbital.getState().loadInitial()
     expect(useOrbital.getState().models).toHaveLength(1)
@@ -2951,6 +2953,53 @@ describe('resyncAfterReconnect', () => {
 
     expect(useOrbital.getState().transcripts).toEqual({ s1: stale })
     expect(useOrbital.getState().historyLoaded).toEqual({ s1: true })
+  })
+})
+
+describe('a re-read of the newest page keeps the older pages held', () => {
+  const older: ChatMessage[] = [
+    { id: 'o1', role: 'user', text: 'older question' },
+    { id: 'o2', role: 'assistant', text: 'older answer' },
+  ]
+  const m1: ChatMessage = { id: 'm1', role: 'user', text: 'first of the page' }
+  const m2: ChatMessage = { id: 'm2', role: 'assistant', text: 'second' }
+  const m3: ChatMessage = { id: 'm3', role: 'assistant', text: 'arrived meanwhile' }
+
+  function holdPaged() {
+    useOrbital.setState((state) => ({
+      transcripts: { s1: [...older, m1, m2] },
+      historyLoaded: { s1: true },
+      ui: { ...state.ui, selectedId: 's1' },
+    }))
+  }
+
+  it('reloadTranscript stitches the page under what was paged in above it', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m1, m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('keeps the rows the newer page slid past, not only pages loaded older', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('resyncAfterReconnect stitches the same way', async () => {
+    holdPaged()
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [m1, m2, m3], queued: [], liveNotice: null })
+    await useOrbital.getState().resyncAfterReconnect()
+    expect(useOrbital.getState().transcripts.s1).toEqual([...older, m1, m2, m3])
+  })
+
+  it('replaces everything when the page shares no row with what was held', async () => {
+    holdPaged()
+    const far: ChatMessage = { id: 'far', role: 'assistant', text: 'a whole page later' }
+    vi.mocked(api.getMessagesPage).mockResolvedValueOnce({ messages: [far], queued: [], liveNotice: null })
+    await useOrbital.getState().reloadTranscript('s1')
+    expect(useOrbital.getState().transcripts.s1).toEqual([far])
   })
 })
 

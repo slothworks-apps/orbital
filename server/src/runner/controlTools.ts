@@ -77,7 +77,9 @@ export function controlRequest(
   }
   const denied = op.deniedKeys ? Object.keys(rest).filter(op.deniedKeys) : [];
   if (denied.length > 0) return { ok: false, error: `${name} cannot change ${denied.join(', ')}; only the user can` };
-  return { ok: true, method: op.method, url, payload: rest };
+  delete rest.caller;
+  if (op.marksCaller && params?.id === callerId) rest.caller = true;
+  return { ok: true, method: op.method, url, payload: op.fixed ? { ...rest, ...op.fixed } : rest };
 }
 
 /**
@@ -119,7 +121,15 @@ function listed(op: ControlOperation) {
   };
 }
 
-export function operationsTool() {
+/** Whether a Labs switch is on; absent, every operation is offered. */
+export type LabsOn = (key: string) => boolean;
+
+/** The catalog as a session sees it now: an operation of a Labs feature that is off is not there. */
+export function offeredOperations(labsOn?: LabsOn, catalog: readonly ControlOperation[] = CONTROL_OPERATIONS): ControlOperation[] {
+  return catalog.filter((o) => !o.labs || !labsOn || labsOn(o.labs));
+}
+
+export function operationsTool(labsOn?: LabsOn) {
   return tool(
     'orbital_operations',
     OPERATIONS_DESCRIPTION,
@@ -129,7 +139,7 @@ export function operationsTool() {
     },
     (args) => {
       const word = args.search?.toLowerCase();
-      const ops = CONTROL_OPERATIONS
+      const ops = offeredOperations(labsOn)
         .filter((o) => !args.area || o.area === args.area)
         .filter((o) => !word || o.name.includes(word) || o.does.toLowerCase().includes(word));
       return Promise.resolve(text(JSON.stringify(ops.map(listed), null, 2)));
@@ -143,6 +153,7 @@ function runTool(
   callerId: string,
   call: ControlCall,
   getDeviceName?: (id: string) => string | null,
+  labsOn?: LabsOn,
 ) {
   const kind = name === 'orbital_read' ? 'read' : 'act';
   return tool(
@@ -154,7 +165,7 @@ function runTool(
       machine: z.string().optional().describe('Another group member\'s id, from list_devices, to run the operation there. Not needed for an operation on a session: it runs on that session\'s device.'),
     },
     async (args) => {
-      const req = onMachine(controlRequest(callerId, args.operation, args.params, kind), args.machine);
+      const req = onMachine(controlRequest(callerId, args.operation, args.params, kind, offeredOperations(labsOn)), args.machine);
       if (!req.ok) return text(req.error, true);
       try {
         const res = await call(req);
@@ -181,10 +192,11 @@ export function controlTools(
   callerId: string,
   call: ControlCall,
   getDeviceName?: (id: string) => string | null,
+  labsOn?: LabsOn,
 ) {
   return [
-    operationsTool(),
-    runTool('orbital_read', READ_DESCRIPTION, callerId, call, getDeviceName),
-    runTool('orbital_act', ACT_DESCRIPTION, callerId, call, getDeviceName),
+    operationsTool(labsOn),
+    runTool('orbital_read', READ_DESCRIPTION, callerId, call, getDeviceName, labsOn),
+    runTool('orbital_act', ACT_DESCRIPTION, callerId, call, getDeviceName, labsOn),
   ];
 }

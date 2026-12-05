@@ -66,6 +66,9 @@ import {
   TERMINAL_CURSOR_BLINK_KEY,
   LIMIT_SUNS_ENABLED_KEY,
   PROGRESS_LIST_ENABLED_KEY,
+  FORK_ENABLED_KEY,
+  FORK_INSTRUCTIONS_KEY,
+  HANDOFF_INSTRUCTIONS_KEY,
   progressListEnabled,
   VIEWS_CDN_HOSTS_KEY,
   VIEWS_ENABLED_KEY,
@@ -116,8 +119,10 @@ import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
+import { ForkSettingsRows } from './ForkSettingsRows'
 import { ViewsSettingsRows } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
+import { EditorsRow } from './EditorsRow'
 import { browserBridgeOfferedHere } from '../lib/useBrowserBridge'
 import { UpdatesSection } from './UpdatesSection'
 import { LimitSunsSetting } from './LimitSunsSetting'
@@ -378,7 +383,7 @@ const SECTION_KEYS = {
   // The browser bridge, offered only where it can work (`browserBridgeOfferedHere`),
   // the progress list (spec 2026-11-09-progress-list-design) and views with
   // their CDN hosts (spec 2026-11-18-generated-views-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, BROWSER_BRIDGE_SETTING] as string[],
+  labs: [PROGRESS_LIST_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING] as string[],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -1347,6 +1352,9 @@ export function Settings({ open, onClose }: SettingsProps) {
                           )}
                         </Row>
                       )}
+                      {/* Canvas 74a puts it after Claude directories, which has
+                    since moved to Profiles: last in the group. */}
+                      <EditorsRow />
 
                       </ScopeSection>
                       {/* The kicker is unconditional — the retention row below it
@@ -1628,6 +1636,8 @@ export function Settings({ open, onClose }: SettingsProps) {
                       </Row>
                       {/* `Feature - Views` 69f: above the Browser bridge. */}
                       <ViewsSettingsRows settings={settings} patchAndSet={patchAndSet} />
+                      {/* Spec 2026-11-29-fork-and-handoff-design § Scope: above the Browser bridge, after Views. */}
+                      <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
                       </ScopeSection>
                     </>
@@ -2370,7 +2380,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Confirm before Clear"
                         setting="confirm_before_clear"
-                        desc={`Show the confirmation dialog when running /clear or ${chordLabel(command('session.clear').chords[0])}.`}
+                        desc={`Show the confirmation dialog when running /clear or ${chordLabel(command('session.clear').chords[0])}. A session with an unfinished harness always asks.`}
                       >
                         <Toggle
                           aria-label="Confirm before clear"

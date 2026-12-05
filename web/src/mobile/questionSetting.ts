@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
-import { VIEWS_ENABLED_KEY, harnessEnabled, viewsEnabled } from '../lib/experimental'
+import { FORK_ENABLED_KEY, VIEWS_ENABLED_KEY, forkEnabled, harnessEnabled, viewsEnabled } from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { channelSettingRead } from './update/channel'
-import { defaultSupports } from './version'
+import { defaultSupports, type MacFeature } from './version'
 
 /** The Mac setting the question cards obey (spec 2026-10-21-question-card-go-back-design § Setting). */
 const KEY = 'questions_review_before_send'
@@ -19,21 +19,36 @@ const KEY = 'questions_review_before_send'
 export const useMacHarnessSetting = create<{ on: boolean | null }>(() => ({ on: null }))
 
 /**
- * Labs → Views into the phone's settings (spec
- * 2026-11-18-generated-views-design § Phone), as the Mac holds it, and only
- * when the Mac serves views (`MAC_FEATURES.views`): the session's media asks
- * for view items (`?views=1`) by `viewsEnabled` of these settings, as on the
- * Mac. Absent reads as off.
+ * A Labs switch into the phone's settings, as the Mac holds it, and only
+ * when the Mac serves the feature: absent reads as off.
  */
-export function takeMacViewsSetting(on: boolean): void {
-  const value = on && defaultSupports('views') ? 'true' : undefined
+function takeMacLabsSetting(key: string, feature: MacFeature, on: boolean): void {
+  const value = on && defaultSupports(feature) ? 'true' : undefined
   useOrbital.setState((state) => {
-    if (state.settings[VIEWS_ENABLED_KEY] === value) return {}
+    if (state.settings[key] === value) return {}
     const next = { ...state.settings }
-    if (value === undefined) delete next[VIEWS_ENABLED_KEY]
-    else next[VIEWS_ENABLED_KEY] = value
+    if (value === undefined) delete next[key]
+    else next[key] = value
     return { settings: next }
   })
+}
+
+/**
+ * Labs → Views (spec 2026-11-18-generated-views-design § Phone), when the
+ * Mac serves views (`MAC_FEATURES.views`): the session's media asks for view
+ * items (`?views=1`) by `viewsEnabled` of these settings, as on the Mac.
+ */
+export function takeMacViewsSetting(on: boolean): void {
+  takeMacLabsSetting(VIEWS_ENABLED_KEY, 'views', on)
+}
+
+/**
+ * Labs → Fork and handoff (spec 2026-11-29-fork-and-handoff-design § Phone),
+ * when the Mac serves the route (`MAC_FEATURES.fork`): the session sheet
+ * offers Fork and Hand off by it.
+ */
+export function takeMacForkSetting(on: boolean): void {
+  takeMacLabsSetting(FORK_ENABLED_KEY, 'fork', on)
 }
 
 /**
@@ -61,6 +76,7 @@ export function refreshQuestionSetting(): void {
       const on = harnessEnabled(settings)
       if (useMacHarnessSetting.getState().on !== on) useMacHarnessSetting.setState({ on })
       takeMacViewsSetting(viewsEnabled(settings))
+      takeMacForkSetting(forkEnabled(settings))
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

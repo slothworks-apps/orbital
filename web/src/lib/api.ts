@@ -1,4 +1,6 @@
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
+import type { IdeEditorWindow } from '@orbital/shared/ide'
+import type { ForkMode } from '@orbital/shared/fork'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -857,6 +859,22 @@ export const api = {
     })
   },
 
+  /**
+   * Fork or hand off a session (spec 2026-11-29-fork-and-handoff-design):
+   * `to` a member's id to start the new session there, `cwd` its folder.
+   */
+  async forkSession(
+    id: string,
+    body: { mode: ForkMode; note?: string; to?: string; cwd?: string },
+  ): Promise<{ ok: boolean; sessionId: string; machine?: string; originalEnded?: boolean }> {
+    return request('POST', apiPath`/api/sessions/${id}/fork`, body)
+  },
+
+  /** How many paths are uncommitted in the session's folder; null outside a repository. */
+  async forkCheck(id: string): Promise<{ uncommitted: number | null }> {
+    return request('GET', apiPath`/api/sessions/${id}/fork-check`)
+  },
+
   async renameSession(id: string, title: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('PATCH', apiPath`/api/sessions/${id}`, { title })
   },
@@ -1176,16 +1194,17 @@ export const api = {
   async listModels(
     claudeDir?: number,
     machine?: string,
-  ): Promise<{ models: OrbitalModel[]; contextWindows: Record<string, number> }> {
+  ): Promise<{ models: OrbitalModel[]; contextWindows: Record<string, number>; recentModels: string[] }> {
     const params = new URLSearchParams()
     if (claudeDir !== undefined) params.set('claudeDir', String(claudeDir))
     if (machine !== undefined) params.set('machine', machine)
     const query = params.toString()
-    const data = await request<{ models: OrbitalModel[]; contextWindows?: Record<string, number> }>(
+    // `recentModels` is absent from a Mac older than the recent-model cards.
+    const data = await request<{ models: OrbitalModel[]; contextWindows?: Record<string, number>; recentModels?: string[] }>(
       'GET',
       query ? `/api/models?${query}` : '/api/models',
     )
-    return { models: data.models, contextWindows: data.contextWindows ?? {} }
+    return { models: data.models, contextWindows: data.contextWindows ?? {}, recentModels: data.recentModels ?? [] }
   },
 
   async setSessionModel(id: string, model: string): Promise<{ ok: boolean }> {
@@ -1197,9 +1216,14 @@ export const api = {
   },
 
   /** Probes a model id the catalog does not list. An id Claude Code rejects is `ok: false`, not a throw. */
-  async validateModel(model: string, claudeDir?: number): Promise<ModelValidation> {
+  async validateModel(model: string, claudeDir?: number, machine?: string): Promise<ModelValidation> {
     // Checked under the account the session would run under; absent, the default directory's.
-    return request<ModelValidation>('POST', '/api/models/validate', claudeDir === undefined ? { model } : { model, claudeDir })
+    // `machine`: the phone's group federation routes by it and strips it.
+    return request<ModelValidation>('POST', '/api/models/validate', {
+      model,
+      ...(claudeDir !== undefined ? { claudeDir } : {}),
+      ...(machine !== undefined ? { machine } : {}),
+    })
   },
 
   // Errors API — the one shared error log, fed from both sides. See
@@ -1658,6 +1682,11 @@ export const api = {
   // shows (or quietly waits out), not an error to toast.
   async getRemote(): Promise<RemoteStatus> {
     return request('GET', '/api/remote')
+  },
+
+  /** The editor windows Orbital is connected to (spec 2026-12-01-editor-setup-hint-design). */
+  async ideEditors(): Promise<{ editors: IdeEditorWindow[] }> {
+    return request<{ editors: IdeEditorWindow[] }>('GET', '/api/ide/editors')
   },
 
   /** The browser bridge's switch and paired extensions (spec 2026-11-05-browser-bridge-design § Pairing). */
