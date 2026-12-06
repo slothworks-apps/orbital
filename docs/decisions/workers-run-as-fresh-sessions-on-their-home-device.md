@@ -6,6 +6,7 @@ type: adr
 domain: sessions
 related:
   - 2026-12-06-workers-design
+  - people-share-workers-through-a-guest-link
 tags:
   - workers
   - runner

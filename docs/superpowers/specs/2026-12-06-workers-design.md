@@ -6,6 +6,7 @@ type: spec
 domain: sessions
 related:
   - workers-run-as-fresh-sessions-on-their-home-device
+  - 2026-12-06-sharing-workers-design
   - 2026-10-19-headless-server-design
   - 2026-10-19-member-grants-design
   - device-federation
