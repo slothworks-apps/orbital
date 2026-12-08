@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, ApiError, errorSentence } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { carriesHarness } from '../lib/harnessSession'
+import { moveOutcome } from '../lib/relocation'
 import { useOrbital } from './store'
 import type { OrbitalState } from './store'
 
@@ -81,6 +82,20 @@ export function regenerateName(id: string): void {
     })
     .catch((err) => reportError(err, 'Failed to regenerate the name'))
     .finally(() => useSessionActions.setState((s) => ({ retitling: s.retitling.filter((x) => x !== id) })))
+}
+
+/**
+ * *Move to the main checkout* (spec
+ * 2026-12-08-move-a-session-to-another-folder-design § Moving a session by
+ * hand), from the desktop's menu and the phone's sheet alike: the session
+ * leaves its worktree for the repository — at once, or when its turn ends —
+ * and the worktree stays. One line says which.
+ */
+export function moveToMainCheckout(id: string): void {
+  api
+    .moveSession(id, 'repo')
+    .then((answer) => useOrbital.setState({ toast: { kind: 'info', message: moveOutcome(answer) } }))
+    .catch((err) => reportError(err, 'Could not move the session'))
 }
 
 /**

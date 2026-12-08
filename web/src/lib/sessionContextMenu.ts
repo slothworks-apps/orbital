@@ -22,6 +22,7 @@ export type ContextAction =
   | 'takeover'
   | 'fork'
   | 'handoff'
+  | 'move-to-repo'
   | 'clear'
   | 'end'
   | 'discard'
@@ -39,8 +40,9 @@ export interface ContextMenuOptions {
   /** Open in new window is on offer here — the desktop's main window, as the header's detach. */
   detachable: boolean
   /**
-   * The session works in a linked worktree: Remove worktree closes the
-   * deliberate group (spec 2026-11-02-work-in-a-worktree-design § Where it is
+   * The session works in a linked worktree: Move to the main checkout joins
+   * the deliberate group (spec 2026-12-08-move-a-session-to-another-folder-design)
+   * and Remove worktree closes it (spec 2026-11-02-work-in-a-worktree-design § Where it is
    * offered, 3). Whether it can be removed now is the caller's to say.
    */
   worktree?: boolean
@@ -64,7 +66,7 @@ export function contextMenuGroups(
   session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup'>,
   { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
 ): ContextRow[][] {
-  const { items } = menuFor(session, offline, true, forks)
+  const { items } = menuFor(session, offline, true, forks, worktree)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
   const labels: ContextAction[] = []
   // A session still setting up names its branch with its first call, so

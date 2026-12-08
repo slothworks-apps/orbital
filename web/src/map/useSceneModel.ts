@@ -122,6 +122,7 @@ export function useSceneModel(): SceneModel {
           detachedIds: [],
           sessionsTotal,
           leavingSince,
+          folderMissing: {},
           toast: null,
           subagentPanel: null,
           taskOutput: null,

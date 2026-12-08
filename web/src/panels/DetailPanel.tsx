@@ -74,6 +74,7 @@ import { HarnessPill } from './HarnessPill'
 import { ProgressPill } from './ProgressPill'
 import { DevicePill } from './DevicePill'
 import { WorktreeCleanupStrip } from './WorktreeCleanup'
+import { FolderMissingNotice } from './FolderMissingNotice'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
 import {
@@ -1355,6 +1356,8 @@ export function DetailPanel({
           send.focus()
         }}
       >
+        {/* A send the Mac refused because the folder is gone: where to continue (spec 2026-12-08-move-a-session-to-another-folder-design). */}
+        <FolderMissingNotice sessionId={id} />
         {isTerminalLive && session ? (
           // Take over (spec 2026-10-21-take-over-terminal-session-design): a
           // CLI that is not plainly idle asks first, since what runs there

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
+import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
 import { endRefused, type EndAnswer } from '../lib/worktree'
@@ -575,6 +576,13 @@ export interface OrbitalState {
    * unpinned session is simply not drawn.
    */
   leavingSince: Record<string, number>
+  /**
+   * The sends refused because the session's folder is gone (spec
+   * 2026-12-08-move-a-session-to-another-folder-design): the message kept
+   * for when a place to continue is chosen, by session. Its text is back in
+   * the composer too.
+   */
+  folderMissing: Record<string, FolderMissingSend>
   toast: Toast | null
   ui: OrbitalUiState
   /** The one open subagent panel, or null — see `OpenSubagentState`. */
@@ -643,6 +651,16 @@ export interface SentAttachment {
   source: AttachmentSource
   /** A screenshot from the browser: the page it shows, named for the agent in the prompt. */
   browser?: BrowserShot
+}
+
+/** A send the Mac refused with `folder_missing`, kept to go out once the session has a folder again. */
+export interface FolderMissingSend {
+  text: string
+  attachments?: readonly SentAttachment[]
+  /** The folder that is gone, as the Mac named it. */
+  path: string | null
+  /** The Mac's sentence for it. */
+  message: string | null
 }
 
 export interface OrbitalActions {
@@ -895,6 +913,8 @@ export interface OrbitalActions {
   setSidebarCollapsed(sidebarCollapsed: boolean): void
   setWsStatus(wsStatus: string): void
   clearToast(): void
+  /** Forgets a send kept for a session whose folder was gone (`folderMissing`). */
+  clearFolderMissing(sessionId: string): void
   /**
    * Opens the subagent panel on one agent: fetches its buffer, subscribes to
    * its live topic, and replaces whatever agent was open before — one slot,
@@ -1546,6 +1566,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   detachedIds: [],
   sessionsTotal: 0,
   leavingSince: {},
+  folderMissing: {},
   toast: null,
   ui: initialUiState,
   subagentPanel: null,
@@ -2609,6 +2630,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
               images.map((image) => image.ref),
             )
           : await api.sendMessage(id, outgoing)
+      // A send that went out settles a folder that was gone, whichever message it was.
+      get().clearFolderMissing(id)
       // The entry uuid the turn is written under: what makes this optimistic
       // copy pickable for a rewind before the file is read again.
       const uuid = result?.uuid
@@ -2647,6 +2670,25 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           transcripts: {
             ...state.transcripts,
             [id]: (state.transcripts[id] ?? []).filter((m) => m.id !== optimisticMessage.id),
+          },
+        }))
+        if (text && !get().composerDrafts[id]) get().setComposerDraft(id, text)
+        return true
+      }
+      // The session's folder is gone (spec
+      // 2026-12-08-move-a-session-to-another-folder-design): nothing went
+      // out, so the turn comes back into the draft, and the message is kept
+      // for the notice that offers where to continue.
+      const gone = folderMissingOf(err)
+      if (gone) {
+        set((state) => ({
+          transcripts: {
+            ...state.transcripts,
+            [id]: (state.transcripts[id] ?? []).filter((m) => m.id !== optimisticMessage.id),
+          },
+          folderMissing: {
+            ...state.folderMissing,
+            [id]: { text, ...(attachments?.length ? { attachments } : {}), path: gone.path, message: gone.message },
           },
         }))
         if (text && !get().composerDrafts[id]) get().setComposerDraft(id, text)
@@ -3184,6 +3226,15 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   clearToast() {
     set({ toast: null })
+  },
+
+  clearFolderMissing(sessionId) {
+    set((state) => {
+      if (!(sessionId in state.folderMissing)) return {}
+      const folderMissing = { ...state.folderMissing }
+      delete folderMissing[sessionId]
+      return { folderMissing }
+    })
   },
 
   async openSubagent(sessionId, subagent) {

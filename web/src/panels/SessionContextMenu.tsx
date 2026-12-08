@@ -12,6 +12,7 @@ import { forkEnabled } from '../lib/experimental'
 import { tagColor, workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
+import { MOVE_TO_MAIN_CHECKOUT } from '../lib/relocation'
 import type { Tag } from '../lib/types'
 import {
   askToClear,
@@ -20,6 +21,7 @@ import {
   askToTakeOver,
   changeTag,
   closeSessionMenu,
+  moveToMainCheckout,
   openSessionMenu,
   regenerateName,
   useSessionActions,
@@ -222,6 +224,8 @@ function SessionMenu({
           disabled,
           onSelect: () => useOrbital.getState().setDialog('end', id),
         }
+      case 'move-to-repo':
+        return { key: action, label: MOVE_TO_MAIN_CHECKOUT, disabled, onSelect: () => moveToMainCheckout(id) }
       case 'remove-worktree':
         return {
           key: action,
