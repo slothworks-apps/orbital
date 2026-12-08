@@ -24,6 +24,7 @@ import type { WorktreeService } from '../worktree/service.js';
 import { GitCommands } from '../worktree/git.js';
 import { regenerateRuleTags } from '../tags/rules.js';
 import { relocationOptions, type PendingMoves, type RelocationOptions } from '../relocation/relocation.js';
+import type { MoveAnswer } from '@orbital/shared/relocation';
 
 export interface RelocationDeps {
   db: OrbitalDb;
@@ -39,8 +40,6 @@ export interface RelocationDeps {
   rewindStopTimeoutMs?: number;
 }
 
-/** What a move answered: done now, or waiting for the session's turn to end. */
-type MoveAnswer = { ok: true; cwd: string; deferred: boolean; message: string };
 
 export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationDeps): void {
   const { db, runner, pendingMoves } = deps;

@@ -12,12 +12,10 @@
 import { statSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
 import { WORKTREES_DIR, repoOfWorktreeDir } from '@orbital/shared/worktree';
+import type { RelocationOptions, RestoreOption } from '@orbital/shared/relocation';
 
-/**
- * What a revive answers when the folder is gone, and what the phone's
- * existing error line shows of it.
- */
-export const FOLDER_MISSING_MESSAGE = 'The session\'s folder is gone — open it on the Mac to choose where to continue.';
+export { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation';
+export type { RelocationOptions, RestoreOption } from '@orbital/shared/relocation';
 
 /**
  * A session was about to be started in a folder that does not exist. Node's
@@ -63,27 +61,6 @@ export function worktreeRootOf(path: string): string | null {
   if (repo === path) return null;
   const leaf = path.slice(repo.length + WORKTREES_DIR.length + 2).split('/')[0];
   return `${repo}/${WORKTREES_DIR}/${leaf}`;
-}
-
-/** *Restore the worktree*: `git worktree add` at the same path, on the session's branch. */
-export interface RestoreOption {
-  /** The worktree root to add again. */
-  path: string;
-  repo: string;
-  branch: string;
-  /** Only `origin` has the branch: it is checked out tracking `origin/<branch>`. */
-  fromOrigin: boolean;
-}
-
-/** What `GET /api/sessions/:id/relocation` answers. */
-export interface RelocationOptions {
-  /** The folder the session would be started in. */
-  path: string;
-  /** Whether that folder is gone; when it is not, nothing is offered. */
-  missing: boolean;
-  restore: RestoreOption | null;
-  /** *Continue in the repository*: the folder the session's home moves to. */
-  repo: { path: string } | null;
 }
 
 export interface RelocationInput {
