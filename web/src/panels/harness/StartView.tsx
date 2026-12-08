@@ -125,7 +125,7 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
   const projectTemplates = templates.filter((t) => t.scope.kind === 'project')
   const globalTemplates = templates.filter((t) => t.scope.kind === 'global')
   const selected = templates.find((t) => t.id === selectedId)
-  const missing = selected?.inputs.find((input) => !inputs[input.key]?.trim() && !isOptional(input.hint))
+  const missing = selected?.inputs.find((input) => !inputs[input.key]?.trim() && !isOptional(input))
   const projectName = data?.project?.name
 
   async function start() {

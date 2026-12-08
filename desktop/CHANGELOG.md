@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Fixed
+- A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
 
 ## [0.52.0] — 2026-12-03
 ### Added
