@@ -23,6 +23,7 @@ import { copySetupPrompt, discardSetup, retrySetup } from '../../store/setupActi
 import { startWithoutWorktreeOnPhone } from './withoutWorktree'
 import { carriesHarness, clearKeepsLines, endStopsLines } from './sessionMenu'
 import { SHEET_LABEL, TagSheet } from './TagSheet'
+import { MOVE_TO_MAIN_CHECKOUT } from '../../lib/relocation'
 
 type View = 'menu' | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
 
@@ -56,7 +57,10 @@ export function SessionMenuSheet({
   const mediaCount = useMedia((s) => s.lists[session.id]?.length ?? 0)
   const tag = tags.find((t) => t.id === session.tagIds[0])
   const forks = useOrbital((s) => forkEnabled(s.settings)) && sessionSupports('fork', session.id)
-  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks)
+  // Move to the main checkout, for a worktree session whose Mac serves it (spec
+  // 2026-12-08-move-a-session-to-another-folder-design § Phone).
+  const movable = session.git?.worktree === true && sessionSupports('relocate', session.id)
+  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks, movable)
   const [note, setNote] = useState('')
   const canTakeOver = shape.items.includes('takeover')
   const pinned = session.pinnedAt != null
@@ -167,6 +171,20 @@ export function SessionMenuSheet({
       reportClearFailure(err)
       onClose()
     }
+  }
+
+  // The desktop menu's Move to the main checkout: at once, or when the turn
+  // ends; the line under the transcript says which. The worktree stays.
+  const moveToRepo = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const answer = await api.moveSession(id, 'repo')
+      noteOutcome({ sessionId: id, kind: answer.deferred ? 'move-waits' : 'moved' })
+    } catch (err) {
+      reportError(err, 'Could not move the session')
+    }
+    onClose()
   }
 
   // A worktree launch that has not started (spec
@@ -354,6 +372,14 @@ export function SessionMenuSheet({
       ),
       handoff: (
         <Row key="handoff" glyph={<span className="text-ink-500/70">⇥</span>} label="Hand off" hint={<AsksFirst />} onPress={() => setView('handoff')} />
+      ),
+      'move-to-repo': (
+        <Row
+          key="move-to-repo"
+          glyph={<span className="text-ink-500/70">↰</span>}
+          label={MOVE_TO_MAIN_CHECKOUT}
+          onPress={() => void moveToRepo()}
+        />
       ),
       clear: (
         <Row

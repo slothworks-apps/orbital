@@ -16,6 +16,7 @@ import type { PhotoSource } from '../platform/photo'
 import { useMobile } from '../state'
 import { useSessionAsleep, useSessionDeviceName, useSessionReady, useSessionRefusedLine } from '../useDevice'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
+import { FolderMissingSheet } from './FolderMissingSheet'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -184,6 +185,7 @@ function LiveComposer({ id }: { id: string }) {
         aria-label="Prompt"
         control={composer}
       />
+      <FolderMissingSheet sessionId={id} onSentence={setError} />
       {error && (
         <div role="alert" className="mt-2 px-1 font-mono fs-11 text-[var(--state-input)]">
           {error}
