@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.53.0] — 2026-12-08
 ### Added
 - A worktree session's menu offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. A session can also be asked to switch folders itself, and then actually moves when its turn ends instead of only believing it did.
 ### Fixed

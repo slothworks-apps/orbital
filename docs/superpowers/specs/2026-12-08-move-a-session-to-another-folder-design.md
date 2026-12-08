@@ -2,7 +2,7 @@
 id: 2026-12-08-move-a-session-to-another-folder-design
 title: Move a session to another folder — when its folder is gone, by hand, or when the agent is asked
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - a-session-has-a-home-and-a-working-tree
