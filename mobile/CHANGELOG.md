@@ -3,6 +3,10 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- A worktree session's sheet offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. Needs the update of Orbital for Mac that carries it.
+### Fixed
+- Sending to a session whose folder was removed on the Mac keeps the message and offers to restore the worktree or continue in the repository, then sends it, instead of failing with an error about the Claude Code binary. Needs the update of Orbital for Mac that carries it.
 
 ## [0.29.0] — 2026-12-03
 ### Added
