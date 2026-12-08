@@ -94,6 +94,31 @@ export class GitCommands {
     return this.git(repoRoot, ['worktree', 'add', '--no-track', '-b', branch, path, base], WORKTREE_ADD_TIMEOUT_MS);
   }
 
+  /** Where a branch exists: `local` when the repository has it, `origin` when only the remote has. */
+  async branchWhere(cwd: string, name: string): Promise<'local' | 'origin' | null> {
+    if (!(await this.validBranchName(cwd, name))) return null;
+    if ((await this.git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`])).code === 0) return 'local';
+    if ((await this.git(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${name}`])).code === 0) return 'origin';
+    return null;
+  }
+
+  /** `git worktree prune`: forgets the worktrees whose directories are gone. */
+  async pruneWorktrees(repoRoot: string): Promise<RunResult> {
+    return this.git(repoRoot, ['worktree', 'prune']);
+  }
+
+  /**
+   * A removed worktree added back at its path, on its existing branch, or
+   * on a new local branch tracking `origin/<branch>` when only the remote
+   * has it (spec 2026-12-08-move-a-session-to-another-folder-design).
+   */
+  async restoreWorktree(repoRoot: string, path: string, branch: string, fromOrigin: boolean): Promise<RunResult> {
+    const args = fromOrigin
+      ? ['worktree', 'add', '--track', '-b', branch, path, `origin/${branch}`]
+      : ['worktree', 'add', path, branch];
+    return this.git(repoRoot, args, WORKTREE_ADD_TIMEOUT_MS);
+  }
+
   async removeWorktree(repoRoot: string, path: string, force: boolean): Promise<RunResult> {
     return this.git(repoRoot, ['worktree', 'remove', ...(force ? ['--force'] : []), path]);
   }

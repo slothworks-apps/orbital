@@ -67,6 +67,8 @@ export interface SessionRow {
   progress_frozen_at: number | null;
   /** The New session dialog's progress list switch at launch, or null. See db/schema.ts. */
   progress_list_choice: boolean | null;
+  /** The transcript's length when the session was last moved to another folder, or null. See db/schema.ts. */
+  relocated_offset: number | null;
 }
 
 /**

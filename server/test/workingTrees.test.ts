@@ -83,6 +83,34 @@ describe('readLastCwd', () => {
   });
 });
 
+describe('readLastCwd from a floor', () => {
+  it('reads only what was written at or after the floor, and the whole file once it shrank below it', () => {
+    const path = join(makeTmpDir('lastcwd'), 't.jsonl');
+    writeFileSync(path, entry(TREE_A) + line({ type: 'summary' }));
+    const floor = Buffer.byteLength(entry(TREE_A) + line({ type: 'summary' }));
+    expect(readLastCwd(path, floor)).toBeNull();
+    appendFileSync(path, line({ type: 'queue-operation' }) + entry(REPO));
+    expect(readLastCwd(path, floor)).toBe(REPO);
+    writeFileSync(path, entry(TREE_B));
+    expect(readLastCwd(path, floor)).toBe(TREE_B);
+  });
+});
+
+describe('WorkingTrees after a move to another folder', () => {
+  it('shows the new home at once, though the transcript\'s last cwd still names the old tree', () => {
+    const { trees, row, transcript } = setup();
+    writeFileSync(transcript, entry(TREE_A) + entry(`${TREE_A}/web`));
+    const moved = { ...row, cwd: REPO, relocated_offset: Buffer.byteLength(entry(TREE_A) + entry(`${TREE_A}/web`)) };
+    expect(trees.places(row, [], false).workingDir).toBe(TREE_A);
+    expect(trees.places(moved, [], false).workingDir).toBe(REPO);
+    // The first turn in the new folder, and one that went elsewhere after it, count again.
+    appendFileSync(transcript, entry(REPO));
+    expect(trees.places(moved, [], false).workingDir).toBe(REPO);
+    appendFileSync(transcript, entry(TREE_B));
+    expect(trees.places(moved, [], false).workingDir).toBe(TREE_B);
+  });
+});
+
 describe('WorkingTrees.places', () => {
   it('is the home until the transcript leaves the home\'s tree, then the new tree\'s root', () => {
     const { trees, row, transcript } = setup();

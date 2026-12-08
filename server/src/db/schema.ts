@@ -156,6 +156,17 @@ export const sessions = sqliteTable(
      * `runnerStatus`.
      */
     progressListChoice: integer('progress_list_choice', { mode: 'boolean' }),
+    /**
+     * The transcript's length in bytes when the session was last moved to
+     * another folder, null for a session never moved (spec
+     * 2026-12-08-move-a-session-to-another-folder-design § The home moves).
+     * Set, it says two things: `cwd` was written by the move, so the indexer
+     * no longer rewrites it from the transcript's first `cwd`; and the
+     * transcript's entries before this offset are older than the move, so
+     * their `cwd` does not name where the session works now. Declared last
+     * for the same reason as `runnerStatus`.
+     */
+    relocatedOffset: integer('relocated_offset'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),

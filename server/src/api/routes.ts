@@ -82,6 +82,8 @@ import { registerMcpRoutes } from './mcp.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
+import { registerRelocationRoutes } from './relocation.js';
+import { FOLDER_MISSING_MESSAGE, PendingMoves } from '../relocation/relocation.js';
 import { LaunchReplays, type LaunchAnswer } from './launchReplays.js';
 import { WorktreeService, type BranchNamer, type LaunchCheck } from '../worktree/service.js';
 import { SetupFailure, SetupService, SetupStore, firstPhaseOf } from '../worktree/setup.js';
@@ -285,6 +287,12 @@ export interface RouteContext {
    * one is read from the db here.
    */
   setups?: SetupStore;
+  /**
+   * The moves waiting for their session's turn to end (spec
+   * 2026-12-08-move-a-session-to-another-folder-design), told of every
+   * status edge by the server. Absent, one is made here.
+   */
+  pendingMoves?: PendingMoves;
   /** `POST /api/sessions` on a group member, for `spawn_session`'s `machine` (spec 2026-10-19-member-grants-design § 3). */
   spawnOnMember?: (machine: string, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
   /**
@@ -2237,6 +2245,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     uuid: string | null;
     /** The turn was the send of a pending rewind (spec 2026-09-29-rewind-design § Runner). */
     rewind?: true;
+    /** `folder_missing`: the folder the session would have been started in. */
+    path?: string;
   }
 
   /**
@@ -2279,6 +2289,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         | undefined;
       if (!row) return { outcome: 'not_found', uuid: null };
       if (ctx.registry.get(id)) return { outcome: 'terminal', uuid: null };
+      // Nothing is spawned into a folder that is gone, and the message is
+      // not lost: the client keeps it and offers where to continue (spec
+      // 2026-12-08-move-a-session-to-another-folder-design § The check).
+      if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
       const uuid = randomUUID();
       await revive(row, text, attachments, reopen, { promptUuid: uuid });
       return { outcome: 'revived', uuid };
@@ -2375,6 +2389,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       | undefined;
     if (!row) return { outcome: 'not_found', uuid: null };
     if (ctx.registry.get(id)) return { outcome: 'terminal', uuid: null };
+    if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
     await stopForRewind(id);
     const uuid = randomUUID();
     await revive(row, text, attachments, reopen, {
@@ -2547,6 +2562,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (delivery.outcome === 'not_found') return reply.code(404).send({ error: 'not found' });
     if (delivery.outcome === 'terminal') return reply.code(409).send({ error: terminalError });
     if (delivery.outcome === 'in_setup') return reply.code(409).send({ error: 'in_setup' });
+    if (delivery.outcome === 'folder_missing') {
+      return reply.code(409).send({ error: 'folder_missing', message: FOLDER_MISSING_MESSAGE, path: delivery.path });
+    }
     return {
       ok: true,
       ...(delivery.outcome === 'revived' ? { revived: true } : {}),
@@ -3076,6 +3094,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A session in setup has nothing to clear, and ending it would discard
     // it — its first prompt and queue with it; the panel hides Clear for it.
     if (setupStore.pending(id)) return reply.code(409).send({ error: 'in_setup' });
+    // The new session would start in the same folder: one that is gone
+    // refuses before anything is ended.
+    if (startNew && !ctx.runner.folderExists(row.cwd)) {
+      return reply.code(409).send({ error: 'folder_missing', message: FOLDER_MISSING_MESSAGE, path: row.cwd });
+    }
     await endSession(id);
     if (!startNew) return { ok: true };
     // Clear keeps what it cleared: the new session runs in the same folder,
@@ -3833,6 +3856,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   registerStatsRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);
+  registerRelocationRoutes(app, {
+    db, runner: ctx.runner, registry: ctx.registry, trees: ctx.trees, worktrees,
+    pendingMoves: ctx.pendingMoves ??= new PendingMoves((id) => ctx.runner.busy(id)),
+    inSetup: (id) => setupStore.pending(id),
+    publishRow,
+    rewindStopTimeoutMs: ctx.rewindStopTimeoutMs,
+  });
   registerWorktreeRoutes(app, {
     db, worktrees,
     endSession: async (id) => {

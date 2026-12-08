@@ -130,6 +130,12 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions/:id/worktree', 'sessions'],
   ['POST', '/api/sessions/:id/worktree/remove', 'sessions'],
   ['POST', '/api/sessions/:id/worktree/keep', 'sessions'],
+  // Moving a session to another folder: what a session whose folder is gone
+  // can continue in, the choice, and *Move to the main checkout* (spec
+  // 2026-12-08-move-a-session-to-another-folder-design § Phone).
+  ['GET', '/api/sessions/:id/relocation', 'sessions'],
+  ['POST', '/api/sessions/:id/relocate', 'sessions'],
+  ['POST', '/api/sessions/:id/move', 'sessions'],
   // A worktree launch's setup: Try again and Discard (spec
   // 2026-11-09-worktree-setup-in-background-design § The phone).
   ['POST', '/api/sessions/:id/setup/retry', 'sessions'],

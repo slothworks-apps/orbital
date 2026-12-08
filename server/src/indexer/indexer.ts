@@ -251,6 +251,7 @@ function writePass(
             indexedSize: sessions.indexedSize,
             statsVersion: sessionStats.statsVersion,
             claudeDirId: sessions.claudeDirId,
+            relocatedOffset: sessions.relocatedOffset,
           })
           .from(sessions)
           .leftJoin(sessionStats, eq(sessionStats.sessionId, sessions.id))
@@ -307,7 +308,7 @@ function writePass(
         const { rollup } = computeStats([...entries, ...readSubagentEntries(path)], readPermissionWaits(db, id));
         if (
           !existing ||
-          existing.cwd !== meta.cwd ||
+          (existing.relocatedOffset === null && existing.cwd !== meta.cwd) ||
           (replacesTitle && meta.title !== '')
         ) ruleInputsChanged = true;
         db.insert(sessions)
@@ -330,7 +331,10 @@ function writePass(
             target: sessions.id,
             set: {
               projectDir,
-              cwd: meta.cwd,
+              // A session moved to another folder keeps the folder the move
+              // wrote: the transcript's first `cwd` is where it used to be
+              // (spec 2026-12-08-move-a-session-to-another-folder-design).
+              cwd: sql`CASE WHEN ${sessions.relocatedOffset} IS NULL THEN ${meta.cwd} ELSE ${sessions.cwd} END`,
               // Only a blank title is filled in. Whatever extractMeta derived —
               // a bare "/clear" included, when a transcript holds nothing else
               // — is kept as is on every later pass; the one-off cleanup of

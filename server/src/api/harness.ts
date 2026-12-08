@@ -274,7 +274,8 @@ export function registerHarnessRoutes(
     if (!startedTurn(delivery.outcome)) {
       // A harness nobody can send to would only pretend to run.
       harness.discard(id);
-      const error = delivery.outcome === 'terminal' ? 'session_is_terminal' : delivery.outcome === 'in_setup' ? 'in_setup' : 'not found';
+      const error = delivery.outcome === 'terminal' ? 'session_is_terminal'
+        : delivery.outcome === 'in_setup' || delivery.outcome === 'folder_missing' ? delivery.outcome : 'not found';
       return reply.code(409).send({ error });
     }
     await harness.stepStarted(id, 0, delivery.uuid);

@@ -64,6 +64,7 @@ import { TranscriptStaging } from './fork/transcript.js';
 import { nameBranch } from './worktree/naming.js';
 import { worktreeContextOf } from './worktree/service.js';
 import { SetupStore } from './worktree/setup.js';
+import { PendingMoves } from './relocation/relocation.js';
 import { HarnessService } from './harness/service.js';
 import { PROGRESS_LIST_ENABLED_KEY, ProgressService } from './progress/service.js';
 import { ViewsService, removeViewFiles } from './views/service.js';
@@ -272,6 +273,8 @@ export async function buildServer(overrides: {
   /** The first Claude directory's path, over `ORBITAL_CLAUDE_DIR` and the row. Tests only. */
   claudeDir?: string;
   queryFn?: QueryFn;
+  /** The Runner's check that a session's folder exists; tests with a fake `queryFn` turn it on with this. */
+  folderExists?: (path: string) => boolean;
   /** The titler's one-shot call. Its own seam: it sends a whole prompt, not a stream. */
   titleQueryFn?: TitleQueryFn;
   /** The walkthrough's narrate call — one-shot, like the titler's. */
@@ -483,6 +486,10 @@ export async function buildServer(overrides: {
   // The worktree launches' setups (spec 2026-11-09-worktree-setup-in-background-design);
   // one the previous server left half done is rolled back once the routes can run it.
   const setups = new SetupStore(db);
+  // The moves waiting for their session's turn to end (spec
+  // 2026-12-08-move-a-session-to-another-folder-design), told of the same
+  // edges as the setups. The routes give it what a move does.
+  const pendingMoves = new PendingMoves((id) => runner.busy(id));
 
   // Every session's subagents, keyed by session — running and ended alike,
   // since the subagent list keeps finished rows (subagent list spec § 5). Read back
@@ -879,6 +886,7 @@ export async function buildServer(overrides: {
   const runner = new Runner({
     hub,
     queryFn: overrides.queryFn,
+    folderExists: overrides.folderExists,
     claudeExecutablePath: claudeCli.path,
     images,
     // A second route to a parked permission's verdict, never the only one:
@@ -939,6 +947,7 @@ export async function buildServer(overrides: {
       hub.publish('sessions', { event: 'status', sessionId, status });
       // A setup's queue waiting for the first turn to end looks again at every edge.
       setups.settled(sessionId);
+      pendingMoves.settled(sessionId);
     },
     // The claim that survives a kill: written on every change, cleared only
     // when the process stops. A `tsx watch` restart never reaches the clear,
@@ -949,6 +958,7 @@ export async function buildServer(overrides: {
       if (status === null) {
         released(sessionId);
         setups.settled(sessionId);
+        pendingMoves.settled(sessionId);
       }
       // The session's live feed changes hands with its owner: the Runner's
       // stream while it holds the session, a transcript tail while it does
@@ -1037,6 +1047,7 @@ export async function buildServer(overrides: {
       if (ended) {
         harness.onTurnEnd(sessionId);
         setups.settled(sessionId);
+        pendingMoves.settled(sessionId);
       }
       // A turn the CLI started by itself is a next turn too, and it moves no
       // status for `onStatus` above to see. Any next turn, the user's or
@@ -1052,6 +1063,7 @@ export async function buildServer(overrides: {
     onDecision: (sessionId) => {
       republish(sessionId);
       setups.settled(sessionId);
+      pendingMoves.settled(sessionId);
     },
     // Usage limits: every event reads the limits again, a turn ended on the
     // limit may become a wait, and a waiting session settles to `idle`.
@@ -1843,6 +1855,7 @@ export async function buildServer(overrides: {
     limits,
     logins,
     setups,
+    pendingMoves,
     controlKey,
     devTools: overrides.devTools ?? process.env.ORBITAL_DEV_TOOLS === '1',
     rewindStopTimeoutMs: overrides.rewindStopTimeoutMs,

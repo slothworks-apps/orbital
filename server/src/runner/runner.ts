@@ -40,6 +40,7 @@ import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
 import { CONTROL_READ_TOOLS, type ControlCall } from './controlTools.js';
 import { sessionEnv, shellIntentHooks } from './shellIntentHook.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
+import { FolderMissingError, isDirectory } from '../relocation/relocation.js';
 
 /**
  * How long a turn's end waits for the CLI to say how full the window is
@@ -1078,6 +1079,8 @@ export class Runner {
   private seq = 0;
   private hub: Hub;
   private queryFn: QueryFn;
+  /** See the `folderExists` dep; the routes ask it before a revive. */
+  readonly folderExists: (path: string) => boolean;
   private newSessionId: () => string;
   private sleepAfterMs: number;
   private hookNoticeAfterMs: number;
@@ -1154,6 +1157,13 @@ export class Runner {
   constructor(deps: {
     hub: Hub;
     queryFn?: QueryFn;
+    /**
+     * Whether a folder a session is about to start in exists (spec
+     * 2026-12-08-move-a-session-to-another-folder-design § The check).
+     * Absent: a real check with the SDK's own `query`, and none with an
+     * injected one, which spawns nothing a missing folder could break.
+     */
+    folderExists?: (path: string) => boolean;
     /** Absolute path to the claude CLI to spawn, or null/undefined for the SDK's bundled default. */
     claudeExecutablePath?: string | null;
     /**
@@ -1439,6 +1449,7 @@ export class Runner {
   }) {
     this.hub = deps.hub;
     this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
+    this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
     this.hookNoticeAfterMs = deps.hookNoticeAfterMs ?? HOOK_NOTICE_AFTER_MS;
@@ -1737,6 +1748,10 @@ export class Runner {
     // A resume keeps the transcript's own id, a fork takes a new one;
     // otherwise the caller's pinned id if it brought one, and a freshly
     // minted one if it did not.
+    // Node's spawn reports a missing `cwd` as ENOENT, which the SDK reads as
+    // its binary failing to launch (spec
+    // 2026-12-08-move-a-session-to-another-folder-design § The check).
+    if (!this.folderExists(opts.cwd)) throw new FolderMissingError(opts.cwd);
     const forks = opts.forkSession === true && !!opts.resume;
     const sessionId = (forks ? undefined : opts.resume) ?? opts.sessionId ?? this.newSessionId();
     if (this.sessions.has(sessionId)) {

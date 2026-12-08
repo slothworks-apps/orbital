@@ -24,29 +24,42 @@ const META_FILE = /^(agent-[\w-]+)\.meta\.json$/;
 /** What an agent id must look like before it is joined onto a path. */
 const AGENT_ID = /^[\w-]+$/;
 
+/** The entry fields read back from a transcript's end. */
+type EntryField = 'cwd' | 'gitBranch';
+
 /**
- * The `cwd` an entry ran in: the top-level field of one transcript line.
- * Parsed rather than matched, because a tool's input can carry a `cwd` key
- * of its own, and only the entry's says where the agent was. A line still
- * being written does not parse and names nothing.
+ * One top-level string field of one transcript line. Parsed rather than
+ * matched, because a tool's input can carry a `cwd` key of its own, and only
+ * the entry's says where the agent was. A line still being written does not
+ * parse and names nothing.
  */
-function cwdOfLine(line: Buffer): string | null {
-  if (line.indexOf(CWD_KEY) === -1) return null;
+function fieldOfLine(line: Buffer, field: EntryField): string | null {
+  if (line.indexOf(field === 'cwd' ? CWD_KEY : `"${field}":`) === -1) return null;
   try {
-    const entry = JSON.parse(line.toString('utf8')) as { cwd?: unknown };
-    return typeof entry.cwd === 'string' && entry.cwd ? entry.cwd : null;
+    const entry = JSON.parse(line.toString('utf8')) as Record<string, unknown>;
+    const value = entry[field];
+    return typeof value === 'string' && value ? value : null;
   } catch {
     return null;
   }
 }
 
+/** The `cwd` an entry ran in. */
+function cwdOfLine(line: Buffer): string | null {
+  return fieldOfLine(line, 'cwd');
+}
+
 /**
- * The last `cwd` a transcript recorded, or null when it has none (or cannot
- * be read). Reads back from the end a chunk at a time: the CLI stamps every
- * entry, so the answer is almost always in the first chunk, and only a
- * transcript whose tail is all bookkeeping lines reads further.
+ * The last value of an entry field a transcript recorded, or null when it has
+ * none (or cannot be read). Reads back from the end a chunk at a time: the
+ * CLI stamps every entry, so the answer is almost always in the first chunk,
+ * and only a transcript whose tail is all bookkeeping lines reads further.
+ *
+ * `floor` is a byte offset the reading does not go behind: entries before it
+ * are older than something that outranks them (a move to another folder).
+ * A file shorter than the floor was rewritten, and is read whole.
  */
-export function readLastCwd(path: string): string | null {
+export function readLastField(path: string, field: EntryField, floor = 0): string | null {
   let fd: number;
   try {
     fd = openSync(path, 'r');
@@ -54,28 +67,35 @@ export function readLastCwd(path: string): string | null {
     return null;
   }
   try {
-    let end = fstatSync(fd).size;
+    const size = fstatSync(fd).size;
+    const bottom = floor > 0 && floor <= size ? floor : 0;
+    let end = size;
     // The start of a line that began before the chunk just read.
     let carry = Buffer.alloc(0);
-    while (end > 0) {
-      const start = Math.max(0, end - TAIL_CHUNK_BYTES);
+    while (end > bottom) {
+      const start = Math.max(bottom, end - TAIL_CHUNK_BYTES);
       const chunk = Buffer.alloc(end - start);
       readSync(fd, chunk, 0, chunk.length, start);
       const text = carry.length ? Buffer.concat([chunk, carry]) : chunk;
       let lineEnd = text.length;
       for (let i = text.length - 1; i >= 0; i--) {
         if (text[i] !== NEWLINE) continue;
-        const cwd = cwdOfLine(text.subarray(i + 1, lineEnd));
-        if (cwd) return cwd;
+        const value = fieldOfLine(text.subarray(i + 1, lineEnd), field);
+        if (value) return value;
         lineEnd = i;
       }
       carry = text.subarray(0, lineEnd);
       end = start;
     }
-    return cwdOfLine(carry);
+    return fieldOfLine(carry, field);
   } finally {
     closeSync(fd);
   }
+}
+
+/** The last `cwd` a transcript recorded at or after `floor`, or null. */
+export function readLastCwd(path: string, floor = 0): string | null {
+  return readLastField(path, 'cwd', floor);
 }
 
 /** One transcript's `cwd`s so far, and how far into the file they were read. */
@@ -174,7 +194,8 @@ export interface SessionPlaces {
 }
 
 /** The row fields the readings need. */
-export type TreeRow = Pick<SessionRow, 'id' | 'cwd' | 'project_dir' | 'claude_dir_id'>;
+export type TreeRow = Pick<SessionRow, 'id' | 'cwd' | 'project_dir' | 'claude_dir_id'>
+  & Partial<Pick<SessionRow, 'relocated_offset'>>;
 
 /**
  * Where each session works now, read from its transcripts (adr
@@ -206,16 +227,26 @@ export class WorkingTrees {
     return this.opts.transcriptPath(row.id, row.project_dir, row.claude_dir_id);
   }
 
-  /** The last `cwd` a transcript file recorded, or null. */
-  lastCwdOf(path: string): string | null {
+  /** The last `cwd` a transcript file recorded at or after `floor`, or null. */
+  lastCwdOf(path: string, floor = 0): string | null {
     const stamp = fileStamp(path);
     if (stamp === null) return null;
-    return this.lastCwds.get(path, stamp, () => readLastCwd(path));
+    return this.lastCwds.get(floor > 0 ? `${path}\0${floor}` : path, stamp, () => readLastCwd(path, floor));
   }
 
-  /** The `cwd` the session's main transcript recorded last, or null before it recorded one. */
+  /**
+   * The `cwd` the session's main transcript recorded last, or null before it
+   * recorded one. A session moved to another folder counts only what was
+   * written since the move: the move is newer than every entry before it
+   * (spec 2026-12-08-move-a-session-to-another-folder-design § The home moves).
+   */
   currentCwd(row: TreeRow): string | null {
-    return this.lastCwdOf(this.transcriptOf(row));
+    return this.lastCwdOf(this.transcriptOf(row), row.relocated_offset ?? 0);
+  }
+
+  /** The git branch the session's main transcript recorded last, or null (`HEAD` when it was detached). */
+  lastBranch(row: TreeRow): string | null {
+    return readLastField(this.transcriptOf(row), 'gitBranch');
   }
 
   /** The working tree a directory sits in, or the directory itself outside any repository. */

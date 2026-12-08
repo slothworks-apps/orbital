@@ -3,9 +3,11 @@ import type { ChatMessage } from '../types.js';
 /**
  * What a delivery into a session did — `deliverToSession`'s outcome in
  * `routes.ts`. `in_setup`: the session's worktree is being set up, or could
- * not be, and it takes nothing until it starts.
+ * not be, and it takes nothing until it starts. `folder_missing`: the session
+ * sleeps and the folder it would be revived in is gone; nothing was spawned
+ * (spec 2026-12-08-move-a-session-to-another-folder-design).
  */
-export type DeliveryOutcome = 'sent' | 'revived' | 'not_found' | 'terminal' | 'in_setup';
+export type DeliveryOutcome = 'sent' | 'revived' | 'not_found' | 'terminal' | 'in_setup' | 'folder_missing';
 
 /** A delivery's answer: its outcome, and the uuid the turn's entry is written under when it started one. */
 export interface DeliveryResult {

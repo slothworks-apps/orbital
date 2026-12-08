@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `relocated_offset` integer;
