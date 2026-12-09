@@ -24,8 +24,12 @@ describe('relocationRows', () => {
       repo: { path: '/w/repo' },
     })
     expect(rows.map((r) => [r.choice, r.label, r.path])).toEqual([
-      ['restore', 'Restore the worktree on feat/x', '/w/repo/.claude/worktrees/x'],
+      ['restore', 'Restore', '/w/repo/.claude/worktrees/x'],
       ['repo', 'Continue in repo', '/w/repo'],
+    ])
+    expect(rows.map((r) => r.tip)).toEqual([
+      'Restore the worktree on feat/x at the same path',
+      'Continue in the main checkout, /w/repo',
     ])
   })
 

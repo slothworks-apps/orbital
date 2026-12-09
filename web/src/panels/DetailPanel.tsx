@@ -75,6 +75,7 @@ import { ProgressPill } from './ProgressPill'
 import { DevicePill } from './DevicePill'
 import { WorktreeCleanupStrip } from './WorktreeCleanup'
 import { FolderMissingNotice } from './FolderMissingNotice'
+import { moveOutcome } from '../lib/relocation'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
 import {
@@ -284,6 +285,7 @@ export function DetailPanel({
   // Per session and in the store, so leaving for another session and coming
   // back does not lose a half-written message.
   const prompt = useOrbital((s) => (id ? (s.composerDrafts[id] ?? '') : ''))
+  const moveNote = useOrbital((s) => (id ? (s.moveNotes[id] ?? null) : null))
   const setComposerDraft = useOrbital((s) => s.setComposerDraft)
   const setPrompt = (text: string) => {
     if (id) setComposerDraft(id, text)
@@ -960,6 +962,14 @@ export function DetailPanel({
             it need not name it again — never in the transcript. Draws nothing
             unless the session qualifies (spec 2026-11-02-work-in-a-worktree-design). */}
         <WorktreeCleanupStrip session={session} worktree={worktree} />
+
+        {/* `Feature - Move session folder` 75d: one mono line under the where
+            row after Move to the main checkout, until the next message. */}
+        {session && moveNote && (
+          <div className="mt-2 font-mono fs-10.5 text-ink-900/60">
+            {moveOutcome({ deferred: session.cwd !== moveNote, cwd: moveNote })}
+          </div>
+        )}
 
         {/* Row 2 — the title, on a line of its own (9d). At rest it is a
             two-line clamp that ellipsises; editing swaps in the textarea it

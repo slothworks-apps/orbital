@@ -903,7 +903,12 @@ export interface ChatMessage {
   notice?: {
     level: NoticeLevel
     command?: string
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored'
+    /**
+     * `move_failed`: a scheduled move to another folder did not happen
+     * (canvas `Feature - Move session folder` 75e), drawn as 20c's printout
+     * under ORBITAL and a `move` chip.
+     */
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed'
     limitReset?: LimitResetNotice
     /**
      * `login_lost` and `login_restored` rows (spec 2026-10-21-log-in-from-orbital-design

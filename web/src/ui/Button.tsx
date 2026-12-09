@@ -33,7 +33,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-soft'
     | 'outline-touch'
     | 'outline-quiet'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch'
+    | 'primary-choice'
+    | 'outline-choice'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -129,6 +131,12 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   // `Feature - Views` 69c: a view's Reload, Don't load and Send the error — a
   // line/16 hairline, no fill, the bright ink; the hairline brightens on hover.
   'outline-quiet': 'bg-transparent text-ink-100 font-semibold border border-line/16 hover:border-line/30',
+  // `Feature - Move session folder` 75b `BTN.pri`: the folder-gone strip's
+  // filled choice — the accent fill under an edge of its own colour, so it
+  // is exactly as tall and wide as the outlined one beside it.
+  'primary-choice': 'bg-accent text-space-deep font-bold border border-accent hover:bg-ink-300 hover:border-ink-300',
+  // 75b `BTN.sec`: the other choice, a line/18 hairline in rgba(220,235,255,.9) ink, 600 weight.
+  'outline-choice': 'bg-transparent text-ink-200/90 font-semibold border border-line/18 hover:bg-line/8',
 }
 
 // `lg` is the dialog footer button (1d: 9px/18px at 13px); `sm` is 1b's
@@ -216,6 +224,8 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'in-list': 'h-8 whitespace-nowrap px-3 fs-12',
   // The same Use in the phone's sheet: 72d draws no frame for it, so 72b's button at 40px for a finger.
   'in-list-touch': 'h-10 whitespace-nowrap px-3 fs-12',
+  // `Feature - Move session folder` 75b: the strip's choices, at least 30px tall, 4px/11px at 12px, 7px radius, on one line.
+  'strip-choice': 'h-fit min-h-[30px] whitespace-nowrap px-[11px] py-1 fs-12 leading-(--text-xs--line-height)',
 }
 
 export function Button({
@@ -239,7 +249,7 @@ export function Button({
         ? 'rounded-[6px]'
         : size === 'field'
           ? 'rounded-[9px]'
-          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy'
+          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice'
             ? 'rounded-[7px]'
             : size === 'touch'
               ? 'rounded-[9px]'

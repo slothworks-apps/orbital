@@ -583,6 +583,13 @@ export interface OrbitalState {
    * the composer too.
    */
   folderMissing: Record<string, FolderMissingSend>
+  /**
+   * The folder a move by hand took — or, when its turn ends, takes — the
+   * session to, by session (canvas `Feature - Move session folder` 75d): the
+   * header's line says so until the next message is sent, or until a notice
+   * says the move did not happen (75e).
+   */
+  moveNotes: Record<string, string>
   toast: Toast | null
   ui: OrbitalUiState
   /** The one open subagent panel, or null — see `OpenSubagentState`. */
@@ -915,6 +922,8 @@ export interface OrbitalActions {
   clearToast(): void
   /** Forgets a send kept for a session whose folder was gone (`folderMissing`). */
   clearFolderMissing(sessionId: string): void
+  /** Notes (or, with null, forgets) where a move by hand takes the session (`moveNotes`). */
+  setMoveNote(sessionId: string, target: string | null): void
   /**
    * Opens the subagent panel on one agent: fetches its buffer, subscribes to
    * its live topic, and replaces whatever agent was open before — one slot,
@@ -1567,6 +1576,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   sessionsTotal: 0,
   leavingSince: {},
   folderMissing: {},
+  moveNotes: {},
   toast: null,
   ui: initialUiState,
   subagentPanel: null,
@@ -1914,6 +1924,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // not share, so each reply from the time away would show twice. The file
     // carries them. A fresh launch is not caught by this: its optimistic
     // prompt creates the entry before anything is delivered.
+    // A move that did not happen takes its line out of the header (canvas 75e).
+    if (msg.event === 'message' && msg.message.notice?.kind === 'move_failed') get().setMoveNote(sessionId, null)
+
     if (
       (msg.event === 'message' || msg.event === 'delta') &&
       state.ui.selectedId !== sessionId &&
@@ -2630,8 +2643,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
               images.map((image) => image.ref),
             )
           : await api.sendMessage(id, outgoing)
-      // A send that went out settles a folder that was gone, whichever message it was.
+      // A send that went out settles a folder that was gone, whichever message
+      // it was, and ends the line a move left in the header (75d).
       get().clearFolderMissing(id)
+      get().setMoveNote(id, null)
       // The entry uuid the turn is written under: what makes this optimistic
       // copy pickable for a rewind before the file is read again.
       const uuid = result?.uuid
@@ -3225,6 +3240,16 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   clearToast() {
     set({ toast: null })
+  },
+
+  setMoveNote(sessionId, target) {
+    set((state) => {
+      if (target === null && !(sessionId in state.moveNotes)) return {}
+      const moveNotes = { ...state.moveNotes }
+      if (target === null) delete moveNotes[sessionId]
+      else moveNotes[sessionId] = target
+      return { moveNotes }
+    })
   },
 
   clearFolderMissing(sessionId) {

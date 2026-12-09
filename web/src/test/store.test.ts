@@ -109,6 +109,7 @@ const initialSnapshot: OrbitalState = {
   sessionsTotal: 0,
   leavingSince: {},
   folderMissing: {},
+  moveNotes: {},
   toast: null,
   subagentPanel: null,
   taskOutput: null,

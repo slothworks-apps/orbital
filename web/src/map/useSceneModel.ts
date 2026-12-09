@@ -123,6 +123,7 @@ export function useSceneModel(): SceneModel {
           sessionsTotal,
           leavingSince,
           folderMissing: {},
+          moveNotes: {},
           toast: null,
           subagentPanel: null,
           taskOutput: null,

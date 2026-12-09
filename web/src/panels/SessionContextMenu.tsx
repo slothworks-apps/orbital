@@ -12,7 +12,8 @@ import { forkEnabled } from '../lib/experimental'
 import { tagColor, workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
-import { MOVE_TO_MAIN_CHECKOUT } from '../lib/relocation'
+import { MOVE_TO_MAIN_CHECKOUT, folderName } from '../lib/relocation'
+import { repoOfWorktreeDir } from '@orbital/shared/worktree'
 import type { Tag } from '../lib/types'
 import {
   askToClear,
@@ -225,7 +226,12 @@ function SessionMenu({
           onSelect: () => useOrbital.getState().setDialog('end', id),
         }
       case 'move-to-repo':
-        return { key: action, label: MOVE_TO_MAIN_CHECKOUT, disabled, onSelect: () => moveToMainCheckout(id) }
+        // 75d: acts at once, the repository named on the right.
+        return {
+          key: action, label: MOVE_TO_MAIN_CHECKOUT, disabled,
+          detail: folderName(repoOfWorktreeDir(path)),
+          onSelect: () => moveToMainCheckout(id),
+        }
       case 'remove-worktree':
         return {
           key: action,

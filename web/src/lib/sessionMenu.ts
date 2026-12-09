@@ -30,7 +30,14 @@ export type MenuItem =
   | 'discard'
 
 /** The deliberate rows, under the divider. */
-export const DELIBERATE_ITEMS: ReadonlySet<MenuItem> = new Set(['takeover', 'handoff', 'move-to-repo', 'clear', 'end', 'discard'])
+export const DELIBERATE_ITEMS: ReadonlySet<MenuItem> = new Set(['takeover', 'handoff', 'clear', 'end', 'discard'])
+
+/**
+ * Move to the main checkout stands apart from both groups (canvas `Feature -
+ * Move session folder` 75d): in the desktop menu under Copy path, in the
+ * phone's sheet between dividers of its own, after Pin and before Clear.
+ */
+export const MOVE_ITEM: MenuItem = 'move-to-repo'
 
 export interface MenuShape {
   items: MenuItem[]

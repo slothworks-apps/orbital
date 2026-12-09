@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { api, ApiError, errorSentence } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { carriesHarness } from '../lib/harnessSession'
-import { moveOutcome } from '../lib/relocation'
+import type { MoveAnswer } from '@orbital/shared/relocation'
 import { useOrbital } from './store'
 import type { OrbitalState } from './store'
 
@@ -93,12 +93,15 @@ export function regenerateName(id: string): void {
  */
 export function moveToMainCheckout(
   id: string,
-  /** Where the line goes; the desktop's toast by default, the phone's line under the transcript there. */
-  said: (line: string) => void = (message) => useOrbital.setState({ toast: { kind: 'info', message } }),
+  /**
+   * What is said once the Mac answered: the desktop's line under the
+   * header's path by default (canvas 75d), the phone's ✓ row there.
+   */
+  said: (answer: MoveAnswer) => void = (answer) => useOrbital.getState().setMoveNote(id, answer.cwd),
 ): void {
   api
     .moveSession(id, 'repo')
-    .then((answer) => said(moveOutcome(answer)))
+    .then(said)
     .catch((err) => reportError(err, 'Could not move the session'))
 }
 

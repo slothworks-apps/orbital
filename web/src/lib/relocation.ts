@@ -1,4 +1,5 @@
 import type { MoveAnswer, RelocationChoice, RelocationOptions } from '@orbital/shared/relocation'
+import { WORKTREES_DIR } from '@orbital/shared/worktree'
 import { ApiError } from './api'
 
 /**
@@ -31,13 +32,21 @@ export function folderMissingOf(err: unknown): FolderMissingRefusal | null {
 /** One choice the notice offers, in the order it offers them. */
 export interface RelocationRow {
   choice: RelocationChoice
+  /**
+   * The desktop strip's short label (canvas 75b, variant B): `Restore`, or
+   * `Continue in <folder>`. The phone's sheet words Restore out in full.
+   */
   label: string
-  /** The folder the session continues in, as the row names it. */
+  /** What the label leaves out, for its tooltip (75b). */
+  tip: string
+  /** The folder the session continues in. */
   path: string
+  /** `restore`: the branch the worktree comes back on. */
+  branch?: string
 }
 
 /** A path's last segment: the folder a choice names. */
-function folderName(path: string): string {
+export function folderName(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
 }
 
@@ -49,12 +58,26 @@ function folderName(path: string): string {
 export function relocationRows(options: RelocationOptions | null): RelocationRow[] {
   if (!options?.missing) return []
   const rows: RelocationRow[] = []
-  if (options.restore) {
-    rows.push({ choice: 'restore', label: `Restore the worktree on ${options.restore.branch}`, path: options.restore.path })
+  const { restore, repo } = options
+  if (restore) {
+    rows.push({
+      choice: 'restore', label: 'Restore', branch: restore.branch, path: restore.path,
+      tip: `Restore the worktree on ${restore.branch} at the same path`,
+    })
   }
-  if (options.repo) rows.push({ choice: 'repo', label: `Continue in ${folderName(options.repo.path)}`, path: options.repo.path })
+  if (repo) {
+    // The worktree's own repository is its main checkout; one found above a
+    // missing folder is named by its path alone.
+    const main = restore !== null || options.path.includes(WORKTREES_SEGMENT)
+    rows.push({
+      choice: 'repo', label: `Continue in ${folderName(repo.path)}`, path: repo.path,
+      tip: main ? `Continue in the main checkout, ${repo.path}` : `Continue in ${repo.path}`,
+    })
+  }
   return rows
 }
+
+const WORKTREES_SEGMENT = `/${WORKTREES_DIR}/`
 
 /** The code of a route's JSON refusal (`{ error: <code> }`), or null. */
 export function refusalCode(err: unknown): string | null {
@@ -67,14 +90,29 @@ export function refusalCode(err: unknown): string | null {
   }
 }
 
-/** What the notice says when nothing can be offered. */
-export const NOTHING_TO_CONTINUE_IN = 'No folder to continue in was found. The message stays in the composer.'
+/** What the notice says when nothing can be offered (canvas 75b NONE). */
+export const NOTHING_TO_CONTINUE_IN = 'No folder to continue in — the message stays in the composer.'
 
-/** The line a move by hand leaves: done now, or when the turn ends. */
+/**
+ * The line a move by hand leaves (canvas 75d): done, or when the turn ends,
+ * naming the folder it goes to.
+ */
 export function moveOutcome(answer: Pick<MoveAnswer, 'deferred' | 'cwd'>): string {
+  const name = folderName(answer.cwd)
   return answer.deferred
-    ? `Moves to ${answer.cwd} when this turn ends.`
-    : `Moved to ${answer.cwd} — the next message continues there.`
+    ? `Moves to ${name} when this turn ends.`
+    : `Moved to ${name} — the next message continues there.`
+}
+
+/** What a choice that failed is titled on the strip (canvas 75b FAILURE, variant B). */
+export const FAILED_TITLE: Record<RelocationChoice, string> = {
+  restore: 'Couldn’t restore',
+  repo: 'Couldn’t continue',
+}
+
+/** The phone's line when the session's Mac cannot choose a folder yet (canvas 75c OLDER MAC). */
+export function needsNewerMac(macName: string): string {
+  return `${macName} needs a newer Orbital to choose a folder for this session.`
 }
 
 /** The menu row's label (spec § Moving a session by hand). */

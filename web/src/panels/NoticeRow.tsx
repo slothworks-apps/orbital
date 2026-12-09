@@ -117,7 +117,10 @@ export function NoticeRow({ message, action, sessionId = '', phone = false }: No
   // printout. Read back from the file it names no command, but the report
   // says which it is.
   const report = message.notice?.contextReport
-  const command = message.notice?.command ?? (report ? '/context' : undefined)
+  // `Feature - Move session folder` 75e: Orbital's own printout, 20c A's
+  // form under ORBITAL and a `move` chip, its body in the bright ink.
+  const orbital = message.notice?.kind === 'move_failed' ? 'move' : undefined
+  const command = orbital ?? message.notice?.command ?? (report ? '/context' : undefined)
   const text = report ? '' : (message.text ?? '')
   const lines = text.split('\n').length
   const boxed = isTerminalArt(text)
@@ -135,7 +138,7 @@ export function NoticeRow({ message, action, sessionId = '', phone = false }: No
 
   const identity = command ? (
     <>
-      CLI
+      {orbital ? 'ORBITAL' : 'CLI'}
       {/* 20c A's chip: the command's own name, set at reading size and
           untracked so it stays a name rather than an eyebrow. */}
       <span className="inline-block rounded-[4px] border border-line/14 px-1.5 py-px fs-10.5 tracking-normal text-ink-100">
@@ -208,7 +211,7 @@ export function NoticeRow({ message, action, sessionId = '', phone = false }: No
                 boxed
                   ? 'overflow-x-auto whitespace-pre leading-[1.3]'
                   : 'whitespace-pre-wrap leading-[1.55]',
-                command ? OUTPUT_INK : tone.bodyInk,
+                orbital ? 'text-ink-100' : command ? OUTPUT_INK : tone.bodyInk,
                 folded ? `${CLIPPED} overflow-y-hidden` : '',
               ].join(' ')}
               // `ansiToHtml` escapes its input before colorizing, so no raw
