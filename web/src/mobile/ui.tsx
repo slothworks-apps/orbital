@@ -131,7 +131,8 @@ export function SecondaryButton({
   children, onClick, disabled, type = 'button', variant = 'screen', tone, 'aria-label': ariaLabel,
 }: Omit<ButtonProps, 'variant'> & {
   variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar'
-  tone?: 'loses'
+  /** `loses` for what destroys something; `accent` for a text button that goes ahead with a choice. */
+  tone?: 'loses' | 'accent'
 }) {
   if (variant === 'text') {
     return (
@@ -142,7 +143,7 @@ export function SecondaryButton({
         aria-label={ariaLabel}
         className={[
           'grid h-11 shrink-0 place-items-center rounded-[10px] px-3 fs-14 font-semibold disabled:opacity-40',
-          tone === 'loses' ? 'text-danger-soft' : 'text-ink-100',
+          tone === 'loses' ? 'text-danger-soft' : tone === 'accent' ? 'text-accent' : 'text-ink-100',
         ].join(' ')}
       >
         {children}

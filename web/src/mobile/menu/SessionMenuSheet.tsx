@@ -4,7 +4,7 @@ import { reportError } from '../../lib/errors'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
-import { reportClearFailure } from '../../store/sessionActions'
+import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
 import { patchSession } from '../session/patchSession'
 import { useMobile } from '../state'
 import { sessionSupports } from '../version'
@@ -175,16 +175,9 @@ export function SessionMenuSheet({
 
   // The desktop menu's Move to the main checkout: at once, or when the turn
   // ends; the line under the transcript says which. The worktree stays.
-  const moveToRepo = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const answer = await api.moveSession(id, 'repo')
-      noteOutcome({ sessionId: id, kind: answer.deferred ? 'move-waits' : 'moved' })
-    } catch (err) {
-      reportError(err, 'Could not move the session')
-    }
+  const moveToRepo = () => {
     onClose()
+    moveToMainCheckout(id, (line) => noteOutcome({ sessionId: id, kind: 'moved', line }))
   }
 
   // A worktree launch that has not started (spec
@@ -378,7 +371,7 @@ export function SessionMenuSheet({
           key="move-to-repo"
           glyph={<span className="text-ink-500/70">↰</span>}
           label={MOVE_TO_MAIN_CHECKOUT}
-          onPress={() => void moveToRepo()}
+          onPress={moveToRepo}
         />
       ),
       clear: (
