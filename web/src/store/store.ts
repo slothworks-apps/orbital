@@ -2662,36 +2662,35 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           return { rewindSending }
         })
       }
-      // The device went offline before this tab heard: the turn did not go
-      // out, so it comes back off the transcript and into the draft, and the
-      // composer gives way to the lock.
-      if (get().refusedOffline(id, err)) {
+      /** The turn did not go out: it comes back off the transcript and into the draft. */
+      const takeBack = (extra: Partial<OrbitalState> = {}) => {
         set((state) => ({
           transcripts: {
             ...state.transcripts,
             [id]: (state.transcripts[id] ?? []).filter((m) => m.id !== optimisticMessage.id),
           },
+          ...extra,
         }))
         if (text && !get().composerDrafts[id]) get().setComposerDraft(id, text)
+      }
+      // The device went offline before this tab heard: the turn is taken
+      // back, and the composer gives way to the lock.
+      if (get().refusedOffline(id, err)) {
+        takeBack()
         return true
       }
       // The session's folder is gone (spec
-      // 2026-12-08-move-a-session-to-another-folder-design): nothing went
-      // out, so the turn comes back into the draft, and the message is kept
-      // for the notice that offers where to continue.
+      // 2026-12-08-move-a-session-to-another-folder-design): taken back the
+      // same way, and the message kept for the notice that offers where to
+      // continue.
       const gone = folderMissingOf(err)
       if (gone) {
-        set((state) => ({
-          transcripts: {
-            ...state.transcripts,
-            [id]: (state.transcripts[id] ?? []).filter((m) => m.id !== optimisticMessage.id),
-          },
+        takeBack({
           folderMissing: {
-            ...state.folderMissing,
+            ...get().folderMissing,
             [id]: { text, ...(attachments?.length ? { attachments } : {}), path: gone.path, message: gone.message },
           },
-        }))
-        if (text && !get().composerDrafts[id]) get().setComposerDraft(id, text)
+        })
         return true
       }
       if (err instanceof ApiError && err.status === 409) {

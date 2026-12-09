@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { RelocationChoice } from '@orbital/shared/relocation'
 import { useOrbital, type FolderMissingSend } from '../store/store'
 import { api } from './api'
 import { reportError } from './errors'
-import { relocationRows, type RelocationChoice, type RelocationRow } from './relocation'
+import { refusalCode, relocationRows, type RelocationRow } from './relocation'
 
 /**
  * The folder-missing notice's state (spec
@@ -29,6 +30,9 @@ export function useFolderRelocation(sessionId: string | null, asks = true): {
   const [rows, setRows] = useState<RelocationRow[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Set in the press itself: a second press in the same frame, before the
+  // re-render that disables the buttons, finds it and does nothing.
+  const inFlight = useRef(false)
 
   useEffect(() => {
     setRows(null)
@@ -50,23 +54,37 @@ export function useFolderRelocation(sessionId: string | null, asks = true): {
 
   const choose = useCallback(
     async (choice: RelocationChoice) => {
-      if (!sessionId || !kept || busy) return
+      if (!sessionId || !kept || inFlight.current) return
+      inFlight.current = true
       setBusy(true)
       try {
         await api.relocateSession(sessionId, choice)
       } catch (err) {
-        setBusy(false)
-        reportError(err, 'Could not move the session')
-        return
+        const code = refusalCode(err)
+        // Another window or the phone is choosing for this session right
+        // now: its choice stands, and this one is not an error.
+        if (code === 'relocating') {
+          inFlight.current = false
+          setBusy(false)
+          return
+        }
+        // The folder came back meanwhile (chosen elsewhere): the message can go.
+        if (code !== 'folder_exists') {
+          inFlight.current = false
+          setBusy(false)
+          reportError(err, 'Could not move the session')
+          return
+        }
       }
       const store = useOrbital.getState()
       // The kept message goes out instead of waiting in the composer.
       if (store.composerDrafts[sessionId] === kept.text) store.setComposerDraft(sessionId, '')
       store.clearFolderMissing(sessionId)
+      inFlight.current = false
       setBusy(false)
       await store.sendPrompt(sessionId, kept.text, kept.attachments)
     },
-    [sessionId, kept, busy],
+    [sessionId, kept],
   )
 
   const dismiss = useCallback(() => {

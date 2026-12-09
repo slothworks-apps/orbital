@@ -91,10 +91,14 @@ export function regenerateName(id: string): void {
  * leaves its worktree for the repository — at once, or when its turn ends —
  * and the worktree stays. One line says which.
  */
-export function moveToMainCheckout(id: string): void {
+export function moveToMainCheckout(
+  id: string,
+  /** Where the line goes; the desktop's toast by default, the phone's line under the transcript there. */
+  said: (line: string) => void = (message) => useOrbital.setState({ toast: { kind: 'info', message } }),
+): void {
   api
     .moveSession(id, 'repo')
-    .then((answer) => useOrbital.setState({ toast: { kind: 'info', message: moveOutcome(answer) } }))
+    .then((answer) => said(moveOutcome(answer)))
     .catch((err) => reportError(err, 'Could not move the session'))
 }
 

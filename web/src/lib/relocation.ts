@@ -36,15 +36,35 @@ export interface RelocationRow {
   path: string
 }
 
-/** The notice's choices: the worktree back first, then the repository. */
+/** A path's last segment: the folder a choice names. */
+function folderName(path: string): string {
+  return path.split('/').filter(Boolean).pop() ?? path
+}
+
+/**
+ * The notice's choices: the worktree back first, then the repository, named
+ * by its folder — the one offered is the session's repository, or the git
+ * repository found above a missing folder, so the label says which.
+ */
 export function relocationRows(options: RelocationOptions | null): RelocationRow[] {
   if (!options?.missing) return []
   const rows: RelocationRow[] = []
   if (options.restore) {
     rows.push({ choice: 'restore', label: `Restore the worktree on ${options.restore.branch}`, path: options.restore.path })
   }
-  if (options.repo) rows.push({ choice: 'repo', label: 'Continue in the repository', path: options.repo.path })
+  if (options.repo) rows.push({ choice: 'repo', label: `Continue in ${folderName(options.repo.path)}`, path: options.repo.path })
   return rows
+}
+
+/** The code of a route's JSON refusal (`{ error: <code> }`), or null. */
+export function refusalCode(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null
+  try {
+    const body = JSON.parse(err.message) as { error?: unknown }
+    return typeof body?.error === 'string' ? body.error : null
+  } catch {
+    return null
+  }
 }
 
 /** What the notice says when nothing can be offered. */
@@ -60,4 +80,3 @@ export function moveOutcome(answer: Pick<MoveAnswer, 'deferred' | 'cwd'>): strin
 /** The menu row's label (spec § Moving a session by hand). */
 export const MOVE_TO_MAIN_CHECKOUT = 'Move to the main checkout'
 
-export type { MoveAnswer, RelocationChoice, RelocationOptions }

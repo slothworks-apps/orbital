@@ -23,9 +23,9 @@ describe('relocationRows', () => {
       restore: { path: '/w/repo/.claude/worktrees/x', repo: '/w/repo', branch: 'feat/x', fromOrigin: false },
       repo: { path: '/w/repo' },
     })
-    expect(rows.map((r) => [r.choice, r.path])).toEqual([
-      ['restore', '/w/repo/.claude/worktrees/x'],
-      ['repo', '/w/repo'],
+    expect(rows.map((r) => [r.choice, r.label, r.path])).toEqual([
+      ['restore', 'Restore the worktree on feat/x', '/w/repo/.claude/worktrees/x'],
+      ['repo', 'Continue in repo', '/w/repo'],
     ])
   })
 
