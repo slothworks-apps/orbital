@@ -58,6 +58,7 @@ export function createPhoneFileReader(
     const row = db
       .select({
         id: sessions.id, cwd: sessions.cwd, project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId,
+        relocated_offset: sessions.relocatedOffset,
       })
       .from(sessions)
       .where(eq(sessions.id, session))

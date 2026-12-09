@@ -194,8 +194,7 @@ export interface SessionPlaces {
 }
 
 /** The row fields the readings need. */
-export type TreeRow = Pick<SessionRow, 'id' | 'cwd' | 'project_dir' | 'claude_dir_id'>
-  & Partial<Pick<SessionRow, 'relocated_offset'>>;
+export type TreeRow = Pick<SessionRow, 'id' | 'cwd' | 'project_dir' | 'claude_dir_id' | 'relocated_offset'>;
 
 /**
  * Where each session works now, read from its transcripts (adr
