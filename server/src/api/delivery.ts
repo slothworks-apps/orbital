@@ -9,6 +9,12 @@ import type { ChatMessage } from '../types.js';
  */
 export type DeliveryOutcome = 'sent' | 'revived' | 'not_found' | 'terminal' | 'in_setup' | 'folder_missing';
 
+/**
+ * What the error log says when Orbital's own continuation (a limit reset, a
+ * login back) found the session's folder gone and sent nothing.
+ */
+export const FOLDER_NOT_CONTINUED = 'The session was not continued: its folder no longer exists. Open it to choose where to continue.';
+
 /** A delivery's answer: its outcome, and the uuid the turn's entry is written under when it started one. */
 export interface DeliveryResult {
   outcome: DeliveryOutcome;

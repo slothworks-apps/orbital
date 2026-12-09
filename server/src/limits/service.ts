@@ -5,7 +5,7 @@ import type { OrbitalDb } from '../db/database.js';
 import { limitWaits, sessions } from '../db/schema.js';
 import type { QueryFn } from '../runner/runner.js';
 import type { ChatMessage } from '../types.js';
-import { deliverOwnTurn, type DeliveryResult } from '../api/delivery.js';
+import { FOLDER_NOT_CONTINUED, deliverOwnTurn, startedTurn, type DeliveryResult } from '../api/delivery.js';
 import { FIRST_CLAUDE_DIR_ID, type ClaudeAccount } from '../claudeDirs/paths.js';
 import { estimateRunOut } from './estimate.js';
 import { LimitHistory } from './history.js';
@@ -655,31 +655,43 @@ export class LimitsService {
     });
     const topic = `session:${w.sessionId}`;
     const resetsAt = new Date(w.resetsAt).toISOString();
-    const notice: ChatMessage = {
-      id: `${w.sessionId}:limit-reset:${++this.seq}`,
-      role: 'notice',
-      timestamp: new Date(this.now()).toISOString(),
-      text: send ? 'Limit reset · continued' : 'Limit reset',
-      notice: {
-        level: 'info',
-        kind: 'limit_reset',
-        limitReset: { resetsAt, windowLabel: w.windowLabel, continued: send !== null, sent: send?.text ?? null },
-      },
-    };
-    this.deps.hub.publish(topic, { event: 'message', message: notice });
+    const seq = ++this.seq;
+    // Dated before the delivery and published ahead of the sent turn, but
+    // made after it: "· continued" is said only of a turn that started (a
+    // session whose folder is gone starts none).
+    const noticeAt = new Date(this.now()).toISOString();
+    let continued = false;
+    let sentTurn: Record<string, unknown> | null = null;
     if (send && this.deliver) {
       try {
         const deliver = this.deliver;
-        await deliverOwnTurn(
+        const delivery = await deliverOwnTurn(
           (id, text) => deliver(id, text, send.attachments),
-          (_id, payload) => this.deps.hub.publish(topic, payload),
-          { sessionId: w.sessionId, text: send.text, id: `${w.sessionId}:limit-sent:${this.seq}` },
+          (_id, payload) => { sentTurn = payload; },
+          { sessionId: w.sessionId, text: send.text, id: `${w.sessionId}:limit-sent:${seq}` },
           this.now,
         );
+        continued = startedTurn(delivery.outcome);
+        if (delivery.outcome === 'folder_missing') {
+          this.deps.onError?.(new Error(FOLDER_NOT_CONTINUED), 'continuing after a usage limit reset', w.sessionId);
+        }
       } catch (err) {
         this.deps.onError?.(err, 'continuing after a usage limit reset', w.sessionId);
       }
     }
+    const notice: ChatMessage = {
+      id: `${w.sessionId}:limit-reset:${seq}`,
+      role: 'notice',
+      timestamp: noticeAt,
+      text: continued ? 'Limit reset · continued' : 'Limit reset',
+      notice: {
+        level: 'info',
+        kind: 'limit_reset',
+        limitReset: { resetsAt, windowLabel: w.windowLabel, continued, sent: continued ? (send?.text ?? null) : null },
+      },
+    };
+    this.deps.hub.publish(topic, { event: 'message', message: notice });
+    if (sentTurn) this.deps.hub.publish(topic, sentTurn);
     this.changed(w.sessionId);
   }
 
