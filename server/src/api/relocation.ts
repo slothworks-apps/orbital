@@ -12,7 +12,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
+import { WORKTREES_DIR } from '@orbital/shared/worktree';
 import { sessionColumns, sessions } from '../db/schema.js';
 import type { OrbitalDb } from '../db/database.js';
 import { directoryState } from '../files/directory.js';
@@ -46,6 +47,12 @@ export interface RelocationDeps {
 }
 
 
+/** A folder as a failed move names it: a worktree by `…/worktrees/<name>` (canvas 75e), anything else whole. */
+export function shortFolder(path: string): string {
+  const at = path.indexOf(`/${WORKTREES_DIR}/`);
+  return at < 0 ? path : `…/worktrees/${path.slice(at + WORKTREES_DIR.length + 2)}`;
+}
+
 export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationDeps): void {
   const { db, runner, pendingMoves } = deps;
   const cmd = deps.commands ?? new GitCommands();
@@ -75,8 +82,8 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
    * A move that did not happen: recorded in the error log, and said in the
    * session, where whoever asked for it looks next.
    */
-  const moveFailed = (id: string, to: string, err: unknown): void => {
-    const reason = err instanceof Error ? err.message : String(err);
+  const moveFailed = (id: string, from: string, to: string, err: unknown): void => {
+    const reason = (err instanceof Error ? err.message : String(err)).trim().replace(/\.$/, '');
     try {
       deps.errors?.record({
         source: 'server', kind: 'move_failed', sessionId: id,
@@ -86,12 +93,13 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
     } catch (recordErr) {
       console.warn('orbital: could not record a failed move:', recordErr);
     }
+    // Canvas 75e: what didn't happen, why, and where the session is now.
     const notice: ChatMessage = {
       id: `${id}:move-failed:${Date.now()}`,
       role: 'notice',
       timestamp: new Date().toISOString(),
-      text: `Not moved to ${to}: ${reason} The session stays where it was.`,
-      notice: { level: 'warning' },
+      text: `Didn’t move to ${basename(to)}: ${reason}. The session stays in ${shortFolder(from)}.`,
+      notice: { level: 'notice', kind: 'move_failed' },
     };
     deps.publish(`session:${id}`, { event: 'message', message: notice });
   };
@@ -117,7 +125,7 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
         .where(eq(sessions.id, id))
         .run();
       deps.publishRow(id);
-      moveFailed(id, to, err);
+      moveFailed(id, before.cwd, to, err);
       throw err;
     }
     // What the stopping process wrote last is older than the move too.

@@ -194,7 +194,8 @@ export interface ChatMessage {
   notice?: {
     level: NoticeLevel;
     command?: string;
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored';
+    /** `move_failed`: a scheduled move to another folder did not happen (spec 2026-12-08-move-a-session-to-another-folder-design). */
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed';
     limitReset?: LimitResetNotice;
     /** `login_lost` and `login_restored` rows only. */
     login?: LoginLostNotice | LoginRestoredNotice;
