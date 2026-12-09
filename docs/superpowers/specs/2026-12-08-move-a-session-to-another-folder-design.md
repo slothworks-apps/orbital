@@ -74,10 +74,12 @@ where to continue. The options come from `GET /api/sessions/:id/relocation`:
   runs `git worktree prune`, then `git worktree add <same path> <branch>`
   (tracking `origin/<branch>` when only the remote has it). The session's
   `cwd` does not change: it resumes exactly where it was.
-- **Continue in the repository** — always offered when an existing folder
+- **Continue in <folder>** — offered when a git repository to continue in
   can be found: for a worktree, its main checkout (`repoOfWorktreeDir`);
-  otherwise the nearest existing ancestor of the missing folder. The
-  session's home moves there (see *The home moves*).
+  otherwise the root of the repository the nearest existing folder above
+  the missing one is in. A folder that is no repository (`~/Projects`, the
+  home) is never offered. The label names the folder, and the session's
+  home moves there (see *The home moves*).
 
 After the choice the kept message is sent the normal way, which revives the
 session in its (new or restored) folder. When neither option exists, the
@@ -87,14 +89,19 @@ notice says so and offers nothing; the message stays in the composer.
 
 The session's menu (the one that already offers the worktree removal) gets
 **Move to the main checkout** for a session whose working tree is a linked
-worktree. It does what *Continue in the repository* does, while the worktree
+worktree. It does what *Continue in <folder>* does, while the worktree
 still exists — the worktree is not touched, removing it stays the existing
 action.
 
 A session that is working is moved when its turn ends: the move is
-recorded, and the process is stopped once the session stops working. An
-idle or sleeping one is moved at once. Moving stops the process; the next
-message resumes it in the new folder, exactly as a sleeping session wakes.
+recorded on the session's row (so a restart carries it out), and the
+process is stopped once nothing would be cut off — no turn running, no
+decision waiting, no message sent during the turn and still to come. An
+idle or sleeping one is moved at once. Moving writes the new folder first
+and then stops the process, so a message arriving meanwhile resumes the
+session in the new folder; the next message resumes it there, exactly as a
+sleeping session wakes. A move whose process will not stop is undone,
+recorded in the error log (`move_failed`) and said in the session.
 
 ### Moving a session when the agent is asked
 
@@ -152,8 +159,10 @@ offers *Move to the main checkout* on worktree sessions.
 The phone updates before the Mac, so the new UI is gated in `MAC_FEATURES`:
 against a Mac without these routes the phone shows only a plain sentence
 for the failed send, never a choice it cannot carry out. An older phone
-against a newer Mac gets a 409 `folder_missing` its existing error path
-shows as a sentence.
+(0.29.0) against a newer Mac is not so lucky: its send gets a 409
+`folder_missing`, and its error path shows only the bare code, "folder
+missing", on the composer's error line, without the sentence and without
+putting the message back in the composer. Updating the phone is the fix.
 
 ## Not in this change
 
