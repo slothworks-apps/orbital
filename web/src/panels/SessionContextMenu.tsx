@@ -36,6 +36,9 @@ import { PinGlyph } from '../ui/PinButton'
 import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, RefreshGlyph } from '../ui/UtilityButton'
 import { MORE_MENU_PX } from './UtilityStrip'
 
+/** The session menu's width when it offers Move to the main checkout (75d). */
+const MOVE_MENU_PX = 300
+
 /**
  * The session context menu (spec 2026-10-24-session-context-menu-design): a
  * right-click on a planet, a Desk card or a sidebar row opens a menu of what
@@ -243,6 +246,9 @@ function SessionMenu({
   }
 
   let entries: MenuEntry[]
+  // 75d draws the row unshortened with the repository beside it; the 23c
+  // width leaves no room for both once the icon column is counted.
+  let moves = false
   if (view === 'tag') {
     entries = [
       { key: 'back', label: 'Back', icon: '‹', keepsOpen: true, onSelect: () => setView('actions') },
@@ -266,6 +272,7 @@ function SessionMenu({
       forks,
     })
     entries = []
+    moves = groups.some((group) => group.some((row) => row.action === 'move-to-repo'))
     for (const [i, group] of groups.entries()) {
       if (i > 0) entries.push(MENU_SEPARATOR)
       for (const row of group) entries.push(item(row.action, row.disabled))
@@ -278,7 +285,7 @@ function SessionMenu({
       entries={entries}
       aria-label={`Actions for ${session.title || 'Untitled session'}`}
       onClose={closeSessionMenu}
-      widthPx={MORE_MENU_PX}
+      widthPx={moves ? MOVE_MENU_PX : MORE_MENU_PX}
       view={view}
     />
   )
