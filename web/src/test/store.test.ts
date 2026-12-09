@@ -787,7 +787,7 @@ describe('sendPrompt', () => {
     expect(state.composerDrafts.s1).toBe('one more')
     expect(state.folderMissing.s1).toEqual({ text: 'one more', path: '/w/repo/.claude/worktrees/x', message: 'gone' })
 
-    vi.mocked(api.sendMessage).mockResolvedValueOnce({ ok: true } as never)
+    vi.mocked(api.sendMessage).mockResolvedValueOnce({ ok: true })
     await useOrbital.getState().sendPrompt('s1', 'one more')
     state = useOrbital.getState()
     expect(state.folderMissing.s1).toBeUndefined()
