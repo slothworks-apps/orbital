@@ -9,26 +9,27 @@
  * there. A session that is working is moved when it stops working.
  */
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { statSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { sessionColumns, sessions } from '../db/schema.js';
 import type { OrbitalDb } from '../db/database.js';
-import { expandHome } from '../paths.js';
-import type { SessionRow } from '../types.js';
+import { directoryState } from '../files/directory.js';
+import type { ChatMessage, SessionRow } from '../types.js';
+import type { ErrorLog } from '../errors/log.js';
 import type { Runner } from '../runner/runner.js';
 import type { LiveSessions } from '../watcher/registry.js';
 import type { WorkingTrees } from '../git/workingTrees.js';
 import type { WorktreeService } from '../worktree/service.js';
 import { GitCommands } from '../worktree/git.js';
 import { regenerateRuleTags } from '../tags/rules.js';
-import { relocationOptions, type PendingMoves, type RelocationOptions } from '../relocation/relocation.js';
-import type { MoveAnswer } from '@orbital/shared/relocation';
+import { relocationOptions, type PendingMoves } from '../relocation/relocation.js';
+import type { MoveAnswer, RelocationChoice, RelocationOptions } from '@orbital/shared/relocation';
 
 export interface RelocationDeps {
   db: OrbitalDb;
-  runner: Pick<Runner, 'busy' | 'stopAndWait' | 'folderExists'>;
+  runner: Pick<Runner, 'stopAndWait' | 'folderExists'>;
   registry: Pick<LiveSessions, 'get'>;
   trees?: Pick<WorkingTrees, 'transcriptOf' | 'lastBranch'>;
   worktrees: Pick<WorktreeService, 'linkedTreeOf'>;
@@ -36,6 +37,10 @@ export interface RelocationDeps {
   /** Whether the session is a worktree launch not started yet. */
   inSetup: (id: string) => boolean;
   publishRow: (id: string) => void;
+  /** Publishes on a hub topic: a failed move's notice goes on the session's own. */
+  publish: (topic: string, payload: Record<string, unknown>) => void;
+  /** Where a move that failed is recorded. */
+  errors?: Pick<ErrorLog, 'record'>;
   commands?: GitCommands;
   rewindStopTimeoutMs?: number;
 }
@@ -54,34 +59,79 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
     branchIn: (repo, branch) => cmd.branchWhere(repo, branch),
   });
 
-  /**
-   * The row's home becomes `to`, and the transcript's length is kept beside
-   * it: what was written before the move no longer says where the session
-   * works (spec § The home moves). The rule tags follow the folder.
-   */
-  const writeHome = (id: string, to: string): void => {
-    const row = rowOf(id);
-    if (!row) return;
-    let offset = 0;
+  /** The transcript's length now: what is in it is older than a move made now. */
+  const transcriptSize = (row: SessionRow): number => {
     const transcript = deps.trees?.transcriptOf(row);
-    if (transcript) {
-      try {
-        offset = statSync(transcript).size;
-      } catch {
-        // No transcript yet: nothing in it is older than the move.
-      }
+    if (!transcript) return 0;
+    try {
+      return statSync(transcript).size;
+    } catch {
+      // No transcript yet: nothing in it is older than the move.
+      return 0;
     }
-    db.update(sessions).set({ cwd: to, relocatedOffset: offset }).where(eq(sessions.id, id)).run();
+  };
+
+  /**
+   * A move that did not happen: recorded in the error log, and said in the
+   * session, where whoever asked for it looks next.
+   */
+  const moveFailed = (id: string, to: string, err: unknown): void => {
+    const reason = err instanceof Error ? err.message : String(err);
+    try {
+      deps.errors?.record({
+        source: 'server', kind: 'move_failed', sessionId: id,
+        message: `The session was not moved to ${to}.`,
+        detail: reason, context: { to },
+      });
+    } catch (recordErr) {
+      console.warn('orbital: could not record a failed move:', recordErr);
+    }
+    const notice: ChatMessage = {
+      id: `${id}:move-failed:${Date.now()}`,
+      role: 'notice',
+      timestamp: new Date().toISOString(),
+      text: `Not moved to ${to}: ${reason} The session stays where it was.`,
+      notice: { level: 'warning' },
+    };
+    deps.publish(`session:${id}`, { event: 'message', message: notice });
+  };
+
+  /**
+   * Moves the session's home to `to` and stops its process, if it has one;
+   * the next message resumes it there. The row is written first, so a
+   * message arriving while the process stops revives the session in the new
+   * folder, never the old one; a stop that fails puts the row back. The
+   * transcript's length goes beside the folder: what was written before the
+   * move no longer says where the session works (spec § The home moves).
+   * The rule tags follow the folder.
+   */
+  const applyMove = async (id: string, to: string): Promise<void> => {
+    const before = rowOf(id);
+    if (!before) return;
+    db.update(sessions).set({ cwd: to, relocatedOffset: transcriptSize(before) }).where(eq(sessions.id, id)).run();
+    try {
+      await runner.stopAndWait(id, deps.rewindStopTimeoutMs);
+    } catch (err) {
+      db.update(sessions)
+        .set({ cwd: before.cwd, relocatedOffset: before.relocated_offset })
+        .where(eq(sessions.id, id))
+        .run();
+      deps.publishRow(id);
+      moveFailed(id, to, err);
+      throw err;
+    }
+    // What the stopping process wrote last is older than the move too.
+    const after = rowOf(id);
+    if (after) db.update(sessions).set({ relocatedOffset: transcriptSize(after) }).where(eq(sessions.id, id)).run();
     regenerateRuleTags(db);
     deps.publishRow(id);
   };
-
-  /** Stops the session's process, if it has one, and moves its home. */
-  const applyMove = async (id: string, to: string): Promise<void> => {
-    await runner.stopAndWait(id, deps.rewindStopTimeoutMs);
-    writeHome(id, to);
-  };
   pendingMoves.apply = applyMove;
+  // The moves a stopped server left waiting.
+  pendingMoves.recover();
+
+  /** Sessions a relocation is under way for: a second press answers 409 `relocating`. */
+  const relocating = new Set<string>();
 
   /**
    * Moves the session at once when nothing would be cut off, otherwise
@@ -89,7 +139,7 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
    * its process cannot be stopped under the tool call that asked.
    */
   const moveOrDefer = async (id: string, to: string, caller: boolean): Promise<MoveAnswer> => {
-    if (caller || runner.busy(id)) {
+    if (caller || pendingMoves.waits(id)) {
       pendingMoves.defer(id, to);
       // A session that stopped working between the check and now is moved here.
       if (!caller) pendingMoves.settled(id);
@@ -122,6 +172,17 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
     if (deps.registry.get(id)) return reply.code(409).send({ error: 'terminal' });
     const { to } = (req.body ?? {}) as { to?: unknown };
     if (to !== 'restore' && to !== 'repo') return reply.code(400).send({ error: 'invalid_target' });
+    if (relocating.has(id)) return reply.code(409).send({ error: 'relocating' });
+    relocating.add(id);
+    try {
+      return await relocate(row, to, reply);
+    } finally {
+      relocating.delete(id);
+    }
+  });
+
+  const relocate = async (row: SessionRow, to: RelocationChoice, reply: FastifyReply) => {
+    const id = row.id;
     const options = await optionsOf(row);
     if (!options.missing) return reply.code(409).send({ error: 'folder_exists' });
     if (to === 'repo') {
@@ -141,7 +202,7 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
     // has: the session continues at the worktree's root.
     if (!runner.folderExists(row.cwd)) return moveOrDefer(id, restore.path, false);
     return { ok: true, cwd: row.cwd, deferred: false, message: `The worktree is back at ${restore.path}.` };
-  });
+  };
 
   /**
    * Moves a session to another folder: `to: 'repo'` is the main checkout of
@@ -163,11 +224,11 @@ export function registerRelocationRoutes(app: FastifyInstance, deps: RelocationD
       target = await cmd.mainCheckoutOf(tree.dirs.root, tree.dirs.commonDir);
     } else {
       if (typeof to !== 'string' || !to.trim()) return reply.code(400).send({ error: 'invalid_target' });
-      const expanded = expandHome(to.trim());
-      if (!isAbsolute(expanded)) return reply.code(400).send({ error: 'invalid_target' });
-      target = resolve(expanded);
+      const dir = directoryState(to.trim());
+      if (dir.state === 'not_absolute') return reply.code(400).send({ error: 'invalid_target' });
+      if (dir.state !== 'directory') return reply.code(400).send({ error: 'no_such_directory' });
+      target = resolve(dir.path);
     }
-    if (!runner.folderExists(target)) return reply.code(400).send({ error: 'not_a_directory' });
     return moveOrDefer(id, target, caller === true);
   });
 }

@@ -9,13 +9,14 @@
  * transcript, so nothing but the row's `cwd` changes.
  */
 
-import { statSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
+import { eq, isNotNull } from 'drizzle-orm';
 import { WORKTREES_DIR, repoOfWorktreeDir } from '@orbital/shared/worktree';
 import type { RelocationOptions, RestoreOption } from '@orbital/shared/relocation';
-
-export { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation';
-export type { RelocationOptions, RestoreOption } from '@orbital/shared/relocation';
+import { sessions } from '../db/schema.js';
+import type { OrbitalDb } from '../db/database.js';
+import { resolveGitDirs } from '../git/gitState.js';
+import { isExistingDirectory } from '../paths.js';
 
 /**
  * A session was about to be started in a folder that does not exist. Node's
@@ -33,20 +34,11 @@ export class FolderMissingError extends Error {
   }
 }
 
-/** Whether `path` is an existing directory. */
-export function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The nearest existing directory at or above `path`, or null when only the
  * filesystem root is left: a session is never offered `/` to continue in.
  */
-export function nearestExistingDir(path: string, exists: (p: string) => boolean = isDirectory): string | null {
+export function nearestExistingDir(path: string, exists: (p: string) => boolean = isExistingDirectory): string | null {
   let at = path;
   while (true) {
     if (at === sep || at === '' || dirname(at) === at) return null;
@@ -63,12 +55,19 @@ export function worktreeRootOf(path: string): string | null {
   return `${repo}/${WORKTREES_DIR}/${leaf}`;
 }
 
+/** The root of the git working tree a directory is in, or null outside one. */
+export function gitRootOf(dir: string): string | null {
+  return resolveGitDirs(dir)?.root ?? null;
+}
+
 export interface RelocationInput {
   /** The session's home, the folder a revive starts it in. */
   cwd: string;
   /** The last `gitBranch` the session's transcript recorded. */
   branch: string | null;
   exists?: (path: string) => boolean;
+  /** The git working tree a directory is in, or null; `gitRootOf` by default. */
+  gitRoot?: (dir: string) => string | null;
   /** Where the branch exists in the repository, or null when nowhere. */
   branchIn: (repo: string, branch: string) => Promise<'local' | 'origin' | null>;
 }
@@ -77,11 +76,14 @@ export interface RelocationInput {
  * The places a session whose folder is gone can continue in (spec § What is
  * offered when the folder is gone). The worktree is offered back when the
  * folder was in one, its repository is still there and the branch still
- * exists; the repository — or the nearest folder above the missing one that
- * exists — whenever there is one.
+ * exists. The repository is offered when one is found: the worktree's own,
+ * or the git repository the nearest existing folder above the missing one is
+ * in. A folder that is no repository (`~/Projects`, the home) is never
+ * offered: nothing says the session belongs there.
  */
 export async function relocationOptions(input: RelocationInput): Promise<RelocationOptions> {
-  const exists = input.exists ?? isDirectory;
+  const exists = input.exists ?? isExistingDirectory;
+  const gitRoot = input.gitRoot ?? gitRootOf;
   const path = input.cwd;
   if (exists(path)) return { path, missing: false, restore: null, repo: null };
   const root = worktreeRootOf(path);
@@ -92,50 +94,65 @@ export async function relocationOptions(input: RelocationInput): Promise<Relocat
     const where = await input.branchIn(repoRoot, branch);
     if (where) restore = { path: root, repo: repoRoot, branch, fromOrigin: where === 'origin' };
   }
-  const target = nearestExistingDir(repoRoot ?? path, exists);
-  return { path, missing: true, restore, repo: target ? { path: target } : null };
+  const above = nearestExistingDir(repoRoot ?? path, exists);
+  const repo = above ? gitRoot(above) : null;
+  return { path, missing: true, restore, repo: repo ? { path: repo } : null };
 }
 
 /**
  * Moves that wait for their session's turn to end (spec § Moving a session
- * by hand): a working session is moved once it stops working, and a move the
- * session asked for on itself always waits for the end of the turn that asked.
- * Kept in memory: a restart stops every process anyway, and the next message
- * would then start the session where its row says.
+ * by hand): a working session is moved once nothing would be cut off — no
+ * turn running, no decision waiting, no message sent and still to come — and
+ * a move the session asked for on itself always waits for the end of the
+ * turn that asked. The target is kept on the session's row (`pending_move`),
+ * so a restart carries the move out (`recover`) instead of forgetting it.
  */
 export class PendingMoves {
-  private pending = new Map<string, string>();
   private applying = new Set<string>();
-  /** Carries a move out; assigned by the routes, which own the session rows. */
+  /**
+   * Carries a move out; assigned by the routes, which own the session rows.
+   * It records its own failures: a rejection here is only logged.
+   */
   apply?: (sessionId: string, to: string) => Promise<void>;
 
-  constructor(private readonly busy: (sessionId: string) => boolean) {}
+  constructor(private readonly deps: {
+    db: OrbitalDb;
+    /** Whether stopping the session's process now would cut something off. */
+    busy: (sessionId: string) => boolean;
+  }) {}
+
+  /** Whether a move asked for now has to wait. */
+  waits(sessionId: string): boolean {
+    return this.deps.busy(sessionId);
+  }
 
   /** Records the move; a later one replaces an earlier one. */
   defer(sessionId: string, to: string): void {
-    this.pending.set(sessionId, to);
-  }
-
-  /** Where the session moves once its turn ends, or null. */
-  pendingOf(sessionId: string): string | null {
-    return this.pending.get(sessionId) ?? null;
+    this.deps.db.update(sessions).set({ pendingMove: to }).where(eq(sessions.id, sessionId)).run();
   }
 
   forget(sessionId: string): void {
-    this.pending.delete(sessionId);
+    this.deps.db.update(sessions).set({ pendingMove: null }).where(eq(sessions.id, sessionId)).run();
   }
 
   /**
    * Told at every edge of the session's status: a move waiting on a session
-   * no longer busy is carried out now. Errors are the applier's to record.
+   * that nothing holds any more is carried out now.
    */
   settled(sessionId: string): void {
-    const to = this.pending.get(sessionId);
-    if (to === undefined || !this.apply || this.applying.has(sessionId) || this.busy(sessionId)) return;
-    this.pending.delete(sessionId);
+    if (!this.apply || this.applying.has(sessionId)) return;
+    const to = this.deps.db.select({ to: sessions.pendingMove }).from(sessions).where(eq(sessions.id, sessionId)).get()?.to;
+    if (!to || this.deps.busy(sessionId)) return;
+    this.forget(sessionId);
     this.applying.add(sessionId);
     void this.apply(sessionId, to)
       .catch((err: unknown) => console.warn(`orbital: could not move session ${sessionId}:`, err))
       .finally(() => this.applying.delete(sessionId));
+  }
+
+  /** At boot: the moves a stopped server left waiting. No process runs yet, so each is carried out now. */
+  recover(): void {
+    const waiting = this.deps.db.select({ id: sessions.id }).from(sessions).where(isNotNull(sessions.pendingMove)).all();
+    for (const { id } of waiting) this.settled(id);
   }
 }

@@ -83,7 +83,8 @@ import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
 import { registerRelocationRoutes } from './relocation.js';
-import { FOLDER_MISSING_MESSAGE, PendingMoves } from '../relocation/relocation.js';
+import { PendingMoves } from '../relocation/relocation.js';
+import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation';
 import { LaunchReplays, type LaunchAnswer } from './launchReplays.js';
 import { WorktreeService, type BranchNamer, type LaunchCheck } from '../worktree/service.js';
 import { SetupFailure, SetupService, SetupStore, firstPhaseOf } from '../worktree/setup.js';
@@ -3858,9 +3859,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   registerTerminalRoutes(app, ctx);
   registerRelocationRoutes(app, {
     db, runner: ctx.runner, registry: ctx.registry, trees: ctx.trees, worktrees,
-    pendingMoves: ctx.pendingMoves ??= new PendingMoves((id) => ctx.runner.busy(id)),
+    pendingMoves: ctx.pendingMoves ??= new PendingMoves({ db, busy: (id) => ctx.runner.busy(id) || ctx.runner.hasDueTurns(id) }),
     inSetup: (id) => setupStore.pending(id),
     publishRow,
+    publish: (topic, payload) => ctx.hub.publish(topic, payload),
+    errors: ctx.errors,
     rewindStopTimeoutMs: ctx.rewindStopTimeoutMs,
   });
   registerWorktreeRoutes(app, {

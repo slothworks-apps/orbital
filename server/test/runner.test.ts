@@ -3288,6 +3288,23 @@ describe('Runner Stop hooks', () => {
     expect(s.runner.sentTurns('web-1', none)).toEqual([]);
   });
 
+  it('a message sent during a turn is due until its own turn has a result', async () => {
+    const s = stopHookSession();
+    await answeredAndHooked(s);
+    expect(s.runner.hasDueTurns('web-1')).toBe(false);
+    s.runner.send('web-1', 'next');
+    expect(s.runner.hasDueTurns('web-1')).toBe(true);
+    s.script.push(hookResponse('h1', 'success'));
+    s.script.push(RESULT);
+    await vi.waitFor(() => expect(s.events.filter((e) => e.event === 'turn_result')).toHaveLength(1));
+    // The turn it waited behind ended: it is still to come.
+    expect(s.runner.hasDueTurns('web-1')).toBe(true);
+    s.script.push(SECOND);
+    s.script.push(RESULT);
+    await vi.waitFor(() => expect(s.events.filter((e) => e.event === 'turn_result')).toHaveLength(2));
+    expect(s.runner.hasDueTurns('web-1')).toBe(false);
+  });
+
   it('the live notice is there to read while it is up, and gone after', async () => {
     const s = stopHookSession({ noticeAfterMs: 300 });
     await answeredAndHooked(s);

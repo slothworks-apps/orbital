@@ -167,6 +167,14 @@ export const sessions = sqliteTable(
      * for the same reason as `runnerStatus`.
      */
     relocatedOffset: integer('relocated_offset'),
+    /**
+     * The folder a move waits to take the session to, null when none waits
+     * (spec 2026-12-08-move-a-session-to-another-folder-design § Moving a
+     * session by hand): a working session moves once its turn ends. On the
+     * row so a restart carries it out instead of forgetting it. Declared last
+     * for the same reason as `runnerStatus`.
+     */
+    pendingMove: text('pending_move'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),

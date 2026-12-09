@@ -40,7 +40,8 @@ import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
 import { CONTROL_READ_TOOLS, type ControlCall } from './controlTools.js';
 import { sessionEnv, shellIntentHooks } from './shellIntentHook.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
-import { FolderMissingError, isDirectory } from '../relocation/relocation.js';
+import { FolderMissingError } from '../relocation/relocation.js';
+import { isExistingDirectory } from '../paths.js';
 
 /**
  * How long a turn's end waits for the CLI to say how full the window is
@@ -1449,7 +1450,7 @@ export class Runner {
   }) {
     this.hub = deps.hub;
     this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
-    this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isDirectory);
+    this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
     this.hookNoticeAfterMs = deps.hookNoticeAfterMs ?? HOOK_NOTICE_AFTER_MS;
@@ -3968,6 +3969,20 @@ export class Runner {
 
   active(): string[] {
     return [...this.sessions.keys()];
+  }
+
+  /**
+   * Whether a message `send()` handed to the CLI has not had its own turn's
+   * `result` yet: one sent during a turn waits behind it, and the session can
+   * read as not working between the two. Stopping the process then would drop
+   * a message the client was told was sent (spec
+   * 2026-12-08-move-a-session-to-another-folder-design § Moving a session by hand).
+   */
+  hasDueTurns(sessionId: string): boolean {
+    const s = this.sessions.get(sessionId);
+    if (!s) return false;
+    for (const turn of s.sentTurns.values()) if (turn.due > s.results) return true;
+    return false;
   }
 
   /**

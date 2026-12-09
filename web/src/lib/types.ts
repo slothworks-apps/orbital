@@ -1645,6 +1645,8 @@ export type ErrorKind =
   | 'context_report_failed'
   | 'view_files_failed'
   | 'handoff_failed'
+  /** A session could not be moved to another folder. Mirrors `server/src/types.ts`. */
+  | 'move_failed'
 
 export interface ErrorRecord {
   id: number

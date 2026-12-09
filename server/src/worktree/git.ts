@@ -58,9 +58,11 @@ export class GitCommands {
     return { local, remote };
   }
 
-  /** Whether a branch of that name exists locally or on `origin`, or only on `origin` when asked. */
-  async branchExists(cwd: string, name: string, where: 'any' | 'origin' = 'any'): Promise<boolean> {
-    const refs = where === 'origin' ? [`refs/remotes/origin/${name}`] : [`refs/heads/${name}`, `refs/remotes/origin/${name}`];
+  /** Whether a branch of that name exists locally or on `origin`, or only there when asked. */
+  async branchExists(cwd: string, name: string, where: 'any' | 'local' | 'origin' = 'any'): Promise<boolean> {
+    const local = `refs/heads/${name}`;
+    const remote = `refs/remotes/origin/${name}`;
+    const refs = where === 'origin' ? [remote] : where === 'local' ? [local] : [local, remote];
     for (const ref of refs) {
       const res = await this.git(cwd, ['show-ref', '--verify', '--quiet', ref]);
       if (res.code === 0) return true;
@@ -97,8 +99,8 @@ export class GitCommands {
   /** Where a branch exists: `local` when the repository has it, `origin` when only the remote has. */
   async branchWhere(cwd: string, name: string): Promise<'local' | 'origin' | null> {
     if (!(await this.validBranchName(cwd, name))) return null;
-    if ((await this.git(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`])).code === 0) return 'local';
-    if ((await this.git(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${name}`])).code === 0) return 'origin';
+    if (await this.branchExists(cwd, name, 'local')) return 'local';
+    if (await this.branchExists(cwd, name, 'origin')) return 'origin';
     return null;
   }
 

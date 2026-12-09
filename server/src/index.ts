@@ -489,7 +489,7 @@ export async function buildServer(overrides: {
   // The moves waiting for their session's turn to end (spec
   // 2026-12-08-move-a-session-to-another-folder-design), told of the same
   // edges as the setups. The routes give it what a move does.
-  const pendingMoves = new PendingMoves((id) => runner.busy(id));
+  const pendingMoves = new PendingMoves({ db, busy: (id) => runner.busy(id) || runner.hasDueTurns(id) });
 
   // Every session's subagents, keyed by session — running and ended alike,
   // since the subagent list keeps finished rows (subagent list spec § 5). Read back

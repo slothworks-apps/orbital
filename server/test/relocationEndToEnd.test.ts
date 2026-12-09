@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { buildServer } from '../src/index.js';
-import { isDirectory } from '../src/relocation/relocation.js';
+import { isExistingDirectory } from '../src/paths.js';
 import { makeTmpDir } from './tmp.js';
 
 /**
@@ -79,7 +79,7 @@ async function serverWith(branch: string, held?: Promise<void>) {
     claudeDir, dbPath,
     queryFn: fakeQueryFn(starts, held) as any,
     titleQueryFn: fakeOneShot(branch) as any,
-    folderExists: isDirectory,
+    folderExists: isExistingDirectory,
   });
   return { app, starts, claudeDir, dbPath };
 }
@@ -153,6 +153,23 @@ describe('a session whose folder is gone', () => {
 
       expect((await send(s.app, s.sessionId, 'one more thing')).statusCode).toBe(200);
       expect(s.starts.at(-1)).toMatchObject({ cwd: s.path, resume: s.sessionId });
+    } finally {
+      await s.app.close();
+    }
+  });
+
+  it('answers a second choice made while the first is under way with 409 relocating', async () => {
+    const s = await launchedInWorktree('feat/twice');
+    try {
+      writeTranscript(s, 'feat/twice');
+      await removeWorktree(s.app, s.sessionId, s.path);
+      const [a, b] = await Promise.all([
+        post(s.app, `/api/sessions/${s.sessionId}/relocate`, { to: 'restore' }),
+        post(s.app, `/api/sessions/${s.sessionId}/relocate`, { to: 'restore' }),
+      ]);
+      expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
+      expect([a, b].find((r) => r.statusCode === 409)!.json().error).toBe('relocating');
+      expect(existsSync(s.path)).toBe(true);
     } finally {
       await s.app.close();
     }
@@ -265,7 +282,7 @@ describe('moving a session to the main checkout', () => {
       expect(notIn.json().error).toBe('not_in_worktree');
       const missing = await post(app, `/api/sessions/${sessionId}/move`, { to: join(repo, 'nope') });
       expect(missing.statusCode).toBe(400);
-      expect(missing.json().error).toBe('not_a_directory');
+      expect(missing.json().error).toBe('no_such_directory');
       expect((await post(app, `/api/sessions/${sessionId}/move`, { to: 'relative/dir' })).json().error).toBe('invalid_target');
     } finally {
       await app.close();

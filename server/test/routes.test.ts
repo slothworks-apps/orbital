@@ -215,6 +215,7 @@ function makeApp(opts: {
     start: async (body: any) => { startCalls.push(body); return 'web-9'; },
     // The rows' folders are made up: nothing here spawns into them.
     folderExists: (_path: string) => true,
+    hasDueTurns: (_id: string) => false,
     send: (id: string, text: string, attachments?: string[]): void => {
       sendCalls.push({ id, text, attachments });
       throw new Error(`session ${id} is not active`);
