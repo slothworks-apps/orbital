@@ -4,6 +4,12 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.53.0] — 2026-12-08
+### Added
+- A worktree session's menu offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. A session can also be asked to switch folders itself, and then actually moves when its turn ends instead of only believing it did.
+### Fixed
+- Writing to a session whose folder was removed (a worktree deleted after its PR merged, say) no longer fails with a misleading error about the Claude Code binary and libc. The message is kept, and Orbital offers to restore the worktree on its branch or to continue in the repository, then sends it.
+
 ## [0.52.0] — 2026-12-03
 ### Added
 - A phone that taps a notification sent while it was asleep is told which session it was, so it opens that session.

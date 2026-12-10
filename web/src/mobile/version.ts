@@ -82,6 +82,13 @@ export const MAC_FEATURES = {
    * 2026-11-29-fork-and-handoff-design § Phone). Against an older Mac neither is offered.
    */
   fork: '0.52.0',
+  /**
+   * Moving a session to another folder: the folder-missing choice and *Move to the main
+   * checkout* (`GET …/relocation`, `POST …/relocate`, `POST …/move`; spec
+   * 2026-12-08-move-a-session-to-another-folder-design § Phone). Against an older Mac a send to
+   * a session whose folder is gone gets only a sentence, and the sheet offers no move.
+   */
+  relocate: '0.53.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

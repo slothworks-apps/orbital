@@ -4,7 +4,8 @@ import type { SlotKeyProps, SlotProps } from '../session/slot'
 import { FEEDBACK_NOTICE_MS } from '../../ui/FeedbackNotice'
 import { AckLine } from '../ui'
 
-type Outcome = { sessionId: string; kind: 'ended' | 'cleared' }
+/** End or Clear, said in canvas 10i's words, or a move, in the line `moveOutcome` wrote. */
+type Outcome = { sessionId: string; kind: 'ended' | 'cleared' } | { sessionId: string; kind: 'moved'; line: string }
 
 /**
  * What the ⋯ sheet's End or Clear just did, for the session it left on
@@ -27,7 +28,7 @@ export function noteOutcome(outcome: Outcome): void {
 }
 
 /** Canvas 10i's copy for the line under the transcript. */
-const LINE: Record<Outcome['kind'], string> = {
+const LINE: Record<'ended' | 'cleared', string> = {
   ended: 'Ended · moved to Ended in the list',
   cleared: 'Cleared · a fresh session started here',
 }
@@ -50,7 +51,7 @@ export function MenuOutcome({ session }: SlotProps) {
   // canvas 10i: the cyan-tinted confirmation row.
   return (
     <AckLine mark="✓" className="my-3">
-      {LINE[outcome.kind]}
+      {outcome.kind === 'moved' ? outcome.line : LINE[outcome.kind]}
     </AckLine>
   )
 }

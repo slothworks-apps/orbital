@@ -82,7 +82,15 @@ type ButtonProps = {
  */
 export function PrimaryButton({
   children, onClick, disabled, type = 'button', variant = 'screen', ready = true, tone = 'accent', explains = false,
-}: Omit<ButtonProps, 'variant'> & { variant?: ButtonProps['variant'] | 'compact'; ready?: boolean; tone?: 'accent' | 'light'; explains?: boolean }) {
+}: Omit<ButtonProps, 'variant'> & {
+  /**
+   * `plain` and `plain-tall` are `Feature - Move session folder` 75c's
+   * choices: the full-width fill without the bloom, 52px, and at least 56px
+   * for a label with a line under it.
+   */
+  variant?: ButtonProps['variant'] | 'compact' | 'plain' | 'plain-tall'
+  ready?: boolean; tone?: 'accent' | 'light'; explains?: boolean
+}) {
   const fill = tone === 'light'
     ? 'bg-ink-100 text-space disabled:opacity-40'
     : explains
@@ -97,9 +105,11 @@ export function PrimaryButton({
       className={[
         variant === 'compact'
           ? 'flex h-11 shrink-0 items-center justify-center rounded-[10px] px-4 fs-14 font-bold'
-          : 'flex h-13 w-full items-center justify-center gap-2.5 rounded-[14px] px-4 fs-15 font-bold',
+          : variant === 'plain-tall'
+            ? 'flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[14px] px-4 py-2 fs-15 font-bold'
+            : 'flex h-13 w-full items-center justify-center gap-2.5 rounded-[14px] px-4 fs-15 font-bold',
         ready ? fill : 'cursor-default border border-line/14 bg-transparent text-ink-900/50',
-        !ready || tone === 'light' || variant === 'compact' ? '' : variant === 'sheet' ? 'shadow-[0_0_18px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]' : 'shadow-[0_0_22px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]',
+        !ready || tone === 'light' || variant === 'compact' || variant === 'plain' || variant === 'plain-tall' ? '' : variant === 'sheet' ? 'shadow-[0_0_18px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]' : 'shadow-[0_0_22px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]',
       ].join(' ')}
     >
       {children}
@@ -131,7 +141,13 @@ export function SecondaryButton({
   children, onClick, disabled, type = 'button', variant = 'screen', tone, 'aria-label': ariaLabel,
 }: Omit<ButtonProps, 'variant'> & {
   variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar'
-  tone?: 'loses'
+  /**
+   * `loses` for what destroys something. On `text`, `accent` and `muted` are
+   * `Feature - Move session folder` 75c's sheet: Continue in accent ink at
+   * 15px, Not now in the muted ink at 14.5px and 500 weight, each a full-width
+   * 44px target.
+   */
+  tone?: 'loses' | 'accent' | 'muted'
 }) {
   if (variant === 'text') {
     return (
@@ -141,8 +157,12 @@ export function SecondaryButton({
         disabled={disabled}
         aria-label={ariaLabel}
         className={[
-          'grid h-11 shrink-0 place-items-center rounded-[10px] px-3 fs-14 font-semibold disabled:opacity-40',
-          tone === 'loses' ? 'text-danger-soft' : 'text-ink-100',
+          'grid h-11 shrink-0 place-items-center px-3 disabled:opacity-40',
+          tone === 'accent'
+            ? 'w-full rounded-[12px] fs-15 font-semibold text-accent'
+            : tone === 'muted'
+              ? 'w-full rounded-[12px] fs-14.5 font-medium text-ink-900/70'
+              : `rounded-[10px] fs-14 font-semibold ${tone === 'loses' ? 'text-danger-soft' : 'text-ink-100'}`,
         ].join(' ')}
       >
         {children}
@@ -360,6 +380,16 @@ const SHEET_VARIANTS = {
     panel:
       'rounded-t-[22px] border border-b-0 border-line/16 bg-panel/96 px-2.5 shadow-[0_-20px_60px_color-mix(in_oklab,_var(--color-shadow)_60%,_transparent)]',
     handle: 'h-[22px]',
+  },
+  /**
+   * `Feature - Move session folder` 75c: the menu's shell with 18px sides,
+   * never taller than 60 % of the screen.
+   */
+  folder: {
+    backdrop: 'bg-space/62',
+    panel:
+      'flex max-h-[60%] flex-col rounded-t-[22px] border border-b-0 border-line/16 bg-panel/96 px-[18px] shadow-[0_-20px_60px_color-mix(in_oklab,_var(--color-shadow)_60%,_transparent)]',
+    handle: 'h-[22px] shrink-0',
   },
   question: {
     backdrop: 'bg-space/60 backdrop-blur-[2px]',

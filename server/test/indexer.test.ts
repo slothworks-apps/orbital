@@ -90,6 +90,22 @@ describe('indexProjects', () => {
       .get()!;
     expect(row.messageCount).toBe(4);
   });
+  it('keeps the folder a move wrote, and rewrites the cwd of a session never moved', () => {
+    const { db, projects, transcriptPath } = setup();
+    indexProjects(db, projects);
+    const first = db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, 'aaaa-bbbb')).get()!.cwd;
+    db.update(sessions).set({ cwd: '/moved/here', relocatedOffset: statSync(transcriptPath).size })
+      .where(eq(sessions.id, 'aaaa-bbbb')).run();
+    const more = '\n{"type":"user","uuid":"u9","timestamp":"2026-09-01T12:00:00.000Z","cwd":"/moved/here","message":{"role":"user","content":"more"}}';
+    appendFileSync(transcriptPath, more);
+    expect(indexProjects(db, projects).indexed).toBe(1);
+    expect(db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, 'aaaa-bbbb')).get()!.cwd).toBe('/moved/here');
+    db.update(sessions).set({ relocatedOffset: null }).where(eq(sessions.id, 'aaaa-bbbb')).run();
+    appendFileSync(transcriptPath, more.replace('u9', 'u10'));
+    indexProjects(db, projects);
+    expect(db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, 'aaaa-bbbb')).get()!.cwd).toBe(first);
+  });
+
   // The pass used to blank bare-command titles at its top, while extractMeta
   // still falls back to one when a transcript has nothing else: every pass
   // re-parsed those sessions and titled them "/clear" again, forever.

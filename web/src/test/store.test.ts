@@ -108,6 +108,8 @@ const initialSnapshot: OrbitalState = {
   detachedIds: [],
   sessionsTotal: 0,
   leavingSince: {},
+  folderMissing: {},
+  moveNotes: {},
   toast: null,
   subagentPanel: null,
   taskOutput: null,
@@ -770,6 +772,25 @@ describe('sendPrompt', () => {
     })
     // The optimistic message remains in the transcript despite the failed send.
     expect(useOrbital.getState().transcripts.s1).toHaveLength(1)
+  })
+
+  it('keeps a turn refused as folder_missing for the notice, back in the draft, with no toast; the next send that goes out settles it', async () => {
+    vi.mocked(api.sendMessage).mockRejectedValueOnce(
+      new ApiError('{"error":"folder_missing","message":"gone","path":"/w/repo/.claude/worktrees/x"}', 409),
+    )
+
+    await expect(useOrbital.getState().sendPrompt('s1', 'one more')).resolves.toBe(true)
+
+    let state = useOrbital.getState()
+    expect(state.toast).toBeNull()
+    expect(state.transcripts.s1).toEqual([])
+    expect(state.composerDrafts.s1).toBe('one more')
+    expect(state.folderMissing.s1).toEqual({ text: 'one more', path: '/w/repo/.claude/worktrees/x', message: 'gone' })
+
+    vi.mocked(api.sendMessage).mockResolvedValueOnce({ ok: true })
+    await useOrbital.getState().sendPrompt('s1', 'one more')
+    state = useOrbital.getState()
+    expect(state.folderMissing.s1).toBeUndefined()
   })
 
   it("takes a turn refused as member_offline back into the draft and locks the device's sessions, with no toast", async () => {

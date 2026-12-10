@@ -83,6 +83,7 @@ import type {
   WorktreeState,
 } from '@orbital/shared/worktree'
 import type { EndAnswer } from './worktree'
+import type { MoveAnswer, RelocationChoice, RelocationOptions } from '@orbital/shared/relocation'
 
 /** What End and a removal are refused with before anything ended or was removed (409). */
 const WORKTREE_CONFLICTS = ['worktree_shared', 'worktree_live_terminal', 'worktree_dirty', 'worktree_state_changed'] as const
@@ -761,6 +762,28 @@ export const api = {
   /** The session's linked worktree and what removing it would lose, or null when it works in none. */
   async sessionWorktree(id: string): Promise<WorktreeState | null> {
     return request<WorktreeState | null>('GET', apiPath`/api/sessions/${id}/worktree`)
+  },
+
+  /**
+   * Where a session whose folder is gone can continue (spec
+   * 2026-12-08-move-a-session-to-another-folder-design): its worktree back,
+   * the repository, or nothing. `missing: false` when the folder is there.
+   */
+  async sessionRelocation(id: string): Promise<RelocationOptions> {
+    return request<RelocationOptions>('GET', apiPath`/api/sessions/${id}/relocation`)
+  },
+
+  /** Carries out the choice `sessionRelocation` offered; the kept message is the caller's to send after. */
+  async relocateSession(id: string, to: RelocationChoice): Promise<MoveAnswer> {
+    return request<MoveAnswer>('POST', apiPath`/api/sessions/${id}/relocate`, { to })
+  },
+
+  /**
+   * Moves a session to another folder: `repo` is the main checkout of its
+   * worktree. A working session is moved when its turn ends (`deferred`).
+   */
+  async moveSession(id: string, to: 'repo' | (string & {})): Promise<MoveAnswer> {
+    return request<MoveAnswer>('POST', apiPath`/api/sessions/${id}/move`, { to })
   },
 
   /**

@@ -4,6 +4,12 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-08
+### Added
+- A worktree session's sheet offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. Needs the update of Orbital for Mac that carries it.
+### Fixed
+- Sending to a session whose folder was removed on the Mac keeps the message and offers to restore the worktree or continue in the repository, then sends it, instead of failing with an error about the Claude Code binary. Needs the update of Orbital for Mac that carries it.
+
 ## [0.29.0] — 2026-12-03
 ### Added
 - The session sheet offers Fork and Hand off, with a note, when Labs → Fork and handoff is on on the Mac.

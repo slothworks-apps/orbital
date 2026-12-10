@@ -67,6 +67,10 @@ export interface SessionRow {
   progress_frozen_at: number | null;
   /** The New session dialog's progress list switch at launch, or null. See db/schema.ts. */
   progress_list_choice: boolean | null;
+  /** The transcript's length when the session was last moved to another folder, or null. See db/schema.ts. */
+  relocated_offset: number | null;
+  /** The folder a waiting move takes the session to, or null. See db/schema.ts. */
+  pending_move: string | null;
 }
 
 /**
@@ -190,7 +194,8 @@ export interface ChatMessage {
   notice?: {
     level: NoticeLevel;
     command?: string;
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored';
+    /** `move_failed`: a scheduled move to another folder did not happen (spec 2026-12-08-move-a-session-to-another-folder-design). */
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed';
     limitReset?: LimitResetNotice;
     /** `login_lost` and `login_restored` rows only. */
     login?: LoginLostNotice | LoginRestoredNotice;
@@ -363,7 +368,9 @@ export type ErrorKind =
   /** The retention sweep could not remove a swept session's generated-view files; they were left. */
   | 'view_files_failed'
   /** A handoff started its new session but could not end the original (spec 2026-11-29-fork-and-handoff-design). */
-  | 'handoff_failed';
+  | 'handoff_failed'
+  /** A session could not be moved to another folder: its process would not stop (spec 2026-12-08-move-a-session-to-another-folder-design). */
+  | 'move_failed';
 
 export interface ErrorRecord {
   id: number;

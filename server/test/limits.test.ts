@@ -134,7 +134,7 @@ describe('whatFiringSends', () => {
 
 // ---- The service: lifecycle and persistence ------------------------------
 
-function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: unknown; now?: () => number } = {}) {
+function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: unknown; now?: () => number; onError?: (err: unknown, during: string, sessionId?: string) => void } = {}) {
   const published: any[] = [];
   const republished: string[] = [];
   const delivered: { id: string; text: string; attachments: string[] }[] = [];
@@ -158,6 +158,7 @@ function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: u
     settings, queryFn, tracked: opts.tracked ?? true,
     republish: (id) => republished.push(id),
     now: opts.now,
+    onError: opts.onError,
   });
   limits.deliver = async (id, text, attachments) => {
     delivered.push({ id, text, attachments });
@@ -252,6 +253,21 @@ describe('LimitsService — waits', () => {
     });
     expect(published.some((p) => p.topic === 'session:s1' && p.message?.role === 'user' && p.message.uuid === 'u-1')).toBe(true);
     expect(published.at(-1)).toMatchObject({ topic: LIMITS_TOPIC, event: 'limits', limits: { dirs: [{ waits: [] }] } });
+  });
+
+  it('records a session whose folder is gone, and says no "continued" of it', async () => {
+    let now = 0;
+    const errors: { err: unknown; sessionId?: string }[] = [];
+    const { db, limits, published } = service(undefined, { now: () => now, onError: (err, _during, sessionId) => errors.push({ err, sessionId }) });
+    limits.deliver = async () => ({ outcome: 'folder_missing', uuid: null });
+    addSession(db, 's1');
+    await limits.limitHit('s1', REJECTED, 'rate_limit');
+    now = 1e9;
+    await limits.fireDue();
+    const notice = published.find((p) => p.topic === 'session:s1' && p.message?.role === 'notice');
+    expect(notice.message.text).toBe('Limit reset');
+    expect(notice.message.notice.limitReset.continued).toBe(false);
+    expect(errors).toEqual([{ err: expect.objectContaining({ message: expect.stringContaining('folder no longer exists') }), sessionId: 's1' }]);
   });
 
   it('sends the continuation text per the setting read at firing time', async () => {

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
+import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
 import { endRefused, type EndAnswer } from '../lib/worktree'
@@ -575,6 +576,20 @@ export interface OrbitalState {
    * unpinned session is simply not drawn.
    */
   leavingSince: Record<string, number>
+  /**
+   * The sends refused because the session's folder is gone (spec
+   * 2026-12-08-move-a-session-to-another-folder-design): the message kept
+   * for when a place to continue is chosen, by session. Its text is back in
+   * the composer too.
+   */
+  folderMissing: Record<string, FolderMissingSend>
+  /**
+   * The folder a move by hand took — or, when its turn ends, takes — the
+   * session to, by session (canvas `Feature - Move session folder` 75d): the
+   * header's line says so until the next message is sent, or until a notice
+   * says the move did not happen (75e).
+   */
+  moveNotes: Record<string, string>
   toast: Toast | null
   ui: OrbitalUiState
   /** The one open subagent panel, or null — see `OpenSubagentState`. */
@@ -643,6 +658,16 @@ export interface SentAttachment {
   source: AttachmentSource
   /** A screenshot from the browser: the page it shows, named for the agent in the prompt. */
   browser?: BrowserShot
+}
+
+/** A send the Mac refused with `folder_missing`, kept to go out once the session has a folder again. */
+export interface FolderMissingSend {
+  text: string
+  attachments?: readonly SentAttachment[]
+  /** The folder that is gone, as the Mac named it. */
+  path: string | null
+  /** The Mac's sentence for it. */
+  message: string | null
 }
 
 export interface OrbitalActions {
@@ -895,6 +920,10 @@ export interface OrbitalActions {
   setSidebarCollapsed(sidebarCollapsed: boolean): void
   setWsStatus(wsStatus: string): void
   clearToast(): void
+  /** Forgets a send kept for a session whose folder was gone (`folderMissing`). */
+  clearFolderMissing(sessionId: string): void
+  /** Notes (or, with null, forgets) where a move by hand takes the session (`moveNotes`). */
+  setMoveNote(sessionId: string, target: string | null): void
   /**
    * Opens the subagent panel on one agent: fetches its buffer, subscribes to
    * its live topic, and replaces whatever agent was open before — one slot,
@@ -1546,6 +1575,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   detachedIds: [],
   sessionsTotal: 0,
   leavingSince: {},
+  folderMissing: {},
+  moveNotes: {},
   toast: null,
   ui: initialUiState,
   subagentPanel: null,
@@ -1893,6 +1924,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // not share, so each reply from the time away would show twice. The file
     // carries them. A fresh launch is not caught by this: its optimistic
     // prompt creates the entry before anything is delivered.
+    // A move that did not happen takes its line out of the header (canvas 75e).
+    if (msg.event === 'message' && msg.message.notice?.kind === 'move_failed') get().setMoveNote(sessionId, null)
+
     if (
       (msg.event === 'message' || msg.event === 'delta') &&
       state.ui.selectedId !== sessionId &&
@@ -2609,6 +2643,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
               images.map((image) => image.ref),
             )
           : await api.sendMessage(id, outgoing)
+      // A send that went out settles a folder that was gone, whichever message
+      // it was, and ends the line a move left in the header (75d).
+      get().clearFolderMissing(id)
+      get().setMoveNote(id, null)
       // The entry uuid the turn is written under: what makes this optimistic
       // copy pickable for a rewind before the file is read again.
       const uuid = result?.uuid
@@ -2639,17 +2677,35 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           return { rewindSending }
         })
       }
-      // The device went offline before this tab heard: the turn did not go
-      // out, so it comes back off the transcript and into the draft, and the
-      // composer gives way to the lock.
-      if (get().refusedOffline(id, err)) {
+      /** The turn did not go out: it comes back off the transcript and into the draft. */
+      const takeBack = (extra: Partial<OrbitalState> = {}) => {
         set((state) => ({
           transcripts: {
             ...state.transcripts,
             [id]: (state.transcripts[id] ?? []).filter((m) => m.id !== optimisticMessage.id),
           },
+          ...extra,
         }))
         if (text && !get().composerDrafts[id]) get().setComposerDraft(id, text)
+      }
+      // The device went offline before this tab heard: the turn is taken
+      // back, and the composer gives way to the lock.
+      if (get().refusedOffline(id, err)) {
+        takeBack()
+        return true
+      }
+      // The session's folder is gone (spec
+      // 2026-12-08-move-a-session-to-another-folder-design): taken back the
+      // same way, and the message kept for the notice that offers where to
+      // continue.
+      const gone = folderMissingOf(err)
+      if (gone) {
+        takeBack({
+          folderMissing: {
+            ...get().folderMissing,
+            [id]: { text, ...(attachments?.length ? { attachments } : {}), path: gone.path, message: gone.message },
+          },
+        })
         return true
       }
       if (err instanceof ApiError && err.status === 409) {
@@ -3184,6 +3240,25 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   clearToast() {
     set({ toast: null })
+  },
+
+  setMoveNote(sessionId, target) {
+    set((state) => {
+      if (target === null && !(sessionId in state.moveNotes)) return {}
+      const moveNotes = { ...state.moveNotes }
+      if (target === null) delete moveNotes[sessionId]
+      else moveNotes[sessionId] = target
+      return { moveNotes }
+    })
+  },
+
+  clearFolderMissing(sessionId) {
+    set((state) => {
+      if (!(sessionId in state.folderMissing)) return {}
+      const folderMissing = { ...state.folderMissing }
+      delete folderMissing[sessionId]
+      return { folderMissing }
+    })
   },
 
   async openSubagent(sessionId, subagent) {

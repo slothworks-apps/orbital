@@ -62,6 +62,14 @@ describe('contextMenuGroups', () => {
     expect(terminal.at(-1)).toEqual(['remove-worktree'])
   })
 
+  it('offers Move to the main checkout to an Orbital session in a worktree, never to a terminal one', () => {
+    expect(actions(contextMenuGroups(session(), { ...online, worktree: true })).slice(1))
+      .toEqual([['rename', 'regenerate', 'tag', 'pin', 'copy-path', 'move-to-repo'], ['clear', 'end', 'remove-worktree']])
+    expect(actions(contextMenuGroups(session(), online)).flat()).not.toContain('move-to-repo')
+    const terminal = actions(contextMenuGroups(session({ source: 'terminal', status: 'working' }), { ...online, worktree: true }))
+    expect(terminal.flat()).not.toContain('move-to-repo')
+  })
+
   it('makes nothing inert while the machine is online', () => {
     expect(contextMenuGroups(session(), online).flat().every((row) => !row.disabled)).toBe(true)
   })

@@ -1,3 +1,4 @@
+import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import { isMcpCommand } from '../lib/mcp'
 import type { ComposerTarget } from '../lib/questionCard'
@@ -111,6 +112,7 @@ export function isDesktopCommand(text: string): boolean {
 const ERROR_WORDS: Readonly<Record<string, string>> = {
   local_command: 'That command needs the desktop app.',
   terminal_session: 'This session is live in a terminal.',
+  folder_missing: FOLDER_MISSING_MESSAGE,
 }
 
 /** A `TunnelError`'s message when the Mac could not be reached. */

@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import type { ChatMessage } from '../types.js';
-import { deliverOwnTurn, startedTurn, type DeliveryResult } from '../api/delivery.js';
+import { FOLDER_NOT_CONTINUED, deliverOwnTurn, startedTurn, type DeliveryResult } from '../api/delivery.js';
 import {
   LineSplitter,
   lastMeaningfulLine,
@@ -763,6 +763,9 @@ export class LoginService {
             this.now,
           );
           continued = startedTurn(delivery.outcome);
+          if (delivery.outcome === 'folder_missing') {
+            this.deps.onError?.(new Error(FOLDER_NOT_CONTINUED), 'continuing after a login', sessionId);
+          }
         }
       } catch (err) {
         this.deps.onError?.(err, 'continuing after a login', sessionId);

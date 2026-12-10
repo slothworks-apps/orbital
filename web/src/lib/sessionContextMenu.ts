@@ -1,4 +1,4 @@
-import { DELIBERATE_ITEMS, menuFor } from './sessionMenu'
+import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor } from './sessionMenu'
 import type { ApiSession } from './types'
 
 /**
@@ -22,6 +22,7 @@ export type ContextAction =
   | 'takeover'
   | 'fork'
   | 'handoff'
+  | 'move-to-repo'
   | 'clear'
   | 'end'
   | 'discard'
@@ -39,8 +40,9 @@ export interface ContextMenuOptions {
   /** Open in new window is on offer here — the desktop's main window, as the header's detach. */
   detachable: boolean
   /**
-   * The session works in a linked worktree: Remove worktree closes the
-   * deliberate group (spec 2026-11-02-work-in-a-worktree-design § Where it is
+   * The session works in a linked worktree: Move to the main checkout follows
+   * Copy path (canvas `Feature - Move session folder` 75d) and Remove worktree
+   * closes the deliberate group (spec 2026-11-02-work-in-a-worktree-design § Where it is
    * offered, 3). Whether it can be removed now is the caller's to say.
    */
   worktree?: boolean
@@ -64,7 +66,7 @@ export function contextMenuGroups(
   session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup'>,
   { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
 ): ContextRow[][] {
-  const { items } = menuFor(session, offline, true, forks)
+  const { items } = menuFor(session, offline, true, forks, worktree)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
   const labels: ContextAction[] = []
   // A session still setting up names its branch with its first call, so
@@ -72,9 +74,11 @@ export function contextMenuGroups(
   const regenerates = !session.setup || session.setup.phase === 'ready'
   for (const item of items) {
     if (item === 'rename') labels.push(...(regenerates ? (['rename', 'regenerate'] as const) : (['rename'] as const)))
-    else if (!DELIBERATE_ITEMS.has(item)) labels.push(item)
+    else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)
   }
   labels.push('copy-path')
+  // 75d: under Copy path, with the repository named on the right.
+  if (items.includes(MOVE_ITEM)) labels.push(MOVE_ITEM)
   const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item))
   if (worktree) deliberate.push('remove-worktree')
   return [openings, labels, deliberate]

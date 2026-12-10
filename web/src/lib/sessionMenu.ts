@@ -24,12 +24,20 @@ export type MenuItem =
   | 'takeover'
   | 'fork'
   | 'handoff'
+  | 'move-to-repo'
   | 'clear'
   | 'end'
   | 'discard'
 
 /** The deliberate rows, under the divider. */
 export const DELIBERATE_ITEMS: ReadonlySet<MenuItem> = new Set(['takeover', 'handoff', 'clear', 'end', 'discard'])
+
+/**
+ * Move to the main checkout stands apart from both groups (canvas `Feature -
+ * Move session folder` 75d): in the desktop menu under Copy path, in the
+ * phone's sheet between dividers of its own, after Pin and before Clear.
+ */
+export const MOVE_ITEM: MenuItem = 'move-to-repo'
 
 export interface MenuShape {
   items: MenuItem[]
@@ -64,6 +72,12 @@ export function menuFor(
    * runs hands off too — a terminal's CLI is not Orbital's to end.
    */
   forks = false,
+  /**
+   * The session works in a linked worktree and its Mac serves the move (spec
+   * 2026-12-08-move-a-session-to-another-folder-design): one Orbital runs
+   * can move to the main checkout; a terminal's cannot be moved.
+   */
+  inWorktree = false,
 ): MenuShape {
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
@@ -76,6 +90,7 @@ export function menuFor(
   if (forks) items.push('fork')
   if (!terminal) {
     if (forks) items.push('handoff')
+    if (inWorktree) items.push('move-to-repo')
     items.push('clear')
     if (session.status !== 'ended') items.push('end')
   } else if (macTakesOver && canTakeOver(session)) {

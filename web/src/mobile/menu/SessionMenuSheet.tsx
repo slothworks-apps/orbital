@@ -4,7 +4,7 @@ import { reportError } from '../../lib/errors'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
-import { reportClearFailure } from '../../store/sessionActions'
+import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
 import { patchSession } from '../session/patchSession'
 import { useMobile } from '../state'
 import { sessionSupports } from '../version'
@@ -17,12 +17,15 @@ import { useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
 import { BottomSheet, ConfirmBody } from '../ui'
 import { noteOutcome } from './MenuOutcome'
 import { RenameSheet } from './RenameSheet'
-import { DELIBERATE_ITEMS, menuFor, type MenuItem } from '../../lib/sessionMenu'
+import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor, type MenuItem } from '../../lib/sessionMenu'
+import { repoOfWorktreeDir } from '@orbital/shared/worktree'
+import { workingDirOf } from '../../lib/types'
 import { discardLabel, discardSentence } from '../../lib/setup'
 import { copySetupPrompt, discardSetup, retrySetup } from '../../store/setupActions'
 import { startWithoutWorktreeOnPhone } from './withoutWorktree'
 import { carriesHarness, clearKeepsLines, endStopsLines } from './sessionMenu'
 import { SHEET_LABEL, TagSheet } from './TagSheet'
+import { MOVE_TO_MAIN_CHECKOUT, folderName, moveOutcome } from '../../lib/relocation'
 
 type View = 'menu' | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
 
@@ -56,7 +59,10 @@ export function SessionMenuSheet({
   const mediaCount = useMedia((s) => s.lists[session.id]?.length ?? 0)
   const tag = tags.find((t) => t.id === session.tagIds[0])
   const forks = useOrbital((s) => forkEnabled(s.settings)) && sessionSupports('fork', session.id)
-  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks)
+  // Move to the main checkout, for a worktree session whose Mac serves it (spec
+  // 2026-12-08-move-a-session-to-another-folder-design § Phone).
+  const movable = session.git?.worktree === true && sessionSupports('relocate', session.id)
+  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks, movable)
   const [note, setNote] = useState('')
   const canTakeOver = shape.items.includes('takeover')
   const pinned = session.pinnedAt != null
@@ -167,6 +173,13 @@ export function SessionMenuSheet({
       reportClearFailure(err)
       onClose()
     }
+  }
+
+  // The desktop menu's Move to the main checkout: at once, or when the turn
+  // ends; the line under the transcript says which. The worktree stays.
+  const moveToRepo = () => {
+    onClose()
+    moveToMainCheckout(id, (answer) => noteOutcome({ sessionId: id, kind: 'moved', line: moveOutcome(answer) }))
   }
 
   // A worktree launch that has not started (spec
@@ -355,6 +368,16 @@ export function SessionMenuSheet({
       handoff: (
         <Row key="handoff" glyph={<span className="text-ink-500/70">⇥</span>} label="Hand off" hint={<AsksFirst />} onPress={() => setView('handoff')} />
       ),
+      'move-to-repo': (
+        <Row
+          key="move-to-repo"
+          glyph={<FolderGlyph />}
+          label={MOVE_TO_MAIN_CHECKOUT}
+          // 75d: the repository it goes to, on the right.
+          hint={<span className="text-ink-900/50">{folderName(repoOfWorktreeDir(workingDirOf(session)))}</span>}
+          onPress={moveToRepo}
+        />
+      ),
       clear: (
         <Row
           key="clear"
@@ -416,8 +439,10 @@ export function SessionMenuSheet({
         />
       ),
     }
-    const quick = shape.items.filter((item) => !DELIBERATE_ITEMS.has(item))
+    const quick = shape.items.filter((item) => item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item))
     const deliberate = shape.items.filter((item) => DELIBERATE_ITEMS.has(item))
+    // 75d: Move to the main checkout between dividers of its own, after Pin and before Clear.
+    const moves = shape.items.includes(MOVE_ITEM)
     const list = (
       <>
         {mediaCount > 0 && (
@@ -436,6 +461,12 @@ export function SessionMenuSheet({
           </>
         )}
         {quick.map((item) => rows[item])}
+        {moves && (
+          <>
+            <div className="mx-2.5 my-1.5 h-px bg-line/10" />
+            {rows[MOVE_ITEM]}
+          </>
+        )}
         {(deliberate.length > 0 || shape.terminalNote) && <div className="mx-2.5 my-1.5 h-px bg-line/10" />}
         {deliberate.map((item) => rows[item])}
       </>
@@ -511,6 +542,18 @@ function PinGlyph() {
     <span className="relative block h-3.5 w-5">
       <span className="absolute left-[6.5px] top-0 box-border block h-[7px] w-[7px] rounded-full border-[1.5px] border-ink-500/75" />
       <span className="absolute left-[9.3px] top-[7px] block h-[7px] w-[1.4px] rounded-[1px] bg-ink-500/75" />
+    </span>
+  )
+}
+
+/** `Feature - Move session folder` 75d: a folder — its tab, its body, and an arrow into it. */
+function FolderGlyph() {
+  return (
+    <span className="relative block h-[11px] w-[15px] text-ink-500/70">
+      <span className="absolute left-0 top-0 block h-[3px] w-1.5 rounded-t-[1.5px] bg-current" />
+      <span className="absolute left-0 top-0.5 box-border block h-[9px] w-[15px] rounded-[2px] border-[1.5px] border-current" />
+      <span className="absolute left-[5px] top-[5px] block h-[1.5px] w-[5px] bg-current" />
+      <span className="absolute left-1 top-[3.6px] box-border block size-[3px] rotate-45 border-b-[1.5px] border-l-[1.5px] border-current" />
     </span>
   )
 }

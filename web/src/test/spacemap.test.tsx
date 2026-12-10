@@ -123,6 +123,8 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     remote: null,
     sessionsTotal: 0,
     leavingSince: {},
+    folderMissing: {},
+    moveNotes: {},
     toast: null,
     subagentPanel: null,
     taskOutput: null,

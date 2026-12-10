@@ -8,6 +8,7 @@ related:
   - 2026-10-07-live-working-tree-design
   - git-location-is-ambient-not-recorded
   - orbital-makes-the-worktree-and-names-its-branch
+  - 2026-12-08-move-a-session-to-another-folder-design
 tags:
   - git
   - worktree
@@ -29,7 +30,8 @@ the work happens somewhere else.
 The session keeps two places:
 
 - **The home** is `cwd`, as today. It decides the project, the map cluster,
-  the tags and the title fallback, and it does not move.
+  the tags and the title fallback, and nothing the CLI does moves it. Only
+  a relocation does (see the amendment below).
 - **The working tree** is the working-tree root of the last `cwd` in the
   transcript, kept in memory and never written to the database. The git
   location, the branch status, the IDE lookup, `@` completion and the
@@ -62,3 +64,26 @@ subagents count in the header.
   repository root instead of the worktree. Once the worktree is removed, the
   home is a missing directory, and resuming the session goes through the
   missing-directory flow.
+
+## Amendment 2026-12-08: a relocation moves the home
+
+[[2026-12-08-move-a-session-to-another-folder-design]] lets the user, or
+the agent through `move_session`, move a session to another folder — when
+its folder is gone, or to leave a worktree for the main checkout. The CLI
+cannot do that itself: a `cd` out of the folder it was started in is reset.
+So Orbital stops the process and the next message resumes the same
+conversation with another `cwd`; the CLI keeps appending to the same
+transcript file.
+
+- **The home moves only by a relocation.** The move writes the new folder
+  to the row's `cwd`, and the transcript's length beside it
+  (`relocated_offset`). From then on the indexer keeps that `cwd` instead
+  of rewriting it from the transcript's first one.
+- **A relocation outranks the transcript's older last `cwd`.** Until the
+  first turn in the new folder records a `cwd`, the transcript's last one
+  still names the old folder. The working tree reads only the entries
+  written after `relocated_offset`, so the header shows the new folder at
+  once; a later turn that goes elsewhere counts again, as before.
+
+The working tree itself is still not stored: the offset records the move,
+not where the session works.

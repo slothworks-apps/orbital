@@ -408,6 +408,17 @@ describe('continuing after a login', () => {
     expect(h.toSession[0].payload.message.notice.login).toMatchObject({ continued: false });
   });
 
+  it('a session whose folder is gone is recorded, and not said to be continued', async () => {
+    const errors: { err: unknown; sessionId?: string }[] = [];
+    const h = harness({ onError: (err, _during, sessionId) => errors.push({ err, sessionId }) });
+    h.service.deliver = async () => ({ outcome: 'folder_missing', uuid: null });
+    h.service.turnEnded('s1', 1, lost);
+    await succeed(h);
+    await vi.waitFor(() => expect(h.toSession).toHaveLength(1));
+    expect(h.toSession[0].payload.message.notice.login).toMatchObject({ continued: false });
+    expect(errors).toEqual([{ err: expect.objectContaining({ message: expect.stringContaining('folder no longer exists') }), sessionId: 's1' }]);
+  });
+
   it('a removed profile takes its sessions off the lists and republishes them', () => {
     const h = harness();
     h.service.turnEnded('s1', 1, lost);

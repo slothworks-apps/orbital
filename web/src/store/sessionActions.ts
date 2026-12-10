@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, ApiError, errorSentence } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { carriesHarness } from '../lib/harnessSession'
+import type { MoveAnswer } from '@orbital/shared/relocation'
 import { useOrbital } from './store'
 import type { OrbitalState } from './store'
 
@@ -81,6 +82,27 @@ export function regenerateName(id: string): void {
     })
     .catch((err) => reportError(err, 'Failed to regenerate the name'))
     .finally(() => useSessionActions.setState((s) => ({ retitling: s.retitling.filter((x) => x !== id) })))
+}
+
+/**
+ * *Move to the main checkout* (spec
+ * 2026-12-08-move-a-session-to-another-folder-design § Moving a session by
+ * hand), from the desktop's menu and the phone's sheet alike: the session
+ * leaves its worktree for the repository — at once, or when its turn ends —
+ * and the worktree stays. One line says which.
+ */
+export function moveToMainCheckout(
+  id: string,
+  /**
+   * What is said once the Mac answered: the desktop's line under the
+   * header's path by default (canvas 75d), the phone's ✓ row there.
+   */
+  said: (answer: MoveAnswer) => void = (answer) => useOrbital.getState().setMoveNote(id, answer.cwd),
+): void {
+  api
+    .moveSession(id, 'repo')
+    .then(said)
+    .catch((err) => reportError(err, 'Could not move the session'))
 }
 
 /**

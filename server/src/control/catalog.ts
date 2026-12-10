@@ -87,6 +87,10 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   { name: 'handoff_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/fork', fixed: { mode: 'handoff' }, marksCaller: true, labs: FORK_ENABLED_KEY,
     does: 'Hands a session off: a handoff (goal, state, what is done and left, key files) is written from its conversation, a new session starts with it and a clean context, and the original ends. Only when the user asked for it. On the calling session pass summary — your own handoff; this session is not ended (only the user ends a session), so stop working after the call and tell the user the new session took over. Not for a terminal session.',
     params: [ID, 'note?: string — what the new session should do next or differently', 'summary?: string — the handoff itself; required on the calling session', 'to?: string — a device id from list_devices to start it on; absent, this device', 'cwd?: string — the folder on that device; absent, the same path'] },
+  // Move a session to another folder (spec 2026-12-08-move-a-session-to-another-folder-design).
+  { name: 'move_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/move', marksCaller: true,
+    does: 'Moves a session to another folder: its process stops and the next message resumes the same conversation there. Only when the user asked for it — to switch a session to the main checkout or another folder; a cd cannot leave the folder the session was started in. On the calling session the move happens when this turn ends; from the next message on it works in the new folder, so say so instead of cd-ing. Not for a terminal session.',
+    params: [ID, 'to: string — repo (the main checkout of the worktree the session works in) or an existing absolute directory'] },
   { name: 'interrupt_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/interrupt', notOnCaller: true,
     does: 'Stops the turn a session is running.', params: [ID] },
 
