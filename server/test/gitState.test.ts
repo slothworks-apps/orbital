@@ -160,6 +160,7 @@ describe('locateGit', () => {
       detached: false,
       worktree: true,
       defaultBranch: false,
+      main: dir,
     });
   });
 

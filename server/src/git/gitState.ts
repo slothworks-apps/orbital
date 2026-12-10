@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 /**
  * Where a session's `cwd` sits in git right now (spec
@@ -23,6 +23,12 @@ export interface GitLocation {
    * arise and answering it would cost a lookup nobody reads.
    */
   defaultBranch: boolean;
+  /**
+   * A linked worktree's main checkout — the working tree its repository's
+   * `.git` sits in — for the where-row's popup to name. Absent outside a
+   * worktree, and for a worktree of a bare repository, which has none.
+   */
+  main?: string;
 }
 
 /** The directories a reading is made from, resolved once per working tree. */
@@ -190,7 +196,15 @@ export function readGitLocation(dirs: GitDirs): GitLocation | null {
   if (!head) return null;
   const defaultBranch =
     !dirs.worktree && !head.detached && head.ref === defaultBranchOf(dirs.commonDir);
-  return { ref: head.ref, detached: head.detached, worktree: dirs.worktree, defaultBranch };
+  const location: GitLocation = { ref: head.ref, detached: head.detached, worktree: dirs.worktree, defaultBranch };
+  const main = dirs.worktree ? mainCheckoutOf(dirs.commonDir) : null;
+  if (main) location.main = main;
+  return location;
+}
+
+/** The working tree a common git dir belongs to: its parent, when it is a `.git`; a bare repository has none. */
+export function mainCheckoutOf(commonDir: string): string | null {
+  return basename(commonDir) === '.git' ? dirname(commonDir) : null;
 }
 
 /** Resolve and read in one go — the uncached path `GitStore` is built on. */

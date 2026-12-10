@@ -19,6 +19,7 @@ import {
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { execFile } from 'node:child_process';
 import { autoUpdater } from 'electron-updater';
 import { parseServerMessage, type MainMessage } from '@orbital/shared/remote/serverUpdate';
 import type { UpdateChannel } from '@orbital/shared/updateChannel';
@@ -28,6 +29,7 @@ import { parseTerminalFocused, terminalKeyDecision } from './lib/terminalKeys';
 import { decideQuit, decideWindowClose, WorkingSessions } from './lib/background';
 import { pickerStartPath } from './lib/chooseDirectory';
 import { parseRevealPath } from './lib/showInFolder';
+import { installedEditors, parseOpenInEditor } from './lib/openInEditor';
 import { browserExtensionDir } from './lib/browserExtension';
 import { parseEditCommand } from './lib/editCommand';
 import {
@@ -1739,6 +1741,19 @@ ipcMain.on('show-in-folder', (event, payload: unknown) => {
   if (!fromOrbitalWindow(event.sender)) return;
   const path = parseRevealPath(payload);
   if (path !== null) shell.showItemInFolder(path);
+});
+// The where-row's Open in ‹editor›: the editors installed here, and a
+// session's folder opened in one (spec 2026-12-10-where-row-popup-and-menu-design).
+ipcMain.handle('installed-editors', (event) =>
+  fromOrbitalWindow(event.sender) ? installedEditors((protocol) => app.getApplicationNameForProtocol(protocol)) : [],
+);
+ipcMain.handle('open-in-editor', (event, payload: unknown) => {
+  if (!fromOrbitalWindow(event.sender)) return false;
+  const request = parseOpenInEditor(payload);
+  if (request === null || !existsSync(request.path)) return false;
+  return new Promise<boolean>((done) => {
+    execFile('open', ['-b', request.bundleId, '--', request.path], (error) => done(error === null));
+  });
 });
 // Settings → Labs → Browser bridge: the extension's folder, for Load unpacked.
 // Opened rather than revealed, so Finder shows what is in it; from the

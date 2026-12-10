@@ -9,6 +9,8 @@ type DesktopBridge = {
   requestNotificationPermission?: () => Promise<unknown>
   openNotificationSettings?: () => void
   showInFolder?: (path: string) => void
+  installedEditors?: () => Promise<unknown>
+  openInEditor?: (editor: string, path: string) => Promise<unknown>
   showBrowserExtension?: () => void
   browserExtensionPath?: () => Promise<string | null>
   isWindowShown?: () => boolean
@@ -366,6 +368,38 @@ export function canShowInFolder(): boolean {
 /** Reveals an absolute path in Finder; main ignores anything else. */
 export function showInFolder(path: string): void {
   bridge()?.showInFolder?.(path)
+}
+
+/** An editor installed on this Mac that a folder can be opened in. */
+export interface InstalledEditor {
+  id: string
+  name: string
+}
+
+/**
+ * The editors installed on this Mac, for the where-row's Open in ‹editor›
+ * (spec 2026-12-10-where-row-popup-and-menu-design). None in a browser or a
+ * desktop app older than the question.
+ */
+export async function installedEditors(): Promise<InstalledEditor[]> {
+  try {
+    const answer = await bridge()?.installedEditors?.()
+    if (!Array.isArray(answer)) return []
+    return answer.filter(
+      (e): e is InstalledEditor => typeof e?.id === 'string' && typeof e?.name === 'string',
+    )
+  } catch {
+    return []
+  }
+}
+
+/** Opens an absolute folder in an installed editor; false when it did not happen. */
+export async function openInEditor(editor: string, path: string): Promise<boolean> {
+  try {
+    return (await bridge()?.openInEditor?.(editor, path)) === true
+  } catch {
+    return false
+  }
 }
 
 /**
