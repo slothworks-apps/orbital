@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.53.1] — 2026-12-10
 ### Fixed
 - The "Folder gone" strip is no longer covered by the editor's or the browser's selection row above the composer.
 
