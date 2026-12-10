@@ -199,6 +199,12 @@ export interface ComposerProps {
    */
   strip?: ReactNode
   /**
+   * What stands above the well — the folder-gone strip (75b). It is lifted
+   * over the editor's and the browser's rows, which rise out of the well's top
+   * edge into the space above it and would otherwise cover it.
+   */
+  above?: ReactNode
+  /**
    * The well wears its focused chrome — accent .5 border and the 3px glow —
    * whether or not it has focus: a pending rewind (27a/27b), where the text in
    * it is what the next send makes permanent.
@@ -294,6 +300,7 @@ export function Composer({
   id,
   actions,
   strip,
+  above,
   emphasized = false,
   hintBright = false,
   hintHeld = false,
@@ -798,6 +805,16 @@ export function Composer({
 
   return (
     <div className={fill ? ['flex min-h-0 flex-1 flex-col', className].filter(Boolean).join(' ') : className} data-text-scope="transcript">
+      {above && (
+        // The rows above the well take their own height out of this margin,
+        // on the same curve they slide on.
+        <div
+          className="motion-reduce:!transition-none"
+          style={{ marginBottom: `${stack.stackPx}px`, transition: `margin-bottom ${IDE_SLOT_SLIDE_MS}ms cubic-bezier(.2,.8,.2,1)` }}
+        >
+          {above}
+        </div>
+      )}
       <div
         ref={wellRef}
         onMouseOver={handleWellMouseOver}

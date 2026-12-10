@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.53.1] — 2026-12-10
+### Fixed
+- The "Folder gone" strip is no longer covered by the editor's or the browser's selection row above the composer.
+
 ## [0.53.0] — 2026-12-08
 ### Added
 - A worktree session's menu offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. A session can also be asked to switch folders itself, and then actually moves when its turn ends instead of only believing it did.

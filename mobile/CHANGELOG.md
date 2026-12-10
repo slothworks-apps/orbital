@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.30.1] — 2026-12-10
+### Changed
+- Carries the same composer as Orbital for Mac 0.53.1; nothing changes on the phone.
+
 ## [0.30.0] — 2026-12-08
 ### Added
 - A worktree session's sheet offers Move to the main checkout: the session continues in the repository from its next message, and the worktree stays. Needs the update of Orbital for Mac that carries it.
