@@ -65,9 +65,11 @@ export function reportFailure(message: string): void {
   reportError(new Error(message), message)
 }
 
-/** A path to the clipboard from a menu row, and `reportFailure` when it did not land. */
-export async function copyPathOrReport(path: string): Promise<void> {
-  if (!(await copyToClipboard(path))) reportFailure('Could not copy the path to the clipboard')
+/** A path to the clipboard from a menu row, and `reportFailure` when it did not land. Whether it landed. */
+export async function copyPathOrReport(path: string): Promise<boolean> {
+  const copied = await copyToClipboard(path)
+  if (!copied) reportFailure('Could not copy the path to the clipboard')
+  return copied
 }
 
 /**

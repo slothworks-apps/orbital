@@ -15,9 +15,19 @@ import {
   treesHeadText,
   treesMoreText,
   whereFormOf,
+  checkoutKindOf,
 } from '../lib/whereForm'
 import type { GitMark, WhereForm } from '../lib/whereForm'
 import { LineGroups, LinesTooltipContent, PrTooltipContent } from './BranchSuffixes'
+import { WhereButton } from './WhereButton'
+import { MENU_SEPARATOR } from '../ui/Menu'
+import type { MenuEntry } from '../ui/Menu'
+import { CopyGlyph, EditorGlyph, FolderGlyph } from '../ui/UtilityButton'
+import { copyToClipboard } from '../lib/clipboard'
+import { copyPathOrReport, recordError, reportFailure } from '../lib/errors'
+import { pathMenuGroups } from '../lib/pathMenu'
+import { canShowInFolder, installedEditors, openInEditor, showInFolder } from '../lib/desktop'
+import type { InstalledEditor } from '../lib/desktop'
 import { COUNT_MARK_GAP_PX, fitTreesRow, fitWhereRow, treesFoldReservePx, whereFoldReservePx } from './whereFit'
 import type { CountMode, WhereCount } from './whereFit'
 
@@ -73,6 +83,8 @@ const MARK_INK = swatch('ink-900', 0.75)
 /** A step above the path, so the branch does not read as another path segment. */
 const BRANCH_INK = swatch('ink-500', 0.85)
 const PATH_INK = swatch('ink-900', 0.7)
+/** 76a: path and branch under the pointer — the #PR hover's ink. */
+const HOT_INK = swatch('ink-100', 1)
 /** 66c `panel()` `brInk` for "naming…" and "no worktree": `rgba(160,190,225,.55)`. */
 const STAND_IN_INK = swatch('ink-900', 0.55)
 
@@ -217,36 +229,127 @@ function CountReadout({ text, compact }: { text: string; compact: boolean }) {
   )
 }
 
+/** 76b: the popup's label column — the PR tooltip's. */
+const POPUP_LABEL = 'fs-9.5 tracking-[.14em] text-ink-900/60'
+const POPUP_RULE = 'border-t border-line/10 pt-2'
+
 /**
- * 1e, BRANCH · LINES MOVED IN, and 2e's last step: the full name, then
- * whatever left the row for this bubble, each under a hairline — the lines,
- * and the worktree count as the last line.
+ * Canvas `Feature - Where row` 76b: the checkout named in words beside the
+ * row's own mark, then everything the row cut, whole — the branch, the
+ * absolute path, a worktree's main checkout — and whatever the fold moved in
+ * (1h step 4 and 5: the lines, the worktree count). Its footer says what a
+ * click does, or, after a copy, what was copied.
  */
-function BranchMovedTooltipContent({
-  branch,
-  detached,
+function WherePopupContent({
+  git,
+  standIn,
+  fullPath,
   lines,
   count,
+  receipt,
+  footer,
 }: {
-  branch: string
-  detached: boolean
+  git: GitLocation | null
+  standIn: boolean
+  fullPath: string
   lines?: BranchLines
   count?: string
+  receipt: string | null
+  footer: string | null
 }) {
+  const kind = checkoutKindOf(git, standIn)
+  const mark = git ? markOf(git) : null
+  const Drawn = mark ? MARKS[mark] : null
   const rule = <span className="block h-px bg-line/10" />
   return (
     <>
-      <span className="font-mono fs-11 leading-[1.45] text-ink-100 [overflow-wrap:anywhere]">{branch}</span>
-      {lines && rule}
-      {lines && <LinesTooltipContent lines={lines} branch={branch} detached={detached} />}
-      {count && rule}
-      {count && (
-        <span className="flex items-center font-mono fs-11" style={{ gap: COUNT_MARK_GAP_PX, color: PATH_INK }}>
-          <CountReadout text={count} compact />
+      {kind && (
+        <span className="flex items-center gap-[7px]">
+          {Drawn && <Drawn />}
+          <span className="fs-12.5 font-bold text-ink-100">{kind.kind}</span>
+          {kind.sub && <span className="fs-12 text-ink-900/70">{kind.sub}</span>}
         </span>
+      )}
+      {kind?.sentence && <span className="fs-12 leading-[1.45] text-ink-700/85 [text-wrap:pretty]">{kind.sentence}</span>}
+      <span className="grid grid-cols-[52px_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1.5 font-mono fs-11 leading-[1.45]">
+        {git && !standIn && (
+          <>
+            <span className={POPUP_LABEL}>{git.detached ? 'COMMIT' : 'BRANCH'}</span>
+            <span className="text-ink-100 [overflow-wrap:anywhere]">{git.ref}</span>
+          </>
+        )}
+        {fullPath && (
+          <>
+            <span className={POPUP_LABEL}>PATH</span>
+            <span className="text-ink-100 [overflow-wrap:anywhere]">{fullPath}</span>
+          </>
+        )}
+        {git?.worktree && git.main && !standIn && (
+          <>
+            <span className={POPUP_LABEL}>MAIN</span>
+            <span className="text-ink-500/80 [overflow-wrap:anywhere]">{git.main}</span>
+          </>
+        )}
+      </span>
+      {lines && git && rule}
+      {lines && git && <LinesTooltipContent lines={lines} branch={git.ref} detached={git.detached} />}
+      {count && <span className="font-mono fs-10.5 text-ink-900/60">{count}</span>}
+      {receipt ? (
+        <span className={`${POPUP_RULE} font-mono fs-10.5 text-ink-100`}>
+          <span className="text-accent">✓</span> {receipt}
+        </span>
+      ) : (
+        footer && <span className={`${POPUP_RULE} font-mono fs-10 text-ink-900/60`}>{footer}</span>
       )}
     </>
   )
+}
+
+/**
+ * The editors installed on this Mac, asked once per page: they change only
+ * when an app is installed. A failed ask is recorded and asked again next
+ * time, rather than cached as "none".
+ */
+let editorsAsked: Promise<InstalledEditor[]> | null = null
+function useInstalledEditors(enabled: boolean): InstalledEditor[] {
+  const [editors, setEditors] = useState<InstalledEditor[]>([])
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    const asked = (editorsAsked ??= installedEditors())
+    asked.then(
+      (found) => live && setEditors(found),
+      (err: unknown) => {
+        if (editorsAsked === asked) editorsAsked = null
+        recordError(err, 'Could not list the installed editors')
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [enabled])
+  return enabled ? editors : []
+}
+
+/** 76c: Copy branch name, or Copy commit on a detached HEAD. */
+function copyBranchItem(git: GitLocation, onCopied: (receipt: string) => void): MenuEntry {
+  const commit = git.detached
+  return {
+    key: 'copy-branch',
+    label: commit ? 'Copy commit' : 'Copy branch name',
+    icon: <CopyGlyph />,
+    onSelect: () =>
+      void copyToClipboard(git.ref).then((ok) => {
+        if (ok) onCopied(commit ? 'Copied commit' : 'Copied branch name')
+        else reportFailure('Could not copy the branch name to the clipboard')
+      }),
+  }
+}
+
+/** 76c: what the footer promises, from what the menu holds. */
+function footerOf(editors: number, finder: boolean): string {
+  const verbs = ['copy', ...(editors > 0 ? ['open'] : []), ...(finder ? ['show in Finder'] : [])]
+  return `click or right-click · ${verbs.join(', ')}`
 }
 
 /** The whole reading, for the screen reader and for the hover title. */
@@ -336,6 +439,7 @@ export function WhereLine({
   onFoldReserve,
   otherTrees,
   standIn = false,
+  local = false,
 }: {
   /** Where the session works now, shortened — `shortenPath(workingDirOf(session))`. Fades when it changes (2f). */
   path: string
@@ -374,6 +478,12 @@ export function WhereLine({
    * (canvas 66c `panel()` `brStyle`, `brInk`).
    */
   standIn?: boolean
+  /**
+   * The session works on this Mac, so its folder can be opened in an editor
+   * here or shown in Finder (76c: "a session on another Mac: just the two copy
+   * rows").
+   */
+  local?: boolean
 }) {
   const trees = otherTrees ?? NO_TREES
   const form = useMemo(() => whereFormOf(git, trees), [git, trees])
@@ -433,8 +543,7 @@ export function WhereLine({
     readingLabel(fullPath, shownReading.git) +
     (groups.length > 0 ? ` · ${linesReadout(groups)}` : '') +
     (countLabel ? ` · ${countLabel}` : '')
-  const cut = Boolean(shown) && fit.branch !== shown?.ref
-  // Steps 4 and 5: what left the row lives in the branch's bubble (1e, 2e).
+  // Steps 4 and 5: what left the row lives in the where-button's popup (76d).
   const linesMoved = !treesFit && fit.linesMoved && Boolean(shownLines)
   const countMoved = !treesFit && countMode === 'moved'
 
@@ -451,20 +560,114 @@ export function WhereLine({
   const row = useCallback(() => cell.current?.parentElement ?? null, [])
   const fade = (value: number) => ({ opacity: value, transition: `opacity ${BRANCH_FADE_MS}ms ease` })
 
-  // The mark and the branch are one reading, so they are one hover target —
-  // which also puts the bubble's left edge on the mark, where 1f aligns it.
-  // `data-no-drag`: in a detached window this row is the title bar, and a
-  // drag region would swallow the hover that raises the bubble.
-  const readingEl = Mark ? (
-    <span data-testid="git-reading" data-no-drag className="flex flex-none items-center" style={{ gap: MARK_GAP_PX }}>
-      <span className="flex" style={fade(markOpacity)}>
-        <Mark />
-      </span>
-      <span className={standIn ? 'italic' : undefined} style={{ color: standIn ? STAND_IN_INK : BRANCH_INK, ...fade(opacity) }}>
-        {fit.branch}
-      </span>
+  // Path, mark and branch are one control (canvas `Feature - Where row` 76a):
+  // one hover, one popup naming the checkout, one menu. `data-no-drag` on it:
+  // in a detached window this row is the title bar (76e).
+  const editors = useInstalledEditors(local)
+  const finder = local && canShowInFolder()
+  const pressable = !standIn && fullPath !== ''
+  const popupCount =
+    countMoved && count
+      ? count.full
+      : treesFit && count
+        ? `${count.full} with running subagents`
+        : undefined
+  const popup = (receipt: string | null) => (
+    <WherePopupContent
+      git={shownReading.git}
+      standIn={standIn}
+      fullPath={fullPath}
+      lines={linesMoved ? shownLines : undefined}
+      count={popupCount}
+      receipt={receipt}
+      footer={pressable ? footerOf(editors.length, finder) : null}
+    />
+  )
+  const menu = pressable
+    ? (onCopied: (receipt: string) => void): MenuEntry[] => {
+        const git = shownReading.git
+        // The transcript path menu's groups (canvas `Feature - Path menu
+        // glyphs` 1b), with the branch's copy added to the copies (76c).
+        const groups = pathMenuGroups({ relative: false, editors, finder, mention: false })
+        const out: MenuEntry[] = []
+        for (const [i, group] of groups.entries()) {
+          if (i > 0) out.push(MENU_SEPARATOR)
+          for (const action of group) {
+            switch (action.kind) {
+              case 'copy':
+                out.push({
+                  key: 'copy-path',
+                  label: 'Copy path',
+                  icon: <CopyGlyph />,
+                  onSelect: () => void copyPathOrReport(fullPath).then((ok) => ok && onCopied('Copied path')),
+                })
+                if (git) out.push(copyBranchItem(git, onCopied))
+                break
+              case 'editor':
+                out.push({
+                  key: `editor-${action.id}`,
+                  label: `Open in ${action.name}`,
+                  icon: <EditorGlyph />,
+                  onSelect: () =>
+                    void openInEditor(action.id, fullPath).catch((err: unknown) =>
+                      reportFailure(
+                        `Could not open the folder in ${action.name}${err instanceof Error ? `: ${err.message}` : ''}`,
+                      ),
+                    ),
+                })
+                break
+              case 'finder':
+                out.push({
+                  key: 'show-in-finder',
+                  label: 'Show in Finder',
+                  icon: <FolderGlyph />,
+                  onSelect: () => showInFolder(fullPath),
+                })
+                break
+              case 'copy-relative':
+              case 'mention':
+                break
+            }
+          }
+        }
+        return out
+      }
+    : null
+
+  const pathEl = (hot: boolean) => (
+    <span
+      className="min-w-0 overflow-hidden transition-colors duration-[120ms] ease-in-out"
+      style={{ color: hot ? HOT_INK : PATH_INK, ...fade(pathOpacity) }}
+    >
+      {pathText}
     </span>
-  ) : null
+  )
+  const readingEl = (hot: boolean) =>
+    Mark ? (
+      <span data-testid="git-reading" className="flex flex-none items-center" style={{ gap: MARK_GAP_PX }}>
+        <span className="flex" style={fade(markOpacity)}>
+          <Mark />
+        </span>
+        <span
+          className={standIn ? 'italic' : 'transition-colors duration-[120ms] ease-in-out'}
+          style={{ color: standIn ? STAND_IN_INK : hot ? HOT_INK : BRANCH_INK, ...fade(opacity) }}
+        >
+          {fit.branch}
+        </span>
+      </span>
+    ) : null
+  const whereButton = (withReading: boolean) => (
+    // Keyed on the session: an open menu or a receipt belongs to the session
+    // it was opened on, and must not carry over to the next one.
+    <WhereButton key={sessionId ?? ''} popup={popup} menu={menu} label={label} clampWithin={row} gapPx={PATH_GAP_PX}>
+      {(hot) => (
+        <>
+          {pathEl(hot)}
+          {withReading && readingEl(hot)}
+        </>
+      )}
+    </WhereButton>
+  )
 
   // 2e: the count — a read-out like the lines, no fill, no cursor change, not
   // a tab stop; the list rises at once under the pointer.
@@ -497,13 +700,10 @@ export function WhereLine({
     return (
       <span
         ref={setCell}
-        aria-label={label}
         className="flex min-w-0 flex-1 cursor-default items-center whitespace-nowrap font-mono fs-11"
         style={{ gap: PATH_GAP_PX }}
       >
-        <span className="min-w-0 overflow-hidden" style={{ color: PATH_INK, ...fade(pathOpacity) }}>
-          {pathText}
-        </span>
+        {whereButton(false)}
         {countEl}
       </span>
     )
@@ -512,7 +712,6 @@ export function WhereLine({
   return (
     <span
       ref={setCell}
-      aria-label={label}
       // No `overflow-hidden` here, however much it looks like it belongs: the
       // tooltip below hangs under the row, and a clip on this element cuts
       // away the whole bubble while the row goes on looking fine. The clip
@@ -521,37 +720,7 @@ export function WhereLine({
       className="flex min-w-0 flex-1 cursor-default items-center whitespace-nowrap font-mono fs-11"
       style={{ gap: PATH_GAP_PX }}
     >
-      <span className="min-w-0 overflow-hidden" style={{ color: PATH_INK, ...fade(pathOpacity) }}>
-        {pathText}
-      </span>
-      {/* Only a cut name needs saying — a branch already on screen in full
-          gets no bubble, because the row is a read-out and should stay quiet
-          under the pointer (1f). */}
-      {(linesMoved || countMoved) && shown && readingEl ? (
-        // Step 4 on: the lines left the row for this bubble, under the full
-        // name, so the branch answers the pointer even when it is whole (1e);
-        // at step 5 the count follows them as its last line (2e).
-        <Tooltip
-          variant="panel"
-          clampWithin={row}
-          content={
-            <BranchMovedTooltipContent
-              branch={shown.ref}
-              detached={shown.detached}
-              lines={linesMoved ? shownLines : undefined}
-              count={countMoved && count ? count.full : undefined}
-            />
-          }
-        >
-          {readingEl}
-        </Tooltip>
-      ) : cut && shown && readingEl ? (
-        <Tooltip variant="name" title={shown.ref}>
-          {readingEl}
-        </Tooltip>
-      ) : (
-        readingEl
-      )}
+      {whereButton(true)}
       {/* The #PR: neutral in every state — state, review and checks are one
           hover away (1f, N1). A real button: the fill, the pointer and the
           focus ring say so, ⏎ opens it, and the tooltip rises on focus too.

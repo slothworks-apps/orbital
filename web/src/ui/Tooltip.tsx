@@ -43,6 +43,20 @@ interface TooltipBase {
    * popover already says what the bubble would, and they would overlap.
    */
   suppressed?: boolean
+  /**
+   * Keeps the bubble up whatever the pointer does — a receipt the trigger's
+   * own menu left in it (canvas `Feature - Where row` 76c). `suppressed`
+   * still wins.
+   */
+  held?: boolean
+  /** The pointer left the trigger — for an owner that drops `held` then. */
+  onPointerLeave?: () => void
+  /**
+   * Focus raises the bubble only when it came from the keyboard. For a
+   * trigger that opens a menu: the menu hands focus back when it closes, and
+   * a bubble rising then would answer a press nobody made.
+   */
+  keyboardFocusOnly?: boolean
   /** The trigger. Must accept a ref-less `aria-describedby` prop. */
   children: ReactElement<{ 'aria-describedby'?: string }>
 }
@@ -92,6 +106,10 @@ export type TooltipProps =
        * rows, and its border flush on the trigger's left edge.
        */
       shell?: 'branch' | 'flyout'
+      /** How far left of the trigger the bubble's edge sits, when not the shell's own. */
+      insetPx?: number
+      /** Layout for the wrapper around the trigger — a trigger that must shrink in a flex row. */
+      wrapperClassName?: string
       title?: never
       description?: never
     })
@@ -123,13 +141,16 @@ export function Tooltip(props: TooltipProps) {
     delayMs = 0,
     anchor = 'trigger',
     suppressed = false,
+    held = false,
+    onPointerLeave,
+    keyboardFocusOnly = false,
     children,
   } = props
   const id = useId()
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [dismissed, setDismissed] = useState(false)
-  const open = (hovered || focused) && !dismissed && !suppressed
+  const open = (hovered || focused || held) && !dismissed && !suppressed
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cancelHover = () => {
@@ -157,8 +178,21 @@ export function Tooltip(props: TooltipProps) {
       cancelHover()
       setHovered(false)
       if (!focused) setDismissed(false)
+      onPointerLeave?.()
     },
-    onFocus: () => setFocused(true),
+    onFocus: (e: { target: EventTarget }) => {
+      if (!keyboardFocusOnly) {
+        setFocused(true)
+        return
+      }
+      let visible: boolean
+      try {
+        visible = e.target instanceof Element && e.target.matches(':focus-visible')
+      } catch {
+        visible = false
+      }
+      setFocused(visible)
+    },
     onBlur: () => {
       setFocused(false)
       setDismissed(false)
@@ -168,7 +202,8 @@ export function Tooltip(props: TooltipProps) {
   // The panel bubble's left offset from its trigger, measured once it is up.
   const wrapper = useRef<HTMLSpanElement | null>(null)
   const shell = (props.variant === 'panel' ? props.shell : undefined) ?? 'branch'
-  const inset = shell === 'flyout' ? FLYOUT_INSET_PX : PANEL_INSET_PX
+  const inset =
+    (props.variant === 'panel' ? props.insetPx : undefined) ?? (shell === 'flyout' ? FLYOUT_INSET_PX : PANEL_INSET_PX)
   const [panelLeft, setPanelLeft] = useState(-inset)
   const clampWithin = props.variant === 'panel' ? props.clampWithin : undefined
   const panelWidth = (props.variant === 'panel' ? props.widthPx : undefined) ?? PANEL_WIDTH_PX
@@ -185,7 +220,7 @@ export function Tooltip(props: TooltipProps) {
     return (
       <span
         ref={wrapper}
-        className="relative inline-flex"
+        className={['relative', props.wrapperClassName ?? 'inline-flex'].join(' ')}
         {...triggerEvents}
       >
         {cloneElement(children, { 'aria-describedby': open ? id : undefined })}

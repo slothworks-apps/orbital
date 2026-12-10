@@ -628,6 +628,8 @@ export interface GitLocation {
   worktree: boolean
   /** Always false for a worktree or a detached HEAD, which draw their own mark. */
   defaultBranch: boolean
+  /** A worktree's main checkout, absolute; absent elsewhere and from an older Mac. */
+  main?: string
 }
 
 /**

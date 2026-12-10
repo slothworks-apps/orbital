@@ -10,6 +10,9 @@ import {
   treesCountText,
   treesHeadText,
   whereFormOf,
+  checkoutKindOf,
+  STAND_IN_FAILED,
+  STAND_IN_NAMING,
 } from '../lib/whereForm'
 
 const git = (over: Partial<GitLocation> = {}): GitLocation => ({
@@ -106,5 +109,22 @@ describe('treeList', () => {
     expect(row.branch).toHaveLength(TREES_LIST_BRANCH_CH)
     expect(row.branch).toContain('…')
     expect(row.branch.startsWith('feat/')).toBe(true)
+  })
+})
+
+describe('checkoutKindOf', () => {
+  const git = { ref: 'feat/tray', detached: false, worktree: false, defaultBranch: false }
+
+  it('names each kind of checkout and what kind of it', () => {
+    expect(checkoutKindOf({ ...git, worktree: true }, false)).toMatchObject({ kind: 'Worktree', sub: '' })
+    expect(checkoutKindOf(git, false)).toMatchObject({ kind: 'Main checkout', sub: 'feature branch' })
+    expect(checkoutKindOf({ ...git, ref: 'main', defaultBranch: true }, false)).toMatchObject({ sub: 'default branch' })
+    expect(checkoutKindOf({ ...git, ref: '7dd4938', detached: true }, false)).toMatchObject({ sub: 'detached HEAD' })
+  })
+
+  it('explains a stand-in in a sentence, and says nothing outside git', () => {
+    expect(checkoutKindOf({ ...git, ref: STAND_IN_FAILED, worktree: true }, true)).toMatchObject({ kind: 'No worktree' })
+    expect(checkoutKindOf({ ...git, ref: STAND_IN_NAMING, worktree: true }, true)?.sentence).toBeTruthy()
+    expect(checkoutKindOf(null, false)).toBeNull()
   })
 })

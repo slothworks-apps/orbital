@@ -458,6 +458,7 @@ export function UtilityStrip({
         folded={form === 'folded'}
         onFoldReserve={setFoldReservePx}
         otherTrees={session?.otherTrees}
+        local={session !== null && session !== undefined && !session.machine}
       />
       {/* The session's media (canvas `Feature - Media` 24b): a readout of the
           session like the path before it, so it sits on the path's line and

@@ -2,6 +2,7 @@ import { WORKTREES_DIR, type LaunchHarnessPlan, type SessionSetup } from '@orbit
 import { deviceOf } from './devices'
 import { homePath } from './format'
 import type { ApiSession, GitLocation, PermissionMode } from './types'
+import { STAND_IN_FAILED, STAND_IN_NAMING } from './whereForm'
 
 /**
  * A worktree made in the background (spec
@@ -169,8 +170,8 @@ export function setupTranscript(session: Pick<ApiSession, 'setup'> | null | unde
 
 /** The branch where a session's header, card and row name it: italic while it is not known (66a). */
 export function setupBranch(setup: Pick<SessionSetup, 'phase' | 'branch'>): { text: string; italic: boolean } {
-  if (setup.phase === 'failed') return { text: 'no worktree', italic: true }
-  if (setup.branch === null) return { text: 'naming…', italic: true }
+  if (setup.phase === 'failed') return { text: STAND_IN_FAILED, italic: true }
+  if (setup.branch === null) return { text: STAND_IN_NAMING, italic: true }
   return { text: setup.branch, italic: false }
 }
 

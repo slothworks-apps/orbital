@@ -7,7 +7,7 @@
 
 import { realpathSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { resolveGitDirs } from '../git/gitState.js';
+import { checkoutOfCommonDir, resolveGitDirs } from '../git/gitState.js';
 import type { HarnessProject } from './types.js';
 
 /**
@@ -24,7 +24,7 @@ export function projectRootOf(cwd: string): string {
   const linked = dirs.gitDir.startsWith(join(dirs.commonDir, 'worktrees') + sep);
   if (!linked) return dirs.root;
   // `<repo>/.git` → `<repo>`; a bare repository has no working tree, so its git dir names it.
-  return basename(dirs.commonDir) === '.git' ? dirname(dirs.commonDir) : dirs.commonDir;
+  return checkoutOfCommonDir(dirs.commonDir) ?? dirs.commonDir;
 }
 
 /**

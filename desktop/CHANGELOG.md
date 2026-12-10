@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Hovering the path or branch in a session's header says in words whether it is a worktree or the main checkout, with the full path and branch. A click or right-click copies the path or branch name, opens the folder in VS Code or shows it in Finder.
 
 ## [0.53.1] — 2026-12-10
 ### Fixed
