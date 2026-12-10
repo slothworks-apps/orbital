@@ -44,7 +44,8 @@ why it was one planet, sometimes, and a different one after a reload.
 ## The fix
 
 `web/src/map/MapHtml.tsx` wraps `<Html>` and mounts it only once
-`events.connected` is set, unless the overlay has its own `portal`. The
+`events.connected` is set, and an overlay with its own `portal` also
+waits for the portal's element. The
 target then stays the same for the overlay's whole life, and drei creates one
 root per element. The element it ends up in is the one drei settled on
 before, so stacking and event bubbling are unchanged. Every `<Html>` on the

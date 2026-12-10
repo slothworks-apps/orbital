@@ -19,10 +19,12 @@ import type { ComponentProps } from 'react'
  * Waiting for the connection keeps the target fixed for the overlay's whole
  * life. The steady state is the same element drei settles on anyway, so
  * stacking and event bubbling do not change. An overlay with its own
- * `portal` has a fixed target already and mounts at once.
+ * `portal` waits for the same moment and for the portal's element: drei
+ * reads `portal.current` during render, and a ref attaching later re-renders
+ * nothing, so a portal still empty at mount would move the target too.
  */
 export function MapHtml(props: ComponentProps<typeof Html>) {
   const connected = useThree((state) => state.events.connected)
-  if (!props.portal && !connected) return null
+  if (!connected || (props.portal && !props.portal.current)) return null
   return <Html {...props} />
 }
