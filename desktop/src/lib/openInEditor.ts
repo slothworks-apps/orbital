@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path';
+import { parseRevealPath } from './showInFolder';
 
 /**
  * The editors the where-row's menu can open a session's folder in, whether or
@@ -40,6 +40,8 @@ export function parseOpenInEditor(payload: unknown): { bundleId: string; path: s
   if (typeof payload !== 'object' || payload === null) return null;
   const { editor, path } = payload as { editor?: unknown; path?: unknown };
   const known = KNOWN_EDITORS.find((candidate) => candidate.id === editor);
-  if (!known || typeof path !== 'string' || path.includes('\0') || !isAbsolute(path)) return null;
-  return { bundleId: known.bundleId, path };
+  // The same rule Show in Finder applies to a path from a page.
+  const folder = parseRevealPath(path);
+  if (!known || folder === null) return null;
+  return { bundleId: known.bundleId, path: folder };
 }

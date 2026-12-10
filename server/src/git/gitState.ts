@@ -197,13 +197,17 @@ export function readGitLocation(dirs: GitDirs): GitLocation | null {
   const defaultBranch =
     !dirs.worktree && !head.detached && head.ref === defaultBranchOf(dirs.commonDir);
   const location: GitLocation = { ref: head.ref, detached: head.detached, worktree: dirs.worktree, defaultBranch };
-  const main = dirs.worktree ? mainCheckoutOf(dirs.commonDir) : null;
+  const main = dirs.worktree ? checkoutOfCommonDir(dirs.commonDir) : null;
   if (main) location.main = main;
   return location;
 }
 
-/** The working tree a common git dir belongs to: its parent, when it is a `.git`; a bare repository has none. */
-export function mainCheckoutOf(commonDir: string): string | null {
+/**
+ * The working tree a common git dir belongs to: its parent, when it is a
+ * `.git`; null for a bare repository or a git dir kept elsewhere, which say
+ * nothing about it on their own.
+ */
+export function checkoutOfCommonDir(commonDir: string): string | null {
   return basename(commonDir) === '.git' ? dirname(commonDir) : null;
 }
 

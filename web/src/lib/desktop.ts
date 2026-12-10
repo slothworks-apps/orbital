@@ -379,27 +379,22 @@ export interface InstalledEditor {
 /**
  * The editors installed on this Mac, for the where-row's Open in ‹editor›
  * (spec 2026-12-10-where-row-popup-and-menu-design). None in a browser or a
- * desktop app older than the question.
+ * desktop app older than the question; a failed ask rejects, for the caller
+ * to record.
  */
 export async function installedEditors(): Promise<InstalledEditor[]> {
-  try {
-    const answer = await bridge()?.installedEditors?.()
-    if (!Array.isArray(answer)) return []
-    return answer.filter(
-      (e): e is InstalledEditor => typeof e?.id === 'string' && typeof e?.name === 'string',
-    )
-  } catch {
-    return []
-  }
+  const answer = await bridge()?.installedEditors?.()
+  if (!Array.isArray(answer)) return []
+  return answer.filter((e): e is InstalledEditor => typeof e?.id === 'string' && typeof e?.name === 'string')
 }
 
-/** Opens an absolute folder in an installed editor; false when it did not happen. */
-export async function openInEditor(editor: string, path: string): Promise<boolean> {
-  try {
-    return (await bridge()?.openInEditor?.(editor, path)) === true
-  } catch {
-    return false
-  }
+/**
+ * Opens an absolute folder in an installed editor: resolves once macOS took
+ * it, rejects with what `open` said when it did not.
+ */
+export async function openInEditor(editor: string, path: string): Promise<void> {
+  const answer = await bridge()?.openInEditor?.(editor, path)
+  if (answer !== true) throw new Error(typeof answer === 'string' ? answer : 'The desktop app did not open it')
 }
 
 /**

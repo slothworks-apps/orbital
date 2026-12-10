@@ -56,7 +56,7 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   },
   // The where-row's Open in ‹editor› (spec
   // 2026-12-10-where-row-popup-and-menu-design): the editors installed here,
-  // and a folder opened in one. Resolves true once macOS took it.
+  // and a folder opened in one. Resolves true, or why it was not opened.
   installedEditors(): Promise<unknown> {
     return ipcRenderer.invoke('installed-editors');
   },

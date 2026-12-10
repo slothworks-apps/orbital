@@ -68,8 +68,11 @@ existing breakdown block in the popup instead of 76d's one-line summary.
 ## Scope
 
 For everyone who works in worktrees or wants the full path. On by default,
-no setting: the row at rest is unchanged, so someone updating notices only
-that the path and branch now answer the pointer.
+no setting. The row at rest is unchanged, but a hover target that was quiet
+before — the path, and a branch shown whole — now raises a popup after
+`WHERE_POPUP_DELAY_MS`, and takes the #PR button's hover fill and pointer.
+A pointer crossing the header on its way elsewhere does not wait that long;
+one that rests on the path is asking about it. Accepted knowingly.
 
 ## Phone
 

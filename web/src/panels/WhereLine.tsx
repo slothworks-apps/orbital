@@ -24,7 +24,8 @@ import { MENU_SEPARATOR } from '../ui/Menu'
 import type { MenuEntry } from '../ui/Menu'
 import { CopyGlyph, EditorGlyph, FolderGlyph } from '../ui/UtilityButton'
 import { copyToClipboard } from '../lib/clipboard'
-import { reportFailure } from '../lib/errors'
+import { copyPathOrReport, recordError, reportFailure } from '../lib/errors'
+import { pathMenuGroups } from '../lib/pathMenu'
 import { canShowInFolder, installedEditors, openInEditor, showInFolder } from '../lib/desktop'
 import type { InstalledEditor } from '../lib/desktop'
 import { COUNT_MARK_GAP_PX, fitTreesRow, fitWhereRow, treesFoldReservePx, whereFoldReservePx } from './whereFit'
@@ -304,20 +305,45 @@ function WherePopupContent({
   )
 }
 
-/** The editors installed on this Mac, asked once per page: they change only when an app is installed. */
+/**
+ * The editors installed on this Mac, asked once per page: they change only
+ * when an app is installed. A failed ask is recorded and asked again next
+ * time, rather than cached as "none".
+ */
 let editorsAsked: Promise<InstalledEditor[]> | null = null
 function useInstalledEditors(enabled: boolean): InstalledEditor[] {
   const [editors, setEditors] = useState<InstalledEditor[]>([])
   useEffect(() => {
     if (!enabled) return
     let live = true
-    editorsAsked ??= installedEditors()
-    void editorsAsked.then((found) => live && setEditors(found))
+    const asked = (editorsAsked ??= installedEditors())
+    asked.then(
+      (found) => live && setEditors(found),
+      (err: unknown) => {
+        if (editorsAsked === asked) editorsAsked = null
+        recordError(err, 'Could not list the installed editors')
+      },
+    )
     return () => {
       live = false
     }
   }, [enabled])
   return enabled ? editors : []
+}
+
+/** 76c: Copy branch name, or Copy commit on a detached HEAD. */
+function copyBranchItem(git: GitLocation, onCopied: (receipt: string) => void): MenuEntry {
+  const commit = git.detached
+  return {
+    key: 'copy-branch',
+    label: commit ? 'Copy commit' : 'Copy branch name',
+    icon: <CopyGlyph />,
+    onSelect: () =>
+      void copyToClipboard(git.ref).then((ok) => {
+        if (ok) onCopied(commit ? 'Copied commit' : 'Copied branch name')
+        else reportFailure('Could not copy the branch name to the clipboard')
+      }),
+  }
 }
 
 /** 76c: what the footer promises, from what the menu holds. */
@@ -560,50 +586,51 @@ export function WhereLine({
   const menu = pressable
     ? (onCopied: (receipt: string) => void): MenuEntry[] => {
         const git = shownReading.git
-        const copy = (text: string, receipt: string, failure: string) => async () => {
-          if (await copyToClipboard(text)) onCopied(receipt)
-          else reportFailure(failure)
+        // The transcript path menu's groups (canvas `Feature - Path menu
+        // glyphs` 1b), with the branch's copy added to the copies (76c).
+        const groups = pathMenuGroups({ relative: false, editors, finder, mention: false })
+        const out: MenuEntry[] = []
+        for (const [i, group] of groups.entries()) {
+          if (i > 0) out.push(MENU_SEPARATOR)
+          for (const action of group) {
+            switch (action.kind) {
+              case 'copy':
+                out.push({
+                  key: 'copy-path',
+                  label: 'Copy path',
+                  icon: <CopyGlyph />,
+                  onSelect: () => void copyPathOrReport(fullPath).then((ok) => ok && onCopied('Copied path')),
+                })
+                if (git) out.push(copyBranchItem(git, onCopied))
+                break
+              case 'editor':
+                out.push({
+                  key: `editor-${action.id}`,
+                  label: `Open in ${action.name}`,
+                  icon: <EditorGlyph />,
+                  onSelect: () =>
+                    void openInEditor(action.id, fullPath).catch((err: unknown) =>
+                      reportFailure(
+                        `Could not open the folder in ${action.name}${err instanceof Error ? `: ${err.message}` : ''}`,
+                      ),
+                    ),
+                })
+                break
+              case 'finder':
+                out.push({
+                  key: 'show-in-finder',
+                  label: 'Show in Finder',
+                  icon: <FolderGlyph />,
+                  onSelect: () => showInFolder(fullPath),
+                })
+                break
+              case 'copy-relative':
+              case 'mention':
+                break
+            }
+          }
         }
-        const entries: MenuEntry[] = [
-          {
-            key: 'copy-path',
-            label: 'Copy path',
-            icon: <CopyGlyph />,
-            onSelect: () => void copy(fullPath, 'Copied path', 'Could not copy the path to the clipboard')(),
-          },
-        ]
-        if (git) {
-          const commit = git.detached
-          entries.push({
-            key: 'copy-branch',
-            label: commit ? 'Copy commit' : 'Copy branch name',
-            icon: <CopyGlyph />,
-            onSelect: () =>
-              void copy(
-                git.ref,
-                commit ? 'Copied commit' : 'Copied branch name',
-                'Could not copy the branch name to the clipboard',
-              )(),
-          })
-        }
-        const elsewhere: MenuEntry[] = editors.map((editor) => ({
-          key: `editor-${editor.id}`,
-          label: `Open in ${editor.name}`,
-          icon: <EditorGlyph />,
-          onSelect: () =>
-            void openInEditor(editor.id, fullPath).then(
-              (ok) => ok || reportFailure(`Could not open the folder in ${editor.name}`),
-            ),
-        }))
-        if (finder) {
-          elsewhere.push({
-            key: 'show-in-finder',
-            label: 'Show in Finder',
-            icon: <FolderGlyph />,
-            onSelect: () => showInFolder(fullPath),
-          })
-        }
-        return elsewhere.length > 0 ? [...entries, MENU_SEPARATOR, ...elsewhere] : entries
+        return out
       }
     : null
 
@@ -630,7 +657,9 @@ export function WhereLine({
       </span>
     ) : null
   const whereButton = (withReading: boolean) => (
-    <WhereButton popup={popup} menu={menu} label={label} clampWithin={row}>
+    // Keyed on the session: an open menu or a receipt belongs to the session
+    // it was opened on, and must not carry over to the next one.
+    <WhereButton key={sessionId ?? ''} popup={popup} menu={menu} label={label} clampWithin={row} gapPx={PATH_GAP_PX}>
       {(hot) => (
         <>
           {pathEl(hot)}

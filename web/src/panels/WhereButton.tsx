@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { ContextMenu } from '../ui/ContextMenu'
+import { Tooltip } from '../ui/Tooltip'
 import type { MenuEntry } from '../ui/Menu'
 
 /**
@@ -45,24 +46,24 @@ export interface WhereButtonProps {
   label: string
   /** The box the popup must stay inside — the header row. */
   clampWithin: () => HTMLElement | null
+  /** The gap between the path and the reading — the row's own, which its fit measures with. */
+  gapPx: number
 }
 
-export function WhereButton({ children, popup, menu, label, clampWithin }: WhereButtonProps) {
+export function WhereButton({ children, popup, menu, label, clampWithin, gapPx }: WhereButtonProps) {
   const pressable = menu !== null
-  const [hovered, setHovered] = useState(false)
-  const [focused, setFocused] = useState(false)
+  const [hot, setHot] = useState(false)
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | Element | null>(null)
   const [receipt, setReceipt] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const button = useRef<HTMLElement | null>(null)
   const wrapper = useRef<HTMLSpanElement | null>(null)
-  const [popupLeft, setPopupLeft] = useState(-POPUP_INSET_PX)
 
-  const cancel = () => {
-    if (timer.current !== null) clearTimeout(timer.current)
-    timer.current = null
-  }
-  useEffect(() => cancel, [])
+  // A row that stops being pressable — the session went back to setting up —
+  // takes its open menu with it, or the menu would stay "open" with nothing
+  // drawn and come back by itself later.
+  useEffect(() => {
+    if (!pressable) setMenuAt(null)
+  }, [pressable])
 
   // A receipt lives until the pointer leaves the button; a press anywhere
   // else also puts it away, for when the pointer never came back to it.
@@ -76,29 +77,7 @@ export function WhereButton({ children, popup, menu, label, clampWithin }: Where
   }, [receipt])
 
   const menuOpen = menuAt !== null
-  const open = !menuOpen && (hovered || focused || receipt !== null)
-
-  useLayoutEffect(() => {
-    if (!open || !wrapper.current) return
-    const bounds = clampWithin()?.getBoundingClientRect()
-    if (!bounds) return
-    const trigger = wrapper.current.getBoundingClientRect().left
-    const left = Math.max(bounds.left - POPUP_INSET_PX, Math.min(trigger - POPUP_INSET_PX, bounds.right - POPUP_WIDTH_PX))
-    setPopupLeft(left - trigger)
-  }, [open, clampWithin])
-
-  const onMouseEnter = () => {
-    cancel()
-    timer.current = setTimeout(() => setHovered(true), WHERE_POPUP_DELAY_MS)
-  }
-  const onMouseLeave = () => {
-    cancel()
-    setHovered(false)
-    setReceipt(null)
-  }
   const openMenu = (at: { x: number; y: number } | Element) => {
-    cancel()
-    setHovered(false)
     setReceipt(null)
     setMenuAt(at)
   }
@@ -111,73 +90,63 @@ export function WhereButton({ children, popup, menu, label, clampWithin }: Where
     openMenu({ x: e.clientX, y: e.clientY })
   }
 
-  // Focus raises the popup only when it came from the keyboard: the menu
-  // hands focus back to the button when it closes, and a popup rising then
-  // would answer a press nobody made.
-  const onFocus = (e: { currentTarget: Element }) => {
-    let visible: boolean
-    try {
-      visible = e.currentTarget.matches(':focus-visible')
-    } catch {
-      visible = false
-    }
-    setFocused(visible)
-  }
-
-  const hot = hovered || focused || menuOpen || receipt !== null
+  const lit = hot || menuOpen || receipt !== null
   const content = (
-    <span className="flex min-w-0 items-center gap-[9px]">{children(pressable && hot)}</span>
+    <span className="flex min-w-0 items-center" style={{ gap: gapPx }}>
+      {children(pressable && lit)}
+    </span>
   )
+  const hover = { onMouseEnter: () => setHot(true), onMouseLeave: () => setHot(false) }
 
   return (
-    <span ref={wrapper} className="relative flex min-w-0 flex-[0_1_auto]">
-      {pressable ? (
-        <button
-          ref={(el) => {
-            button.current = el
-          }}
-          type="button"
-          data-no-drag
-          data-testid="where-button"
-          data-hot={hot || undefined}
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={onClick}
-          onContextMenu={onContextMenu}
-          onMouseEnter={onMouseEnter}
-          onMouseLeave={onMouseLeave}
-          onFocus={onFocus}
-          onBlur={() => setFocused(false)}
-          className={[
-            'group/where -mx-1 flex min-w-0 cursor-pointer items-center overflow-hidden rounded-[5px] px-1 py-0.5 text-left font-mono fs-11 leading-[calc(14px*var(--text-scale,1))] transition-colors duration-[120ms] ease-in-out',
-            'focus-visible:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent)] focus-visible:outline-none',
-            menuOpen ? 'bg-line/12' : hot ? 'bg-line/9' : '',
-          ].join(' ')}
-        >
-          {content}
-        </button>
-      ) : (
-        <span
-          data-no-drag
-          data-testid="where-button"
-          aria-label={label}
-          onMouseEnter={onMouseEnter}
-          onMouseLeave={onMouseLeave}
-          className="-mx-1 flex min-w-0 cursor-default items-center overflow-hidden px-1 py-0.5"
-        >
-          {content}
-        </span>
-      )}
-      {open && (
-        <span
-          role="tooltip"
-          style={{ left: popupLeft, width: POPUP_WIDTH_PX }}
-          className="orbital-tooltip-in orbital-no-drag pointer-events-none absolute top-full z-20 mt-2 box-border flex flex-col gap-[9px] whitespace-normal rounded-lg border border-line/20 bg-panel/96 px-3 py-2.5 text-left shadow-[0_10px_26px_color-mix(in_oklab,_var(--color-shadow)_50%,_transparent)]"
-        >
-          {popup(receipt)}
-        </span>
-      )}
+    <span ref={wrapper} className="flex min-w-0 flex-[0_1_auto]">
+      <Tooltip
+        variant="panel"
+        widthPx={POPUP_WIDTH_PX}
+        insetPx={POPUP_INSET_PX}
+        delayMs={WHERE_POPUP_DELAY_MS}
+        clampWithin={clampWithin}
+        wrapperClassName="flex min-w-0"
+        suppressed={menuOpen}
+        held={receipt !== null}
+        onPointerLeave={() => setReceipt(null)}
+        keyboardFocusOnly
+        content={popup(receipt)}
+      >
+        {pressable ? (
+          <button
+            ref={(el) => {
+              button.current = el
+            }}
+            type="button"
+            data-no-drag
+            data-testid="where-button"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={onClick}
+            onContextMenu={onContextMenu}
+            {...hover}
+            className={[
+              '-mx-1 flex min-w-0 cursor-pointer items-center overflow-hidden rounded-[5px] px-1 py-0.5 text-left font-mono fs-11 leading-[calc(14px*var(--text-scale,1))] transition-colors duration-[120ms] ease-in-out',
+              'focus-visible:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent)] focus-visible:outline-none',
+              // 76a: the #PR button's hover fill, and the pressed fill while the menu is open.
+              menuOpen ? 'bg-line/12' : lit ? 'bg-line/9' : '',
+            ].join(' ')}
+          >
+            {content}
+          </button>
+        ) : (
+          <span
+            data-no-drag
+            data-testid="where-button"
+            aria-label={label}
+            className="-mx-1 flex min-w-0 cursor-default items-center overflow-hidden px-1 py-0.5"
+          >
+            {content}
+          </span>
+        )}
+      </Tooltip>
       {menu && menuAt && (
         <ContextMenu
           key={menuAt instanceof Element ? 'under' : `${menuAt.x},${menuAt.y}`}

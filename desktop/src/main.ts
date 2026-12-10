@@ -1747,12 +1747,19 @@ ipcMain.on('show-in-folder', (event, payload: unknown) => {
 ipcMain.handle('installed-editors', (event) =>
   fromOrbitalWindow(event.sender) ? installedEditors((protocol) => app.getApplicationNameForProtocol(protocol)) : [],
 );
+// Answers true, or what went wrong, which the page puts in its error log.
 ipcMain.handle('open-in-editor', (event, payload: unknown) => {
-  if (!fromOrbitalWindow(event.sender)) return false;
+  if (!fromOrbitalWindow(event.sender)) return 'Not an Orbital window';
   const request = parseOpenInEditor(payload);
-  if (request === null || !existsSync(request.path)) return false;
-  return new Promise<boolean>((done) => {
-    execFile('open', ['-b', request.bundleId, '--', request.path], (error) => done(error === null));
+  if (request === null) return 'Not an editor and a folder Orbital can open';
+  if (!existsSync(request.path)) return `The folder is gone: ${request.path}`;
+  return new Promise<true | string>((done) => {
+    execFile('open', ['-b', request.bundleId, '--', request.path], (error, _stdout, stderr) => {
+      if (error === null) return done(true);
+      const why = String(stderr).trim() || error.message;
+      console.error(`orbital: open -b ${request.bundleId} failed: ${why}`);
+      done(why);
+    });
   });
 });
 // Settings → Labs → Browser bridge: the extension's folder, for Load unpacked.
