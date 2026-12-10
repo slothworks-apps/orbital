@@ -1366,8 +1366,11 @@ export function DetailPanel({
           send.focus()
         }}
       >
-        {/* A send the Mac refused because the folder is gone: where to continue (spec 2026-12-08-move-a-session-to-another-folder-design). */}
-        <FolderMissingNotice sessionId={id} />
+        {/* A send the Mac refused because the folder is gone: where to continue
+            (spec 2026-12-08-move-a-session-to-another-folder-design). Above
+            the composer it goes through `above`, which lifts it over the
+            editor's and the browser's rows. */}
+        {(isTerminalLive || lock) && <FolderMissingNotice sessionId={id} />}
         {isTerminalLive && session ? (
           // Take over (spec 2026-10-21-take-over-terminal-session-design): a
           // CLI that is not plainly idle asks first, since what runs there
@@ -1409,6 +1412,7 @@ export function DetailPanel({
           // (spec: 2026-09-20-composer-design). The action row stays the
           // panel's: Stop and Send belong to a live session, not to a field.
           <Composer
+            above={<FolderMissingNotice sessionId={id} />}
             sessionKey={{ session: id }}
             value={prompt}
             onChange={setPrompt}
