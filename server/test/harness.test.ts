@@ -1046,9 +1046,9 @@ describe('the redesigned run', () => {
     expect((await app.inject({ method: 'POST', url: '/api/sessions/s1/harness/steps/2/go-back' })).statusCode).toBe(409);
   });
 
-  it('every input is required unless its hint says optional', async () => {
+  it('every input is required unless its label or hint says optional', async () => {
     const { app, service } = routesApp();
-    const t = service.createTemplate({ name: 'I', description: '', tags: [], steps, inputs: [{ key: 'a', label: 'Ticket' }, { key: 'b', label: 'Notes', hint: 'Optional' }] });
+    const t = service.createTemplate({ name: 'I', description: '', tags: [], steps, inputs: [{ key: 'a', label: 'Ticket' }, { key: 'b', label: 'Notes', hint: 'Optional' }, { key: 'c', label: 'Spec (optional)', hint: 'Leave empty otherwise' }] });
     if (!t.ok) throw new Error();
     const missing = await app.inject({ method: 'POST', url: '/api/sessions/s1/harness', payload: { templateId: t.value.id, inputs: {} } });
     expect(missing.json()).toEqual({ error: 'Ticket is required' });

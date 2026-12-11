@@ -192,9 +192,9 @@ export function templateSheetLines(
   ]
 }
 
-/** Whether `input` must be filled before Start: required unless its hint says optional (the start view's rule). */
-export function inputRequired(input: { hint?: string }): boolean {
-  return !isOptional(input.hint)
+/** Whether `input` must be filled before Start: required unless its label or hint says optional (the start view's rule). */
+export function inputRequired(input: { label?: string; hint?: string }): boolean {
+  return !isOptional(input)
 }
 
 /** "Task link" → "a task link"; an acronym keeps its capitals ("PR URL" → "a PR URL"). */

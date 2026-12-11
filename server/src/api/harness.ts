@@ -69,9 +69,9 @@ function inputValues(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(inputs).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
 }
 
-/** The first input left empty that is required: every input is, unless its hint says it is optional (30c). */
+/** The first input left empty that is required: every input is, unless its label or hint says it is optional (30c). */
 function missingInput(template: HarnessTemplate | undefined, values: Record<string, string>): HarnessTemplate['inputs'][number] | undefined {
-  return template?.inputs.find((input) => !values[input.key]?.trim() && !/optional/i.test(input.hint ?? ''));
+  return template?.inputs.find((input) => !values[input.key]?.trim() && !/optional/i.test(`${input.label} ${input.hint ?? ''}`));
 }
 
 const isDraftModel = (v: unknown): v is string => typeof v === 'string' && (DRAFT_MODELS as readonly string[]).includes(v);
