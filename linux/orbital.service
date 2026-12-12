@@ -20,6 +20,9 @@ Environment=ORBITAL_HEADLESS=1
 # directory is found.
 Environment=ORBITAL_RESOLVE_PATH=1
 Environment=ORBITAL_MIGRATIONS_DIR=/usr/lib/orbital/server/drizzle
+# The web app, on 127.0.0.1 only; another machine reaches it through an SSH
+# tunnel of its own (spec 2026-12-12-windows-and-linux-desktop-design).
+Environment=ORBITAL_STATIC_DIR=/usr/lib/orbital/web
 ExecStart=/usr/lib/orbital/node /usr/lib/orbital/server/index.mjs
 Restart=on-failure
 RestartSec=5
