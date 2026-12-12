@@ -28,7 +28,10 @@ result is.
    `process.platform`; a per-platform answer is a trait in
    `platformTraits` (`desktop/src/lib/platform.ts`). Starting, stopping or
    probing the server and reading its token go through `serverHost`. All
-   WSL knowledge is pure functions in `desktop/src/lib/wsl.ts`.
+   WSL knowledge is pure functions in `desktop/src/lib/wsl.ts`. The shell
+   reaches the server on `127.0.0.1`, never `localhost`: on Windows that
+   resolves to `::1` first, where another process could take the port and
+   receive the token.
 2. **Paths across the boundary.** On Windows the server knows Linux paths
    and Electron gets Windows ones. Show in folder, a dropped or pasted
    file, a dialog result each cross through `wsl.ts`. `path.join`,
@@ -43,7 +46,9 @@ result is.
    focused terminal keeps every Ctrl+key (`desktop/src/lib/terminalKeys.ts`).
 4. **What a Windows or Linux user reads.** A hard-coded `⌘` or `⌥` hint
    instead of the keymap's formatter; "Mac", "Finder", "Dock" or "System
-   Settings" in text that also shows off the Mac.
+   Settings" in text that also shows off the Mac. The other way round, a
+   non-Mac wording or label that leaks to the phone's screens or the
+   website's demos, which keep the Mac's wording and glyphs.
 5. **Menu and accelerators.** A Mac-only menu role (`appMenu`, `services`,
    `hide`, `front`, `zoom`) left in for the other two. Anything that makes
    the menu bar visible or auto-hide, or binds a bare Alt: in Alt mode
@@ -65,11 +70,16 @@ result is.
    signal, `SIGTERM`, process groups or `detached` children differ on
    Windows: there the stop is ending the `wsl.exe` child, and a server
    inside WSL is killed with `wsl.exe -- kill`.
-10. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
+10. **Updates on Windows.** Every update path checks `latest.yml.sig`
+    against the carried key and the version and sha512 about to download
+    (ADR `the-windows-update-feed-is-signed-with-our-own-key`); one that
+    downloads or installs around that check is must-fix.
+11. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
     jobs block `mac`, or one platform's publish wait on another's. The
     desktop's tests run on macOS, Windows and Ubuntu: one whose result
     depends on the runner (`path` instead of `path.posix`/`path.win32`, the
-    real `process.platform`, line endings, temp paths) is a finding.
+    real `process.platform`, line endings, temp paths, an expected path
+    written out by hand instead of built with `path.join`) is a finding.
 
 ## What not to report
 

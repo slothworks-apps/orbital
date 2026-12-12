@@ -9,6 +9,7 @@ related:
   - a-headless-orbital-is-a-full-member
   - desktop-wrapper-electron
   - the-desktop-app-updates-itself
+  - the-windows-update-feed-is-signed-with-our-own-key
 tags:
   - desktop
   - windows
@@ -29,7 +30,8 @@ transcripts and repositories live.
 ## Decision
 
 - The server is not ported to Windows. On Windows the Electron shell starts
-  the Linux server inside WSL and attaches to it over `localhost`.
+  the Linux server inside WSL and attaches to it over the port WSL
+  forwards.
 - Off the Mac the shell carries no server and no native module. On Linux and
   on Windows alike it runs what the `orbital` package installed under
   `/usr/lib/orbital`. The package gains the built web app.
@@ -40,7 +42,10 @@ transcripts and repositories live.
 - The Electron shell has one non-Mac variant. Per-platform answers are data
   (`platformTraits`), and the three ways to start a server are one seam
   (`serverHost`).
-- The Windows build is not signed.
+- The shell reaches the server on `http://127.0.0.1:<port>` on every
+  platform, WSL included.
+- The Windows build is not signed. Its update feed is, with a key of our
+  own ([[the-windows-update-feed-is-signed-with-our-own-key]]).
 
 ## Ruled out
 
@@ -59,6 +64,11 @@ transcripts and repositories live.
 - **Publishing the Windows installer on the GitHub release.** A published
   release takes no more files, and the installer is built after it: it
   carries the `.deb`, which is built from the release's tag.
+- **`localhost` for the server in WSL**, which older Windows builds forward
+  where they do not forward `127.0.0.1`. On Windows `localhost` resolves to
+  `::1` first, and the server in WSL binds IPv4 only: another local process
+  could listen on `[::1]:<port>` and be handed the token. This is the first
+  Windows version, so there are no older builds to carry.
 - **Code signing for Windows.** A yearly cost and a hardware or cloud key.
   It can be added later without changing anything else.
 - **The system's folder dialog under WSL.** It returns Windows paths, and
@@ -72,6 +82,10 @@ transcripts and repositories live.
 - A headless server now serves the web app on `127.0.0.1`. The headless ADR
   ruled out a public port, not this; nobody reaches it without a tunnel of
   their own.
+- Closing the main window hides it to the tray on Linux too, with Quit in
+  the tray. On a GNOME without the AppIndicator extension no tray icon
+  shows; a second launch is then the only way back to the window. This was
+  chosen knowingly over quitting on close.
 - Three systems to check for every later change to the shell or the keymap.
   The `review-platforms` agent exists for that.
 - Nothing off the Mac could be run while it was built. It ships as a

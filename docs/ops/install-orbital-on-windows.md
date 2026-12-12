@@ -10,6 +10,8 @@ related:
   - alt-stands-in-for-cmd-off-the-mac
   - run-orbital-on-an-ubuntu-server
   - a-stable-channel-on-windows
+  - the-windows-update-feed-is-signed-with-our-own-key
+  - set-up-the-windows-update-feed
 tags:
   - desktop
   - windows
@@ -67,19 +69,28 @@ in WSL) differ, so the two are always the same version.
 The server is not a systemd service here. The app starts it when it opens
 and it stops when the app quits. `orbital setup` is not needed.
 
-## When it does not start
+## Starting, and when it does not start
 
-Each of these shows a plain window with one sentence and, where there is
-one, one action.
+From the first moment Orbital shows a small launch window. While it starts,
+the line names the step — Starting WSL, Installing Orbital's server,
+Starting the server — and Quit stops it. When it cannot go on, the window
+shows one sentence and, where there is one, one action:
 
 | Orbital shows | do |
 |---|---|
 | WSL is not installed | run the copied `wsl --install` in PowerShell, restart Windows, start Orbital |
-| WSL has no Linux distribution | run the copied `wsl --install -d Ubuntu`, finish the Ubuntu setup |
+| Orbital needs an Ubuntu distribution | run the copied `wsl --install -d Ubuntu`, finish the Ubuntu setup |
 | Orbital needs WSL 2 | run the copied `wsl --set-version <name> 2` |
 | the last lines `dpkg` printed | the server package failed to install; read them, fix the cause, Try again |
 | the server's last output | the server did not answer in time; read it, Try again (see Troubleshooting) |
 | the map says Claude Code is missing | install `claude` inside WSL (Requirements) |
+
+Distributions that other tools create for themselves — `docker-desktop`,
+`rancher-desktop`, `podman-machine` — are never used, even as the default.
+If they are the only ones, Orbital asks for Ubuntu.
+
+Quit and Try again stop the server inside WSL and wait until its port is
+free, so a retry starts clean.
 
 ## Files and folders
 
@@ -117,9 +128,15 @@ The ADR [[alt-stands-in-for-cmd-off-the-mac]] has the reasons.
 
 ## Updating
 
-The app checks for updates itself. After it restarts on the new version it
+The app checks for updates itself. Every release reaches Windows; Settings
+says so under Experimental updates. After it restarts on the new version it
 installs the server it carries into WSL (Install, above), so the first
 launch after an update takes a little longer.
+
+The installer is unsigned, but the update feed is not: the app checks that
+the feed was signed with Orbital's key and refuses an update that was not
+([[the-windows-update-feed-is-signed-with-our-own-key]]). Setting the key up
+is the maintainer's: [[set-up-the-windows-update-feed]].
 
 ## Uninstall
 
@@ -133,11 +150,13 @@ launch after an update takes a little longer.
 ## Troubleshooting
 
 - **The server does not answer in time.** The window reaches the server on
-  `http://localhost:4737`, through WSL's localhost forwarding. If
+  `http://127.0.0.1:4737` (never `localhost`, which Windows resolves to the
+  IPv6 `::1` first), through WSL's port forwarding. If
   `%UserProfile%\.wslconfig` turns forwarding off (`localhostForwarding=false`)
   or sets a networking mode that does not forward to Windows, the server
   runs but the window cannot reach it. Remove the line, run `wsl --shutdown`,
-  start Orbital again.
+  start Orbital again. Check from PowerShell with
+  `curl.exe -I http://127.0.0.1:4737` while Orbital is starting.
 - **WSL was shut down** (`wsl --shutdown`, a Windows update, sleep). The
   server stops with it. Quit Orbital and start it again.
 - **Port 4737 is taken**, in WSL or on Windows. Find what holds it: inside
@@ -155,14 +174,17 @@ Nothing here has been run on Windows. Before the preview label comes off,
 the maintainer checks on a real Windows 10 and Windows 11 machine:
 
 - The installer, and SmartScreen's More info → Run anyway.
+- The launch window from the first moment, its steps, and Quit during
+  each step.
 - Each launch state in the table above, starting from no WSL, from WSL
-  without a distribution, and from a WSL 1 distribution.
+  without a distribution, with only `docker-desktop`, and from a WSL 1
+  distribution.
 - The first launch installs the server into WSL without a password; a
   second launch of the same version does not install it again.
-- The window loads on `localhost` with default WSL settings, and with
+- The window loads on `127.0.0.1` with default WSL settings, and with
   `networkingMode=mirrored` in `.wslconfig`.
-- Quitting Orbital ends the server inside WSL (`pgrep -f orbital` returns
-  nothing).
+- Quitting Orbital, and Try again, end the server inside WSL
+  (`pgrep -f orbital` returns nothing) and free the port.
 - A second launch shows the first window; closing the window hides it and
   the tray brings it back.
 - Show in Explorer for a folder under `/mnt/c` and one under `~`; dropping
@@ -171,5 +193,6 @@ the maintainer checks on a real Windows 10 and Windows 11 machine:
   a terminal in both modes.
 - Notifications, and the link to `ms-settings:notifications`.
 - An update from one released version to the next, unsigned, and the
-  server updated after it.
+  server updated after it; an update whose `latest.yml.sig` is missing or
+  wrong is refused.
 - The phone pairs with the Windows machine and shows it as Windows.

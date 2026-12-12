@@ -6,6 +6,7 @@ type: adr
 domain: desktop
 related:
   - 2026-09-16-electron-wrapper-design
+  - off-the-mac-the-window-runs-the-packaged-linux-server
 tags:
   - packaging
   - desktop
@@ -23,6 +24,9 @@ Target is macOS only for now, arm64, for two users. Other desktop platforms
 should stay possible but are explicitly not on the roadmap. No app stores. A
 signed DMG and a Homebrew cask are wanted eventually; an Apple Developer
 account is available.
+
+> 2026-12-12: Windows and Linux were added later, with the same Electron
+> shell; see [[off-the-mac-the-window-runs-the-packaged-linux-server]].
 
 ## What constrains the choice
 

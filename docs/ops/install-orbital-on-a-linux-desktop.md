@@ -66,13 +66,18 @@ the window says so and names `sudo apt install orbital`.
 
 ## The tray, and closing the window
 
-Closing the window hides it; Orbital keeps running. The tray icon brings it
-back, and so does starting Orbital again: a second launch shows the first
-window instead of opening another.
+Closing the window does not quit Orbital: it hides the window, as on the
+Mac and on Windows, and the server and its sessions keep running. The tray
+icon brings the window back, and **Quit is in the tray**. Starting Orbital
+again also brings it back: a second launch shows the first window instead
+of opening another.
 
 GNOME shows no tray icons without the AppIndicator extension (Ubuntu ships
-it as "Ubuntu AppIndicators", on by default). Without it, start Orbital
-again from the application menu to get the window back.
+it as "Ubuntu AppIndicators", on by default). Without it there is no tray
+icon at all, and starting Orbital again from the application menu is the
+only way back to the window. This was decided knowingly, over quitting
+when the window closes
+([[off-the-mac-the-window-runs-the-packaged-linux-server]]).
 
 ## Shortcuts
 
@@ -112,7 +117,8 @@ comes off, the maintainer checks on Ubuntu 22.04 and 24.04 desktops:
 - With a headless service set up on the same machine, the window attaches
   to it and leaves it running on quit.
 - The tray icon on GNOME with and without the AppIndicator extension; a
-  second launch brings the hidden window back.
+  second launch brings the hidden window back; Quit in the tray ends the
+  server; how Orbital can be quit when no tray icon shows.
 - The window's size and position are remembered across a restart.
 - Notifications.
 - Shortcuts in Alt and Ctrl mode, AltGr on a Czech layout, a terminal in

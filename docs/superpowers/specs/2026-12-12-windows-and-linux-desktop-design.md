@@ -11,6 +11,7 @@ related:
   - 2026-09-16-electron-wrapper-design
   - cmd-is-orbitals-modifier-and-digits-bind-by-position
   - the-desktop-app-updates-itself
+  - the-windows-update-feed-is-signed-with-our-own-key
 tags:
   - desktop
   - windows
@@ -26,7 +27,8 @@ it runs inside WSL, where it is the Linux server that already exists.
 
 Decisions and what they ruled out:
 [[off-the-mac-the-window-runs-the-packaged-linux-server]],
-[[alt-stands-in-for-cmd-off-the-mac]].
+[[alt-stands-in-for-cmd-off-the-mac]],
+[[the-windows-update-feed-is-signed-with-our-own-key]].
 
 ## Scope
 
@@ -140,26 +142,36 @@ The `.deb` path is translated to `/mnt/<drive>/…`. An install path that is not
 on a lettered drive (a network share) cannot be reached from WSL; the shell
 copies the file to the user's temp directory first.
 
-**Launch states.** Each is a plain window with one sentence and, where one
-exists, one action. They are decided by `decideWslStart` from what
-`wsl.exe` answered:
+**Launch states.** The launch window shows from the first moment. Each
+state is a plain window with one sentence and, where one exists, one
+action. They are decided by `decideWslStart` from what `wsl.exe` answered:
 
 | state | shown | action |
 |---|---|---|
+| `starting` | the step under way: Starting WSL, Installing Orbital's server, Starting the server | Quit |
 | WSL is not installed | Orbital runs its sessions in WSL, which is not installed. | copies `wsl --install` |
-| no distribution | WSL has no Linux distribution. | copies `wsl --install -d Ubuntu` |
+| no usable distribution | Orbital needs an Ubuntu distribution. | copies `wsl --install -d Ubuntu` |
 | the default distribution is WSL 1 | Orbital needs WSL 2. | copies `wsl --set-version <name> 2` |
 | the server package fails to install | the last lines `dpkg` printed | Try again |
 | the server does not answer in time | the server's last output | Try again |
 | `claude` is missing in WSL | the designed `missing` state the web app already has | — |
 
 The shell uses the **default distribution** and names it in Settings → About.
-Choosing another one is an idea for later.
+A distribution that cannot be Orbital's — `docker-desktop`,
+`rancher-desktop`, `podman-machine` — is skipped; with no usable one left,
+the state is "no usable distribution". Choosing another one is an idea for
+later.
 
-**Reaching the server.** WSL 2 forwards `localhost` ports to Windows. The
-shell probes and loads `http://localhost:<port>` (not `127.0.0.1`, which older
-Windows builds do not forward). The server's Host and Origin guards already
-accept `localhost`.
+Quit, and Try again, also stop the server inside WSL by its pid and wait for
+the port to be free, so a retry never meets the previous server.
+
+**Reaching the server.** WSL 2 forwards the server's port to Windows. The
+shell probes and loads `http://127.0.0.1:<port>`, as on every platform, never
+`localhost`: on Windows `localhost` resolves to `::1` first, while the server
+in WSL binds IPv4 only, so another local process could listen on
+`[::1]:<port>` and be handed the token. This is the first Windows version, so
+no older Windows build that does not forward `127.0.0.1` has to be carried
+([[off-the-mac-the-window-runs-the-packaged-linux-server]]).
 
 **The token** is read with `wsl.exe -- sh -c 'cat "${XDG_DATA_HOME:-$HOME/.local/share}/orbital/api-token"'`.
 
@@ -169,8 +181,8 @@ single-instance lock; a second launch shows the first one's window. The
 done across WSL. With the lock, a desktop-owned server found at launch is
 always an orphan, and it is stopped (`wsl.exe -- kill <pid>` on Windows).
 
-**Stopping.** Quit ends the `wsl.exe` child. The parent watch above ends the
-server if that did not.
+**Stopping.** Quit ends the `wsl.exe` child and stops the server inside WSL
+by its pid. The parent watch above ends the server if neither did.
 
 ### Files and folders on Windows
 
@@ -202,7 +214,7 @@ Sessions live in WSL, so every path the server knows is a Linux path.
 | window frame | hidden inset title bar, traffic lights | the system's frame |
 | menu bar | the system's | hidden (`setMenuBarVisibility(false)`, not auto-hide: Alt must not open it); accelerators still work |
 | app menu roles | `appMenu`, `services`, `hide`, `front`, `zoom` | left out |
-| closing the main window | hides; the tray and the Dock bring it back | hides; the tray and a second launch bring it back |
+| closing the main window | hides; the tray and the Dock bring it back | hides; the tray and a second launch bring it back; Quit is in the tray. On a GNOME without the AppIndicator extension no tray icon shows, and a second launch is the only way back (decided knowingly) |
 | tray icon | template image | a coloured PNG (`.ico` on Windows) |
 | frame remembered on | `moved`, `resized` | `move`, `resize`, debounced (Linux has no `moved`) |
 | single instance | no | yes |
@@ -272,7 +284,9 @@ Rules:
   copy and paste on Ctrl+Shift+C / V. This is why Alt is the default.
 - **Labels** off the Mac are words joined by `+` (`Alt+K`, `Ctrl+Enter`,
   `Shift+Tab`), not glyphs. Every hint goes through the keymap's formatter;
-  the hard-coded `⌘…` strings are replaced.
+  the hard-coded `⌘…` strings are replaced. Off the Mac the composer's hint
+  drops "paste image" and never wraps, so the longer words take no extra
+  line.
 - **Call sites that read `metaKey` themselves** use two helpers from the
   keymap, `primaryHeld(e)` and `elsewhereHeld(e)`.
 - **The menu and the terminal keys in the main process** follow the mode: the
@@ -290,10 +304,19 @@ Rules:
   GitHub release is not used: it cannot take files once it is published, and
   the Windows build needs the `.deb`, which is built after that. Every
   release goes to this one feed; a stable channel is
-  [[a-stable-channel-on-windows]]. After the shell restarts on the new
-  version it installs the server it carries (above). The unsigned build is
-  expected to update without a signature check; this is the first thing to
-  verify on a real pair of versions.
+  [[a-stable-channel-on-windows]]; Settings shows a line under Experimental
+  updates that this PC gets every release. After the shell restarts on the
+  new version it installs the server it carries (above).
+- **The feed is signed** ([[the-windows-update-feed-is-signed-with-our-own-key]]).
+  The release signs `latest.yml` with an ed25519 key and publishes
+  `latest.yml.sig` beside it: base64 of the raw signature over the file's
+  bytes. The app carries the public key (`desktop/build/update-key.pub`, PEM
+  SPKI), verifies the signature itself, and requires the verified file to
+  name the same version and sha512 that the updater is about to download;
+  otherwise it refuses the update. A build without a key never checks for
+  updates. The installer itself stays unsigned; updating it without
+  electron-updater's own signature check is the first thing to verify on a
+  real pair of versions.
 - **Linux:** the shell never checks. `apt upgrade`, or the system's updater,
   takes both packages.
 
@@ -306,8 +329,12 @@ Added to `release.yml`, leaving the `mac` job as it is:
 - **`deb-publish`** adds both packages to the suite.
 - **`win`** (`windows-latest`, after `deb`): takes the `orbital` `.deb`
   artifact, builds the NSIS installer with it inside, and hands the installer,
-  its blockmap and `latest.yml` to **`win-publish`** (the job that holds the
-  bucket's key), which uploads them under `win/`.
+  its blockmap and `latest.yml` to **`win-publish`**, which signs
+  `latest.yml` with `WIN_UPDATE_SIGNING_KEY` (an ed25519 key, PEM PKCS#8)
+  and uploads all four, with `latest.yml.sig`, under `win/`. `win-publish`
+  is the only job that holds the bucket's key and the signing key. Without
+  the signing key the Windows jobs fail and the `mac` and `deb` jobs do not
+  wait for them (`docs/ops/set-up-the-windows-update-feed.md`).
 - `release-plan.mjs` gains `win`: shipped when the feed's `latest.yml` names
   the version.
 - CI (`ci.yml`) runs the desktop's tests on `windows-latest` and
@@ -324,6 +351,10 @@ desktop is a member of kind `desktop` like a Mac, so the phone pairs with it
 and drives it the same way; under WSL it shows as Windows through
 `ORBITAL_HOST_OS`. An older phone needs nothing new: the kind and the OS
 names already exist.
+
+The phone is unaffected by construction: its screens keep the wording and
+glyphs they had, because the platform module answers for the phone
+separately from the desktop's window.
 
 ## Design
 
@@ -345,6 +376,9 @@ Worth testing here, all pure:
 - `terminalKeys.ts` in both modes.
 - Server: no token link with a desktop parent; `ORBITAL_HOST_OS`.
 - `build-deb.mjs`: the web app is in the package.
+- The update feed's signature: a good signature passes; a bad one, one by
+  another key, or a verified file naming another version or sha512 is
+  refused.
 
 Checked by hand, on real machines, by the maintainer — none of it could be
 run while building: the installer and SmartScreen, the WSL launch states,
