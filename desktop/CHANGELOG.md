@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.54.0] — 2026-12-12
 ### Added
 - Orbital for Windows, as a preview: the same window and map as on the Mac. Sessions run inside WSL, and the app installs and updates its own server there. The installer is not signed, so Windows warns before the first run.
 - Orbital for Linux desktops, as a preview: the `orbital-desktop` package opens the window on Ubuntu and installs the `orbital` server package with it.

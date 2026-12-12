@@ -1,6 +1,6 @@
 {
   "name": "@orbital/desktop",
-  "version": "0.53.1",
+  "version": "0.54.0",
   "description": "Orbital as a desktop app for macOS, Windows and Linux: the window, the notifications and the server's lifecycle.",
   "author": "SlothWorks s.r.o.",
   "homepage": "https://orbital.slothworks.io",
