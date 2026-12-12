@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
-import { FORK_ENABLED_KEY, VIEWS_ENABLED_KEY, forkEnabled, harnessEnabled, viewsEnabled } from '../lib/experimental'
+import {
+  FORK_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, forkEnabled, harnessEnabled, sessionNotesEnabled, viewsEnabled,
+} from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { channelSettingRead } from './update/channel'
 import { defaultSupports, type MacFeature } from './version'
@@ -52,6 +54,15 @@ export function takeMacForkSetting(on: boolean): void {
 }
 
 /**
+ * Labs → Session notes (spec 2026-12-12-session-notes-design § Phone), when
+ * the Mac serves them (`MAC_FEATURES.sessionNotes`): the transcript's note
+ * rows and the notes sheet follow it (`sessionNotesShown`).
+ */
+export function takeMacSessionNotesSetting(on: boolean): void {
+  takeMacLabsSetting(SESSION_NOTES_ENABLED_KEY, 'sessionNotes', on)
+}
+
+/**
  * Reads the Mac's `questions_review_before_send` into the phone's settings.
  * The phone holds no settings of its own otherwise, so only this key is
  * taken. Best-effort: a Mac too old to have the key, or a pairing without
@@ -77,6 +88,7 @@ export function refreshQuestionSetting(): void {
       if (useMacHarnessSetting.getState().on !== on) useMacHarnessSetting.setState({ on })
       takeMacViewsSetting(viewsEnabled(settings))
       takeMacForkSetting(forkEnabled(settings))
+      takeMacSessionNotesSetting(sessionNotesEnabled(settings))
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

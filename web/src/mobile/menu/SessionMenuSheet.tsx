@@ -8,6 +8,8 @@ import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActio
 import { patchSession } from '../session/patchSession'
 import { useMobile } from '../state'
 import { sessionSupports } from '../version'
+import { offersNotes, openNotesSheet } from '../notes/NotesSheet'
+import { PageGlyph } from '../../ui/UtilityButton'
 import { useEndWorktreeRow } from '../../lib/useEndWorktreeRow'
 import { Checkbox } from '../../ui/Checkbox'
 import { TextArea } from '../../ui/Input'
@@ -455,6 +457,22 @@ export function SessionMenuSheet({
               onPress={() => {
                 onClose()
                 useMobile.getState().openMedia(id)
+              }}
+            />
+            <div className="mx-2.5 my-1.5 h-px bg-line/10" />
+          </>
+        )}
+        {offersNotes(session) && (
+          // The session's notes (spec 2026-12-12-session-notes-design § Phone),
+          // after Media with its own divider; absent without notes.
+          <>
+            <Row
+              glyph={<span className="flex text-ink-500/75"><PageGlyph size="sheet" /></span>}
+              label="Notes"
+              hint={<span className="text-ink-900/60">›</span>}
+              onPress={() => {
+                onClose()
+                openNotesSheet(id)
               }}
             />
             <div className="mx-2.5 my-1.5 h-px bg-line/10" />

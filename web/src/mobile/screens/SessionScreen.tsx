@@ -20,6 +20,7 @@
  *     ✓ after End / Clear      menu/MenuOutcome.tsx              T4.1
  *   harness rows               session/harnessRows.ts            F2 (T1.3 adds the cached copy)
  *   progress list rows         progress/progressRows.ts          67g, the desktop's rows (67d)
+ *   session notes              notes/NotesSheet.tsx              its sheet, opened from the session menu and a note row
  *   tool rows: chips, images   session/TranscriptChip.tsx        Z1, through `PhoneToolRowContext`
  *   path and image presses     files/open.ts (`installFileOpen`) T2.1
  *   composer focus + hint      `focusComposer` (state)           T1.1 calls it on Reopen
@@ -54,6 +55,7 @@ import { ModeSwitch } from '../session/ModeSwitch'
 import { MoonsChip } from '../session/MoonsChip'
 import { ProgressReadout } from '../progress/ProgressReadout'
 import { ProgressSheetHost } from '../progress/ProgressSheet'
+import { NotesSheetHost } from '../notes/NotesSheet'
 import { useProgressRows } from '../progress/progressRows'
 import { SessionMenuButton } from '../session/SessionMenuButton'
 import { StateLine } from '../session/StateLine'
@@ -296,6 +298,7 @@ function SessionView({ id }: { id: string }) {
       </LoginNoticeContext.Provider>
       <SheetPresence>{cleanup.sheet && <WorktreeCleanupSheet cleanup={cleanup} />}</SheetPresence>
       {session && <ProgressSheetHost session={session} />}
+      {session && <NotesSheetHost session={session} />}
       <ContextReportSheetHost sessionId={id} />
     </MobileScreen>
   )
