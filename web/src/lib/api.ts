@@ -61,6 +61,7 @@ import type {
 } from './types'
 import { markUnauthorized } from './unauthorized'
 import type { ViewPayload } from '@orbital/shared/views'
+import type { SessionNote } from '@orbital/shared/notes'
 import type { BrowserOutcome, BrowserStatus } from './browserBridge'
 import {
   parseServerUpdateState,
@@ -427,6 +428,17 @@ export const api = {
    * transcript, oldest first, in the messages route's shape and ids (spec
    * 2026-11-09-progress-list-design § Where the state comes from).
    */
+  /** The session's notes, oldest first (spec 2026-12-12-session-notes-design). 403 while Labs has them off. */
+  async getSessionNotes(id: string): Promise<SessionNote[]> {
+    const data = await request<{ notes: SessionNote[] }>('GET', apiPath`/api/sessions/${id}/notes`)
+    return data.notes
+  },
+
+  /** Deletes one note: one click, no confirmation. */
+  async deleteSessionNote(id: string, noteId: string): Promise<void> {
+    await request<{ ok: true }>('DELETE', apiPath`/api/sessions/${id}/notes/${noteId}`)
+  },
+
   async getProgressCalls(id: string): Promise<ChatMessage[]> {
     const data = await request<{ messages: ChatMessage[] }>('GET', apiPath`/api/sessions/${id}/progress-calls`)
     return data.messages

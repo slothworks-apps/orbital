@@ -64,7 +64,7 @@ export const LANGUAGE_CLASS = /language-(\S+)/
  * unescaped user input directly.
  */
 /** How long the copy button says "Copied" before it goes back to "Copy". */
-const COPIED_FEEDBACK_MS = 1500
+export const COPIED_FEEDBACK_MS = 1500
 
 /**
  * The surface every plain (unhighlighted) fenced block shares. Long lines

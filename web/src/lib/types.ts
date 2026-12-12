@@ -337,6 +337,13 @@ export interface ApiSession {
    */
   progress?: { done: number; total: number; frozen: boolean; frozenAt: number | null } | null
   /**
+   * How many notes the agent kept for the user in this session; null with
+   * none and while the Mac's Labs switch is off, absent from a Mac older than
+   * the feature. The notes themselves come from `GET /api/sessions/:id/notes`.
+   * Mirrors `server/src/api/shape.ts` (spec 2026-12-12-session-notes-design).
+   */
+  noteCount?: number | null
+  /**
    * The session ran out of a plan limit and waits for its window to reset,
    * or null (spec 2026-10-03-usage-limits-design § 1). While it waits the
    * status is `idle`; the wait is a label on it, like `interruptedAt`, not a

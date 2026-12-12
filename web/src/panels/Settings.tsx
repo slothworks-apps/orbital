@@ -70,6 +70,8 @@ import {
   FORK_INSTRUCTIONS_KEY,
   HANDOFF_INSTRUCTIONS_KEY,
   progressListEnabled,
+  SESSION_NOTES_ENABLED_KEY,
+  sessionNotesEnabled,
   VIEWS_CDN_HOSTS_KEY,
   VIEWS_ENABLED_KEY,
   LIMIT_SUN_COLORS_KEY,
@@ -383,8 +385,9 @@ const SECTION_KEYS = {
   reports: [ISSUE_CHECK_ENABLED_KEY],
   // The browser bridge, offered only where it can work (`browserBridgeOfferedHere`),
   // the progress list (spec 2026-11-09-progress-list-design) and views with
-  // their CDN hosts (spec 2026-11-18-generated-views-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING] as string[],
+  // their CDN hosts (spec 2026-11-18-generated-views-design), and session
+  // notes (spec 2026-12-12-session-notes-design).
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING] as string[],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -1636,6 +1639,17 @@ export function Settings({ open, onClose }: SettingsProps) {
                           aria-label="Progress list"
                           checked={progressListEnabled(settings)}
                           onChange={(checked) => void patchAndSet({ [PROGRESS_LIST_ENABLED_KEY]: checked ? 'true' : 'false' })}
+                        />
+                      </Row>
+                      <Row
+                        title="Session notes"
+                        setting={SESSION_NOTES_ENABLED_KEY}
+                        desc="The agent keeps notes for you in each Orbital session: a procedure, a command, where something lives. Ask it to save one, or it saves one itself, sparingly. You read, copy and delete them beside the session panel; to change one, ask the agent."
+                      >
+                        <Toggle
+                          aria-label="Session notes"
+                          checked={sessionNotesEnabled(settings)}
+                          onChange={(checked) => void patchAndSet({ [SESSION_NOTES_ENABLED_KEY]: checked ? 'true' : 'false' })}
                         />
                       </Row>
                       {/* `Feature - Views` 69f: above the Browser bridge. */}

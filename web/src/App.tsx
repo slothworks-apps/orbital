@@ -31,6 +31,7 @@ import { SubagentPanel } from './panels/SubagentPanel'
 import { TaskOutputPanel } from './panels/TaskOutputPanel'
 import { HarnessPanel } from './panels/HarnessPanel'
 import { ProgressPanel } from './panels/ProgressPanel'
+import { NotesPanel } from './panels/NotesPanel'
 import { NewSessionDialog } from './panels/NewSessionDialog'
 import { Settings } from './panels/Settings'
 import { ErrorLog } from './panels/ErrorLog'
@@ -405,6 +406,9 @@ export default function App() {
         </ErrorBoundary>
         <ErrorBoundary label="Progress list">
           <ProgressPanel widthPx={subagentWidthPx} />
+        </ErrorBoundary>
+        <ErrorBoundary label="Notes">
+          <NotesPanel widthPx={subagentWidthPx} />
         </ErrorBoundary>
         {terminal.sideOnScreen && selectedId && (
           <ErrorBoundary label="Terminal">

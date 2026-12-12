@@ -11,9 +11,16 @@
 
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork'
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views'
+import { SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes'
 import { onlyPrimaryHeld, type KeyboardEventLike } from './keymap'
 
 export { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY } from '@orbital/shared/views'
+/**
+ * Labs: the agent keeps notes for the user in each Orbital session (spec
+ * 2026-12-12-session-notes-design). Off, no session gets the tools and the
+ * notes are hidden; nothing is deleted.
+ */
+export { SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes'
 
 export const EXPERIMENTAL_UNLOCKED_KEY = 'experimental_unlocked'
 export const WALKTHROUGH_ENABLED_KEY = 'walkthrough_enabled'
@@ -125,6 +132,21 @@ export function progressListEnabled(settings: Settings): boolean {
  */
 export function viewsEnabled(settings: Settings): boolean {
   return settings[VIEWS_ENABLED_KEY] === 'true'
+}
+
+export function sessionNotesEnabled(settings: Settings): boolean {
+  return settings[SESSION_NOTES_ENABLED_KEY] === 'true'
+}
+
+/**
+ * Whether a session's notes are shown: the switch on, or — on a phone that
+ * has not read the Mac's switch since it changed — a note count the Mac
+ * sends, which it does only while the switch is on. A switch read as off
+ * hides them whatever the count says.
+ */
+export function sessionNotesShown(settings: Settings, noteCount: number | null | undefined): boolean {
+  const stored = settings[SESSION_NOTES_ENABLED_KEY]
+  return stored === 'true' || (stored === undefined && (noteCount ?? 0) > 0)
 }
 
 /** The stored limit as a whole number in the slider's range, the default when unset or unparsable. */

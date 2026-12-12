@@ -21,6 +21,7 @@ import { SubagentPanel } from './panels/SubagentPanel'
 import { TaskOutputPanel } from './panels/TaskOutputPanel'
 import { HarnessPanel } from './panels/HarnessPanel'
 import { ProgressPanel } from './panels/ProgressPanel'
+import { NotesPanel } from './panels/NotesPanel'
 import { ErrorLog } from './panels/ErrorLog'
 import { CompactDialog } from './panels/CompactDialog'
 import { ContextReportDialogHost } from './panels/contextReport/ContextReportDialog'
@@ -144,7 +145,7 @@ export function SessionWindow({ id }: { id: string }) {
   // browser, or one already reached). A close forgets it, in the same
   // render, and an answer that lands after a close is discarded.
   const subagentPanelOpen = useOrbital(
-    (s) => s.subagentPanel !== null || s.taskOutput !== null || s.harnessPanel !== null || s.progressPanel !== null,
+    (s) => s.subagentPanel !== null || s.taskOutput !== null || s.harnessPanel !== null || s.progressPanel !== null || s.notesPanel !== null,
   )
   const [answer, setAnswer] = useState<{ widthPx: number | undefined } | null>(null)
   if (!subagentPanelOpen && answer !== null) setAnswer(null)
@@ -224,6 +225,9 @@ export function SessionWindow({ id }: { id: string }) {
               </ErrorBoundary>
               <ErrorBoundary label="Progress list">
                 <ProgressPanel widthPx={swap ? windowWidth : subagentWidthPx} inWindow swap={swap} />
+              </ErrorBoundary>
+              <ErrorBoundary label="Notes">
+                <NotesPanel widthPx={swap ? windowWidth : subagentWidthPx} inWindow swap={swap} />
               </ErrorBoundary>
             </div>
           )}
