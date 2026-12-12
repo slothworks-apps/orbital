@@ -11,7 +11,7 @@
 
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork'
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views'
-import type { KeyboardEventLike } from './keymap'
+import { onlyPrimaryHeld, type KeyboardEventLike } from './keymap'
 
 export { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY } from '@orbital/shared/views'
 
@@ -156,5 +156,5 @@ export function terminalCursorBlink(settings: Settings): boolean {
  * of the keymap on purpose, so the Shortcuts pane does not list it.
  */
 export function isRevealChord(e: KeyboardEventLike): boolean {
-  return e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.code === 'Period'
+  return onlyPrimaryHeld(e) && e.shiftKey && e.code === 'Period'
 }

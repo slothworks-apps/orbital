@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { thisDevice } from '../lib/platform'
 import { api } from '../lib/api'
 import {
   BROWSER_BRIDGE_SETTING,
@@ -209,7 +210,7 @@ function BrowserPairings({
     <>
       {/* 64f: PAIRED BROWSERS · THIS MAC, Pair a browser at its right end. */}
       <div className="flex min-h-[34px] items-center gap-3 pb-1.5 pt-3">
-        <Kicker>PAIRED BROWSERS · THIS MAC</Kicker>
+        <Kicker>{`PAIRED BROWSERS · ${thisDevice().toUpperCase()}`}</Kicker>
         <span className="flex-1" />
         {!code && (
           <Button variant="hairline" size="labs" disabled={busy} onClick={() => void newCode()}>

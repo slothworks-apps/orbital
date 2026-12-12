@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
-import { command, matches, shortcutLabel } from '../lib/keymap'
+import { chordLabel, command, editKeyLabel, matches, shortcutLabel } from '../lib/keymap'
 import { reportError } from '../lib/errors'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../lib/useDirectoryState'
 import { shortenPath } from '../lib/format'
-import { canChooseDirectory, chooseDirectory } from '../lib/desktop'
+import { canChooseDirectory, chooseDirectory, hasDesktopBridge } from '../lib/desktop'
+import { deviceNoun, wslDistro } from '../lib/platform'
 import { Dialog } from '../ui/Dialog'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isDemo } from '../lib/demo'
@@ -360,6 +361,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   }, [open, remote, device])
 
   const canBrowse = canChooseDirectory()
+  // A desktop whose system dialog cannot answer with a path its server knows
+  // (under WSL) gets the chooser for itself (spec
+  // 2026-12-12-windows-and-linux-desktop-design § Files and folders).
+  const localChooser = !canBrowse && hasDesktopBridge()
   /** Only the last request's projects land: switching device twice quickly must not show the first's. */
   const projectsTicket = useRef(0)
   /**
@@ -669,7 +674,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   }
 
   const dirState = useDirectoryState(cwd, open, machine)
-  const dirLine = directoryLine(dirState, remote ? deviceName : 'this Mac')
+  const dirLine = directoryLine(dirState, remote ? deviceName : `this ${deviceNoun()}`)
   // The WORKTREE group's repository and choice (canvas 63a). Asked while the
   // path is a directory or not yet known to be anything else.
   const worktree = useWorktreeChoice(
@@ -975,7 +980,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 pending || !harnessReady || !cwd.trim() || blocksLaunch(dirState) || worktreeBlocked || modelBlocked
               }
             >
-              Launch with harness <span className="font-mono fs-10 opacity-70">⌘⏎</span>
+              Launch with harness <span className="font-mono fs-10 opacity-70">{shortcutLabel('composer.start')}</span>
             </Button>
           </>
         ),
@@ -1097,7 +1102,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
               onClick={() => void handleLaunch()}
               disabled={pending || !cwd.trim() || blocksLaunch(dirState) || worktreeBlocked || modelBlocked}
             >
-              Launch session <span className="font-mono fs-10 opacity-70">⌘⏎</span>
+              Launch session <span className="font-mono fs-10 opacity-70">{shortcutLabel('composer.start')}</span>
             </Button>
           </>
         }
@@ -1193,9 +1198,18 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     >
                       Browse {deviceName}…
                     </Button>
+                  ) : canBrowse ? (
+                    <Button variant="ghost" size="field" onClick={browse}>
+                      Browse…
+                    </Button>
                   ) : (
-                    canBrowse && (
-                      <Button variant="ghost" size="field" onClick={browse}>
+                    localChooser && (
+                      <Button
+                        variant="ghost"
+                        size="field"
+                        aria-expanded={chooserOpen}
+                        onClick={() => setChooserOpen((o) => !o)}
+                      >
                         Browse…
                       </Button>
                     )
@@ -1233,12 +1247,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     ))}
                   </div>
                 )}
-                {chooserOpen && remote && (
+                {chooserOpen && (remote || localChooser) && (
                   <FolderChooser
                     // A fresh chooser per device: it opens where that device's field points.
                     key={device}
-                    machine={device}
-                    name={deviceName}
+                    machine={remote ? device : undefined}
+                    name={remote ? deviceName : deviceName || wslDistro() || 'This device'}
                     kind={options.find((o) => o.id === device)?.kind ?? 'headless'}
                     start={cwd}
                     recents={projects}
@@ -1441,8 +1455,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 variant="dialog"
                 hint={
                   step2
-                    ? '⏎ newline · ⌘⏎ launch with harness · ⌘V paste image'
-                    : '⏎ newline · ⌘⏎ start session · ⌘V paste image'
+                    ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness · ${editKeyLabel('v')} paste image`
+                    : `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} start session · ${editKeyLabel('v')} paste image`
                 }
                 placeholder={
                   step2 ? 'Optional. Anything to add to step 1, e.g. where to look first.' : 'What should this session do?'

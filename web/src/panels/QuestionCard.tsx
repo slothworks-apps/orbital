@@ -27,7 +27,7 @@ import {
 } from '../lib/questionCard'
 import { wrapIndex } from '../lib/wrapIndex'
 import { useEscapeLayer } from '../ui/escapeLayer'
-import { command, isTypingTarget, matches } from '../lib/keymap'
+import { chordLabel, command, isTypingTarget, matches } from '../lib/keymap'
 // Every value below was transcribed from canvas 9b/9d and now lives beside
 // the permission card that shares it — see `decisionCardStyles`.
 import {
@@ -444,7 +444,7 @@ function LiveCard({
   // the Other… field and the composer keep ←/→ and digits.
   function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (phone || e.defaultPrevented || isTypingTarget(e.target)) return
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+    if (matches('meta+Enter', e) || matches('ctrl+Enter', e)) {
       if (!inReview) return
       e.preventDefault()
       e.stopPropagation()
@@ -625,7 +625,7 @@ function LiveCard({
               // 9e: the focus ring shows on keyboard focus only.
               className={`${BUTTON_BASE} ${BUTTON_CONFIRM} focus-visible:shadow-[0_0_0_2px_color-mix(in_oklab,var(--color-accent)_55%,transparent)]`}
             >
-              {multi ? 'Send answers ⌘⏎' : 'Send ⌘⏎'}
+              {multi ? `Send answers ${chordLabel('meta+Enter')}` : `Send ${chordLabel('meta+Enter')}`}
             </button>
           </div>
         ))}

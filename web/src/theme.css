@@ -1384,6 +1384,13 @@ body {
   -webkit-app-region: no-drag;
 }
 
+/* Off the Mac the window keeps the system's frame (spec
+   2026-12-12-windows-and-linux-desktop-design), whose title bar drags it:
+   nothing on the page does. `main.tsx` marks the root. */
+:root[data-window-frame='system'] :is(.orbital-drag-region, .orbital-window-band) {
+  -webkit-app-region: no-drag;
+}
+
 /* Context compaction (spec 2026-09-28-context-compaction-design). The
    elapsed-time labels arrive on a 200 ms fade once a compaction has run for
    three seconds (canvas 26e), and the live block's track carries a highlight

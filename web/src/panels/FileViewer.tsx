@@ -8,7 +8,7 @@ import { usePresence } from '../ui/usePresence'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
-import { command, matches } from '../lib/keymap'
+import { command, matches, shortcutLabel } from '../lib/keymap'
 import { formatBytes, timeAgo } from '../lib/format'
 import { languageFromPath } from '../lib/highlight'
 import { useTokens } from '../lib/useTokens'
@@ -21,7 +21,6 @@ import type {
 import { workingDirOf } from '../lib/types'
 import { ideHere } from '../lib/devices'
 import { Code, Pre } from './MessageView'
-import { IDE_MODIFIER_LABEL } from './PathButton'
 
 /**
  * The read-only file viewer over the app (spec: 2026-09-19-file-viewer-design
@@ -57,7 +56,7 @@ const TARGET_ACCENT = swatch('sky-soft')
  * panel 2). It is the teaching device: seeing ⌥ next to the one worded link
  * is what tells someone that ⌥ over any path means the same thing.
  */
-const IDE_VIEWER_SHORTCUT_LABEL = `${IDE_MODIFIER_LABEL}⏎`
+const ideViewerShortcutLabel = (): string => shortcutLabel('files.open-in-ide')
 
 /**
  * The editor's findings, marked on the gutter number (spec
@@ -609,7 +608,7 @@ function FileViewerSurface({ target, onClose, read, ideSessionId, ideName: ideNa
               >
                 open in {ideName}
                 <span className="pl-2 tracking-[0.04em] text-ink-900/40 no-underline">
-                  {IDE_VIEWER_SHORTCUT_LABEL}
+                  {ideViewerShortcutLabel()}
                 </span>
               </button>
             )}

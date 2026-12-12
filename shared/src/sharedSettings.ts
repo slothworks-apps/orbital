@@ -79,6 +79,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'browser_bridge_enabled',
   // Generated views: the CDN hosts the Mac's sessions load scripts from; the phone edits the Mac's list.
   'views_cdn_hosts',
+  // The Shortcut modifier off the Mac: a Windows PC and a Linux desktop of one person may want different keys, and a Mac ignores it.
+  'shortcut_modifier',
 ];
 
 const PER_DEVICE_PREFIXES = ['remote_', 'new_session_last_'];

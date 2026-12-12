@@ -1,4 +1,5 @@
 import { WORKTREES_DIR, type LaunchHarnessPlan, type SessionSetup } from '@orbital/shared/worktree'
+import { chordLabel } from './keymap'
 import { deviceOf } from './devices'
 import { homePath } from './format'
 import type { ApiSession, GitLocation, PermissionMode } from './types'
@@ -211,8 +212,8 @@ export function queuedCaption(setup: Pick<SessionSetup, 'phase'>, first: boolean
 /** The composer while the session has not started (66c `composer`). */
 export function setupComposer(setup: Pick<SessionSetup, 'phase'>): { placeholder: string; hint: string } {
   return setup.phase === 'failed'
-    ? { placeholder: 'Queue a message…', hint: '⏎ queue · sent if a retry starts the session' }
-    : { placeholder: 'Queue a message for when it starts…', hint: '⏎ queue · sent when the session starts · ⇧⏎ newline' }
+    ? { placeholder: 'Queue a message…', hint: `${chordLabel('Enter')} queue · sent if a retry starts the session` }
+    : { placeholder: 'Queue a message for when it starts…', hint: `${chordLabel('Enter')} queue · sent when the session starts · ${chordLabel('shift+Enter')} newline` }
 }
 
 /** The strip's end button and ⌘⌫ before the session runs: ending it discards it (66c STRIP). */

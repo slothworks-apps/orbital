@@ -14,7 +14,7 @@ import {
   taskStateFor,
   withoutLeadingUserFrame,
 } from '../lib/subagentPanel'
-import { Panel, WINDOW_STRIP_INSET_PX } from '../ui/Panel'
+import { Panel, windowStripPadding } from '../ui/Panel'
 import { Chip } from '../ui/Chip'
 import { Badge } from '../ui/Badge'
 import { CollapseGlyph, UtilityButton } from '../ui/UtilityButton'
@@ -328,7 +328,7 @@ export function SubagentPanel({ widthPx, inWindow: inWindowProp = false, swap = 
           <div
             ref={titleRowRef}
             className="orbital-drag-region -mx-[18px] -mt-4 flex h-fit min-h-10 items-center gap-2.5 pt-3 pr-[18px]"
-            style={{ paddingLeft: WINDOW_STRIP_INSET_PX }}
+            style={windowStripPadding(18)}
           >
             <BackToSession parent={parentSession} onBack={closeSubagent} />
             <span aria-hidden className="flex-1" />

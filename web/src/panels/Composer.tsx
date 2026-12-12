@@ -8,7 +8,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { api } from '../lib/api'
-import { chordLabel, command, matches } from '../lib/keymap'
+import { chordLabel, command, editKeyLabel, matches } from '../lib/keymap'
 import {
   commandNameSet,
   completionContext,
@@ -102,7 +102,7 @@ const COMMAND_TOOLTIP_DELAY_MS = PIN_TOOLTIP_DELAY_MS
  * The same in both mounts: with the list open, ⏎ is the list's in either one,
  * so the mount's own resting copy would be describing a key it does not have.
  */
-const POPUP_HINT = '⏎ accept · esc closes the list · ⌘V paste image'
+const popupHint = () => `${chordLabel('Enter')} accept · esc closes the list · ${editKeyLabel('v')} paste image`
 
 /**
  * The editable root. `orbital-composer-field` carries the formatted content's
@@ -949,7 +949,7 @@ export function Composer({
         >
           {popupShown ? (
             <span className="font-mono fs-10 tracking-[0.06em] text-ink-900/50">
-              {POPUP_HINT}
+              {popupHint()}
             </span>
           ) : refusal ? (
             <span

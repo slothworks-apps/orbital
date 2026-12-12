@@ -1,6 +1,6 @@
 import { swatch } from '../../lib/palette'
 import { useState } from 'react'
-import { WINDOW_STRIP_INSET_PX } from '../../ui/Panel'
+import { windowStripPadding } from '../../ui/Panel'
 import type { HarnessEvent, SessionHarness } from '../../lib/types'
 import { MARKER, clock, isDone, isGateShape, runSpan, scopeChip, stepMeta, stepWho, toLookAt } from './model'
 import { Kicker, Marker, ScopeChip } from './parts'
@@ -59,7 +59,7 @@ export function FullWindow({
     <div className="relative flex h-full flex-col overflow-hidden">
       <div
         className={`flex items-center gap-4 border-b border-line/10 px-6 py-4 ${inWindow ? 'orbital-drag-region' : 'orbital-band-controls'}`}
-        style={inWindow ? { paddingLeft: WINDOW_STRIP_INSET_PX } : undefined}
+        style={inWindow ? windowStripPadding() : undefined}
       >
         <button
           type="button"

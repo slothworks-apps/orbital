@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { canEdit, runEditCommand, type EditCommand } from '../lib/desktop'
+import { editKeyLabel } from '../lib/keymap'
 import { ContextMenu } from './ContextMenu'
 import { EscapeTopmost } from './escapeLayer'
 import { MENU_SEPARATOR, type MenuEntry } from './Menu'
@@ -104,7 +105,7 @@ export function textMenuEntries(target: TextMenuTarget, run: (command: EditComma
     key: 'copy',
     label: 'Copy',
     icon: <CopyGlyph />,
-    detail: '⌘C',
+    detail: editKeyLabel('c'),
     disabled: target.kind === 'field' && (!target.selected || target.secret),
     onSelect: () => run('copy'),
   }
@@ -114,14 +115,14 @@ export function textMenuEntries(target: TextMenuTarget, run: (command: EditComma
       key: 'cut',
       label: 'Cut',
       icon: <CutGlyph />,
-      detail: '⌘X',
+      detail: editKeyLabel('x'),
       disabled: !target.selected || !target.writable || target.secret,
       onSelect: () => run('cut'),
     },
     copy,
-    { key: 'paste', label: 'Paste', icon: <PasteGlyph />, detail: '⌘V', disabled: !target.writable, onSelect: () => run('paste') },
+    { key: 'paste', label: 'Paste', icon: <PasteGlyph />, detail: editKeyLabel('v'), disabled: !target.writable, onSelect: () => run('paste') },
     MENU_SEPARATOR,
-    { key: 'select-all', label: 'Select All', icon: <SelectAllGlyph />, detail: '⌘A', onSelect: () => run('selectAll') },
+    { key: 'select-all', label: 'Select All', icon: <SelectAllGlyph />, detail: editKeyLabel('a'), onSelect: () => run('selectAll') },
   ]
 }
 

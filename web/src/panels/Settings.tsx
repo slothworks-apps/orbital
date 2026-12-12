@@ -116,6 +116,7 @@ import { LineGroups } from './BranchSuffixes'
 import type { MapStatePills } from '../lib/stateStyle'
 import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
+import { wslDistro } from '../lib/platform'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
@@ -1204,6 +1205,9 @@ export function Settings({ open, onClose }: SettingsProps) {
                 <div className="px-3 py-2.5 font-mono fs-10 leading-[1.6] text-ink-900/60">
                   <div>orbital {orbitalVersion}</div>
                   {claudeCodeVersion && <div>claude-code {claudeCodeVersion}</div>}
+                  {/* Under WSL, the distribution the sessions run in (spec
+                      2026-12-12-windows-and-linux-desktop-design). */}
+                  {wslDistro() && <div>wsl {wslDistro()}</div>}
                 </div>
               </nav>
 
@@ -1274,7 +1278,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                   />
                 </ScopeSection>
               ) : section === 'shortcuts' ? (
-                <ShortcutsSection />
+                <ShortcutsSection patchAndSet={patchAndSet} />
               ) : section === 'updates' ? (
                 <ScopeSection scope="device">
                   <UpdatesSection patchAndSet={patchAndSet} />

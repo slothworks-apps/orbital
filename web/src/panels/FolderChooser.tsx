@@ -7,8 +7,8 @@ import { KindGlyph } from '../ui/KindGlyph'
 import { useEscapeLayer } from '../ui/escapeLayer'
 
 export interface FolderChooserProps {
-  /** The member whose folders these are. */
-  machine: string
+  /** The member whose folders these are; undefined for this device's own (a desktop under WSL, which has no system dialog for them). */
+  machine: string | undefined
   name: string
   kind: string
   /** Where to open: the field's directory, when it is one there; else the device's home. */

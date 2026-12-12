@@ -9,6 +9,7 @@ import { api } from '../lib/api'
 import { BROWSER_SCREENSHOT_TOOL_NAME, bareUrl, linkableUrl, parseToolScreenshotPage } from '../lib/browserBridge'
 import { copyImageToClipboard } from '../lib/clipboard'
 import { canShowInFolder, showInFolder } from '../lib/desktop'
+import { showInFolderLabel } from '../lib/platform'
 import { copyPathOrReport, reportFailure } from '../lib/errors'
 import { useMediaSourceUrl } from '../lib/images'
 import { isPdfPath } from '../lib/pathLinks'
@@ -658,7 +659,7 @@ function ImageMenu({
     if (canShowInFolder() && local) {
       entries.push({
         key: 'show-in-finder',
-        label: 'Show in Finder',
+        label: showInFolderLabel(),
         icon: <FolderGlyph />,
         onSelect: () =>
           void locate().then((found) => (found ? showInFolder(found) : reportFailure('Could not find the file on disk'))),

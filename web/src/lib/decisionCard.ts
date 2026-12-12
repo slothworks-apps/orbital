@@ -1,4 +1,5 @@
 import type { PendingVerdictDecision, PendingViewDecision } from './types'
+import { chordLabel } from './keymap'
 
 /**
  * The `PermissionCard`'s state machine, extracted from the component so the
@@ -106,10 +107,10 @@ export function declineVerdict(text: string): { approved: false; message?: strin
  */
 export function composerHintFor(kind: 'permission' | 'plan' | 'view', viewTitle?: string): string {
   // `Feature - Views` 69a: the view's name, then what ⏎ does.
-  if (kind === 'view') return `${viewTitle?.trim() || 'The view'} is waiting for you · ⏎ sends this as your answer`
+  if (kind === 'view') return `${viewTitle?.trim() || 'The view'} is waiting for you · ${chordLabel('Enter')} sends this as your answer`
   return kind === 'plan'
-    ? '⏎ sends this back as plan feedback · ⇧⏎ newline'
-    : '⏎ declines with your reason · ⇧⏎ newline'
+    ? `${chordLabel('Enter')} sends this back as plan feedback · ${chordLabel('shift+Enter')} newline`
+    : `${chordLabel('Enter')} declines with your reason · ${chordLabel('shift+Enter')} newline`
 }
 
 /** The composer's placeholder while a verdict decision is parked. */

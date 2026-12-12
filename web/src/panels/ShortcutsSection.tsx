@@ -1,8 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { bindingCount, keymapGroups, type Row } from '../lib/keymap'
+import {
+  SHORTCUT_MODIFIER_KEY,
+  bindingCount,
+  keymapGroups,
+  shortcutModifierOf,
+  type Row,
+  type ShortcutModifier,
+} from '../lib/keymap'
+import { isMac } from '../lib/platform'
 import { Keycap } from '../ui/Keycap'
+import { Segmented } from '../ui/Segmented'
 import { useOrbital } from '../store/store'
-import { GroupLine } from './settingsRows'
+import { GroupLine, Row as SettingsRow, ScopeSection } from './settingsRows'
+
+const SHORTCUT_MODIFIER_OPTIONS: Array<{ value: ShortcutModifier; label: string }> = [
+  { value: 'alt', label: 'Alt' },
+  { value: 'ctrl', label: 'Ctrl' },
+]
 
 /**
  * Settings → Shortcuts (spec 2026-09-23-shortcuts-design § 6, canvas
@@ -14,7 +28,12 @@ import { GroupLine } from './settingsRows'
  * defaults" button, and the filter carries no `/` glyph — it would read as a
  * key that focuses it, and no key does.
  */
-export function ShortcutsSection() {
+export function ShortcutsSection({
+  patchAndSet,
+}: {
+  /** Saves the Shortcut modifier; the row is left out without it. */
+  patchAndSet?: (patch: Record<string, string>) => Promise<boolean>
+} = {}) {
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   // A switched-off feature's keys are marked as off.
@@ -30,8 +49,29 @@ export function ShortcutsSection() {
 
   return (
     <div className="flex min-h-0 flex-col">
-      {/* No scope label: nothing here is a setting. */}
+      {/* No scope label: nothing here is a setting, but for the modifier off the Mac. */}
       <GroupLine className="shrink-0 px-8" />
+      {/* Off the Mac only (spec 2026-12-12-windows-and-linux-desktop-design §
+          Shortcuts off the Mac): which key stands in for ⌘. It applies at once. */}
+      {!isMac() && patchAndSet && (
+        <div className="shrink-0 px-8">
+          <ScopeSection scope="device">
+            <SettingsRow
+              title="Shortcut modifier"
+              setting={SHORTCUT_MODIFIER_KEY}
+              desc="The key Orbital's shortcuts use. With Ctrl, a focused terminal keeps every Ctrl key for the shell and leaves Orbital only its tab keys, on Ctrl+Shift."
+            >
+              <Segmented<ShortcutModifier>
+                label="Shortcut modifier"
+                size="row"
+                options={SHORTCUT_MODIFIER_OPTIONS}
+                value={shortcutModifierOf(settings)}
+                onChange={(value) => void patchAndSet({ [SHORTCUT_MODIFIER_KEY]: value })}
+              />
+            </SettingsRow>
+          </ScopeSection>
+        </div>
+      )}
       {/* Filter bar: 16/32/14 padding, hairline under it (artboard A). */}
       <div className="shrink-0 border-b border-line/8 px-8 pb-3.5 pt-4">
         <div className="flex items-center gap-2.5 rounded-[9px] border border-line/14 bg-space/45 px-3 py-2">
@@ -61,7 +101,7 @@ export function ShortcutsSection() {
               NO MATCH
             </div>
             <div className="fs-12.5 text-ink-900/60">
-              Nothing bound to that. Try a modifier glyph, or an action word like “fit”.
+              Nothing bound to that. Try {isMac() ? 'a modifier glyph' : 'a key like “Alt”'}, or an action word like “fit”.
             </div>
           </div>
         ) : (

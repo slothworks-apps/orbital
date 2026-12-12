@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { thisDevice } from '../lib/platform'
 import { IDE_TOPIC, type IdeEditorWindow, type IdeEditorsEvent } from '@orbital/shared/ide'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
@@ -105,7 +106,7 @@ export function EditorsRow() {
       {!none && (
         <>
           <div className="py-1.5">
-            <Kicker>CONNECTED · THIS MAC</Kicker>
+            <Kicker>{`CONNECTED · ${thisDevice().toUpperCase()}`}</Kicker>
           </div>
           {editors.map((editor, i) => (
             <div key={i} className="grid grid-cols-[1fr_320px] items-start gap-6 border-t border-line/8 py-2.5">

@@ -5,7 +5,8 @@ import './theme.css'
 import { StrictMode, Suspense, lazy, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { dispatchFromMenu, installKeyListener } from './lib/commands'
-import { initDesktopBridge, onCommand, updateBridge } from './lib/desktop'
+import { hasDesktopBridge, initDesktopBridge, onCommand, updateBridge } from './lib/desktop'
+import { isMac } from './lib/platform'
 import { useAppUpdate } from './store/appUpdate'
 import { setWindowFullScreen } from './lib/windowChrome'
 import { useOrbital } from './store/store'
@@ -29,6 +30,12 @@ import {
 } from './lib/colourTheme'
 import { setThemeBackground } from './lib/desktop'
 import { onBroadcastSettings } from './lib/settingsBroadcast'
+import {
+  SHORTCUT_MODIFIER_STORAGE_KEY,
+  rememberedShortcutModifier,
+  setShortcutModifier,
+  shortcutModifierOf,
+} from './lib/keymap'
 
 // Lazy on EVERY side of the route branch, because importing `App.tsx` is
 // not free: it calls `getSocket()` at module scope (its once-per-page-load
@@ -171,6 +178,23 @@ window.addEventListener('storage', (event) => {
   if (event.key === COLOUR_THEME_STORAGE_KEY) applyColourTheme(root, event.newValue ?? DEFAULT_COLOUR_THEME)
 })
 onBroadcastSettings((patch) => useOrbital.setState((state) => ({ settings: { ...state.settings, ...patch } })))
+
+/**
+ * The Shortcut modifier off the Mac (spec 2026-12-12-windows-and-linux-desktop
+ * -design § Shortcuts off the Mac), remembered and followed across windows
+ * the way text size is, so a detached window reads keys the same way.
+ */
+if (hasDesktopBridge() && !isMac()) root.dataset.windowFrame = 'system'
+setShortcutModifier(rememberedShortcutModifier(localStorage.getItem(SHORTCUT_MODIFIER_STORAGE_KEY)))
+useOrbital.subscribe((state, prev) => {
+  if (!state.settingsLoaded || state.settings === prev.settings) return
+  const mode = shortcutModifierOf(state.settings)
+  setShortcutModifier(mode)
+  localStorage.setItem(SHORTCUT_MODIFIER_STORAGE_KEY, mode)
+})
+window.addEventListener('storage', (event) => {
+  if (event.key === SHORTCUT_MODIFIER_STORAGE_KEY) setShortcutModifier(rememberedShortcutModifier(event.newValue))
+})
 
 /**
  * The desktop app's update (canvas `Feature - App update`): the map's

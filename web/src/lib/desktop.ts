@@ -3,6 +3,8 @@
  * a browser). A notification click selects the session it was about — the
  * URL mirror in sessionUrl.ts then records it like any other selection.
  */
+import { platform, serverHost } from './platform'
+
 type DesktopBridge = {
   onSelectSession?: (cb: (id: string) => void) => void
   notifySettingsChanged?: () => void
@@ -32,6 +34,14 @@ type DesktopBridge = {
   checkForUpdates?: () => Promise<UpdateCheckAnswer>
   setTerminalFocused?: (focused: boolean) => void
   onTerminalKey?: (cb: (chord: string) => void) => void
+  /** The system the shell runs on; absent in a Mac shell older than the question (`lib/platform.ts`). */
+  platform?: 'darwin' | 'win32' | 'linux'
+  /** How the shell runs its server (spec 2026-12-12-windows-and-linux-desktop-design). */
+  serverHost?: 'bundled' | 'package' | 'wsl'
+  /** The WSL distribution the server runs in, under `wsl` only. */
+  wslDistro?: string
+  /** Off the Mac: the Shortcut modifier, for the terminal's keys and the Edit menu in main. */
+  setShortcutModifier?: (mode: 'alt' | 'ctrl') => void
 }
 
 /**
@@ -197,9 +207,40 @@ export function desktopPathFor(file: File): string | null {
   }
 }
 
-/** Whether Browse… can open the native folder picker: the desktop app only. */
+/**
+ * Whether a dropped or pasted file lies where the server cannot reach it: on
+ * Windows the server runs in WSL, and the preload answers `''` for a path WSL
+ * cannot see (a network share; spec 2026-12-12-windows-and-linux-desktop
+ * -design § Files and folders on Windows). Elsewhere `''` only means "no
+ * path behind it", and the file is uploaded instead.
+ */
+export function desktopPathUnreachable(file: File): boolean {
+  if (serverHost() !== 'wsl') return false
+  try {
+    return bridge()?.pathForFile?.(file) === ''
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether Browse… can open the native folder picker: the desktop app only,
+ * and not under WSL, whose system dialog answers with a Windows path the
+ * server does not know — the web's own chooser stands in there.
+ */
 export function canChooseDirectory(): boolean {
-  return typeof bridge()?.chooseDirectory === 'function'
+  return typeof bridge()?.chooseDirectory === 'function' && serverHost() !== 'wsl'
+}
+
+/**
+ * Tells main the Shortcut modifier, which it needs for the terminal's keys
+ * and the Edit menu (spec 2026-12-12-windows-and-linux-desktop-design §
+ * Shortcuts off the Mac). Off the Mac only; a no-op in the browser and in a
+ * shell older than the setting.
+ */
+export function setDesktopShortcutModifier(mode: 'alt' | 'ctrl'): void {
+  if (platform() === 'darwin') return
+  bridge()?.setShortcutModifier?.(mode)
 }
 
 /**
@@ -236,6 +277,8 @@ export function initDesktopBridge(handlers: {
  * the browser, and main ignores it from a detached window.
  */
 export function setWindowButtonsVisible(visible: boolean): void {
+  // Off the Mac the window has the system's frame and no traffic lights.
+  if (platform() !== 'darwin') return
   bridge()?.setWindowButtonsVisible?.(visible)
 }
 

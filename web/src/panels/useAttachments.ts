@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { fitImage } from '../lib/imageFit'
-import { desktopPathFor } from '../lib/desktop'
+import { desktopPathFor, desktopPathUnreachable } from '../lib/desktop'
 import {
   MAX_ATTACHMENTS,
   attachmentName,
@@ -312,6 +312,7 @@ export function useAttachments(
           hasPath: path !== null,
           folder: folders?.has(file.name) ?? false,
           foreign,
+          unreachable: path === null && desktopPathUnreachable(file),
         })
         if (refused) refusals.push(refused)
         else keepers.push({ file, path })

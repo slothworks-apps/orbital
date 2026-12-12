@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { elsewhereHeld } from '../lib/keymap'
 import type { MediaItem } from '../lib/types'
 import type { MediaSourceKey, MediaTile } from '../lib/media'
 import {
@@ -464,7 +465,7 @@ function SourcesList({
               role="menuitemcheckbox"
               aria-checked={on}
               disabled={empty}
-              onClick={(event) => (event.altKey ? only(key) : toggle(key))}
+              onClick={(event) => (elsewhereHeld(event) ? only(key) : toggle(key))}
               className={[
                 'flex h-fit min-h-8 min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left fs-11 disabled:cursor-default',
                 on && !empty ? 'text-ink-100' : 'text-ink-900/55',

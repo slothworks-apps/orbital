@@ -1,4 +1,5 @@
 import { updateAvailableLine, updateWaitingWords } from '@orbital/shared/remote/groupWords'
+import { thisDevice } from './platform'
 import type { UpdateAction, UpdateCheckAnswer, UpdateExtras, UpdatePrompt, UpdateReceipt } from './desktop'
 
 /**
@@ -129,7 +130,7 @@ export function updateNoticeContent(
     // Canvas 50v 02: the member's wait, with Cancel and no ×; while it still downloads, the progress line under it.
     return {
       label: `${headOf(prompt.version)} · STARTED ON ${remote.by.toUpperCase()} · WAITING`,
-      text: `${remote.by} is updating this Mac to ${prompt.version}. Orbital restarts when ${finishHere(remote.working)}.`,
+      text: `${remote.by} is updating ${thisDevice()} to ${prompt.version}. Orbital restarts when ${finishHere(remote.working)}.`,
       ...(prompt.phase === 'downloading'
         ? { progress: { percent: prompt.percent, readout: downloadReadout(prompt.percent, prompt.totalMB) } }
         : {}),
@@ -157,7 +158,7 @@ export function updateNoticeContent(
         const stops = stopsHere(remote.working)
         return {
           label: `${head} · STARTED ON ${remote.by.toUpperCase()}`,
-          text: `${remote.by} is updating this Mac to ${v}. When the download finishes, Orbital restarts${
+          text: `${remote.by} is updating ${thisDevice()} to ${v}. When the download finishes, Orbital restarts${
             stops ? ` and ${stops}` : ''
           }.`,
           progress,
@@ -213,7 +214,7 @@ export function clockTime(at: number): string {
 export function receiptLine(receipt: UpdateReceipt, clock: (at: number) => string = clockTime): string {
   const n = receipt.stopped
   const stopped = n <= 0 ? '' : n === 1 ? ' The session running then was stopped.' : ` The ${n} sessions running then were stopped.`
-  return `${receipt.by} updated this Mac at ${clock(receipt.at)}.${stopped}`
+  return `${receipt.by} updated ${thisDevice()} at ${clock(receipt.at)}.${stopped}`
 }
 
 /**

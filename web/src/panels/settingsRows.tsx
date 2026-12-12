@@ -1,8 +1,9 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import {
   NOT_SHARING,
-  SCOPE_LABEL,
+  deviceOnlyLabel,
   listSeparator,
+  scopeLabel,
   rowIsDeviceOnly,
   scopeOfKeys,
   type GroupSharing,
@@ -84,7 +85,7 @@ export function ScopeLabel({ scope }: { scope: SettingsScope }) {
           <KindGlyph kind="desktop" untitled />
         </span>
       )}
-      {SCOPE_LABEL[scope]}
+      {scopeLabel(scope)}
     </span>
   )
 }
@@ -99,7 +100,7 @@ export function RowTitle({ title, mark }: { title: string; mark: boolean }) {
   return (
     <div className="flex items-center gap-[9px] fs-13.5 font-semibold text-ink-100">
       <span>{title}</span>
-      <QuietLabel>THIS MAC ONLY</QuietLabel>
+      <QuietLabel>{deviceOnlyLabel()}</QuietLabel>
     </div>
   )
 }

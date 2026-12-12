@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ThisDevice, thisDevice } from '../lib/platform'
 import { deviceOptions, LOCAL_DEVICE } from '../lib/devices'
 import { useOrbital } from '../store/store'
 import { Segmented } from '../ui/Segmented'
@@ -38,7 +39,7 @@ export function ProfilesSection({
           onChange={setDevice}
           options={options.map((o) => ({
             value: o.id,
-            label: o.id === LOCAL_DEVICE ? 'This Mac' : o.label,
+            label: o.id === LOCAL_DEVICE ? ThisDevice() : o.label,
             title: o.sub,
             disabled: o.inert,
           }))}
@@ -51,7 +52,7 @@ export function ProfilesSection({
         makeDefault={makeDefault}
         onSaved={onSaved}
         machine={remote ? chosen.id : undefined}
-        macName={remote ? chosen.name : 'this Mac'}
+        macName={remote ? chosen.name : thisDevice()}
       />
     </div>
   )

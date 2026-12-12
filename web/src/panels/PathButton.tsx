@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { ThisDevice } from '../lib/platform'
+import { elsewhereHeld } from '../lib/keymap'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
@@ -32,7 +34,7 @@ import { PathMenu, type PathMenuProps } from './PathMenu'
  *
  * Spec 2026-09-23-ide-bridge-design § Talking back to the editor, canvas
  * `Feature - IDE bridge.dc.html` artboard 20d. The file viewer stays what a
- * press means; holding {@link IDE_MODIFIER_LABEL} while pressing sends the
+ * press means; holding the IDE modifier while pressing sends the
  * path to the editor instead. A held modifier rather than a second control:
  * a path appears dozens of times in one transcript, and a button beside
  * every one of them would cost more than the secondary action is worth.
@@ -55,15 +57,15 @@ import { PathMenu, type PathMenuProps } from './PathMenu'
 /** How long the press's receipt stays up (canvas 20d, 20f: "holds 1.6s"). */
 export const IDE_RECEIPT_MS = 1600
 
-/**
- * The held modifier, and what it is called in the one place the gesture is
- * taught (the file viewer's header link).
+/*
+ * The held modifier is the keymap's "open this somewhere else" one
+ * (`elsewhereHeld`: ⌥ on the Mac, Ctrl in Alt mode, Alt in Ctrl mode), and
+ * the file viewer's header link names it through `files.open-in-ide`.
  *
  * Option rather than ⌘, per canvas 20d's own reasoning: ⌘-click already means
  * "new window" to hands trained by browsers, while ⌥ is free across the panel
  * and is JetBrains' own "alternate" key.
  */
-export const IDE_MODIFIER_LABEL = '⌥'
 
 /**
  * Canvas 20d, the ⌥ suffix and the receipt that replaces it: mono 10px in
@@ -176,7 +178,7 @@ export function PathButton({ path, line = null, variant = 'row', suffix, bare = 
   // arrives raises no keydown of its own.
   useEffect(() => {
     if (!hovered || ideName === null) return
-    const read = (event: KeyboardEvent) => setHeld(event.altKey)
+    const read = (event: KeyboardEvent) => setHeld(elsewhereHeld(event))
     const drop = () => setHeld(false)
     window.addEventListener('keydown', read)
     window.addEventListener('keyup', read)
@@ -212,7 +214,7 @@ export function PathButton({ path, line = null, variant = 'row', suffix, bare = 
     return {
       // 1c NO MATCH names the directory by its last segment: `web/`.
       under: `${leafOf(cwd ?? (session ? workingDirOf(session) : ''))}/`,
-      device: session?.machine?.name || 'This Mac',
+      device: session?.machine?.name || ThisDevice(),
     }
   }
 
@@ -350,10 +352,10 @@ export function PathButton({ path, line = null, variant = 'row', suffix, bare = 
       onClickCapture={longPress.onClickCapture}
       onPointerEnter={(event) => {
         setHovered(true)
-        setHeld(event.altKey)
+        setHeld(elsewhereHeld(event))
       }}
       onPointerMove={(event) => {
-        setHeld(event.altKey)
+        setHeld(elsewhereHeld(event))
         longPress.onPointerMove?.(event)
       }}
       onPointerLeave={() => {
@@ -382,7 +384,7 @@ export function PathButton({ path, line = null, variant = 'row', suffix, bare = 
         // The modifier wins over everything, the OPEN state included: the
         // two destinations are different places, so a path already showing
         // in the viewer is still worth sending to the editor.
-        if (reachable && event.altKey) {
+        if (reachable && elsewhereHeld(event)) {
           event.preventDefault()
           void openInIde(path, line).then((opened) => {
             if (opened && ideName !== null) showReceiptFor(ideName)

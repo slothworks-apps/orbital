@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { primaryHeld } from '../lib/keymap'
 import { createPortal } from 'react-dom'
 import { recentAge } from '../lib/devices'
 import type { DirectoryRow } from '../lib/directorySearch'
@@ -119,7 +120,7 @@ export function DirectoryField({ id, value, onChange, projects, onFocus }: Direc
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
             setHi((h) => Math.max(h - 1, -1))
-          } else if (e.key === 'Enter' && hi >= 0 && !e.metaKey && !e.ctrlKey) {
+          } else if (e.key === 'Enter' && hi >= 0 && !primaryHeld(e)) {
             e.preventDefault()
             e.stopPropagation()
             pick(rows[hi].row.cwd)

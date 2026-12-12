@@ -4,7 +4,7 @@ import { useOrbital, parseSidebarWidth } from '../store/store'
 import { api } from '../lib/api'
 import type { HarnessEvent, SessionHarness } from '../lib/types'
 import { useViewportWidth } from '../lib/useViewportWidth'
-import { Panel, WINDOW_STRIP_INSET_PX } from '../ui/Panel'
+import { Panel, windowStripPadding } from '../ui/Panel'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { CloseGlyph } from '../ui/UtilityButton'
 import { BackToSession, type SubagentPanelProps } from './SubagentPanel'
@@ -56,7 +56,7 @@ export function slotChrome({ inWindow, swap, back, close }: { inWindow: boolean;
     swapStrip: swap ? (
       <div
         className="orbital-drag-region -mx-[18px] -mt-4 flex h-fit min-h-10 items-center gap-2.5 pr-[18px] pt-3"
-        style={{ paddingLeft: WINDOW_STRIP_INSET_PX }}
+        style={windowStripPadding(18)}
       >
         {back}
       </div>
