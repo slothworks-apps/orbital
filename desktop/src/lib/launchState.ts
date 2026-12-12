@@ -16,9 +16,17 @@ export type LaunchState =
   | { kind: 'install-failed'; output: string }
   | { kind: 'no-answer'; output: string }
   | { kind: 'package-missing' }
-  | { kind: 'starting' };
+  | { kind: 'needs-ubuntu'; distro?: string }
+  | { kind: 'starting'; step: StartingStep };
 
-export type LaunchAction = { kind: 'copy'; text: string } | { kind: 'retry' };
+/**
+ * What a launch is doing while there is no map yet: starting WSL, installing
+ * the server package, starting the server — and, after Quit was asked for
+ * mid-install, letting dpkg finish rather than killing it halfway.
+ */
+export type StartingStep = 'wsl' | 'install' | 'server' | 'finishing-install';
+
+export type LaunchAction = { kind: 'copy'; text: string } | { kind: 'retry' } | { kind: 'quit' };
 
 export type LaunchView = {
   sentence: string;
@@ -51,10 +59,31 @@ export function launchView(state: LaunchState): LaunchView {
         sentence: 'Orbital’s server package is not installed.',
         action: { kind: 'copy', text: PACKAGE_INSTALL_COMMAND },
       };
+    case 'needs-ubuntu':
+      return {
+        sentence: state.distro
+          ? `Orbital needs an Ubuntu distribution in WSL; ${state.distro} has no dpkg.`
+          : 'Orbital needs an Ubuntu distribution in WSL.',
+        action: { kind: 'copy', text: 'wsl --install -d Ubuntu' },
+      };
     case 'starting':
-      return { sentence: 'Starting Orbital…' };
+      return state.step === 'finishing-install'
+        ? { sentence: 'Finishing the install…' }
+        : { sentence: STARTING[state.step], action: { kind: 'quit' } };
   }
 }
+
+const STARTING: Record<Exclude<StartingStep, 'finishing-install'>, string> = {
+  wsl: 'Starting WSL…',
+  install: 'Installing Orbital’s server…',
+  server: 'Starting the server…',
+};
+
+const BUTTON: Record<LaunchAction['kind'], { label: string; done: string }> = {
+  copy: { label: 'Copy command', done: 'Copied' },
+  retry: { label: 'Try again', done: 'Trying again…' },
+  quit: { label: 'Quit', done: 'Quitting…' },
+};
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -65,10 +94,8 @@ export function launchPage(view: LaunchView): string {
   const action = view.action;
   const command = action?.kind === 'copy' ? `<code>${escapeHtml(action.text)}</code>` : '';
   const output = view.output ? `<pre>${escapeHtml(view.output)}</pre>` : '';
-  const button = !action
-    ? ''
-    : `<button id="act">${action.kind === 'copy' ? 'Copy command' : 'Try again'}</button>`;
-  const doneLabel = action?.kind === 'copy' ? 'Copied' : 'Trying again…';
+  const button = action ? `<button id="act">${BUTTON[action.kind].label}</button>` : '';
+  const doneLabel = action ? BUTTON[action.kind].done : '';
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Orbital</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -94,4 +121,4 @@ export function launchPageUrl(view: LaunchView): string {
 }
 
 /** `launch-action`'s answer to the page: what main did. */
-export type LaunchActionResult = 'copied' | 'retry' | null;
+export type LaunchActionResult = 'copied' | 'retry' | 'quit' | null;

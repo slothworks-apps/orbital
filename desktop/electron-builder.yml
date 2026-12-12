@@ -149,6 +149,11 @@ win:
     # scripts stage it here from ORBITAL_SERVER_DEB (build/require-server-deb.cjs).
     - from: dist/server/orbital.deb
       to: server/orbital.deb
+    # The public key the update feed is signed with (main.ts verifies
+    # latest.yml.sig before any download). `dist:win` refuses to build without
+    # it; a local build without it never checks for updates.
+    - from: build/update-key.pub
+      to: update-key.pub
 nsis:
   # No spaces: the update feed names it in latest.yml.
   artifactName: Orbital-Setup-${version}.${ext}

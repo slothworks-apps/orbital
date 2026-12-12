@@ -20,3 +20,17 @@ export const PACKAGE_VERSION_FILE = `${PACKAGE_LIB}/VERSION`;
 export const PACKAGE_REQUIRED_FILES = [PACKAGE_NODE, PACKAGE_SERVER_ENTRY] as const;
 
 export const PACKAGE_INSTALL_COMMAND = 'sudo apt install orbital';
+
+/**
+ * What a shell gives the package's server, on Linux and inside WSL alike
+ * (spec § Environment the shell passes to a server it starts). The parent
+ * pid, the port and the host OS are added by each host.
+ */
+export function packageServerEnv(appVersion: string): Record<string, string> {
+  return {
+    ORBITAL_STATIC_DIR: PACKAGE_WEB_DIR,
+    ORBITAL_MIGRATIONS_DIR: PACKAGE_MIGRATIONS_DIR,
+    ORBITAL_RESOLVE_PATH: '1',
+    ORBITAL_VERSION: appVersion,
+  };
+}

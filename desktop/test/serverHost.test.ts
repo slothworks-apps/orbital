@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hostBehaviour,
-  orphanStopCommand,
-  serverBaseUrl,
-  serverHostFor,
-  serverLaunch,
-  tokenCommand,
-  type LaunchContext,
-} from '../src/lib/serverHost';
-import { platformTraits } from '../src/lib/platform';
+import { hostBehaviour, serverLaunch, serverStopCommand, tokenCommand, type LaunchContext } from '../src/lib/serverHost';
 
 const ctx: LaunchContext = {
   env: { PATH: '/usr/bin', ORBITAL_PORT: '4800', ORBITAL_HEADLESS: '1', ORBITAL_DATA_DIR: '/data' },
@@ -17,25 +8,6 @@ const ctx: LaunchContext = {
   bundled: { entry: '/App/Resources/server/index.mjs', staticDir: '/App/Resources/web', migrationsDir: '/App/Resources/drizzle' },
   wslDistro: 'Ubuntu',
 };
-
-describe('serverHostFor', () => {
-  it('gives each platform its host, and agrees with the traits', () => {
-    expect(serverHostFor('darwin')).toBe('bundled');
-    expect(serverHostFor('linux')).toBe('package');
-    expect(serverHostFor('win32')).toBe('wsl');
-    for (const platform of ['darwin', 'linux', 'win32'] as const) {
-      expect(platformTraits(platform).serverHost).toBe(serverHostFor(platform));
-    }
-  });
-});
-
-describe('serverBaseUrl', () => {
-  it('is 127.0.0.1 for a local server, localhost through WSL’s forwarding', () => {
-    expect(serverBaseUrl('bundled', 4737)).toBe('http://127.0.0.1:4737');
-    expect(serverBaseUrl('package', 4737)).toBe('http://127.0.0.1:4737');
-    expect(serverBaseUrl('wsl', 4800)).toBe('http://localhost:4800');
-  });
-});
 
 describe('serverLaunch', () => {
   it('forks the bundled server on the Mac with the environment it always had', () => {
@@ -78,6 +50,8 @@ describe('serverLaunch', () => {
     if (launch.kind !== 'spawn') throw new Error('expected a spawn');
     expect(launch.command).toBe('wsl.exe');
     expect(launch.requires).toEqual([]);
+    // wsl.exe's own messages in UTF-8, as on every other call.
+    expect(launch.env.WSL_UTF8).toBe('1');
     const script = launch.args[launch.args.length - 1];
     expect(launch.args.slice(0, 5)).toEqual(['-d', 'Ubuntu', '--exec', 'sh', '-c']);
     expect(script).toContain(`ORBITAL_HOST_OS='windows'`);
@@ -95,17 +69,10 @@ describe('serverLaunch', () => {
 });
 
 describe('hostBehaviour', () => {
-  it('talks to a server over postMessage only where it is a utility process', () => {
-    expect(hostBehaviour('bundled').messages).toBe(true);
-    expect(hostBehaviour('package').messages).toBe(false);
-    expect(hostBehaviour('wsl').messages).toBe(false);
-  });
-
   it('under WSL: no pid check, no native dialogs that return Windows paths', () => {
     expect(hostBehaviour('wsl')).toMatchObject({
       ownerAlive: 'never',
       token: 'wsl',
-      orphan: 'wsl',
       cliPrompt: false,
       chooseDirectory: false,
       paths: 'wsl',
@@ -113,12 +80,12 @@ describe('hostBehaviour', () => {
   });
 });
 
-describe('tokenCommand and orphanStopCommand', () => {
+describe('tokenCommand and serverStopCommand', () => {
   it('go through wsl.exe only under WSL', () => {
     expect(tokenCommand('bundled', null)).toBeNull();
     expect(tokenCommand('package', null)).toBeNull();
     expect(tokenCommand('wsl', 'Ubuntu')?.slice(0, 3)).toEqual(['-d', 'Ubuntu', '--exec']);
-    expect(orphanStopCommand('package', null, 99, 'TERM')).toBeNull();
-    expect(orphanStopCommand('wsl', 'Ubuntu', 99, 'KILL')).toEqual(['-d', 'Ubuntu', '--exec', 'kill', '-KILL', '99']);
+    expect(serverStopCommand('package', null, 99, 'TERM')).toBeNull();
+    expect(serverStopCommand('wsl', 'Ubuntu', 99, 'KILL')).toEqual(['-d', 'Ubuntu', '--exec', 'kill', '-KILL', '99']);
   });
 });

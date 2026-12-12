@@ -8,6 +8,9 @@
 // package). Setting `depends` replaces electron-builder's defaults, so they
 // are listed here too (app-builder-lib FpmTarget `getDefaultDepends("deb")`).
 const { version } = require('./package.json');
+// `orbital`'s Version is the Debian form of the version (`-` → `~`), and so
+// is the one electron-builder gives this package.
+const { debVersion } = require('./build/debVersion.cjs');
 
 const ELECTRON_DEB_DEPENDS = [
   'libgtk-3-0',
@@ -24,6 +27,6 @@ const ELECTRON_DEB_DEPENDS = [
 module.exports = {
   extends: './electron-builder.yml',
   deb: {
-    depends: [...ELECTRON_DEB_DEPENDS, `orbital (= ${version})`],
+    depends: [...ELECTRON_DEB_DEPENDS, `orbital (= ${debVersion(version)})`],
   },
 };

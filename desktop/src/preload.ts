@@ -38,6 +38,15 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
     const translated: unknown = ipcRenderer.sendSync('wsl-path-from-windows', path);
     return typeof translated === 'string' ? translated : '';
   },
+  // Whether `pathForFile` came back empty because the file has a Windows path
+  // the server in WSL cannot reach (a network share), rather than no path at
+  // all. False everywhere but under WSL.
+  isPathUnreachable(file: File): boolean {
+    if (info.serverHost !== 'wsl') return false;
+    const path = webUtils.getPathForFile(file);
+    if (path === '') return false;
+    return ipcRenderer.sendSync('wsl-path-from-windows', path) === '';
+  },
   // Settings → Shortcuts → Shortcut modifier, off the Mac: main's menu and
   // terminal keys follow it. Main validates the value.
   setShortcutModifier(mode: 'alt' | 'ctrl') {

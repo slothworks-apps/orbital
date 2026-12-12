@@ -230,7 +230,13 @@ export function shouldCheckForUpdates(build: {
   hasAppUpdateYml: boolean;
   /** False where the platform updates the app itself (Linux: apt). */
   platformUpdates?: boolean;
+  /**
+   * Where the feed is signed (Windows), whether the build carries the key to
+   * verify it with. Without one it never checks: fail closed.
+   */
+  signedFeed?: { hasKey: boolean };
 }): boolean {
+  if (build.signedFeed && !build.signedFeed.hasKey) return false;
   return build.platformUpdates !== false && build.isPackaged && build.hasAppUpdateYml;
 }
 

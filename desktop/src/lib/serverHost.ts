@@ -9,42 +9,17 @@
  * | `wsl`     | Windows  | the `orbital` package's inside WSL, spawned via wsl.exe |
  *
  * Pure descriptions: `main.ts` forks or spawns what `serverLaunch` returns
- * and acts on `hostBehaviour`. Nothing here may import electron.
+ * and acts on `hostBehaviour`. Every host is reached on `127.0.0.1`
+ * (`serverUrl` in `lib/startup`): WSL 2 forwards it on the Windows builds
+ * Orbital supports. Nothing here may import electron.
  */
-import type { DesktopPlatform, ServerHost } from './platform';
-import {
-  PACKAGE_MIGRATIONS_DIR,
-  PACKAGE_NODE,
-  PACKAGE_REQUIRED_FILES,
-  PACKAGE_SERVER_ENTRY,
-  PACKAGE_WEB_DIR,
-} from './linuxPackage';
-import { killArgv, serverArgv, tokenArgv, WSL_EXE, wslServerEnv } from './wsl';
+import type { ServerHost } from './platform';
+import { PACKAGE_NODE, PACKAGE_REQUIRED_FILES, PACKAGE_SERVER_ENTRY, packageServerEnv } from './linuxPackage';
+import { killArgv, serverArgv, tokenArgv, WSL_CALL_ENV, WSL_EXE, wslServerEnv } from './wsl';
 
 export type { ServerHost } from './platform';
 
-export function serverHostFor(platform: DesktopPlatform): ServerHost {
-  switch (platform) {
-    case 'darwin':
-      return 'bundled';
-    case 'linux':
-      return 'package';
-    case 'win32':
-      return 'wsl';
-  }
-}
-
-/**
- * Where the shell probes the server and loads the window from. WSL 2 forwards
- * `localhost` to Windows; `127.0.0.1` is not forwarded on older builds.
- */
-export function serverBaseUrl(host: ServerHost, port: number): string {
-  return host === 'wsl' ? `http://localhost:${port}` : `http://127.0.0.1:${port}`;
-}
-
 export interface HostBehaviour {
-  /** The server listens to `child.postMessage` (`process.parentPort` exists only in a utility process). */
-  messages: boolean;
   /** How long a started server gets to answer health. */
   healthTimeoutMs: number;
   /**
@@ -55,8 +30,6 @@ export interface HostBehaviour {
   ownerAlive: 'pid' | 'never';
   /** Where the token comes from: the data dir on this machine, or a `wsl.exe` call (cached). */
   token: 'file' | 'wsl';
-  /** How an orphan is stopped: a signal from here, or `kill` inside WSL. */
-  orphan: 'signal' | 'wsl';
   /** The missing-CLI dialog's file picker returns a path the server can use. */
   cliPrompt: boolean;
   /** The system folder dialog returns a path the server can use. */
@@ -74,33 +47,27 @@ export const WSL_HEALTH_TIMEOUT_MS = 30_000;
 
 const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
   bundled: {
-    messages: true,
     healthTimeoutMs: HEALTH_TIMEOUT_MS,
     ownerAlive: 'pid',
     token: 'file',
-    orphan: 'signal',
     cliPrompt: true,
     chooseDirectory: true,
     paths: 'native',
     startFailure: 'dialog',
   },
   package: {
-    messages: false,
     healthTimeoutMs: HEALTH_TIMEOUT_MS,
     ownerAlive: 'pid',
     token: 'file',
-    orphan: 'signal',
     cliPrompt: true,
     chooseDirectory: true,
     paths: 'native',
     startFailure: 'launch-window',
   },
   wsl: {
-    messages: false,
     healthTimeoutMs: WSL_HEALTH_TIMEOUT_MS,
     ownerAlive: 'never',
     token: 'wsl',
-    orphan: 'wsl',
     // The picker would return a Windows path; the web app's own `missing`
     // state names the CLI inside WSL instead.
     cliPrompt: false,
@@ -169,10 +136,7 @@ export function serverLaunch(host: ServerHost, ctx: LaunchContext): ServerLaunch
     case 'package': {
       const env: NodeJS.ProcessEnv = {
         ...ctx.env,
-        ORBITAL_STATIC_DIR: PACKAGE_WEB_DIR,
-        ORBITAL_MIGRATIONS_DIR: PACKAGE_MIGRATIONS_DIR,
-        ORBITAL_RESOLVE_PATH: '1',
-        ORBITAL_VERSION: ctx.appVersion,
+        ...packageServerEnv(ctx.appVersion),
         ORBITAL_PARENT_PID: String(ctx.parentPid),
       };
       delete env.ORBITAL_HEADLESS;
@@ -185,8 +149,9 @@ export function serverLaunch(host: ServerHost, ctx: LaunchContext): ServerLaunch
         kind: 'spawn',
         command: WSL_EXE,
         args: serverArgv(ctx.wslDistro, wslServerEnv({ appVersion: ctx.appVersion, port: ctx.env.ORBITAL_PORT })),
-        // wsl.exe's own environment; the server's is set inside WSL by the argv.
-        env: ctx.env,
+        // wsl.exe's own environment, its messages in UTF-8; the server's is
+        // set inside WSL by the argv.
+        env: { ...ctx.env, ...WSL_CALL_ENV },
         requires: [],
       };
     }
@@ -198,7 +163,11 @@ export function tokenCommand(host: ServerHost, distro: string | null): string[] 
   return host === 'wsl' && distro ? tokenArgv(distro) : null;
 }
 
-/** The `wsl.exe` argv that stops an orphan; null where a signal from here does. */
-export function orphanStopCommand(host: ServerHost, distro: string | null, pid: number, signal: 'TERM' | 'KILL'): string[] | null {
+/**
+ * The `wsl.exe` argv that signals a server inside WSL — an orphan, or the
+ * one this shell started, whose pid lives there; null where a signal from
+ * here does.
+ */
+export function serverStopCommand(host: ServerHost, distro: string | null, pid: number, signal: 'TERM' | 'KILL'): string[] | null {
   return host === 'wsl' && distro ? killArgv(distro, pid, signal) : null;
 }

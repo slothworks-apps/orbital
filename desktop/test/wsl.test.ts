@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   decideWslStart,
   decodeWslOutput,
+  describeWslFailure,
+  dpkgCheckArgv,
   installArgv,
+  isDpkgLockError,
+  isUsableDistro,
+  ROOT_PATH,
   isDistroName,
   killArgv,
   lastLines,
@@ -49,13 +54,16 @@ describe('argv', () => {
     expect(versionArgv('Ubuntu-24.04')).toEqual(['-d', 'Ubuntu-24.04', '--exec', 'cat', '/usr/lib/orbital/VERSION']);
   });
 
-  it('installs the carried package as root, its path one argument', () => {
+  it('installs the carried package as root, sbin on PATH, its path one argument', () => {
+    expect(ROOT_PATH.split(':')).toEqual(expect.arrayContaining(['/usr/sbin', '/sbin']));
     expect(installArgv('Ubuntu', '/mnt/c/Users/Jan Novák/orbital.deb')).toEqual([
       '-d',
       'Ubuntu',
       '-u',
       'root',
       '--exec',
+      'env',
+      `PATH=${ROOT_PATH}`,
       'dpkg',
       '-i',
       '/mnt/c/Users/Jan Novák/orbital.deb',
@@ -214,8 +222,62 @@ describe('decideWslStart', () => {
     });
   });
 
+  it('never picks a distribution another tool installed for itself', () => {
+    for (const name of ['docker-desktop', 'docker-desktop-data', 'rancher-desktop', 'rancher-desktop-data', 'podman-machine-default']) {
+      expect(isUsableDistro(name)).toBe(false);
+    }
+    expect(isUsableDistro('Ubuntu-24.04')).toBe(true);
+    // Docker Desktop made itself the default: the user's Ubuntu is used.
+    expect(decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  Ubuntu Stopped 2\n') })).toEqual({
+      kind: 'ready',
+      distro: 'Ubuntu',
+    });
+  });
+
+  it('prefers a usable WSL 2 distribution over a WSL 1 one that is not the default', () => {
+    expect(
+      decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  Old Stopped 1\n  Ubuntu Stopped 2\n') }),
+    ).toEqual({ kind: 'ready', distro: 'Ubuntu' });
+  });
+
+  it('asks for Ubuntu when only tool distributions are installed', () => {
+    expect(
+      decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  docker-desktop-data Stopped 2\n') }),
+    ).toEqual({ kind: 'needs-ubuntu' });
+  });
+
   it('trusts listed rows even when --status failed', () => {
     expect(decideWslStart({ status: ok('', 1), list: ok(rows) })).toEqual({ kind: 'ready', distro: 'Ubuntu' });
+  });
+});
+
+describe('dpkg', () => {
+  it('checks for dpkg itself before an install', () => {
+    expect(dpkgCheckArgv('Ubuntu')).toEqual(['-d', 'Ubuntu', '--exec', 'env', `PATH=${ROOT_PATH}`, 'sh', '-c', 'command -v dpkg']);
+  });
+
+  it('tells a held lock from any other failure', () => {
+    for (const text of [
+      'E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 412 (apt)',
+      'dpkg: error: dpkg frontend lock was locked by another process with pid 412',
+      'dpkg: error: dpkg status database is locked by another process',
+    ]) {
+      expect(isDpkgLockError(text)).toBe(true);
+    }
+    expect(isDpkgLockError('dpkg: dependency problems prevent configuration of orbital')).toBe(false);
+  });
+});
+
+describe('describeWslFailure', () => {
+  const args = ['-d', 'Ubuntu', '--exec', 'cat', '/x'];
+
+  it('tells a missing wsl.exe, a timeout, a failed start and an exit code apart', () => {
+    expect(describeWslFailure(args, { spawn: 'missing', code: null, stdout: '' })).toContain('wsl.exe was not found');
+    expect(describeWslFailure(args, { spawn: 'timeout', code: null, stdout: '' })).toContain('timed out');
+    expect(describeWslFailure(args, { spawn: 'failed', code: null, stdout: '' })).toContain('could not be started');
+    expect(describeWslFailure(args, { spawn: 'ok', code: 1, stdout: '', stderr: 'cat: /x: No such file\n' })).toBe(
+      'wsl.exe -d Ubuntu --exec cat /x: it exited with code 1 — cat: /x: No such file',
+    );
   });
 });
 

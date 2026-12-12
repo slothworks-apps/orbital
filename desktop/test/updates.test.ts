@@ -1345,6 +1345,12 @@ describe('checkAnswerMessage', () => {
 });
 
 describe('updates off the Mac', () => {
+  it('fails closed where the feed is signed and the build carries no key (Windows)', () => {
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, signedFeed: { hasKey: false } })).toBe(false);
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, signedFeed: { hasKey: true } })).toBe(true);
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: false, signedFeed: { hasKey: true } })).toBe(false);
+  });
+
   it('never checks where the platform updates the app (Linux)', () => {
     expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, platformUpdates: false })).toBe(false);
     expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, platformUpdates: true })).toBe(true);

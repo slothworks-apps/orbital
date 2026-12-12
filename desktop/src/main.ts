@@ -35,17 +35,14 @@ import {
   type DesktopInfo,
   type ShortcutModifier,
 } from './lib/platform';
-import {
-  hostBehaviour,
-  orphanStopCommand,
-  serverBaseUrl,
-  serverLaunch,
-  tokenCommand,
-} from './lib/serverHost';
+import { hostBehaviour, serverLaunch, serverStopCommand, tokenCommand } from './lib/serverHost';
 import {
   decideWslStart,
   decodeWslOutput,
+  describeWslFailure,
+  dpkgCheckArgv,
   installArgv,
+  isDpkgLockError,
   lastLines,
   listArgv,
   serverPackageStep,
@@ -54,10 +51,27 @@ import {
   windowsToWsl,
   WSL_CALL_ENV,
   WSL_EXE,
+  wslCallOk,
   wslToWindows,
   type WslCall,
 } from './lib/wsl';
-import { launchPageUrl, launchView, type LaunchActionResult, type LaunchState } from './lib/launchState';
+import {
+  launchPageUrl,
+  launchView,
+  type LaunchAction,
+  type LaunchActionResult,
+  type LaunchState,
+  type StartingStep,
+} from './lib/launchState';
+import {
+  checkSignedFeed,
+  FEED_FILE,
+  FEED_SIGNATURE_FILE,
+  feedUrlFromAppUpdateYml,
+  parseUpdateKey,
+  UPDATE_KEY_RESOURCE,
+  type HeldUpdateInfo,
+} from './lib/updateSignature';
 import { decideQuit, decideWindowClose, WorkingSessions } from './lib/background';
 import { pickerStartPath } from './lib/chooseDirectory';
 import { parseRevealPath } from './lib/showInFolder';
@@ -99,6 +113,7 @@ import {
   decideWindowTarget,
   desktopOwner,
   needsCliPrompt,
+  serverUrl,
   VITE_URL,
   type HealthInfo,
 } from './lib/startup';
@@ -154,8 +169,8 @@ const DEV = process.env.ORBITAL_DESKTOP_DEV === '1';
 const traits = platformTraits(process.platform);
 const host = traits.serverHost;
 const behaviour = hostBehaviour(host);
-/** Where the server is probed and the window loaded from: 127.0.0.1, or localhost into WSL. */
-const serverBase = serverBaseUrl(host, PORT);
+/** Where the server is probed and the window loaded from; WSL 2 forwards 127.0.0.1 too. */
+const serverBase = serverUrl(PORT);
 /** How messages name the server's address. */
 const serverAddress = new URL(serverBase).host;
 /** The WSL distribution the server runs in, once `prepareWsl` has found the default one. */
@@ -274,11 +289,13 @@ function wrapUtility(proc: UtilityProcess): ServerProc {
 /** How much of a spawned server's output is kept for a launch state. */
 const SERVER_OUTPUT_KEEP = 16_384;
 
-function wrapSpawned(proc: ChildProcess): ServerProc {
+/** `decode` reads the child's output: plain UTF-8, or `wsl.exe`'s (`decodeWslOutput`). */
+function wrapSpawned(proc: ChildProcess, decode: (chunk: Buffer) => string): ServerProc {
   let output = '';
   const keep = (chunk: Buffer, to: NodeJS.WriteStream) => {
-    to.write(chunk);
-    output = (output + chunk.toString('utf8')).slice(-SERVER_OUTPUT_KEEP);
+    const text = decode(chunk);
+    to.write(text);
+    output = (output + text).slice(-SERVER_OUTPUT_KEEP);
   };
   proc.stdout?.on('data', (chunk: Buffer) => keep(chunk, process.stdout));
   proc.stderr?.on('data', (chunk: Buffer) => keep(chunk, process.stderr));
@@ -472,12 +489,30 @@ function readApiToken(): string | null {
 /** The token as last read from WSL. */
 let wslToken: string | null = null;
 
-/** Read the token again where it is cached (`behaviour.token`); a no-op where it is a file here. */
+/** How often a failed token read in WSL is tried, and how long apart. */
+const TOKEN_READ_ATTEMPTS = 3;
+const TOKEN_READ_RETRY_MS = 500;
+
+/**
+ * Read the token again where it is cached (`behaviour.token`); a no-op where
+ * it is a file here. A failed read is tried again a couple of times (a
+ * server just started may not have written it yet); every failure is logged
+ * by `runWsl`, and a token that never came is logged once more here.
+ */
 async function refreshApiToken(): Promise<void> {
   const argv = tokenCommand(host, wslDistro);
   if (!argv) return;
-  const read = await runWsl(argv);
-  wslToken = parseApiToken(read.spawn === 'ok' && read.code === 0 ? read.stdout : null);
+  for (let attempt = 1; attempt <= TOKEN_READ_ATTEMPTS; attempt++) {
+    const read = await runWsl(argv);
+    const token = parseApiToken(wslCallOk(read) ? read.stdout : null);
+    if (token) {
+      wslToken = token;
+      return;
+    }
+    if (attempt < TOKEN_READ_ATTEMPTS) await delay(TOKEN_READ_RETRY_MS);
+  }
+  console.error(`Orbital could not read the API token in WSL (${wslDistro}); the window will ask for it.`);
+  wslToken = null;
 }
 
 /** What every main-process request to the server carries. */
@@ -495,7 +530,7 @@ async function installAuthCookies(): Promise<void> {
   const token = readApiToken();
   if (!token) return;
   try {
-    await Promise.all(authCookies(token, PORT, serverBase).map((cookie) => session.defaultSession.cookies.set(cookie)));
+    await Promise.all(authCookies(token, PORT).map((cookie) => session.defaultSession.cookies.set(cookie)));
   } catch (err) {
     // The window then shows the web app's unauthorized screen, which names the
     // way in; a dialog here would only say the same thing less usefully.
@@ -527,13 +562,23 @@ function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall 
       },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
-        const spawnFailed = err && typeof err.code === 'string';
-        resolve({
-          spawn: spawnFailed ? (err.code === 'ENOENT' ? 'missing' : 'failed') : 'ok',
+        const spawn: WslCall['spawn'] = !err
+          ? 'ok'
+          : err.code === 'ENOENT'
+            ? 'missing'
+            : err.killed
+              ? 'timeout'
+              : typeof err.code === 'string'
+                ? 'failed'
+                : 'ok';
+        const call = {
+          spawn,
           code,
           stdout: decodeWslOutput(stdout ?? Buffer.alloc(0)),
           stderr: decodeWslOutput(stderr ?? Buffer.alloc(0)),
-        });
+        };
+        if (!wslCallOk(call)) console.error(`Orbital: ${describeWslFailure(args, call)}`);
+        resolve(call);
       },
     );
   });
@@ -555,6 +600,7 @@ function startServerProcess(): ServerProc {
   if (launch.kind === 'fork') return wrapUtility(utilityProcess.fork(launch.entry, [], { stdio: 'inherit', env: launch.env }));
   return wrapSpawned(
     spawn(launch.command, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }),
+    host === 'wsl' ? decodeWslOutput : (chunk) => chunk.toString('utf8'),
   );
 }
 
@@ -622,6 +668,8 @@ function exited(proc: ServerProc, ms: number): Promise<boolean> {
 async function discardChild(): Promise<void> {
   const dying = child;
   child = null; // marks the kill as deliberate for the 'exit' handler
+  // Under WSL the child is only `wsl.exe`; the server is stopped inside first.
+  await stopWslServer();
   if (!dying || dying.pid === undefined) return; // never started, or already gone
   const pid = dying.pid;
   const gone = exited(dying, CHILD_EXIT_TIMEOUT_MS);
@@ -656,19 +704,61 @@ async function waitForPortFree(ms: number): Promise<boolean> {
 }
 
 /**
- * Stop an orphaned server a crashed copy of this app left behind, so a fresh
- * one can take the port. Its pid came from its own authenticated health.
+ * Stop a server by its pid, so a fresh one can take the port: an orphan a
+ * crashed copy of this app left behind, or under WSL this shell's own. Its
+ * pid came from its own authenticated health.
  */
 async function stopOrphan(pid: number): Promise<boolean> {
-  await signalOrphan(pid, 'TERM');
+  await signalServer(pid, 'TERM');
   if (await waitForPortFree(CHILD_EXIT_TIMEOUT_MS)) return true;
-  await signalOrphan(pid, 'KILL');
+  await signalServer(pid, 'KILL');
   return waitForPortFree(CHILD_EXIT_TIMEOUT_MS);
 }
 
-/** A signal to an orphan: from here, or by `kill` inside WSL, where its pid lives (`orphanStopCommand`). */
-async function signalOrphan(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
-  const argv = orphanStopCommand(host, wslDistro, pid, signal);
+/**
+ * The pid, inside WSL, of the server this shell started there — from its
+ * authenticated health (`desktop.pid`). Ending `wsl.exe` does not end it, so
+ * quitting, discarding and retrying stop it by this pid.
+ */
+let wslServerPid: number | null = null;
+
+/**
+ * Stop the server this shell started inside WSL and wait for the port to be
+ * free; a no-op on other hosts, or before it ever answered. The server's
+ * parent watch is the backstop for whatever this misses.
+ */
+async function stopWslServer(): Promise<void> {
+  if (host !== 'wsl') return;
+  const pid = wslServerPid;
+  wslServerPid = null;
+  if (pid !== null) await stopOrphan(pid);
+}
+
+/** Learn the pid of the server answering now, as its authenticated health names it. */
+async function learnWslServerPid(): Promise<void> {
+  if (host !== 'wsl') return;
+  const outcome = await probeHealth(serverBase, readApiToken());
+  const owner = outcome.kind === 'orbital' ? desktopOwner(outcome.health) : null;
+  wslServerPid = owner?.pid ?? null;
+}
+
+/**
+ * Before a server is started under WSL, the port must be free, so that the
+ * health that answers next is the new server's and not a previous one's
+ * still on its way out. A desktop-owned server still there is stopped.
+ */
+async function freePortForStart(): Promise<boolean> {
+  if (host !== 'wsl') return true;
+  const outcome = await probeHealth(serverBase, readApiToken());
+  if (outcome.kind === 'refused') return true;
+  const owner = outcome.kind === 'orbital' ? desktopOwner(outcome.health) : null;
+  if (owner) return stopOrphan(owner.pid);
+  return waitForPortFree(CHILD_EXIT_TIMEOUT_MS);
+}
+
+/** A signal to a server: from here, or by `kill` inside WSL, where its pid lives (`serverStopCommand`). */
+async function signalServer(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
+  const argv = serverStopCommand(host, wslDistro, pid, signal);
   if (argv) {
     await runWsl(argv);
     return;
@@ -694,6 +784,19 @@ async function bringServerUp(): Promise<HealthInfo | null> {
       return null;
     }
 
+    // Off the Mac a launch window says what is happening — at once under
+    // WSL, where it is already up, and on Linux only if the wait is noticeable.
+    const stopShowing = behaviour.startFailure === 'launch-window' ? showStartingSoon('server') : () => {};
+    if (!(await freePortForStart())) {
+      stopShowing();
+      const answer = await showLaunchState({
+        kind: 'no-answer',
+        output: `Another server still answers on ${serverAddress} and would not stop.`,
+      });
+      if (answer !== 'retry') return null;
+      continue;
+    }
+
     awaitingStart = true;
     startExit = null;
     const started = forkServer();
@@ -702,10 +805,13 @@ async function bringServerUp(): Promise<HealthInfo | null> {
     const exitCode = readStartExit();
     awaitingStart = false;
     startExit = null;
+    stopShowing();
+    if (quitting) return null;
     if (health) {
       // Answering, it listens: what the updater knows goes to it now, and on every change after.
       pushServerUpdateState();
       await refreshApiToken();
+      await learnWslServerPid();
       return health;
     }
 
@@ -719,7 +825,6 @@ async function bringServerUp(): Promise<HealthInfo | null> {
     if (behaviour.startFailure === 'launch-window') {
       const answer = await showLaunchState({ kind: 'no-answer', output: lastLines(started.output()) || detail });
       if (answer !== 'retry') return null;
-      void showLaunchState({ kind: 'starting' });
       continue;
     }
     const { response } = await dialog.showMessageBox({
@@ -756,6 +861,8 @@ async function reportServerDeath(code: number): Promise<void> {
   }
   await installAuthCookies();
   void win?.loadURL(windowTargetUrl);
+  // The map is back: a launch window the restart showed has nothing left to say.
+  closeLaunchWindow();
 }
 
 /**
@@ -808,23 +915,43 @@ async function promptForCli(): Promise<boolean> {
 }
 
 /**
- * The plain window that says why the server cannot start, before there is a
- * map (spec 2026-12-12-windows-and-linux-desktop-design § Launch states;
+ * The plain window that says what a launch is doing, or why the server
+ * cannot start, before there is a map (spec
+ * 2026-12-12-windows-and-linux-desktop-design § Launch states;
  * `lib/launchState`). One at a time; a new state replaces the page in it.
+ * Until the map opens it is the app: its Quit and its close button quit.
  */
 let launchWindow: BrowserWindow | null = null;
 /** What the launch window's page is waiting on: Try again, or the window closing. */
 let launchAnswer: ((answer: 'retry' | 'closed') => void) | null = null;
-/** The command the launch window's Copy puts on the clipboard; null when it has none. */
-let launchCopy: string | null = null;
+/** What the launch window's one button does, as the shown state says. */
+let launchAction: LaunchAction | null = null;
+/** True while `dpkg -i` runs in WSL: a quit then waits for it rather than cutting it off. */
+let installing = false;
+/** Quit was asked for while `installing`; done as soon as dpkg is. */
+let quitAfterInstall = false;
 
-/**
- * Show a launch state. Resolves on Try again, or on the window closing —
- * which, while there is no map yet, quits.
- */
-function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
+/** How long a server may take on Linux before the launch window says it is starting. */
+const LAUNCH_WINDOW_DELAY_MS = 1_000;
+
+function launchWindowOpen(): boolean {
+  return launchWindow !== null && !launchWindow.isDestroyed();
+}
+
+/** Quit from the launch window: at once, or once dpkg has finished. */
+function quitFromLaunch(): void {
+  if (installing) {
+    quitAfterInstall = true;
+    showStarting('finishing-install');
+    return;
+  }
+  quitConfirmed = true;
+  app.quit();
+}
+
+function renderLaunchState(state: LaunchState): void {
   const view = launchView(state);
-  if (!launchWindow || launchWindow.isDestroyed()) {
+  if (!launchWindowOpen()) {
     const opened = new BrowserWindow({
       width: 560,
       height: view.output ? 420 : 220,
@@ -840,6 +967,12 @@ function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
     opened.setMenuBarVisibility(false);
     opened.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     opened.webContents.on('will-navigate', (event) => event.preventDefault());
+    opened.on('close', (event) => {
+      // Closed mid-install: the install finishes first, then the app quits.
+      if (launchWindow !== opened || !installing || win) return;
+      event.preventDefault();
+      quitFromLaunch();
+    });
     opened.on('closed', () => {
       if (launchWindow === opened) launchWindow = null;
       const answer = launchAnswer;
@@ -852,77 +985,158 @@ function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
       }
     });
     launchWindow = opened;
+  } else if (view.output) {
+    const [width, height] = launchWindow!.getSize();
+    if (height < 420) launchWindow!.setSize(width, 420);
   }
-  launchCopy = view.action?.kind === 'copy' ? view.action.text : null;
-  void launchWindow.loadURL(launchPageUrl(view));
-  bringForward(launchWindow);
+  launchAction = view.action ?? null;
+  void launchWindow!.loadURL(launchPageUrl(view));
+  bringForward(launchWindow!);
   // A state replacing one still waiting reads as that one closing.
-  launchAnswer?.('closed');
+  const previous = launchAnswer;
+  launchAnswer = null;
+  previous?.('closed');
+}
+
+/**
+ * Show a launch state that waits on the user. Resolves on Try again, or on
+ * the window closing — which, while there is no map yet, quits.
+ */
+function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
+  renderLaunchState(state);
   return new Promise((resolve) => {
     launchAnswer = resolve;
   });
 }
 
-/** Close the launch window once the map is open — never before, or the app would quit with it. */
+/** Say which step a launch is on; nothing to wait for but Quit. */
+function showStarting(step: StartingStep): void {
+  renderLaunchState({ kind: 'starting', step });
+}
+
+/**
+ * Say the step at once when the launch window is already up (Windows shows
+ * it from the first `wsl.exe` call); otherwise only once the wait has lasted
+ * `LAUNCH_WINDOW_DELAY_MS`, so a quick start shows nothing. The returned
+ * function cancels a showing still pending.
+ */
+function showStartingSoon(step: StartingStep): () => void {
+  if (launchWindowOpen()) {
+    showStarting(step);
+    return () => {};
+  }
+  const timer = setTimeout(() => {
+    if (!quitting) showStarting(step);
+  }, LAUNCH_WINDOW_DELAY_MS);
+  return () => clearTimeout(timer);
+}
+
+/**
+ * Close the launch window on every path that ends with the map loading —
+ * never before, or the app would quit with it.
+ */
 function closeLaunchWindow(): void {
   launchAnswer = null;
+  launchAction = null;
   const closing = launchWindow;
   launchWindow = null;
   if (closing && !closing.isDestroyed()) closing.close();
 }
 
+/** How long a held dpkg lock is given before the one automatic retry. */
+const DPKG_LOCK_WAIT_MS = 10_000;
+
 /**
- * Windows: find WSL and its default distribution, and install the server
- * package the installer carries when the one in WSL is another version
- * (spec § The server ships inside the installer). False when it ended in a
- * launch state the user closed, and the app quits.
+ * Find WSL and the distribution to use (`decideWslStart`). False, with the
+ * launch state shown, when there is none. `quiet` (development) only logs.
+ */
+async function resolveWslDistro(quiet: boolean): Promise<boolean> {
+  const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
+  const start = decideWslStart({ status, list });
+  if (start.kind === 'ready') {
+    wslDistro = start.distro;
+    return true;
+  }
+  if (quiet) {
+    console.error(`Orbital found no WSL distribution to use (${start.kind}); the token cannot be read.`);
+    return false;
+  }
+  await showLaunchState(start);
+  return false;
+}
+
+/**
+ * Windows: find WSL and its distribution, and install the server package the
+ * installer carries when the one in WSL is another version (spec § The
+ * server ships inside the installer). False when it ended in a launch state
+ * the user closed, or in a quit; the app is quitting then.
  */
 async function prepareWsl(): Promise<boolean> {
   for (;;) {
-    const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
-    const start = decideWslStart({ status, list });
-    if (start.kind !== 'ready') {
-      await showLaunchState(start);
-      return false;
-    }
-    wslDistro = start.distro;
+    showStarting('wsl');
+    if (!(await resolveWslDistro(false)) || quitting) return false;
+    const distro = wslDistro!;
 
-    const version = await runWsl(versionArgv(start.distro));
-    const versionFile = version.spawn === 'ok' && version.code === 0 ? version.stdout : null;
+    const version = await runWsl(versionArgv(distro));
+    if (quitting) return false;
     // From the repository with no package to install, the server already in WSL is used.
+    const versionFile = wslCallOk(version) ? version.stdout : null;
     if (serverPackageStep(versionFile, app.getVersion()) === 'ready' || carriedServerDeb === null) return true;
 
+    // No dpkg: not a distribution the package can go into, and Try again would never help.
+    const dpkg = await runWsl(dpkgCheckArgv(distro));
+    if (dpkg.spawn === 'ok' && dpkg.code !== 0) {
+      await showLaunchState({ kind: 'needs-ubuntu', distro });
+      return false;
+    }
+
     const deb = carriedDebInWsl(carriedServerDeb);
-    const installed = deb
-      ? await runWsl(installArgv(start.distro, deb), WSL_INSTALL_TIMEOUT_MS)
-      : { spawn: 'ok' as const, code: 1, stdout: '', stderr: `The server package is missing: ${carriedServerDeb}` };
-    if (installed.spawn === 'ok' && installed.code === 0) return true;
-    const answer = await showLaunchState({
-      kind: 'install-failed',
-      output: lastLines(`${installed.stdout}\n${installed.stderr}`),
-    });
+    let output: string;
+    if ('error' in deb) {
+      console.error(`Orbital could not hand its server package to WSL: ${deb.error}`);
+      output = deb.error;
+    } else {
+      showStarting('install');
+      installing = true;
+      let installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+      // Another package manager holds the lock (an unattended upgrade): wait, then once more.
+      if (!wslCallOk(installed) && !quitAfterInstall && isDpkgLockError(`${installed.stdout}\n${installed.stderr}`)) {
+        await delay(DPKG_LOCK_WAIT_MS);
+        installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+      }
+      installing = false;
+      if (quitAfterInstall) {
+        quitConfirmed = true;
+        app.quit();
+        return false;
+      }
+      if (wslCallOk(installed)) return true;
+      output = lastLines(`${installed.stdout}\n${installed.stderr}`) || describeWslFailure(installArgv(distro, deb.path), installed);
+    }
+    const answer = await showLaunchState({ kind: 'install-failed', output });
     if (answer !== 'retry') return false;
-    void showLaunchState({ kind: 'starting' });
   }
 }
 
 /**
  * The carried `.deb` as a path inside WSL: `/mnt/<drive>/…`. An install
  * that is not on a lettered drive (a network share) cannot be reached from
- * WSL, so the file is copied to the temp directory first. Null when the file
- * is not there.
+ * WSL, so the file is copied to the temp directory first. The error says
+ * what went wrong otherwise.
  */
-function carriedDebInWsl(path: string): string | null {
-  if (!existsSync(path) || !wslDistro) return null;
+function carriedDebInWsl(path: string): { path: string } | { error: string } {
+  if (!wslDistro) return { error: 'No WSL distribution was chosen.' };
+  if (!existsSync(path)) return { error: `The server package is missing from this install: ${path}` };
   const direct = windowsToWsl(path, wslDistro);
-  if (direct) return direct;
+  if (direct) return { path: direct };
   const copy = join(app.getPath('temp'), `orbital_${app.getVersion()}.deb`);
   try {
     copyFileSync(path, copy);
-  } catch {
-    return null;
+  } catch (err) {
+    return { error: `Could not copy the server package to ${copy}: ${err instanceof Error ? err.message : String(err)}` };
   }
-  return windowsToWsl(copy, wslDistro);
+  const translated = windowsToWsl(copy, wslDistro);
+  return translated ? { path: translated } : { error: `WSL cannot reach the temp directory ${copy}.` };
 }
 
 /** The main window and every detached one run the same renderer and bridge. */
@@ -1035,11 +1249,11 @@ function watchWindowShown(w: BrowserWindow): void {
 function confineToOrbital(contents: WebContents): void {
   watchTerminalKeys(contents);
   contents.setWindowOpenHandler(({ url }) => {
-    if (decideNavigation(url, PORT, serverBase) === 'external') void shell.openExternal(url);
+    if (decideNavigation(url, PORT) === 'external') void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    const decision = decideNavigation(url, PORT, serverBase);
+    const decision = decideNavigation(url, PORT);
     if (decision === 'allow') return;
     event.preventDefault();
     if (decision === 'external') void shell.openExternal(url);
@@ -1048,7 +1262,7 @@ function confineToOrbital(contents: WebContents): void {
   // the main frame is `will-navigate`'s above.
   contents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame) return;
-    if (decideFrameNavigation(event.url, PORT, serverBase) === 'deny') event.preventDefault();
+    if (decideFrameNavigation(event.url, PORT) === 'deny') event.preventDefault();
   });
 }
 
@@ -1605,13 +1819,27 @@ function writeSkippedVersion(version: string | null): void {
  * wake or focus, never shown: a tester without an update loses nothing.
  */
 function startUpdates(): void {
-  const hasAppUpdateYml = existsSync(join(process.resourcesPath, 'app-update.yml'));
-  if (!shouldCheckForUpdates({ isPackaged: app.isPackaged, hasAppUpdateYml, platformUpdates: traits.updates !== 'none' })) {
-    return;
+  const appUpdateYml = readResourceText('app-update.yml');
+  if (traits.signedUpdateFeed) {
+    updateKey = parseUpdateKey(readResourceText(UPDATE_KEY_RESOURCE));
+    updateFeedUrl = feedUrlFromAppUpdateYml(appUpdateYml);
+    if (app.isPackaged && appUpdateYml !== null && (!updateKey || !updateFeedUrl)) {
+      console.error('Orbital carries no usable update key or feed; this build does not update itself.');
+    }
   }
+  const updatable = shouldCheckForUpdates({
+    isPackaged: app.isPackaged,
+    hasAppUpdateYml: appUpdateYml !== null,
+    platformUpdates: traits.updates !== 'none',
+    // Fail closed: a signed feed with no key, or no feed to fetch it from, never checks.
+    signedFeed: traits.signedUpdateFeed ? { hasKey: updateKey !== null && updateFeedUrl !== null } : undefined,
+  });
+  if (!updatable) return;
   updatesEnabled = true;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Where the feed is signed, nothing installs on quit until a download of a
+  // verified version has landed (`update-downloaded` below).
+  autoUpdater.autoInstallOnAppQuit = !traits.signedUpdateFeed;
   // Never lower than what runs: turning experimental off must leave this Mac
   // on its version until stable passes it. `autoUpdater.channel` is never set
   // for the same reason — setting it turns this on.
@@ -1625,7 +1853,18 @@ function startUpdates(): void {
   autoUpdater.on('download-progress', (progress) =>
     applyUpdateStep(updates.progress(progress.percent, progress.total)),
   );
-  autoUpdater.on('update-downloaded', (info) => applyUpdateStep(updates.downloaded(info.version)));
+  autoUpdater.on('update-downloaded', (info) => {
+    if (traits.signedUpdateFeed) {
+      if (info.version !== verifiedUpdateVersion) {
+        console.error(`Orbital refused to install ${info.version}: it is not the version the signed feed named.`);
+        autoUpdater.autoInstallOnAppQuit = false;
+        applyUpdateStep(updates.downloadFailed());
+        return;
+      }
+      autoUpdater.autoInstallOnAppQuit = true;
+    }
+    applyUpdateStep(updates.downloaded(info.version));
+  });
   // `quitAndInstall` has Squirrel.Mac close every window first and emit
   // `before-quit` only after. A window that hides on close would stop that
   // quit, and the quit dialog would ask again about sessions the user already
@@ -1680,6 +1919,12 @@ async function checkForUpdates(manual: boolean): Promise<UpdateCheckAnswer> {
       return { kind: 'up-to-date' };
     }
     const { version, files } = result.updateInfo;
+    // Windows: nothing is offered, downloaded or installed unless the signed
+    // feed names exactly this update (`lib/updateSignature`).
+    if (traits.signedUpdateFeed && !(await verifyUpdateFeed(result.updateInfo))) {
+      applyUpdateStep(updates.updaterError());
+      return { kind: 'error' };
+    }
     const step = updates.available(version, updateSize(files), { manual });
     applyUpdateStep(step);
     return { kind: 'found', version, outcome: step.outcome };
@@ -1687,6 +1932,58 @@ async function checkForUpdates(manual: boolean): Promise<UpdateCheckAnswer> {
     // Emitted as `error` as well, and logged there.
     return { kind: 'error' };
   }
+}
+
+/** The update feed's public key (Windows), from the build's resources; null when it carries none. */
+let updateKey: ReturnType<typeof parseUpdateKey> = null;
+/** Where the feed is, from `app-update.yml`. */
+let updateFeedUrl: string | null = null;
+/** The last version the signed feed vouched for; the only one that may download or install. */
+let verifiedUpdateVersion: string | null = null;
+/** How long fetching the feed and its signature may take. */
+const FEED_FETCH_TIMEOUT_MS = 15_000;
+
+/** A file in the app's resources as text; null when it is not there. */
+function readResourceText(name: string): string | null {
+  try {
+    return readFileSync(join(process.resourcesPath, name), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetch `latest.yml` and `latest.yml.sig` from the feed, verify them with the
+ * app's key, and require that they name exactly what electron-updater holds.
+ * Any failure is logged and leaves nothing verified.
+ */
+async function verifyUpdateFeed(held: HeldUpdateInfo): Promise<boolean> {
+  verifiedUpdateVersion = null;
+  if (!updateKey || !updateFeedUrl) {
+    console.error('Orbital refused the update: this build carries no update key.');
+    return false;
+  }
+  try {
+    const get = async (name: string) => {
+      const res = await fetch(new URL(name, updateFeedUrl!), {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`${name}: the feed answered ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    const [feed, signature] = await Promise.all([get(FEED_FILE), get(FEED_SIGNATURE_FILE)]);
+    const check = checkSignedFeed({ key: updateKey, feed, signature: Buffer.from(signature).toString('utf8'), held });
+    if (!check.ok) {
+      console.error(`Orbital refused the update ${held.version}: ${check.reason}.`);
+      return false;
+    }
+  } catch (err) {
+    console.error(`Orbital refused the update ${held.version}: the signed feed could not be read.`, err);
+    return false;
+  }
+  verifiedUpdateVersion = held.version;
+  return true;
 }
 
 /**
@@ -1726,7 +2023,11 @@ function applyUpdateStep(step: UpdateStep): void {
   }
   if (step.skipChanged) writeSkippedVersion(updates.skippedVersion);
   if (step.receipt) writeUpdateReceipt(step.receipt);
-  if (step.download) {
+  if (step.download && traits.signedUpdateFeed && verifiedUpdateVersion === null) {
+    // Nothing the signed feed did not vouch for is downloaded.
+    console.error('Orbital refused to download an update the signed feed has not vouched for.');
+    applyUpdateStep(updates.downloadFailed());
+  } else if (step.download) {
     // Resolves only once Squirrel.Mac has staged the update, so a refusal
     // after `update-downloaded` lands here too.
     autoUpdater.downloadUpdate().catch((err: unknown) => {
@@ -1760,6 +2061,11 @@ function applyUpdateStep(step: UpdateStep): void {
  */
 function restartIntoUpdate(): void {
   if (traits.updates === 'nsis') {
+    if (traits.signedUpdateFeed && verifiedUpdateVersion === null) {
+      console.error('Orbital refused to install an update the signed feed has not vouched for.');
+      applyUpdateStep(updates.downloadFailed());
+      return;
+    }
     quitting = true;
     quitConfirmed = true;
     autoUpdater.quitAndInstall(true, true);
@@ -1822,10 +2128,16 @@ function failHard(err: unknown): void {
 }
 
 async function start(): Promise<void> {
-  // Windows: WSL, its distribution and the server package in it come first.
-  // Development attaches to the user's own dev server and needs none of it.
-  if (host === 'wsl' && !DEV && !(await prepareWsl())) return;
+  // Windows: WSL, its distribution and the server package in it come first,
+  // with the launch window saying so from the first `wsl.exe` call on.
+  // Development attaches to the user's own dev server, and only needs the
+  // distribution to read the token from.
+  if (host === 'wsl') {
+    if (DEV) await resolveWslDistro(true);
+    else if (!(await prepareWsl())) return;
+  }
   await refreshApiToken();
+  if (quitting) return;
 
   // With the token when there is one, so the answer says which build the
   // server is and whether a desktop app forked it — what `decideAttach` reads.
@@ -1887,7 +2199,7 @@ async function start(): Promise<void> {
       }
       forked = true;
       const up = await bringServerUp();
-      if (!up) {
+      if (!up || quitting) {
         app.quit();
         return;
       }
@@ -1920,7 +2232,6 @@ async function start(): Promise<void> {
     port: PORT,
     serverServesStatic: health.static === true,
     viteReachable: await probeVite(),
-    serverBase,
   });
   if (target.kind === 'no-ui') {
     dialog.showErrorBox(
@@ -2129,15 +2440,23 @@ ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
 // The launch window's one button (`lib/launchState`): copy its command, or try again.
 ipcMain.handle('launch-action', (event): LaunchActionResult => {
   if (!launchWindow || BrowserWindow.fromWebContents(event.sender) !== launchWindow) return null;
-  if (launchCopy !== null) {
-    void clipboard.writeText(launchCopy);
-    return 'copied';
+  switch (launchAction?.kind) {
+    case 'copy':
+      void clipboard.writeText(launchAction.text);
+      return 'copied';
+    case 'quit':
+      quitFromLaunch();
+      return 'quit';
+    case 'retry': {
+      const answer = launchAnswer;
+      if (!answer) return null;
+      launchAnswer = null;
+      answer('retry');
+      return 'retry';
+    }
+    default:
+      return null;
   }
-  const answer = launchAnswer;
-  if (!answer) return null;
-  launchAnswer = null;
-  answer('retry');
-  return 'retry';
 });
 // The subagent panel opening or closing inside a detached window. Only a
 // detached window's own renderer is heard, and only about itself; it is
@@ -2281,12 +2600,30 @@ async function confirmQuit(): Promise<void> {
   app.quit();
 }
 
+/** Set once a quit has started stopping the server inside WSL, so the quit it re-issues goes through. */
+let stoppingWslServer = false;
+/** How long a quit waits for the server inside WSL to stop. */
+const WSL_QUIT_STOP_MS = 8_000;
+
 app.on('before-quit', (event) => {
   if (!quitConfirmed && decideQuit({ forked, workingCount: working.count }) === 'confirm') {
     // The dialog cannot be answered inside this handler, so the quit is
     // stopped here and started again from the answer.
     event.preventDefault();
     void confirmQuit();
+    return;
+  }
+  // Under WSL ending `wsl.exe` does not end the server inside: it is stopped
+  // first, by its pid there, within a bound — the quit goes on either way,
+  // and the server's parent watch is the backstop.
+  if (host === 'wsl' && forked && wslServerPid !== null && !stoppingWslServer) {
+    event.preventDefault();
+    stoppingWslServer = true;
+    quitting = true;
+    void Promise.race([stopWslServer(), delay(WSL_QUIT_STOP_MS)]).finally(() => {
+      quitConfirmed = true;
+      app.quit();
+    });
     return;
   }
   quitting = true;

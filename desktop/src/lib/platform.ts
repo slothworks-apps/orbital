@@ -52,6 +52,8 @@ export interface PlatformTraits {
   appUserModelId: string | null;
   /** How the app updates itself: Squirrel.Mac, electron-updater's NSIS, or not at all. */
   updates: 'squirrel-mac' | 'nsis' | 'none';
+  /** The feed is signed with the app's key (`lib/updateSignature`), and nothing is downloaded unverified. */
+  signedUpdateFeed: boolean;
   /** Named in "Only a released build checks … for new versions"; null where the feed has no name a user knows. */
   updateSource: string | null;
   /** How dialogs name the machine. */
@@ -87,6 +89,7 @@ const MAC: PlatformTraits = {
   notificationSettingsUrl: NOTIFICATION_SETTINGS_URL,
   appUserModelId: null,
   updates: 'squirrel-mac',
+  signedUpdateFeed: false,
   updateSource: 'GitHub',
   machineName: 'this Mac',
   defaultShortcutMode: 'meta',
@@ -113,6 +116,7 @@ const WINDOWS: PlatformTraits = {
   notificationSettingsUrl: 'ms-settings:notifications',
   appUserModelId: APP_USER_MODEL_ID,
   updates: 'nsis',
+  signedUpdateFeed: true,
   updateSource: null,
   machineName: 'this PC',
 };
@@ -127,6 +131,7 @@ const LINUX: PlatformTraits = {
   appUserModelId: null,
   // The packages update with the system's own updates (apt).
   updates: 'none',
+  signedUpdateFeed: false,
   updateSource: null,
   machineName: 'this computer',
 };

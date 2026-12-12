@@ -18,7 +18,21 @@ describe('launchView', () => {
       action: { kind: 'retry' },
     });
     expect(launchView({ kind: 'no-answer', output: 'x' }).action).toEqual({ kind: 'retry' });
-    expect(launchView({ kind: 'starting' }).action).toBeUndefined();
+  });
+
+  it('says which step a launch is on, with Quit — but not while dpkg finishes', () => {
+    expect(launchView({ kind: 'starting', step: 'wsl' })).toEqual({ sentence: 'Starting WSL…', action: { kind: 'quit' } });
+    expect(launchView({ kind: 'starting', step: 'install' }).sentence).toBe('Installing Orbital’s server…');
+    expect(launchView({ kind: 'starting', step: 'server' }).sentence).toBe('Starting the server…');
+    expect(launchView({ kind: 'starting', step: 'finishing-install' })).toEqual({ sentence: 'Finishing the install…' });
+  });
+
+  it('asks for Ubuntu, naming a distribution that has no dpkg', () => {
+    expect(launchView({ kind: 'needs-ubuntu' })).toEqual({
+      sentence: 'Orbital needs an Ubuntu distribution in WSL.',
+      action: { kind: 'copy', text: 'wsl --install -d Ubuntu' },
+    });
+    expect(launchView({ kind: 'needs-ubuntu', distro: 'Alpine' }).sentence).toContain('Alpine has no dpkg');
   });
 });
 

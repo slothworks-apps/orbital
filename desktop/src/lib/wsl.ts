@@ -13,13 +13,7 @@
  * § 4 "Testing").
  */
 import path from 'node:path';
-import {
-  PACKAGE_MIGRATIONS_DIR,
-  PACKAGE_NODE,
-  PACKAGE_SERVER_ENTRY,
-  PACKAGE_VERSION_FILE,
-  PACKAGE_WEB_DIR,
-} from './linuxPackage';
+import { PACKAGE_NODE, PACKAGE_SERVER_ENTRY, PACKAGE_VERSION_FILE, packageServerEnv } from './linuxPackage';
 
 const { posix, win32 } = path;
 
@@ -85,7 +79,29 @@ export function versionArgv(distro: string): string[] {
  */
 export function installArgv(distro: string, debPath: string): string[] {
   if (!posix.isAbsolute(debPath)) throw new Error(`not an absolute path in WSL: ${debPath}`);
-  return [...inDistro(distro, 'root'), 'dpkg', '-i', debPath];
+  // `--exec` gives no login environment; dpkg and its maintainer scripts
+  // need the sbin directories (ldconfig, start-stop-daemon) on PATH.
+  return [...inDistro(distro, 'root'), 'env', `PATH=${ROOT_PATH}`, 'dpkg', '-i', debPath];
+}
+
+/** A root PATH, as Debian's login gives one. */
+export const ROOT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+/**
+ * Whether the distribution has dpkg at all: without it the carried package
+ * cannot be installed, and Try again would never help.
+ */
+export function dpkgCheckArgv(distro: string): string[] {
+  return [...inDistro(distro), 'env', `PATH=${ROOT_PATH}`, 'sh', '-c', 'command -v dpkg'];
+}
+
+/**
+ * dpkg refused because another package manager holds its lock — apt
+ * running in the background, an unattended upgrade. Worth one automatic
+ * retry after a wait, before the install counts as failed.
+ */
+export function isDpkgLockError(output: string): boolean {
+  return /frontend lock|could not get lock|database (?:area )?is locked/i.test(output);
 }
 
 /**
@@ -120,10 +136,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
  */
 export function wslServerEnv(input: { appVersion: string; port?: string }): Record<string, string> {
   return {
-    ORBITAL_STATIC_DIR: PACKAGE_WEB_DIR,
-    ORBITAL_MIGRATIONS_DIR: PACKAGE_MIGRATIONS_DIR,
-    ORBITAL_RESOLVE_PATH: '1',
-    ORBITAL_VERSION: input.appVersion,
+    ...packageServerEnv(input.appVersion),
     ORBITAL_HOST_OS: 'windows',
     ...(input.port ? { ORBITAL_PORT: input.port } : {}),
   };
@@ -205,20 +218,57 @@ export function parseDistroList(text: string): WslDistro[] {
   return rows;
 }
 
-/** How one `wsl.exe` call went: `missing` when there is no `wsl.exe` to run. */
-export type WslCall = { spawn: 'ok' | 'missing' | 'failed'; code: number | null; stdout: string };
+/**
+ * How one `wsl.exe` call went: `missing` when there is no `wsl.exe` to run,
+ * `timeout` when it was killed for taking too long.
+ */
+export type WslCall = { spawn: 'ok' | 'missing' | 'timeout' | 'failed'; code: number | null; stdout: string };
+
+/** Whether a call ran and exited 0. */
+export function wslCallOk(call: WslCall): boolean {
+  return call.spawn === 'ok' && call.code === 0;
+}
+
+/** One log line for a call that did not succeed: what ran, how it ended, what it said. */
+export function describeWslFailure(args: readonly string[], call: WslCall & { stderr?: string }): string {
+  const how =
+    call.spawn === 'missing'
+      ? 'wsl.exe was not found'
+      : call.spawn === 'timeout'
+        ? 'it timed out'
+        : call.spawn === 'failed'
+          ? 'it could not be started'
+          : `it exited with code ${call.code}`;
+  const said = lastLines(`${call.stderr ?? ''}\n${call.stdout}`, 4).replace(/\n/g, ' | ');
+  return `wsl.exe ${args.join(' ')}: ${how}${said ? ` — ${said}` : ''}`;
+}
 
 /** The launch states `decideWslStart` can end in, and `ready` with the distribution to use. */
 export type WslStart =
   | { kind: 'wsl-missing' }
   | { kind: 'no-distro' }
+  | { kind: 'needs-ubuntu' }
   | { kind: 'wsl1'; distro: string }
   | { kind: 'ready'; distro: string };
 
 /**
+ * Distributions other tools install for themselves, which are never a place
+ * for Orbital's server: no dpkg, no user, not the user's own Linux.
+ */
+const TOOL_DISTRO = /^(?:docker-desktop(?:-data)?|rancher-desktop.*|podman-machine.*)$/i;
+
+export function isUsableDistro(name: string): boolean {
+  return !TOOL_DISTRO.test(name);
+}
+
+/**
  * What the shell does with WSL before it starts the server (spec § Launch
- * states), from `--status` and `--list --verbose`. The default distribution
- * is used; without a `*` (older output), the first.
+ * states), from `--status` and `--list --verbose`.
+ *
+ * The default distribution, when it can be Orbital's; otherwise the first
+ * usable WSL 2 one. Without a `*` (older output) the first usable one counts
+ * as the default. A usable distribution only on WSL 1 asks for WSL 2; only
+ * tool distributions (Docker Desktop's, say) ask for Ubuntu.
  *
  * With no distribution listed, a `--status` that failed reads as WSL not
  * installed. The two are hard to tell apart on every Windows build, and the
@@ -227,12 +277,16 @@ export type WslStart =
  */
 export function decideWslStart(input: { status: WslCall; list: WslCall }): WslStart {
   const distros = input.list.spawn === 'ok' ? parseDistroList(input.list.stdout) : [];
-  if (distros.length === 0) {
-    const statusOk = input.status.spawn === 'ok' && input.status.code === 0;
-    return statusOk ? { kind: 'no-distro' } : { kind: 'wsl-missing' };
-  }
-  const chosen = distros.find((d) => d.isDefault) ?? distros[0];
-  return chosen.version === 1 ? { kind: 'wsl1', distro: chosen.name } : { kind: 'ready', distro: chosen.name };
+  if (distros.length === 0) return wslCallOk(input.status) ? { kind: 'no-distro' } : { kind: 'wsl-missing' };
+  const usable = distros.filter((d) => isUsableDistro(d.name));
+  if (usable.length === 0) return { kind: 'needs-ubuntu' };
+  const preferred = usable.find((d) => d.isDefault) ?? usable[0];
+  if (preferred.version === 2) return { kind: 'ready', distro: preferred.name };
+  const wsl2 = usable.find((d) => d.version === 2);
+  // The user's chosen distribution is on WSL 1: ask them to move it, rather
+  // than quietly use another — unless it was only the first, not the default.
+  if (preferred.isDefault || !wsl2) return { kind: 'wsl1', distro: preferred.name };
+  return { kind: 'ready', distro: wsl2.name };
 }
 
 /**

@@ -55,9 +55,9 @@ export type AuthCookie = {
  * origins collapse to one cookie per host — the server's and vite's
  * `127.0.0.1` share one, `localhost` gets its own.
  */
-export function authCookies(token: string, port: number, serverBase?: string): AuthCookie[] {
+export function authCookies(token: string, port: number): AuthCookie[] {
   const byHost = new Map<string, string>();
-  for (const origin of appOrigins(port, serverBase)) {
+  for (const origin of appOrigins(port)) {
     const host = new URL(origin).hostname;
     if (!byHost.has(host)) byHost.set(host, origin);
   }

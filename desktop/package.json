@@ -15,8 +15,10 @@
     "dist:self": "npm run build && electron-builder --mac --arm64 '-c.mac.identity=Orbital Local' -c.mac.notarize=false -c.directories.output=release/local '-c.dmg.artifactName=${productName}-${version}-${arch}-local.${ext}'",
     "dist:linux": "npm run build && electron-builder --config electron-builder.linux.cjs --linux deb --x64 --publish never",
     "dist:linux:local": "npm run build && electron-builder --config electron-builder.linux.cjs --linux deb --x64 -c.directories.output=release/local --publish never",
-    "dist:win": "npm run build && node build/require-server-deb.cjs && electron-builder --win nsis --x64 -c.win.publish.provider=generic -c.win.publish.url=https://apt.slothworks.io/win/ --publish never",
+    "dist:win": "npm run build && node build/require-server-deb.cjs && node build/require-update-key.cjs && electron-builder --win nsis --x64 -c.win.publish.provider=generic -c.win.publish.url=https://apt.slothworks.io/win/ --publish never",
     "dist:win:local": "npm run build && node build/require-server-deb.cjs && electron-builder --win nsis --x64 -c.directories.output=release/local --publish never",
+    "pack:linux": "npm run build && electron-builder --config electron-builder.linux.cjs --linux dir --x64 --publish never",
+    "pack:win": "npm run build && node build/require-server-deb.cjs && electron-builder --win dir --x64 --publish never",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
