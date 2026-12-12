@@ -16,6 +16,6 @@ export type RevealPathStyle = 'native' | 'posix' | 'win32';
  */
 export function parseRevealPath(payload: unknown, style: RevealPathStyle = 'native'): string | null {
   if (typeof payload !== 'string' || payload.includes('\0')) return null;
-  const isAbsolute = style === 'posix' ? path.posix.isAbsolute : style === 'win32' ? path.win32.isAbsolute : path.isAbsolute;
-  return isAbsolute(payload) ? payload : null;
+  const flavour = style === 'posix' ? path.posix : style === 'win32' ? path.win32 : path;
+  return flavour.isAbsolute(payload) ? payload : null;
 }

@@ -144,7 +144,7 @@ export default tseslint.config(
   // phone's and the browser extension's icon generators; the `.cjs` hook has to be CommonJS, so `require`
   // is how it imports.
   {
-    files: ['desktop/build/*.{mjs,cjs}', 'mobile/scripts/*.mjs', 'browser-extension/scripts/*.mjs'],
+    files: ['desktop/build/*.{mjs,cjs}', 'desktop/electron-builder.*.cjs', 'mobile/scripts/*.mjs', 'browser-extension/scripts/*.mjs'],
     languageOptions: { globals: globals.node },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

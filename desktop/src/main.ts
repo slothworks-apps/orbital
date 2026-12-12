@@ -2130,7 +2130,7 @@ ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
 ipcMain.handle('launch-action', (event): LaunchActionResult => {
   if (!launchWindow || BrowserWindow.fromWebContents(event.sender) !== launchWindow) return null;
   if (launchCopy !== null) {
-    clipboard.writeText(launchCopy);
+    void clipboard.writeText(launchCopy);
     return 'copied';
   }
   const answer = launchAnswer;
