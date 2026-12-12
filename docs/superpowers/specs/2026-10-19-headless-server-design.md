@@ -185,7 +185,10 @@ both read one copy.
   source.
 - **As built.** The release has two jobs:
   - `deb` builds from the desktop's tag, with no secrets, and runs
-    `npm ci --ignore-scripts`.
+    `npm ci --ignore-scripts`. (2026-12-12: it now builds alongside the
+    Mac, from the run's commit while the Mac ships in that run; only
+    `deb-publish` waits for the Release —
+    [[2026-12-12-windows-and-linux-desktop-design]] → Release.)
   - `deb-publish` is the only job that holds the signing key and the
     bucket's key. It runs no npm and receives the `.deb` as an artifact.
 
