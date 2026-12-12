@@ -43,6 +43,13 @@ describe('remote allowlist', () => {
     expect(isAllowed('GET', '/api/sessions/abc/views/..%2Fx')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/view-domains')).toBe(false);
   });
+  it("allows reading a session's notes and deleting one, nothing else on them", () => {
+    expect(isAllowed('GET', '/api/sessions/abc/notes')).toBe(true);
+    expect(isAllowed('DELETE', '/api/sessions/abc/notes/Ab3_x-9')).toBe(true);
+    expect(isAllowed('POST', '/api/sessions/abc/notes')).toBe(false);
+    expect(isAllowed('DELETE', '/api/sessions/abc/notes')).toBe(false);
+    expect(isAllowed('DELETE', '/api/sessions/abc/notes/..%2Fx')).toBe(false);
+  });
   it('allows what a desktop drives a session with, and what a federated Settings needs', () => {
     for (const [m, p] of [
       ['POST', '/api/sessions/abc/retitle'], ['POST', '/api/sessions/abc/walkthrough/narrate'],

@@ -223,6 +223,30 @@ export const viewDomainApprovals = sqliteTable(
 );
 
 /**
+ * The notes the agent keeps for the user in a session (spec
+ * 2026-12-12-session-notes-design): a one-line title and a markdown body,
+ * listed in the order they were made. Not in the transcript, so a rewind
+ * keeps them. A fork, a handoff or a Clear on the same device copies them to
+ * the new session under new ids; deleting the session deletes them
+ * (`deleteSessionRows`), archiving keeps them.
+ */
+export const sessionNotes = sqliteTable(
+  'session_notes',
+  {
+    /** Short and opaque; the agent sees it through `notes_list` and its tools' results. */
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    /** Epoch ms. */
+    createdAt: integer('created_at').notNull(),
+    /** Epoch ms. */
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_session_notes_session').on(table.sessionId, table.createdAt)],
+);
+
+/**
  * Orbital's fingerprint of each `.mcp.json` server the user allowed through
  * it (spec 2026-10-08-mcpjson-approval-design § Behaviour 4). The CLI keys an
  * approval by name alone; a server whose entry no longer hashes to its row

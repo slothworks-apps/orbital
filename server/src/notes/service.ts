@@ -1,0 +1,292 @@
+/**
+ * Session notes on the Mac (spec 2026-12-12-session-notes-design): the four
+ * tools every Orbital session gets while the Labs switch is on, the rules
+ * they keep, the sentence the session's appendix carries, and the
+ * `session_notes` rows they write. Unlike the progress list, notes are not
+ * folded from the transcript: the user deletes them from the UI, which the
+ * transcript cannot represent, and they outlive a rewind.
+ */
+
+import { randomBytes } from 'node:crypto';
+import { tool, type HookInput, type HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  NOTES_ADD_TOOL_NAME, NOTES_LIST_TOOL_NAME, NOTES_PER_SESSION_MAX, NOTES_REMOVE_TOOL_NAME, NOTES_TOOLS,
+  NOTES_UPDATE_TOOL_NAME, NOTE_BODY_MAX, NOTE_TITLE_MAX, noteResultText, type SessionNote,
+} from '@orbital/shared/notes';
+import type { OrbitalDb } from '../db/database.js';
+import { sessionNotes } from '../db/schema.js';
+import type { SessionTools } from '../runner/runner.js';
+
+/** The appendix's paragraph for a session with the note tools (spec § Who writes notes). */
+export const SESSION_NOTES_INSTRUCTION =
+  `You can keep notes for the user in this session with ${NOTES_ADD_TOOL_NAME}, ${NOTES_UPDATE_TOOL_NAME}, ` +
+  `${NOTES_REMOVE_TOOL_NAME} and ${NOTES_LIST_TOOL_NAME}; Orbital shows them beside the session. ` +
+  'Save a note when the user asks for one. On your own, save one only for something durable the user will come ' +
+  'back to: a procedure, a command, where something lives, a decision. Prefer updating an existing note to adding ' +
+  'a near-duplicate. Never put secrets in a note: passwords, tokens or keys.';
+
+/** Answered to a subagent's call: notes are the main session's. */
+export const SUBAGENT_REFUSAL =
+  'The note tools are for the main session only. Report back instead, and the main session can save the note.';
+
+/** Answered to a call made after the Labs switch was turned off since the session started. */
+export const DISABLED_REFUSAL = 'Session notes are turned off in Orbital. Nothing was written.';
+
+const RETRY = 'Nothing was written; fix it and call again.';
+
+/** What a call to change a note asks for, before it is checked. */
+export interface NoteInput {
+  title?: string;
+  body?: string;
+}
+
+/** Why a title cannot be kept, or null when it can. */
+function titleRefusal(title: string): string | null {
+  const trimmed = title.trim();
+  if (trimmed === '') return `A note needs a title. ${RETRY}`;
+  if (/[\r\n]/.test(trimmed)) return `A note's title is one line. ${RETRY}`;
+  if (trimmed.length > NOTE_TITLE_MAX) return `A note's title is at most ${NOTE_TITLE_MAX} characters; this one has ${trimmed.length}. ${RETRY}`;
+  return null;
+}
+
+/** Why a body cannot be kept, or null when it can. */
+function bodyRefusal(body: string): string | null {
+  if (body.trim() === '') return `A note needs a body. ${RETRY}`;
+  if (body.length > NOTE_BODY_MAX) {
+    return `A note's body is at most ${NOTE_BODY_MAX} characters; this one has ${body.length}. Keep it shorter, or split it into two notes. ${RETRY}`;
+  }
+  return null;
+}
+
+/**
+ * Why `notes_add` may not write this note, or null when it may. `count` is
+ * how many notes the session holds already.
+ */
+export function addRefusal(input: NoteInput, count: number): string | null {
+  if (count >= NOTES_PER_SESSION_MAX) {
+    return `This session holds ${NOTES_PER_SESSION_MAX} notes, the most it may. Update or remove a note first (${NOTES_LIST_TOOL_NAME} lists them). ${RETRY}`;
+  }
+  return titleRefusal(input.title ?? '') ?? bodyRefusal(input.body ?? '');
+}
+
+/** Why `notes_update` may not apply this change, or null when it may. */
+export function updateRefusal(input: NoteInput): string | null {
+  if (input.title === undefined && input.body === undefined) return `Send a new \`title\`, a new \`body\`, or both. ${RETRY}`;
+  return (input.title !== undefined ? titleRefusal(input.title) : null)
+    ?? (input.body !== undefined ? bodyRefusal(input.body) : null);
+}
+
+/** A new note id: short and opaque, in the alphabet the result line reads. */
+function newNoteId(): string {
+  return randomBytes(6).toString('base64url');
+}
+
+/** `notes_list`'s answer: every note with its id, in the order they were made. */
+export function listText(notes: readonly SessionNote[]): string {
+  if (notes.length === 0) return 'This session has no notes.';
+  return notes
+    .map((note) => `## ${note.title}\nid: ${note.id}\n\n${note.body}`)
+    .join('\n\n---\n\n');
+}
+
+export interface NotesDeps {
+  db: OrbitalDb;
+  /** The `SESSION_NOTES_ENABLED_KEY` setting, read at the point of use. */
+  isEnabled(): boolean;
+  /** The session's notes changed: its shape is published again, and open clients read them again. */
+  onChange(sessionId: string): void;
+  now?: () => number;
+}
+
+type Answer = { ok: boolean; text: string };
+
+export class NotesService {
+  constructor(private readonly deps: NotesDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  isEnabled(): boolean {
+    return this.deps.isEnabled();
+  }
+
+  /** The session's notes, in the order they were made. */
+  list(sessionId: string): SessionNote[] {
+    return this.deps.db
+      .select({
+        id: sessionNotes.id, title: sessionNotes.title, body: sessionNotes.body,
+        createdAt: sessionNotes.createdAt, updatedAt: sessionNotes.updatedAt,
+      })
+      .from(sessionNotes)
+      .where(eq(sessionNotes.sessionId, sessionId))
+      .orderBy(asc(sessionNotes.createdAt), sql`rowid`)
+      .all();
+  }
+
+  count(sessionId: string): number {
+    return this.deps.db
+      .select({ n: sql<number>`COUNT(*)` })
+      .from(sessionNotes)
+      .where(eq(sessionNotes.sessionId, sessionId))
+      .get()?.n ?? 0;
+  }
+
+  /**
+   * `ApiSession.noteCount`: how many notes the session holds, null with none
+   * and for every session while the Labs switch is off — the desktop and the
+   * phone alike stop showing them, and nothing is deleted.
+   */
+  countOf(sessionId: string): number | null {
+    if (!this.deps.isEnabled()) return null;
+    const n = this.count(sessionId);
+    return n > 0 ? n : null;
+  }
+
+  private find(sessionId: string, noteId: string) {
+    return this.deps.db
+      .select({ id: sessionNotes.id, title: sessionNotes.title })
+      .from(sessionNotes)
+      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId)))
+      .get();
+  }
+
+  add(sessionId: string, input: NoteInput): Answer {
+    const refusal = addRefusal(input, this.count(sessionId));
+    if (refusal) return { ok: false, text: refusal };
+    const at = this.now();
+    const note = { id: newNoteId(), title: input.title!.trim(), body: input.body! };
+    this.deps.db.insert(sessionNotes).values({ ...note, sessionId, createdAt: at, updatedAt: at }).run();
+    this.deps.onChange(sessionId);
+    return { ok: true, text: noteResultText('saved', note) };
+  }
+
+  update(sessionId: string, noteId: string, input: NoteInput): Answer {
+    const found = this.find(sessionId, noteId);
+    if (!found) return { ok: false, text: `No note with id ${noteId} in this session (${NOTES_LIST_TOOL_NAME} lists them). ${RETRY}` };
+    const refusal = updateRefusal(input);
+    if (refusal) return { ok: false, text: refusal };
+    const title = input.title !== undefined ? input.title.trim() : found.title;
+    this.deps.db.update(sessionNotes)
+      .set({ title, ...(input.body !== undefined ? { body: input.body } : {}), updatedAt: this.now() })
+      .where(eq(sessionNotes.id, noteId))
+      .run();
+    this.deps.onChange(sessionId);
+    return { ok: true, text: noteResultText('updated', { id: noteId, title }) };
+  }
+
+  /** Removes one note of the session, answering it; null when the session has none of that id. */
+  remove(sessionId: string, noteId: string): { id: string; title: string } | null {
+    const found = this.find(sessionId, noteId);
+    if (!found) return null;
+    this.deps.db.delete(sessionNotes).where(eq(sessionNotes.id, noteId)).run();
+    this.deps.onChange(sessionId);
+    return found;
+  }
+
+  /**
+   * The new session of a fork, a handoff or a Clear on this device gets a
+   * copy of the notes, under new ids (spec § Lifecycle). From then on each
+   * session's notes change on their own.
+   */
+  copy(fromId: string, toId: string): void {
+    const notes = this.list(fromId);
+    if (notes.length === 0) return;
+    this.deps.db.insert(sessionNotes)
+      .values(notes.map((note) => ({ ...note, id: newNoteId(), sessionId: toId })))
+      .run();
+    this.deps.onChange(toId);
+  }
+
+  /** Whether the session's appendix carries `SESSION_NOTES_INSTRUCTION`: when it gets the tools. */
+  instructs(): boolean {
+    return this.deps.isEnabled();
+  }
+
+  /**
+   * What a starting session gets while the Labs switch is on: the four tools,
+   * their cards skipped, and the hook that refuses them to subagents.
+   * Nothing while it is off; a call made after it was turned off since is
+   * refused by the handlers.
+   */
+  sessionTools(sessionId: string): SessionTools | undefined {
+    if (!this.deps.isEnabled()) return undefined;
+    return {
+      tools: this.tools(sessionId),
+      allowedTools: [...NOTES_TOOLS],
+      preToolUse: [{ matcher: NOTES_TOOLS.join('|'), hooks: [refuseSubagents] }],
+    };
+  }
+
+  /** A handler's answer as the MCP result, refused while the switch is off. */
+  private answer(run: () => Answer) {
+    const { ok, text } = this.deps.isEnabled() ? run() : { ok: false, text: DISABLED_REFUSAL };
+    return Promise.resolve({ content: [{ type: 'text' as const, text }], ...(ok ? {} : { isError: true }) });
+  }
+
+  private tools(sessionId: string) {
+    // Deferred behind ToolSearch, the agent would have to go looking for them first.
+    const always = { alwaysLoad: true };
+    return [
+      tool(
+        NOTES_ADD_TOOL_NAME,
+        'Save a note for the user in this session: a short one-line title and a markdown body. Orbital shows the ' +
+          'session\'s notes beside it. Save one when the user asks; on your own only for something durable they will come ' +
+          'back to (a procedure, a command, where something lives, a decision). Never put secrets in a note. ' +
+          `At most ${NOTES_PER_SESSION_MAX} notes per session; prefer ${NOTES_UPDATE_TOOL_NAME} to a near-duplicate.`,
+        {
+          title: z.string().describe(`One line, at most ${NOTE_TITLE_MAX} characters.`),
+          body: z.string().describe(`Markdown, at most ${NOTE_BODY_MAX} characters.`),
+        },
+        (args) => this.answer(() => this.add(sessionId, args)),
+        always,
+      ),
+      tool(
+        NOTES_UPDATE_TOOL_NAME,
+        `Change a note of this session: a new title, a new body, or both. The id comes from ${NOTES_LIST_TOOL_NAME} or ` +
+          `${NOTES_ADD_TOOL_NAME}'s result. The note keeps its place in the list.`,
+        {
+          id: z.string(),
+          title: z.string().optional().describe(`One line, at most ${NOTE_TITLE_MAX} characters.`),
+          body: z.string().optional().describe(`Markdown, at most ${NOTE_BODY_MAX} characters; replaces the whole body.`),
+        },
+        ({ id, ...input }) => this.answer(() => this.update(sessionId, id, input)),
+        always,
+      ),
+      tool(
+        NOTES_REMOVE_TOOL_NAME,
+        'Remove a note of this session that is no longer true or useful.',
+        { id: z.string() },
+        ({ id }) => this.answer(() => {
+          const removed = this.remove(sessionId, id);
+          return removed
+            ? { ok: true, text: noteResultText('removed', removed) }
+            : { ok: false, text: `No note with id ${id} in this session (${NOTES_LIST_TOOL_NAME} lists them).` };
+        }),
+        always,
+      ),
+      tool(
+        NOTES_LIST_TOOL_NAME,
+        'List this session\'s notes with their ids, titles and bodies, in the order they were saved. The user may have ' +
+          'deleted some since you saved them.',
+        {},
+        () => this.answer(() => ({ ok: true, text: listText(this.list(sessionId)) })),
+        always,
+      ),
+    ];
+  }
+}
+
+/**
+ * The tools are the main session's: a subagent sees them on the shared
+ * server, so its calls are refused here, before a tool runs. A pass is `{}`,
+ * as in the progress list's hook.
+ */
+function refuseSubagents(input: HookInput): Promise<HookJSONOutput> {
+  if (input.hook_event_name !== 'PreToolUse' || !input.agent_id) return Promise.resolve({});
+  return Promise.resolve({
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REFUSAL },
+  });
+}

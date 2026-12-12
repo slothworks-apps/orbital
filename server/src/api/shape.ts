@@ -23,6 +23,7 @@ import type { LimitsService } from '../limits/service.js';
 import type { LimitWait } from '../limits/logic.js';
 import type { LoginService, LoginWait } from '../login/service.js';
 import type { ProgressFigure, ProgressService } from '../progress/service.js';
+import type { NotesService } from '../notes/service.js';
 import type { SessionSetup } from '@orbital/shared/worktree';
 import type { SetupStore } from '../worktree/setup.js';
 
@@ -58,6 +59,8 @@ export interface ShapeContext {
   trees?: Pick<WorkingTrees, 'places' | 'sessionsAt'>;
   /** The progress lists. Optional so a context built without one shapes every session as having none. */
   progress?: Pick<ProgressService, 'figureOf'>;
+  /** Session notes. Optional so a context built without them shapes every session as having none. */
+  notes?: Pick<NotesService, 'countOf'>;
   /**
    * The model → context-window map this device learned from its turns.
    * Optional so a context built without one shapes every session with a
@@ -308,6 +311,13 @@ export interface ApiSession {
    */
   progress: ProgressFigure | null;
   /**
+   * How many notes the agent kept for the user in this session; null with
+   * none, and for every session while Labs → Session notes is off (spec
+   * 2026-12-12-session-notes-design). The notes themselves are read from
+   * `GET /api/sessions/:id/notes`.
+   */
+  noteCount: number | null;
+  /**
    * The usage-limit window this session waits for, or null (spec
    * 2026-10-03-usage-limits-design § 1). While it waits the session reads
    * `idle`; like `awaitingSubagents` this is a label on a status, not a
@@ -493,6 +503,7 @@ export function toApiSession(
     harnessGate: harnessGateOf(ctx.db, row.id),
     harnessStep: harnessStepOf(ctx.db, row.id),
     progress: ctx.progress?.figureOf(row) ?? null,
+    noteCount: ctx.notes?.countOf(row.id) ?? null,
     limitWait: ctx.limits?.waitFor(row.id) ?? null,
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,

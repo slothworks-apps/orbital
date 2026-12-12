@@ -57,6 +57,8 @@ import { Narrator, type NarrateQueryFn } from '../src/walkthrough/narrator.js';
 import { SESSION_CONTEXT, SESSION_RULES, SESSION_TIPS, composeAppendix } from '../src/runner/sessionInstructions.js';
 import { makeTmpDir, openTmpDb, makeHomeDir } from './tmp.js';
 import { TranscriptStaging } from '../src/fork/transcript.js';
+import { NotesService } from '../src/notes/service.js';
+import { NOTES_EVENT, SESSION_NOTES_ENABLED_KEY, readNoteResult } from '@orbital/shared/notes';
 import { ViewsService } from '../src/views/service.js';
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, VIEW_TOOL } from '@orbital/shared/views';
 
@@ -178,7 +180,7 @@ function makeApp(opts: {
   createIssue?: RouteContext['createIssue']; findSimilarIssues?: RouteContext['findSimilarIssues'];
   checkDuplicates?: RouteContext['checkDuplicates']; endCli?: RouteContext['endCli'];
   sharedSettings?: (db: OrbitalDb) => RouteContext['sharedSettings']; controlKey?: string;
-  fileListings?: ListingCache; views?: boolean;
+  fileListings?: ListingCache; views?: boolean; notes?: boolean;
   fork?: RouteContext['fork']; spawnOnMember?: RouteContext['spawnOnMember'];
 } = {}) {
   const db = openTmpDb('api');
@@ -286,9 +288,17 @@ function makeApp(opts: {
         runner: () => runner as any,
       })
     : undefined;
+  const notes = opts.notes
+    ? new NotesService({
+        db,
+        isEnabled: () => settings.get(SESSION_NOTES_ENABLED_KEY) === 'true',
+        onChange: (id) => hub.publish(`session:${id}`, { event: NOTES_EVENT }),
+      })
+    : undefined;
   registerRoutes(app, {
     harness: stubHarness(db),
     views,
+    notes,
     db, registry: registry as any, runner: runner as any, hub,
     claudeDirs: testClaudeDirs(db, settings, claudeDir, modelCatalog),
     transcriptPath: (id, projectDir) => join(opts.projectsDir ?? '/nonexistent', projectDir, `${id}.jsonl`),
@@ -324,7 +334,7 @@ function makeApp(opts: {
   });
   return {
     app, db, runner, hub, registry, startCalls, sendCalls, modelCatalog, subagents, subagentTranscripts, backgroundTasks, errors,
-    imageStore, imagesDir, filesDir, claudeDir, settings, views, viewsDataDir,
+    imageStore, imagesDir, filesDir, claudeDir, settings, views, viewsDataDir, notes,
   };
 }
 
@@ -5795,5 +5805,75 @@ describe('fork and handoff', () => {
     const { ref } = fork.staging.stage(Buffer.from('{"type":"user","sessionId":"other"}\n'))!;
     const wrong = await app.inject({ method: 'POST', url: '/api/sessions/fork-in', payload: { ...body, ref }, headers: member });
     expect(wrong.statusCode).toBe(400);
+  });
+});
+
+// Spec 2026-12-12-session-notes-design.
+describe('session notes', () => {
+  async function withNotes() {
+    const made = makeApp({ notes: true });
+    await made.app.inject({ method: 'PATCH', url: '/api/settings', payload: { [SESSION_NOTES_ENABLED_KEY]: 'true' } });
+    const add = (id: string, title: string) => readNoteResult(made.notes!.add(id, { title, body: `body of ${title}` }).text)!.id;
+    return { ...made, add };
+  }
+
+  it('lists a session\'s notes and carries their count on the session', async () => {
+    const { app, add } = await withNotes();
+    add('s1', 'Deploy steps');
+    add('s1', 'Where the logs are');
+    const body = res200(await app.inject({ method: 'GET', url: '/api/sessions/s1/notes' }));
+    expect(body.notes.map((n: { title: string }) => n.title)).toEqual(['Deploy steps', 'Where the logs are']);
+    expect((await app.inject({ method: 'GET', url: '/api/sessions/s1' })).json().session.noteCount).toBe(2);
+    expect((await app.inject({ method: 'GET', url: '/api/sessions/s2' })).json().session.noteCount).toBeNull();
+    expect((await app.inject({ method: 'GET', url: '/api/sessions/nope/notes' })).statusCode).toBe(404);
+  });
+
+  it('deletes one note, tells the open clients, and 404s a note of another session', async () => {
+    const { app, add, hub } = await withNotes();
+    const a = add('s1', 'Keep');
+    const b = add('s1', 'Drop');
+    const events = subscribeFake(hub, 'session:s1');
+    expect((await app.inject({ method: 'DELETE', url: `/api/sessions/s2/notes/${b}` })).statusCode).toBe(404);
+    expect(res200(await app.inject({ method: 'DELETE', url: `/api/sessions/s1/notes/${b}` }))).toEqual({ ok: true });
+    expect(events).toEqual([expect.objectContaining({ event: NOTES_EVENT })]);
+    const body = res200(await app.inject({ method: 'GET', url: '/api/sessions/s1/notes' }));
+    expect(body.notes.map((n: { id: string }) => n.id)).toEqual([a]);
+  });
+
+  it('answers 403 session_notes_disabled while the Labs switch is off, keeping the notes', async () => {
+    const { app, add } = await withNotes();
+    const a = add('s1', 'Hidden');
+    await app.inject({ method: 'PATCH', url: '/api/settings', payload: { [SESSION_NOTES_ENABLED_KEY]: 'false' } });
+    const get = await app.inject({ method: 'GET', url: '/api/sessions/s1/notes' });
+    expect(get.statusCode).toBe(403);
+    expect(get.json()).toEqual({ error: 'session_notes_disabled' });
+    const del = await app.inject({ method: 'DELETE', url: `/api/sessions/s1/notes/${a}` });
+    expect(del.statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/sessions/s1' })).json().session.noteCount).toBeNull();
+    await app.inject({ method: 'PATCH', url: '/api/settings', payload: { [SESSION_NOTES_ENABLED_KEY]: 'true' } });
+    expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/s1/notes' })).notes).toHaveLength(1);
+  });
+
+  it('copies the notes to the new session of a Clear', async () => {
+    const { app, add, db, notes } = await withNotes();
+    db.update(sessions).set({ source: 'web' }).where(eq(sessions.id, 's1')).run();
+    add('s1', 'Carried');
+    const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/clear', payload: { startNew: true } });
+    expect(res.json()).toMatchObject({ sessionId: 'web-9' });
+    expect(notes!.list('web-9').map((n) => n.title)).toEqual(['Carried']);
+  });
+
+  it('copies the notes to a fork on this device', async () => {
+    const fork: NonNullable<RouteContext['fork']> = {
+      writeHandoff: async () => ({ ok: true, text: 'HANDOFF TEXT' }),
+      staging: new TranscriptStaging(makeTmpDir('fork-in')),
+    };
+    const made = makeApp({ notes: true, fork });
+    await made.app.inject({ method: 'PATCH', url: '/api/settings', payload: { [SESSION_NOTES_ENABLED_KEY]: 'true', fork_enabled: 'true' } });
+    made.db.update(sessions).set({ source: 'web' }).where(eq(sessions.id, 's1')).run();
+    made.notes!.add('s1', { title: 'Forked along', body: 'b' });
+    res200(await made.app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'fork' } }));
+    expect(made.notes!.list('web-9').map((n) => n.title)).toEqual(['Forked along']);
+    expect(made.notes!.list('s1')).toHaveLength(1);
   });
 });

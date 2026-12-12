@@ -62,6 +62,9 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions/:id/views/:toolUseId', 'sessions'],
   ['POST', '/api/sessions/:id/view-domains', 'sessions'],
   ['GET', '/api/sessions/:id/progress-calls', 'sessions'],
+  // Session notes: read them, delete one (spec 2026-12-12-session-notes-design § Phone).
+  ['GET', '/api/sessions/:id/notes', 'sessions'],
+  ['DELETE', '/api/sessions/:id/notes/:noteId', 'sessions'],
   ['GET', '/api/sessions/:id/context-report', 'sessions'],
   ['POST', '/api/sessions/:id/messages', 'sessions'],
   ['GET', '/api/sessions/:id/subagents/:toolUseId/messages', 'sessions'],
