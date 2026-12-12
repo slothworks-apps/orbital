@@ -30,6 +30,13 @@ One entry of a progress list: pending, in progress, done or dropped. A dropped
 item stays on the list, struck through, with the reason it was dropped.
 _Avoid_: step, task, todo
 
+**Session note**:
+A piece of information the agent keeps with one session for the user to come
+back to: a one-line title and a markdown body. The agent writes and changes
+it; the user reads, copies and deletes it. Not an instruction to the agent,
+and not the note field of the fork and handoff dialogs.
+_Avoid_: pin, bookmark, memo
+
 ## Showing what a session made
 
 **View**:

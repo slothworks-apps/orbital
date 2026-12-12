@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Labs → Session notes: the agent keeps notes for you in a session — a procedure, a command, where something lives — which you read, copy and delete beside the session panel. Ask it to save one, or it saves one itself, sparingly.
 
 ## [0.54.0] — 2026-12-12
 ### Added
