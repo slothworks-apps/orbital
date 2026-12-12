@@ -74,3 +74,17 @@ export function osName(platform: string): string {
   if (platform === 'win32') return 'windows';
   return platform;
 }
+
+/** What `ORBITAL_HOST_OS` may name: the OS names `osName` gives a desktop or server platform. */
+export const HOST_OS_NAMES: readonly string[] = ['macos', 'windows', 'linux'];
+
+/**
+ * The OS this server names as its own: `osName(platform)`, unless the shell
+ * that started it says otherwise in `ORBITAL_HOST_OS` — a server in WSL is
+ * the Windows member of its group (spec 2026-12-12-windows-and-linux-desktop-design).
+ * A value outside `HOST_OS_NAMES` is ignored.
+ */
+export function hostOsName(platform: string, env: { ORBITAL_HOST_OS?: string }): string {
+  const named = env.ORBITAL_HOST_OS;
+  return named !== undefined && HOST_OS_NAMES.includes(named) ? named : osName(platform);
+}

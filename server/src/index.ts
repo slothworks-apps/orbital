@@ -15,6 +15,7 @@ import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
+import { startupLines } from './startupLog.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
 import { ClaudeDirsService, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
 import {
@@ -2027,16 +2028,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const parentPid = desktopParentPid();
   if (parentPid !== null) exitWithParent(app, parentPid);
   await app.listen({ host: '127.0.0.1', port: CONFIG.port });
-  if (process.env.ORBITAL_HEADLESS === '1') {
-    // Stdout is the journal here, which other users may read: no token, no link carrying one.
-    console.log(`orbital: listening on 127.0.0.1:${CONFIG.port}; orbital status for more`);
-  } else {
-    console.log(`orbital server on http://127.0.0.1:${CONFIG.port}`);
-    // The link that sets the cookie: on this server when it serves the web app,
-    // on vite's port in dev, where vite proxies `/api` here.
-    const webOrigin = process.env.ORBITAL_STATIC_DIR
-      ? `http://127.0.0.1:${CONFIG.port}`
-      : `http://localhost:${DEV_WEB_PORT}`;
-    console.log(`orbital: open ${webOrigin}/api/auth?token=${apiToken}`);
+  for (const line of startupLines({
+    port: CONFIG.port,
+    headless: process.env.ORBITAL_HEADLESS === '1',
+    desktopParent: parentPid !== null,
+    servesWeb: Boolean(process.env.ORBITAL_STATIC_DIR),
+    devWebPort: DEV_WEB_PORT,
+    apiToken,
+  })) {
+    console.log(line);
   }
 }
