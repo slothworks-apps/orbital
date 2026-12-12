@@ -221,7 +221,11 @@ a browser.
 ```ts
 platform: 'darwin' | 'win32' | 'linux'
 serverHost: 'bundled' | 'package' | 'wsl'
+wslDistro?: string                               // under `wsl` only
+setShortcutModifier(mode: 'alt' | 'ctrl'): void  // off the Mac only
 ```
+
+A bridge without `platform` is an older Mac shell.
 
 - `hasWindowBand` is true only on `darwin`: no drag band, no room left for
   traffic lights elsewhere. The window-button calls become no-ops off the Mac.
@@ -272,9 +276,9 @@ Rules:
 - **Call sites that read `metaKey` themselves** use two helpers from the
   keymap, `primaryHeld(e)` and `elsewhereHeld(e)`.
 - **The menu and the terminal keys in the main process** follow the mode: the
-  renderer sends it with the menu commands (`setMenuCommands`), which already
-  carry accelerators built by the keymap, and `terminalKeys.ts` takes it as an
-  argument.
+  renderer reports it through the bridge (`setShortcutModifier`) and re-sends
+  the menu commands, whose accelerators the keymap builds; `terminalKeys.ts`
+  takes the mode as an argument.
 - Changing the setting applies at once, without a restart.
 
 ## Updates
