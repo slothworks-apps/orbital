@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Builds the `orbital` package for Ubuntu on x64 (spec
 // 2026-10-19-headless-server-design → The package): the server and the CLI
-// as `npm run build -w server` left them, a pinned Node runtime, the runtime
-// externals for linux-x64, the systemd units and the maintainer scripts from
-// linux/. The version is the desktop's: it is the same server.
+// as `npm run build -w server` left them, the web app as `npm run build -w web`
+// left it, a pinned Node runtime, the runtime externals for linux-x64, the
+// systemd units and the maintainer scripts from linux/. The version is the
+// desktop's: it is the same server.
 //
-//   npm run build -w server && node scripts/build-deb.mjs [--out <dir>]
+//   npm run build -w server && npm run build -w web && node scripts/build-deb.mjs [--out <dir>]
 //
 // Writes <dir>/orbital_<version>_amd64.deb (default linux/out) and prints
 // its path. Needs `dpkg-deb` (Ubuntu's dpkg, or Homebrew's `dpkg` on a Mac)
@@ -17,6 +18,8 @@
 //   /usr/lib/orbital/VERSION                   read by the server at start
 //   /usr/lib/orbital/server/index.mjs          server/dist/index.mjs
 //   /usr/lib/orbital/server/drizzle/           server/drizzle
+//   /usr/lib/orbital/web/                      web/dist, served by the server
+//                                              (spec 2026-12-12-windows-and-linux-desktop-design)
 //   /usr/lib/orbital/cli.mjs                   server/dist/cli.mjs
 //   /usr/lib/orbital/update                    the root updater's script
 //   /usr/lib/orbital/node_modules/             better-sqlite3, node-pty, the SDK, sharp
@@ -228,6 +231,10 @@ export async function buildDeb({ root, outDir }) {
   for (const path of Object.values(built)) {
     if (!existsSync(path)) throw new Error(`${path} is missing: run npm run build -w server first`)
   }
+  const web = join(root, 'web', 'dist')
+  if (!existsSync(join(web, 'index.html'))) {
+    throw new Error(`${join(web, 'index.html')} is missing: run npm run build -w web first`)
+  }
   const linux = join(root, 'linux')
   const tarball = await nodeRuntime(join(linux, '.cache'))
 
@@ -247,6 +254,7 @@ export async function buildDeb({ root, outDir }) {
     copyFileSync(built.server, join(lib, 'server', 'index.mjs'))
     cpSync(built.drizzle, join(lib, 'server', 'drizzle'), { recursive: true })
     copyFileSync(built.cli, join(lib, 'cli.mjs'))
+    cpSync(web, join(lib, 'web'), { recursive: true })
     copyFileSync(join(linux, 'update'), join(lib, 'update'))
     for (const [name, keep] of Object.entries(EXTERNALS)) {
       copyFiltered(locate(root, name), join(lib, 'node_modules', name), keep)

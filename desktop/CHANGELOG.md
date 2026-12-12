@@ -1,8 +1,16 @@
-# Changelog — Orbital for Mac
+# Changelog — Orbital desktop (Mac, Windows, Linux)
 
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.54.0] — 2026-12-12
+### Added
+- Orbital for Windows, as a preview: the same window and map as on the Mac. Sessions run inside WSL, and the app installs and updates its own server there. The installer is not signed, so Windows warns before the first run. Its updates are: the app installs one only when it carries Orbital's own signature.
+- Orbital for Linux desktops, as a preview: the `orbital-desktop` package opens the window on Ubuntu and installs the `orbital` server package with it.
+- On Windows and Linux, shortcuts use Alt where the Mac uses ⌘, so the same key under the thumb works on both. Settings → Shortcuts can switch them to Ctrl.
+### Changed
+- The `orbital` server package for Ubuntu now carries the web app and serves it on the server's own `127.0.0.1` port.
 
 ## [0.53.1] — 2026-12-10
 ### Fixed

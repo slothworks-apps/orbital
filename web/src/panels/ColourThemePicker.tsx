@@ -1,3 +1,4 @@
+import { systemName } from '../lib/platform'
 import {
   COLOUR_THEMES,
   COLOUR_THEME_DARK_KEY,
@@ -55,7 +56,7 @@ export function ColourThemeRows({
           <ColourRow
             title="In light mode"
             setting={COLOUR_THEME_LIGHT_KEY}
-            desc="The theme while macOS is in Light mode."
+            desc={`The theme while ${systemName()} is in Light mode.`}
             kind="light"
             value={choice.light}
             patchAndSet={patchAndSet}
@@ -63,7 +64,7 @@ export function ColourThemeRows({
           <ColourRow
             title="In dark mode"
             setting={COLOUR_THEME_DARK_KEY}
-            desc="The theme while macOS is in Dark mode."
+            desc={`The theme while ${systemName()} is in Dark mode.`}
             kind="dark"
             value={choice.dark}
             patchAndSet={patchAndSet}
@@ -81,7 +82,7 @@ export function ColourThemeRows({
       <Row
         title="Follow the system"
         setting={COLOUR_THEME_FOLLOW_SYSTEM_KEY}
-        desc="Switch with macOS's Light and Dark mode, with a theme for each."
+        desc={`Switch with ${systemName()}'s Light and Dark mode, with a theme for each.`}
       >
         <Toggle
           aria-label="Follow the system"

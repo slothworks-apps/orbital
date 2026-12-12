@@ -1,9 +1,9 @@
 # Privacy
 
-Last updated: 11 November 2026
+Last updated: 12 December 2026
 
 Orbital is built to keep your work on your own machines. This page says
-exactly what the Mac app, the phone app, the relay and this website do with
+exactly what the desktop app, the phone app, the relay and this website do with
 your data, who else is involved, and how to get anything deleted. If
 something here does not match what the code does, the code is public, and
 we would like to hear about it.
@@ -16,7 +16,10 @@ or endorsed by Anthropic.
 **The Mac app** runs a small server on your Mac. It listens on `127.0.0.1`
 only, so nothing else on your network can reach it, and every request to it
 needs a token stored in Orbital's data folder (`~/Library/Application
-Support/orbital`).
+Support/orbital`). The desktop app for Windows and for Linux does the same
+on those systems, with its data folder in your Linux home folder
+(`~/.local/share/orbital`); on Windows that is inside WSL. What this page
+says of the Mac app holds for them too, except for updates (below).
 
 - It reads the session transcripts Claude Code writes under `~/.claude`. It
   never changes or deletes them. With Labs → Fork and handoff on, forking a
@@ -96,6 +99,17 @@ Orbital's public repository, and downloads it from there. GitHub sees what
 it sees of any download from GitHub, such as your IP address. No Orbital
 data goes with it, and nothing reaches us. Another device in your group can
 start this update on your Mac; it goes the same way.
+
+**The Windows app** checks for a new version the same way and as often,
+but asks Orbital's own update feed at `https://apt.slothworks.io/win/`
+instead of GitHub, and downloads the new version from there. The feed is a
+set of static files: like any download, it sees your IP address and which
+files are asked for, and nothing else; no Orbital data goes with the
+request.
+
+**The Linux desktop app** never checks for updates itself. It is updated by
+the system's package manager, from the package repository described
+below.
 
 **Orbital on a Linux server.** If you install the `orbital` package on an
 Ubuntu server, that server runs Orbital the way your Mac does, under your own

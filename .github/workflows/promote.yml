@@ -7,8 +7,13 @@ name: Promote
 # (Actions → Promote → Run workflow); a hotfix is a release followed by
 # Promote straight away.
 #
-#   apt     the experimental suite's entry for the desktop's version added to
-#           `stable`, signed and uploaded (scripts/apt-repo.mjs promote)
+#   apt     the experimental suite's entries for the desktop's version,
+#           `orbital` and `orbital-desktop` together (a version from before
+#           the Linux window carries `orbital` alone), added to `stable`,
+#           signed and uploaded (scripts/apt-repo.mjs promote)
+#
+# Windows has one update feed, which every release reaches; nothing moves
+# for it here.
 #   mac     the newest published GitHub Release v<version> made a full
 #           release and Latest
 #   phone   the version Beam's channel `experimental` serves promoted to

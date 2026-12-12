@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { canShowInFolder, showInFolder } from '../lib/desktop'
+import { showInFolderLabel } from '../lib/platform'
 import { deviceLock } from '../lib/devices'
 import { copyPathOrReport, reportFailure } from '../lib/errors'
 import { CHOOSER_ROWS, matchCount, shownMatches, splitDir, type FoundFile, type NameChoice } from '../lib/findByName'
@@ -200,7 +201,7 @@ export function PathMenu({ at, sessionId, line, start, picks, onOpen, onRetry, o
       case 'finder':
         return {
           key: 'show-in-finder',
-          label: 'Show in Finder',
+          label: showInFolderLabel(),
           icon: <FolderGlyph />,
           onSelect: () => (target.located ? showInFolder(target.path) : reportFailure('Could not find the file on disk')),
         }

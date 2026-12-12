@@ -1,4 +1,5 @@
 import { Button } from '../ui/Button'
+import { thisDevice } from '../lib/platform'
 import {
   commandLine,
   questionIntro,
@@ -20,7 +21,7 @@ import {
  * is the device the programs would run on: another device's name when the
  * session is launched there (canvas 50g).
  */
-export function McpjsonIntro({ count, where = 'this Mac' }: { count: number; where?: string }) {
+export function McpjsonIntro({ count, where = thisDevice() }: { count: number; where?: string }) {
   return (
     <p className="fs-13 leading-[1.55] text-pretty text-ink-600/88">
       Its <span className="font-mono fs-12 text-ink-200">.mcp.json</span>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { noClaudeExecutableLine, thisDevice } from '../lib/platform'
 import type { ClaudeDirInfo, LoginKind, LoginRun, ProfileLogin } from '../lib/types'
 import {
   cancelLogin,
@@ -109,8 +110,8 @@ export function ProfileLoginRow({
         <div className="ml-[162px] flex max-w-[520px] flex-col gap-2.5 rounded-[9px] border border-line/12 bg-space/50 px-3.5 py-3">
           <span className="font-mono fs-9.5 tracking-[0.16em] text-ink-900/55">
             {codeRun.kind === 'design'
-              ? 'CLAUDE DESIGN SIGN-IN FROM THIS MAC'
-              : `LOG IN TO ${(dir.name || 'THE PROFILE').toUpperCase()} FROM THIS MAC`}
+              ? `CLAUDE DESIGN SIGN-IN FROM ${thisDevice().toUpperCase()}`
+              : `LOG IN TO ${(dir.name || 'THE PROFILE').toUpperCase()} FROM ${thisDevice().toUpperCase()}`}
           </span>
           <LoginCodeEntry
             manualUrl={codeRun.manualUrl!}
@@ -136,7 +137,7 @@ export function ProfileLoginRow({
       )}
       {!cli && !limited && (
         <div className="ml-7 font-mono fs-10.5 leading-[1.7] text-ink-900/60">
-          Orbital knows no Claude Code executable on this Mac.
+          {noClaudeExecutableLine()}
         </div>
       )}
     </div>
@@ -208,7 +209,7 @@ function runningLine(run: LoginRun, remote: boolean, macName: string, mine: bool
   if (run.startedBy.deviceId === null) return { value: `${ing} on ${macName}`, sub: 'started on that Mac · this updates by itself', ...none }
   if (!mine) return { value: `${ing} from ${run.startedBy.name}`, sub: 'the code is entered there', ...none }
   if (run.step === 'checking') return { value: 'Checking the code', sub: `with ${macName}`, ...none }
-  return { value: `${ing} from this Mac`, sub: `paste the code below · nothing opens on ${macName}`, ...cancel }
+  return { value: `${ing} from ${thisDevice()}`, sub: `paste the code below · nothing opens on ${macName}`, ...cancel }
 }
 
 /**

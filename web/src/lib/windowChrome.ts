@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hasDesktopBridge, setWindowButtonsVisible } from './desktop'
+import { isMac } from './platform'
 import { SIDEBAR_COLLAPSE_MS } from '../ui/motion'
 
 /**
@@ -9,7 +10,14 @@ import { SIDEBAR_COLLAPSE_MS } from '../ui/motion'
  * one: a band across the top that drags the window, a hint that marks it, and
  * room in the sidebar's row 1 for the traffic lights. None of it exists in a
  * browser, and none of it in full screen (24c), where macOS draws its own.
+ *
+ * Off the Mac the window keeps the system's frame (spec
+ * 2026-12-12-windows-and-linux-desktop-design § What the web app learns): no
+ * band, no room for traffic lights, and the page starts at the top-left.
  */
+
+/** The parts of the page the chrome depends on. `mac` absent counts as a Mac: the shell before Windows and Linux. */
+export type WindowChromeEnv = { desktop: boolean; fullScreen: boolean; mac?: boolean }
 
 /**
  * Height of the band that drags the window, from the top edge to just below
@@ -18,16 +26,16 @@ import { SIDEBAR_COLLAPSE_MS } from '../ui/motion'
 export const WINDOW_DRAG_BAND_PX = 48
 
 /**
- * Whether the window chrome is drawn: in the desktop app, out of full screen.
+ * Whether the window chrome is drawn: in the desktop app on a Mac, out of full screen.
  * Every piece of it (band, hint, row 1's room for the lights, fit's top inset)
  * asks this one question, so they cannot disagree.
  */
-export function hasWindowBand(env: { desktop: boolean; fullScreen: boolean }): boolean {
-  return env.desktop && !env.fullScreen
+export function hasWindowBand(env: WindowChromeEnv): boolean {
+  return env.desktop && env.mac !== false && !env.fullScreen
 }
 
 /** How far down the map's top edge is covered by window chrome, for camera fit. */
-export function mapTopInset(env: { desktop: boolean; fullScreen: boolean }): number {
+export function mapTopInset(env: WindowChromeEnv): number {
   return hasWindowBand(env) ? WINDOW_DRAG_BAND_PX : 0
 }
 
@@ -70,9 +78,9 @@ function subscribe(listener: () => void): () => void {
  * window hears full screen; a detached window has chrome of its own (22b) and
  * does not ask.
  */
-export function useWindowChromeEnv(): { desktop: boolean; fullScreen: boolean } {
+export function useWindowChromeEnv(): WindowChromeEnv {
   const isFullScreen = useSyncExternalStore(subscribe, () => fullScreen)
-  return { desktop: hasDesktopBridge(), fullScreen: isFullScreen }
+  return { desktop: hasDesktopBridge(), fullScreen: isFullScreen, mac: isMac() }
 }
 
 /** Whether this page draws the window chrome right now; see `hasWindowBand`. */
@@ -89,7 +97,7 @@ export function useWindowBand(): boolean {
 export function useSidebarWindowButtons(collapsed: boolean): void {
   const synced = useRef(false)
   useEffect(() => {
-    if (!hasDesktopBridge()) return
+    if (!hasDesktopBridge() || !isMac()) return
     const change = windowButtonsChange(collapsed, !synced.current)
     synced.current = true
     if (change.delayMs === 0) {

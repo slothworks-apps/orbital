@@ -1,4 +1,5 @@
 import { compareVersions } from '@orbital/shared/remote/version'
+import { thisDevice } from './platform'
 import { UPDATE_CHANNEL_KEY, parseUpdateChannel, type UpdateChannel } from '@orbital/shared/updateChannel'
 
 /**
@@ -80,7 +81,7 @@ export function channelStatusLine({
 }): string | null {
   if (!on) {
     if (!stillAhead(installed, latestRegular)) return null
-    return `off · ${inGroup ? 'the group stays' : 'this Mac stays'} on ${installed} until the regular release reaches it`
+    return `off · ${inGroup ? 'the group stays' : `${thisDevice()} stays`} on ${installed} until the regular release reaches it`
   }
   if (stamp === undefined) return null
   const at = stamp?.at ?? null

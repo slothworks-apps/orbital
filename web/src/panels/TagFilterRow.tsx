@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { primaryHeld } from '../lib/keymap'
 import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { toggleTag } from '../lib/tagFilter'
@@ -49,7 +50,7 @@ export function TagFilterRow({ className }: { className: string }) {
               if (swallowClick()) return
               // ⌘-click shows this tag alone; a plain click toggles it. Rows
               // that drop out fade where they stand, the rest glide into place (80a).
-              const next = e.metaKey || e.ctrlKey ? [tag.id] : toggleTag(filterTagIds, tag.id)
+              const next = primaryHeld(e) ? [tag.id] : toggleTag(filterTagIds, tag.id)
               withViewTransition(() => setFilterTagIds(next))
             }}
           />

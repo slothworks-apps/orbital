@@ -12,10 +12,18 @@ name: Release
 #
 #   mac         desktop/package.json  → a GitHub Release v<version>, published
 #                                       as a prerelease (never Latest)
-#   deb         desktop/package.json  → orbital <version> in the `experimental`
-#                                       suite of the apt repository at
-#                                       apt.slothworks.io (deb builds,
-#                                       deb-publish signs and uploads)
+#   deb         desktop/package.json  → orbital <version> (the server) and
+#                                       orbital-desktop <version> (the Linux
+#                                       window, which depends on it) in the
+#                                       `experimental` suite of the apt
+#                                       repository at apt.slothworks.io (deb
+#                                       builds, deb-publish signs and uploads)
+#   win         desktop/package.json  → the Windows installer, carrying the
+#                                       orbital .deb, in the update feed at
+#                                       apt.slothworks.io/win/ (win builds,
+#                                       win-publish signs latest.yml and
+#                                       uploads). One feed, no
+#                                       stable channel: promote.yml leaves it.
 #   ota         mobile/package.json   → the phone's bundle <version> on Beam,
 #                                       encrypted and signed, deployed to the
 #                                       channel `experimental`
@@ -24,6 +32,12 @@ name: Release
 #   android     build.gradle          → Play Internal testing, then the tag
 #                                       mobile-android-v<versionName>
 #   relay       relay/package.json    → ghcr.io/<owner>/orbital-relay:<version>
+#
+# The order: mac → deb → deb-desktop → deb-publish, and deb → win →
+# win-publish. The packages and the installer wait for the desktop's Release
+# to be published; Windows needs the orbital .deb that `deb` builds, but a
+# failure on Windows holds back neither the Mac nor the apt repository, and
+# neither the Linux window nor the apt upload holds back Windows.
 #
 # A merge without a version bump ships nothing. Run it by hand (Actions →
 # Release → Run workflow) to retry what an outage stopped; any later run
@@ -57,12 +71,14 @@ jobs:
     outputs:
       mac: ${{ steps.plan.outputs.mac }}
       deb: ${{ steps.plan.outputs.deb }}
+      win: ${{ steps.plan.outputs.win }}
       ota: ${{ steps.plan.outputs.ota }}
       ios: ${{ steps.plan.outputs.ios }}
       android: ${{ steps.plan.outputs.android }}
       relay: ${{ steps.plan.outputs.relay }}
       mac-version: ${{ steps.plan.outputs.mac-version }}
       deb-version: ${{ steps.plan.outputs.deb-version }}
+      win-version: ${{ steps.plan.outputs.win-version }}
       ota-version: ${{ steps.plan.outputs.ota-version }}
       ios-version: ${{ steps.plan.outputs.ios-version }}
       android-version: ${{ steps.plan.outputs.android-version }}
@@ -190,13 +206,22 @@ jobs:
     # Release's tag, so the package is the server of that DMG, and on 22.04,
     # so its native modules load on 22.04 and 24.04. No secrets reach this
     # job: it runs npm, and only `deb-publish` signs and uploads.
+    #
+    # It also decides whether `deb-desktop` builds `orbital-desktop`, the
+    # Linux window (spec 2026-12-12-windows-and-linux-desktop-design →
+    # Release), and it runs when only Windows has to ship: the installer
+    # carries the orbital .deb built here. A tag cut before the desktop had a Linux or a Windows build
+    # (its desktop/package.json has no `dist:linux` or `dist:win`) builds
+    # what it can, and Windows waits for the first version that has one.
     needs: [plan, mac]
-    if: ${{ !cancelled() && needs.plan.outputs.deb == 'true' && needs.mac.result != 'failure' }}
+    if: ${{ !cancelled() && (needs.plan.outputs.deb == 'true' || needs.plan.outputs.win == 'true') && needs.mac.result != 'failure' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
     outputs:
-      listed: ${{ steps.listed.outputs.listed }}
+      listed: ${{ steps.what.outputs.listed }}
+      desktop: ${{ steps.what.outputs.desktop }}
+      win: ${{ steps.what.outputs.win }}
     env:
       TAG: v${{ needs.plan.outputs.mac-version }}
       VERSION: ${{ needs.plan.outputs.deb-version }}
@@ -217,35 +242,86 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
 
-      # A suite that lists the version already needs no new package:
-      # `deb-publish` only signs its index again. One that cannot be asked
-      # reads as not listed.
-      - id: listed
+      # What to build. A suite that lists the version (each package the tag
+      # can build) needs no new package: `deb-publish` only signs its index
+      # again. One that cannot be asked reads as not listed. The orbital .deb
+      # is built for Windows too, when it ships and the tag can build it.
+      - id: what
+        env:
+          PLAN_WIN: ${{ needs.plan.outputs.win }}
         run: |
-          if node scripts/apt-repo.mjs --check "$VERSION" --suite experimental; then
-            echo "listed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "listed=false" >> "$GITHUB_OUTPUT"
+          can() { node -e "process.exit(require('./desktop/package.json').scripts?.[process.argv[1]] ? 0 : 1)" "$1"; }
+          linux=false; can dist:linux && linux=true
+          win=false; [ "$PLAN_WIN" = true ] && can dist:win && win=true
+          if [ "$PLAN_WIN" = true ] && [ "$win" != true ]; then
+            echo "::notice::$TAG has no Windows build (no dist:win); Windows ships from the first version that has one."
           fi
+          set -- --package orbital
+          [ "$linux" = true ] && set -- "$@" --package orbital-desktop
+          if node scripts/apt-repo.mjs --check "$VERSION" --suite experimental "$@"; then listed=true; else listed=false; fi
+          server=false; desktop=false
+          if [ "$listed" != true ]; then server=true; desktop="$linux"; fi
+          [ "$win" = true ] && server=true
+          {
+            echo "listed=$listed"
+            echo "server=$server"
+            echo "desktop=$desktop"
+            echo "win=$win"
+          } | tee -a "$GITHUB_OUTPUT"
 
-      - if: steps.listed.outputs.listed != 'true'
+      - if: steps.what.outputs.server == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       # No install scripts: the native modules' linux-x64 builds come in their
-      # npm tarballs, and the package copies those.
-      - if: steps.listed.outputs.listed != 'true'
+      # npm tarballs, and the package copies those. electron-builder needs
+      # none either: it downloads Electron itself, and the desktop workspace
+      # has no runtime dependency to rebuild.
+      - if: steps.what.outputs.server == 'true'
         run: npm ci --ignore-scripts
-      - if: steps.listed.outputs.listed != 'true'
-        run: npm run build -w server
-      - if: steps.listed.outputs.listed != 'true'
+      # The package carries the web app (build-deb.mjs refuses to build
+      # without it).
+      - if: steps.what.outputs.server == 'true'
+        run: npm run build -w server && npm run build -w web
+      - if: steps.what.outputs.server == 'true'
         run: node scripts/build-deb.mjs --out "$RUNNER_TEMP/deb"
-      - if: steps.listed.outputs.listed != 'true'
+      - if: steps.what.outputs.server == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: deb
           path: ${{ runner.temp }}/deb/orbital_${{ env.VERSION }}_amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  deb-desktop:
+    # The Linux window: electron-builder's .deb, `Depends: orbital
+    # (= <version>)`, built from the same tag when `deb` found the suite
+    # without it. A job of its own, so a failure here holds back the apt
+    # upload (the two go into the suite together) but not Windows. No
+    # secrets; no install scripts, as in `deb`.
+    needs: [plan, deb]
+    if: ${{ !cancelled() && needs.deb.result == 'success' && needs.deb.outputs.desktop == 'true' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      TAG: v${{ needs.plan.outputs.mac-version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run desktop:release:linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-desktop
+          path: desktop/release/orbital-desktop_*_amd64.deb
           if-no-files-found: error
           retention-days: 7
 
@@ -257,9 +333,12 @@ jobs:
     # repository's key and the bucket's token, and it runs no npm: Node's
     # built-ins, gpg, dpkg-scanpackages and the AWS CLI. When `deb` found the
     # version listed, nothing is added: the index is signed again, which also
-    # mends an upload that stopped half way.
-    needs: [plan, deb]
-    if: ${{ !cancelled() && needs.deb.result == 'success' }}
+    # mends an upload that stopped half way. Both packages go into one index,
+    # so a suite lists the window only with its server; a retry adds only the
+    # package the suite does not list yet. Not run when `deb` ran for Windows
+    # alone.
+    needs: [plan, deb, deb-desktop]
+    if: ${{ !cancelled() && needs.plan.outputs.deb == 'true' && needs.deb.result == 'success' && needs.deb-desktop.result != 'failure' }}
     runs-on: ubuntu-22.04
     # write: the .deb on the Release.
     permissions:
@@ -268,6 +347,7 @@ jobs:
       TAG: v${{ needs.plan.outputs.mac-version }}
       VERSION: ${{ needs.plan.outputs.deb-version }}
       LISTED: ${{ needs.deb.outputs.listed }}
+      DESKTOP: ${{ needs.deb.outputs.desktop }}
     steps:
       - name: Check the secrets are there
         env:
@@ -298,6 +378,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: deb
+          path: ${{ runner.temp }}/deb
+      # Not built for a tag that cannot build the window.
+      - if: env.LISTED != 'true' && env.DESKTOP == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: deb-desktop
           path: ${{ runner.temp }}/deb
 
       # The repository's current Packages file is read from the bucket, not
@@ -347,8 +433,11 @@ jobs:
             node scripts/apt-repo.mjs resign --suite "$suite" --packages "$current" --out "$repo"
             echo "added=false" >> "$GITHUB_OUTPUT"
           else
-            node scripts/apt-repo.mjs add --suite "$suite" --deb "$RUNNER_TEMP/deb/orbital_${VERSION}_amd64.deb" \
-              --packages "$current" --out "$repo"
+            set -- --deb "$RUNNER_TEMP/deb/orbital_${VERSION}_amd64.deb"
+            if [ "$DESKTOP" = true ]; then
+              for deb in "$RUNNER_TEMP"/deb/orbital-desktop_*_amd64.deb; do set -- "$@" --deb "$deb"; done
+            fi
+            node scripts/apt-repo.mjs add --suite "$suite" "$@" --packages "$current" --out "$repo"
           fi
 
           if [ -d "$repo/pool" ]; then
@@ -368,11 +457,233 @@ jobs:
       # take a moment to let the new index through.
       - name: Check the repository lists it
         run: |
+          set -- --package orbital
+          [ "$DESKTOP" = true ] && set -- "$@" --package orbital-desktop
           for _ in 1 2 3 4 5 6; do
-            node scripts/apt-repo.mjs --check "$VERSION" --suite experimental && exit 0
+            node scripts/apt-repo.mjs --check "$VERSION" --suite experimental "$@" && exit 0
             sleep 30
           done
-          echo "::error::apt.slothworks.io does not list orbital $VERSION in experimental after the upload"
+          echo "::error::apt.slothworks.io does not list $* $VERSION in experimental after the upload"
+          exit 1
+
+  win:
+    # The Windows installer (spec 2026-12-12-windows-and-linux-desktop-design
+    # → Release, ADR off-the-mac-the-window-runs-the-packaged-linux-server):
+    # unsigned NSIS, carrying the orbital .deb `deb` built from the same tag,
+    # which it installs into WSL. After `deb`, which checked the desktop's
+    # Release is published. No secrets reach this job: `win-publish` uploads.
+    #
+    # `npm ci --ignore-scripts`: better-sqlite3, node-pty and sharp belong to
+    # the server workspace, which runs in WSL and is never built here; their
+    # install scripts would try to compile or fetch Windows binaries nobody
+    # loads, and a failure there would fail the job. Nothing the installer
+    # needs has an install script: electron-builder downloads Electron and
+    # NSIS itself, esbuild finds its win32 binary without one.
+    needs: [plan, deb]
+    if: ${{ !cancelled() && needs.deb.result == 'success' && needs.deb.outputs.win == 'true' }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      TAG: v${{ needs.plan.outputs.mac-version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The files as committed, without CRLF: they go into the installer.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: ${{ runner.temp }}/deb
+      # A Windows path (runner.temp is one here), as electron-builder on
+      # Windows reads it; the installer carries this file.
+      - name: Point the build at the server package
+        shell: pwsh
+        env:
+          DEB: ${{ runner.temp }}\deb\orbital_${{ needs.plan.outputs.deb-version }}_amd64.deb
+        run: |
+          if (-not (Test-Path -LiteralPath $env:DEB -PathType Leaf)) {
+            Write-Output "::error::$env:DEB is missing"
+            exit 1
+          }
+          "ORBITAL_SERVER_DEB=$env:DEB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build the installer
+        run: npm run desktop:release:win
+      # The installer, its blockmap and latest.yml. win-publish names the
+      # upload after latest.yml and matches the installer by its hash, so the
+      # file names electron-builder chose do not matter.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: win
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.exe.blockmap
+            desktop/release/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  win-publish:
+    # Uploads the installer to the Windows update feed, electron-updater's
+    # `generic` provider at https://apt.slothworks.io/win/: a prefix in the
+    # apt repository's bucket. The only job besides deb-publish that holds
+    # the bucket's key, the only one that holds the feed's signing key
+    # (WIN_UPDATE_SIGNING_KEY), and it runs no npm: Node's built-ins and the
+    # AWS CLI. The installer is not code-signed, so latest.yml is: an ed25519
+    # signature in latest.yml.sig (scripts/sign-update.mjs), checked by the
+    # app against desktop/build/update-key.pub. The installer and its
+    # blockmap go up first, then latest.yml.sig, latest.yml last, so the
+    # feed never names a file or an update whose signature is not there yet.
+    # When the bucket's own latest.yml names the version already (a lookup
+    # that failed in `plan` reads as not shipped), no file it names is
+    # replaced: only a missing or wrong signature is written again.
+    needs: [plan, win]
+    if: ${{ !cancelled() && needs.win.result == 'success' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      TAG: v${{ needs.plan.outputs.mac-version }}
+      VERSION: ${{ needs.plan.outputs.win-version }}
+    steps:
+      - name: Check the secrets are there
+        env:
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          WIN_UPDATE_SIGNING_KEY: ${{ secrets.WIN_UPDATE_SIGNING_KEY }}
+        run: |
+          missing=""
+          for name in S3_ENDPOINT S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET WIN_UPDATE_SIGNING_KEY; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets:$missing (runbook run-orbital-on-an-ubuntu-server)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Check the feed's public key is committed
+        run: |
+          if [ ! -s desktop/build/update-key.pub ]; then
+            echo "::error::desktop/build/update-key.pub is missing at $TAG: the public half of WIN_UPDATE_SIGNING_KEY (runbook run-orbital-on-an-ubuntu-server)"
+            exit 1
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: win
+          path: ${{ runner.temp }}/win
+
+      - name: Upload to the feed
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          WIN_UPDATE_SIGNING_KEY: ${{ secrets.WIN_UPDATE_SIGNING_KEY }}
+        run: |
+          aws configure set default.s3.addressing_style path
+          s3() { aws s3 --endpoint-url "$S3_ENDPOINT" "$@"; }
+          bucket="s3://$S3_BUCKET"
+          pub=desktop/build/update-key.pub
+          # Signed and checked against the committed public key before
+          # anything goes up: a secret that is not that key's pair stops here.
+          signed() {
+            node scripts/sign-update.mjs sign --key-env WIN_UPDATE_SIGNING_KEY --in "$1" --out "$2"
+            node scripts/sign-update.mjs verify --pub "$pub" --in "$1" --sig "$2" || {
+              echo "::error::WIN_UPDATE_SIGNING_KEY is not the pair of $pub"
+              exit 1
+            }
+          }
+          dir="$RUNNER_TEMP/win"
+          yml="$dir/latest.yml"
+          node scripts/release-plan.mjs win-check "$VERSION" --file "$yml" || {
+            echo "::error::The built latest.yml does not name $VERSION"
+            exit 1
+          }
+
+          served="$RUNNER_TEMP/served.yml"
+          if ! answer="$(aws s3api head-object --endpoint-url "$S3_ENDPOINT" --bucket "$S3_BUCKET" --key win/latest.yml 2>&1)"; then
+            if printf '%s' "$answer" | grep -q '(404)'; then
+              echo "No feed yet: the first Windows release."
+              : > "$served"
+            else
+              echo "$answer"
+              exit 1
+            fi
+          else
+            s3 cp "$bucket/win/latest.yml" "$served"
+          fi
+          if node scripts/release-plan.mjs win-check "$VERSION" --file "$served"; then
+            # Its files stay; its signature is written again unless it holds.
+            servedsig="$RUNNER_TEMP/served.yml.sig"
+            if s3 cp "$bucket/win/latest.yml.sig" "$servedsig" 2>/dev/null \
+              && node scripts/sign-update.mjs verify --pub "$pub" --in "$served" --sig "$servedsig"; then
+              echo "The feed names $VERSION already, signed; nothing is uploaded."
+            else
+              signed "$served" "$servedsig"
+              s3 cp "$servedsig" "$bucket/win/latest.yml.sig" --cache-control 'no-cache'
+              echo "The feed names $VERSION already; its signature was written again."
+            fi
+            exit 0
+          fi
+
+          # The installer latest.yml's sha512 is of, under the name it gives.
+          IFS=$'\t' read -r installer name < <(node scripts/release-plan.mjs win-installer "$yml" "$dir")
+          [ -n "$installer" ] && [ -n "$name" ] || exit 1
+          [ -f "$installer.blockmap" ] || { echo "::error::No blockmap beside $installer"; exit 1; }
+          sig="$RUNNER_TEMP/latest.yml.sig"
+          signed "$yml" "$sig"
+          s3 cp "$installer" "$bucket/win/$name" --cache-control 'public, max-age=31536000, immutable'
+          s3 cp "$installer.blockmap" "$bucket/win/$name.blockmap" --cache-control 'public, max-age=31536000, immutable'
+          s3 cp "$sig" "$bucket/win/latest.yml.sig" --cache-control 'no-cache'
+          s3 cp "$yml" "$bucket/win/latest.yml" --cache-control 'no-cache'
+          echo "INSTALLER=$name" >> "$GITHUB_ENV"
+
+      # Through apt.slothworks.io, as installed apps and `plan` read it; its
+      # cache may take a moment to let the new feed through.
+      # The published pair is checked with the committed public key, as the
+      # app checks it.
+      - name: Check the feed names it, signed
+        run: |
+          feed=https://apt.slothworks.io/win
+          got="$RUNNER_TEMP/published"
+          mkdir -p "$got"
+          for _ in 1 2 3 4 5 6; do
+            if node scripts/release-plan.mjs win-check "$VERSION" \
+              && curl -fsS -H 'Cache-Control: no-cache' "$feed/latest.yml" -o "$got/latest.yml" \
+              && curl -fsS -H 'Cache-Control: no-cache' "$feed/latest.yml.sig" -o "$got/latest.yml.sig" \
+              && node scripts/release-plan.mjs win-check "$VERSION" --file "$got/latest.yml" \
+              && node scripts/sign-update.mjs verify --pub desktop/build/update-key.pub \
+                --in "$got/latest.yml" --sig "$got/latest.yml.sig"; then
+              [ -z "${INSTALLER:-}" ] || curl -fsSI "$feed/$INSTALLER" >/dev/null || {
+                echo "::error::The feed names $VERSION but $feed/$INSTALLER does not answer"
+                exit 1
+              }
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::$feed/latest.yml does not name $VERSION with a valid latest.yml.sig after the upload"
           exit 1
 
   ios:

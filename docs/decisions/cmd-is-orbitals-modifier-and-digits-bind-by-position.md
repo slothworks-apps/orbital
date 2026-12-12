@@ -8,6 +8,7 @@ related:
   - 2026-09-23-shortcuts-design
   - new-session-shortcut-moves-to-option-n
   - desktop-wrapper-electron
+  - alt-stands-in-for-cmd-off-the-mac
 tags:
   - shortcuts
   - desktop
@@ -64,3 +65,5 @@ Three rules, no per-layout table, no cs/en switch.
   the two can never disagree.
 - Web-in-a-browser is not a target: ⌘N and ⌘T are the browser's there and
   simply do not fire. The bindings are not chosen to survive that.
+- Windows and Linux, where there is no ⌘, are covered by
+  [[alt-stands-in-for-cmd-off-the-mac]].

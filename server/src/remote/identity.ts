@@ -15,7 +15,7 @@ import {
   fromBase64Url, generateIdentity, identityFromSecret, SECRET_KEY_BYTES, toBase64Url, type Identity,
 } from '@orbital/shared/remote/keys';
 import type { DeviceKind } from '@orbital/shared/remote/device';
-import { capabilitiesOf, osName } from '@orbital/shared/remote/device';
+import { capabilitiesOf, hostOsName } from '@orbital/shared/remote/device';
 import type { OwnHello } from '@orbital/shared/remote/channel';
 import { HELLO_OS_VERSION_MAX_CHARS } from '@orbital/shared/remote/messages';
 import { PAIR_NAME_MAX_CHARS } from '@orbital/shared/remote/relayApi';
@@ -116,7 +116,7 @@ export function serverHello(o: {
   const osVersion = o.osVersion?.slice(0, HELLO_OS_VERSION_MAX_CHARS);
   return {
     app: `orbital-${o.kind}/${o.serverVersion}`, server: o.serverVersion, macName: name, version: o.serverVersion,
-    kind: o.kind, os: osName(process.platform), name, capabilities: capabilitiesOf(o.kind),
+    kind: o.kind, os: hostOsName(process.platform, process.env), name, capabilities: capabilitiesOf(o.kind),
     ...(osVersion ? { osVersion } : {}),
   };
 }

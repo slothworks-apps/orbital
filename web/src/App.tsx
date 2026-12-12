@@ -13,8 +13,8 @@ import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings'
 import { reloadSharedTags } from './store/sharedTags'
 import { getSocket } from './lib/socket'
 import { useCommand } from './lib/commands'
-import { notifyDesktopSettingsChanged, setMenuCommands } from './lib/desktop'
-import { menuCommands } from './lib/keymap'
+import { notifyDesktopSettingsChanged, setDesktopShortcutModifier, setMenuCommands } from './lib/desktop'
+import { menuCommands, shortcutModifierOf } from './lib/keymap'
 import { harnessEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
 import { nextNeedingInput, sidebarOrder, stepSession } from './lib/sidebarOrder'
 import { useViewportWidth } from './lib/useViewportWidth'
@@ -132,9 +132,14 @@ export default function App() {
   const harnessOn = useOrbital((s) => harnessEnabled(s.settings))
   const terminalOn = useOrbital((s) => terminalEnabled(s.settings))
   const progressOn = useOrbital((s) => progressListEnabled(s.settings))
+  // Off the Mac the accelerators follow the Shortcut modifier, so a change
+  // of it rebuilds the menu too, and main learns it for the terminal's keys
+  // and the Edit menu. `main.tsx` has already set the keymap's mode.
+  const shortcutModifier = useOrbital((s) => shortcutModifierOf(s.settings))
   useEffect(() => {
-    setMenuCommands(menuCommands(useOrbital.getState().settings))
-  }, [harnessOn, terminalOn, progressOn])
+    setDesktopShortcutModifier(shortcutModifier)
+    setMenuCommands(menuCommands(useOrbital.getState().settings, { mode: shortcutModifier }))
+  }, [harnessOn, terminalOn, progressOn, shortcutModifier])
 
   // Task 8 (spec § 8 "Layout"): with the subagent panel open, it docks at
   // the right edge and the detail panel is pushed left to make room —

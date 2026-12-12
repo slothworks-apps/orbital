@@ -1,4 +1,5 @@
 import { swatch } from '../lib/palette'
+import { noClaudeExecutableLine } from '../lib/platform'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { copyToClipboard } from '../lib/clipboard'
 import { claudeDirDisplayPath } from '../lib/claudeDirs'
@@ -212,7 +213,7 @@ export function LoginLostRow({
   } else if (lost?.neverLoggedIn && dir?.path) sub = claudeDirDisplayPath(dir.path)
   else sub = design ? `${profilePhrase(name)} · ${reason} (run /design-login)` : reason
   const cliAvailable = view.cliAvailable
-  if (!cliAvailable) note = 'Orbital knows no Claude Code executable on this Mac.'
+  if (!cliAvailable) note = noClaudeExecutableLine()
   const canStart = (failed || lost?.access === 'ok') && cliAvailable
 
   return (

@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { isMac } from '../lib/platform'
 
 export interface PanelProps {
   /**
@@ -126,6 +127,16 @@ const windowChrome = 'bg-gradient-to-b from-raised to-space-deep'
  * and the swapped subagent panel's (canvas 25b) both use it.
  */
 export const WINDOW_STRIP_INSET_PX = 80
+
+/**
+ * Row 1's left padding in a detached window: room for the traffic lights on
+ * the Mac; off it the window has the system's frame and no lights, so the row
+ * keeps `ownPx` (its usual padding), or its class's when that is undefined.
+ */
+export function windowStripPadding(ownPx?: number): { paddingLeft: number } | undefined {
+  if (isMac()) return { paddingLeft: WINDOW_STRIP_INSET_PX }
+  return ownPx === undefined ? undefined : { paddingLeft: ownPx }
+}
 
 /**
  * The subagent panel beside the detail panel in a detached window (spec:

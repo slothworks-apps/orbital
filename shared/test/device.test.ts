@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RESPONDER_FIRST_ID, capabilitiesOf, initiates, osName } from '../src/remote/device.js';
+import { RESPONDER_FIRST_ID, capabilitiesOf, hostOsName, initiates, osName } from '../src/remote/device.js';
 
 describe('initiates', () => {
   const a = 'AAAA';
@@ -43,4 +43,20 @@ describe('osName', () => {
 it('responder ids never meet initiator ids a phone can reach', () => {
   expect(RESPONDER_FIRST_ID).toBeGreaterThan(2 ** 30);
   expect(RESPONDER_FIRST_ID).toBeLessThan(2 ** 32);
+});
+
+describe('hostOsName', () => {
+  it('is osName without ORBITAL_HOST_OS', () => {
+    expect(hostOsName('linux', {})).toBe('linux');
+    expect(hostOsName('darwin', {})).toBe('macos');
+  });
+  it('a server in WSL names Windows', () => {
+    expect(hostOsName('linux', { ORBITAL_HOST_OS: 'windows' })).toBe('windows');
+  });
+  it('ignores a value osName never gives a host', () => {
+    expect(hostOsName('linux', { ORBITAL_HOST_OS: 'win32' })).toBe('linux');
+    expect(hostOsName('linux', { ORBITAL_HOST_OS: 'Windows' })).toBe('linux');
+    expect(hostOsName('linux', { ORBITAL_HOST_OS: 'ios' })).toBe('linux');
+    expect(hostOsName('linux', { ORBITAL_HOST_OS: '' })).toBe('linux');
+  });
 });

@@ -8,6 +8,8 @@ related:
   - 2026-10-19-headless-server-design
   - a-headless-orbital-is-a-full-member
   - run-the-relay
+  - install-orbital-on-a-linux-desktop
+  - install-orbital-on-windows
 tags:
   - server
   - linux
@@ -30,6 +32,16 @@ running while the Mac sleeps. Spec: [[2026-10-19-headless-server-design]].
   yourself.
 - **Files:** sessions work on repositories cloned on the server. Nothing
   syncs files between members.
+- **Web app:** since the Windows and Linux desktop release, the service
+  also serves Orbital's web app. After updating, the server answers with
+  the web app on its port on `127.0.0.1` (4737 unless `ORBITAL_PORT` says
+  otherwise), and only there: nobody reaches it unless they open an SSH
+  tunnel of their own to that port, and the server still prints no token
+  link.
+
+The same package is the server behind Orbital's window on a Linux desktop
+([[install-orbital-on-a-linux-desktop]]) and on Windows, inside WSL
+([[install-orbital-on-windows]]).
 
 ## Once, by the maintainer: the apt repository
 

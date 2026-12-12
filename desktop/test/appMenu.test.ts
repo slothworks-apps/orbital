@@ -246,3 +246,42 @@ describe('appMenuTemplate with commands', () => {
     expect(pin?.accelerator).toBe('CmdOrCtrl+P');
   });
 });
+
+describe('appMenuTemplate off the Mac', () => {
+  const offMac = (mode: 'alt' | 'ctrl', checkForUpdates?: () => void) =>
+    flatten(appMenuTemplate({ dev: true, showMap: () => {}, commands: COMMANDS, macRoles: false, mode, checkForUpdates }));
+  const MAC_ONLY = ['appMenu', 'services', 'hide', 'hideOthers', 'unhide', 'front', 'zoom', 'editMenu', 'fileMenu'];
+
+  it('leaves the Mac’s own roles out', () => {
+    for (const mode of ['alt', 'ctrl'] as const) {
+      const roles = offMac(mode).map((item) => item.role);
+      for (const role of MAC_ONLY) expect(roles).not.toContain(role);
+      expect(roles).toEqual(expect.arrayContaining(['quit', 'close', 'copy', 'paste', 'window', 'minimize', 'reload']));
+    }
+  });
+
+  it('puts every role on Alt in Alt mode, so Ctrl keys reach a terminal', () => {
+    const items = offMac('alt');
+    for (const item of items.filter((i) => i.role && i.accelerator)) {
+      if (item.role === 'togglefullscreen') continue;
+      expect(item.accelerator).toMatch(/^Alt\+/);
+    }
+    const byRole = (role: string) => items.find((i) => i.role === role)?.accelerator;
+    expect(byRole('copy')).toBe('Alt+C');
+    expect(byRole('selectAll')).toBe('Alt+A');
+    expect(byRole('redo')).toBe('Alt+Shift+Z');
+    expect(items.find((i) => i.label === 'Map')?.accelerator).toBe('Alt+1');
+  });
+
+  it('puts them on Ctrl in Ctrl mode', () => {
+    const items = offMac('ctrl');
+    expect(items.find((i) => i.role === 'copy')?.accelerator).toBe('Ctrl+C');
+    expect(items.find((i) => i.label === 'Map')?.accelerator).toBe('Ctrl+1');
+  });
+
+  it('keeps the keymap’s commands, and Check for Updates only where the app updates itself', () => {
+    expect(offMac('alt').map((i) => i.label)).toEqual(expect.arrayContaining(['New session', 'Search sessions', 'Stats']));
+    expect(offMac('alt').some((i) => i.label === 'Check for Updates…')).toBe(false);
+    expect(offMac('alt', () => {}).some((i) => i.label === 'Check for Updates…')).toBe(true);
+  });
+});

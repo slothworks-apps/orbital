@@ -51,7 +51,7 @@ One install at the root covers all six npm workspaces:
 | `shared` | what the Mac, the relay and the phone agree on: keys, frames, message shapes |
 | `server` | the local API and WebSocket; watches `~/.claude` and runs the sessions Orbital starts |
 | `web` | the React frontend, including the phone UI in `web/src/mobile` |
-| `desktop` | the Electron shell for macOS |
+| `desktop` | the Electron shell for macOS, Windows and Linux |
 | `relay` | the blind relay between a Mac and its paired phones, shipped as a Docker image |
 | `mobile` | the Capacitor shell for Android around `web/src/mobile` |
 
@@ -76,10 +76,10 @@ npm run dev:web
 
 Open `http://localhost:4839`.
 
-## Desktop app (macOS)
+## Desktop app
 
 The `desktop/` workspace wraps the same web app in an Electron shell: one
-window, and native macOS notifications that you can click to jump straight back
+window, and native notifications that you can click to jump straight back
 to the session they are about. It never starts `tsx` or `vite` — it either
 attaches to an Orbital server that is already answering on the port, or forks
 the built server bundle itself, so the app and a running `npm run dev` share
@@ -101,7 +101,7 @@ Always run that from the repo root: it builds the server and the web app first,
 where `npm run dist -w desktop` on its own would package whatever stale output
 happens to be lying in `server/dist` and `web/dist`.
 
-macOS arm64 only. The release DMG is signed with a Developer ID and
+On macOS (arm64) the release DMG is signed with a Developer ID and
 notarized, so it opens with a plain double-click
 ([`docs/decisions/desktop-app-is-developer-id-signed.md`](docs/decisions/desktop-app-is-developer-id-signed.md)).
 `npm run desktop:build` makes a local, un-notarized one instead. Enable
@@ -116,6 +116,14 @@ picks the wrong one, the `claude_executable_path` setting overrides it.
 
 [`docs/ops/run-the-desktop-app.md`](docs/ops/run-the-desktop-app.md) has the
 forked-mode recipe, the notification smoke test and the troubleshooting table.
+
+Windows (x64) and Linux (Ubuntu 22.04 and 24.04, x64) get the same window as
+a preview. They carry no server of their own: on Linux the `orbital-desktop`
+package runs the server the `orbital` package installs, and on Windows the
+app installs that package into WSL and runs its sessions there. See
+[`docs/ops/install-orbital-on-windows.md`](docs/ops/install-orbital-on-windows.md)
+and
+[`docs/ops/install-orbital-on-a-linux-desktop.md`](docs/ops/install-orbital-on-a-linux-desktop.md).
 
 ## Mobile remote
 

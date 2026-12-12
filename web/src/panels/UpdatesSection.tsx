@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { platform } from '../lib/platform'
 import { version as orbitalVersion } from '../../../desktop/package.json'
 import { api } from '../lib/api'
 import { AUTO_DOWNLOAD_KEY, autoDownloadOn, releaseNotesUrl, remoteWaits, updateCheckLine } from '../lib/appUpdate'
@@ -205,6 +206,13 @@ function ExperimentalUpdates({
           onChange={(next) => (next ? setAsking((a) => !a) : void patchAndSet({ [UPDATE_CHANNEL_KEY]: 'stable' satisfies UpdateChannel }))}
         />
         {status && <span className="font-mono fs-11 leading-[1.5] text-ink-900/65 [text-wrap:pretty]">{status}</span>}
+        {/* Windows has one update feed (spec 2026-12-12-windows-and-linux-desktop-design
+            § Updates): the switch still steers the other members, not this PC. */}
+        {platform() === 'win32' && (
+          <span className="font-mono fs-11 leading-[1.5] text-ink-900/65 [text-wrap:pretty]">
+            this PC gets every release, experimental ones included
+          </span>
+        )}
       </Row>
       {confirm.mounted && (
         <div

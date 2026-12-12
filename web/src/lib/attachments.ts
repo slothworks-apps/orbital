@@ -68,8 +68,11 @@ export type Refusal =
   | { kind: 'folder'; name: string }
   /** Refused by the server: the session runs on another device, and only an image reaches it. */
   | { kind: 'not_on_device'; name: string }
+  /** On Windows: the file lies where WSL, which runs the sessions, cannot reach it (a network share). */
+  | { kind: 'unreachable'; name: string }
 
 const NOT_ON_DEVICE_TAIL = '— only images can be sent to a session on another device.'
+const UNREACHABLE_TAIL = "— sessions run in WSL, which can't reach this location. Copy it to a drive first."
 
 /**
  * Image types the API does not take but a browser may decode: the composer
@@ -98,7 +101,7 @@ export function isInlineImage(file: File): boolean {
  */
 export function precheckFile(
   file: File,
-  opts: { hasPath: boolean; folder: boolean; foreign?: boolean },
+  opts: { hasPath: boolean; folder: boolean; foreign?: boolean; unreachable?: boolean },
 ): Refusal | null {
   if (isInlineImage(file)) return null
   // A session of another device reads no path of this one, so nothing but an
@@ -106,6 +109,9 @@ export function precheckFile(
   // `attachment_not_on_device`), and this says so before the upload.
   if (opts.foreign) return { kind: 'not_on_device', name: file.name }
   if (opts.hasPath) return null
+  // Under WSL a path the shell could not translate (spec
+  // 2026-12-12-windows-and-linux-desktop-design § Files and folders on Windows).
+  if (opts.unreachable) return { kind: 'unreachable', name: file.name }
   if (opts.folder) return { kind: 'folder', name: file.name }
   if (file.size > FILE_ATTACHMENT_MAX_BYTES) {
     return { kind: 'too_large', name: file.name, size: file.size }
@@ -135,6 +141,7 @@ export function refusalNotice(refusals: readonly Refusal[]): RefusalNotice | nul
   if (refusals.length === 1) {
     const only = refusals[0]
     if (only.kind === 'not_on_device') return { label: "CAN'T ATTACH", fact: only.name, tail: NOT_ON_DEVICE_TAIL }
+    if (only.kind === 'unreachable') return { label: "CAN'T ATTACH", fact: only.name, tail: UNREACHABLE_TAIL }
     return only.kind === 'too_large'
       ? {
           label: 'TOO LARGE TO ATTACH',
@@ -148,6 +155,7 @@ export function refusalNotice(refusals: readonly Refusal[]): RefusalNotice | nul
   const kinds = new Set(refusals.map((r) => r.kind))
   if (kinds.size === 1) {
     if (refusals[0].kind === 'not_on_device') return { label: "CAN'T ATTACH", fact, tail: NOT_ON_DEVICE_TAIL }
+    if (refusals[0].kind === 'unreachable') return { label: "CAN'T ATTACH", fact, tail: UNREACHABLE_TAIL }
     return refusals[0].kind === 'too_large'
       ? { label: 'TOO LARGE TO ATTACH', fact, tail: `over the ${FILE_CEILING} ceiling.` }
       : { label: "CAN'T ATTACH", fact: `${refusals.length} folders`, tail: '— folders need the desktop app.' }

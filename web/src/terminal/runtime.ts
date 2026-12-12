@@ -8,7 +8,7 @@ import { resolveWsUrl } from '../lib/ws'
 import { hasDesktopBridge, setTerminalFocused } from '../lib/desktop'
 import type { TerminalCursor } from '../lib/experimental'
 import { runTerminalChord } from './actions'
-import { terminalChordOf } from './keys'
+import { terminalChordOf, terminalClipboardKeyOf, terminalHandsToPage, type TerminalClipboardKey } from './keys'
 import {
   TERMINAL_FONT_FAMILY,
   TERMINAL_FONT_PX,
@@ -145,10 +145,20 @@ class TerminalRuntime {
    * ⌘ shortcuts — ⌘T, the terminal's own toggle, among them (spec § Web).
    */
   private keepsKey(e: KeyboardEvent): boolean {
-    if (!e.metaKey) return true
-    // In the desktop app main has already taken ⌘⇧T, ⌘W and ⌘1–9 ahead of
-    // the menu; a browser hands them to the page, if at all.
-    if (e.type === 'keydown' && !hasDesktopBridge()) {
+    // Off the Mac in Ctrl mode only the tab chords and Ctrl+Shift+C / V
+    // leave the shell; elsewhere every key with the Shortcut modifier does
+    // (`terminalHandsToPage`).
+    if (!terminalHandsToPage(e)) return true
+    if (e.type !== 'keydown') return false
+    const clipboard = terminalClipboardKeyOf(e)
+    if (clipboard) {
+      e.preventDefault()
+      this.clipboard(clipboard)
+      return false
+    }
+    // In the desktop app main has already taken the tab chords ahead of the
+    // menu; a browser hands them to the page, if at all.
+    if (!hasDesktopBridge()) {
       const chord = terminalChordOf(e)
       if (chord) {
         e.preventDefault()
@@ -156,6 +166,21 @@ class TerminalRuntime {
       }
     }
     return false
+  }
+
+  /** Ctrl+Shift+C / V in Ctrl mode: the selection out, the clipboard in, as the shell's own keys would on a Linux terminal. */
+  private clipboard(key: TerminalClipboardKey): void {
+    if (key === 'copy') {
+      const selected = this.term.getSelection()
+      if (selected) void navigator.clipboard?.writeText(selected).catch((err: unknown) => console.warn('[terminal] could not copy the selection', err))
+      return
+    }
+    void navigator.clipboard
+      ?.readText()
+      .then((text) => {
+        if (text && !this.disposed) this.term.paste(text)
+      })
+      .catch((err: unknown) => console.warn('[terminal] could not paste from the clipboard', err))
   }
 
   private exited(): boolean {

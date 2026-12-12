@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { thisDevice } from '../lib/platform'
 import qrcode from 'qrcode-generator'
 import { useShallow } from 'zustand/react/shallow'
 import { encodePairingCode } from '@orbital/shared/remote/relayApi'
@@ -763,7 +764,7 @@ function GrantToggles({
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
       >
-        Permissions on this Mac ·<span className="text-ink-500/88">{grantSummary(grants)}</span>
+        Permissions on {thisDevice()} ·<span className="text-ink-500/88">{grantSummary(grants)}</span>
         <span
           aria-hidden
           className={`inline-grid w-2.5 place-items-center text-ink-900/55 transition-transform duration-[220ms] ${open ? 'rotate-90' : ''}`}
@@ -774,7 +775,7 @@ function GrantToggles({
       <Collapse open={open} id={panelId}>
         <div className="flex flex-col border-t border-line/8 pb-2 pt-1">
           <span className="pb-0.5 pt-1.5 font-mono fs-9.5 tracking-[.14em] text-ink-900/50">
-            WHAT {name.toUpperCase()} MAY DO ON THIS MAC
+            WHAT {name.toUpperCase()} MAY DO ON {thisDevice().toUpperCase()}
           </span>
           {GRANT_GROUPS.map((group) => {
             const { label, desc } = GRANT_LABELS[group]

@@ -1,4 +1,5 @@
 import { swatch } from '../lib/palette'
+import type { ModifierEventLike } from '../lib/keymap'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { tagColor } from '../lib/types'
 
@@ -42,7 +43,7 @@ export interface ChipProps {
   /** Native tooltip — e.g. the full path behind a shortened label. */
   title?: string
   /** Gets the event, so a caller can read ⌘/ctrl from a click or a key press alike. */
-  onClick?: (e: { metaKey: boolean; ctrlKey: boolean }) => void
+  onClick?: (e: ModifierEventLike) => void
   onRemove?: () => void
 }
 

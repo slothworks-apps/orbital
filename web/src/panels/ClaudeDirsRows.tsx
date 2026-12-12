@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { thisDevice } from '../lib/platform'
 import { api, type ClaudeDirRefusal } from '../lib/api'
 import { claudeDirDisplayPath, claudeDirMonograms, claudeDirRefusalSentence } from '../lib/claudeDirs'
 import { canChooseDirectory, chooseDirectory } from '../lib/desktop'
@@ -42,7 +43,7 @@ export function ClaudeDirsRows({
   makeDefault,
   onSaved,
   machine,
-  macName = 'this Mac',
+  macName = thisDevice(),
 }: {
   /** The section is on screen: the list is read on each visit. */
   active: boolean

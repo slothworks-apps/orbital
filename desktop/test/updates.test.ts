@@ -1343,3 +1343,31 @@ describe('checkAnswerMessage', () => {
     expect(checkAnswerMessage({ kind: 'unsupported' }, ctx)).not.toBeNull();
   });
 });
+
+describe('updates off the Mac', () => {
+  it('fails closed where the feed is signed and the build carries no key (Windows)', () => {
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, signedFeed: { hasKey: false } })).toBe(false);
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, signedFeed: { hasKey: true } })).toBe(true);
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: false, signedFeed: { hasKey: true } })).toBe(false);
+  });
+
+  it('never checks where the platform updates the app (Linux)', () => {
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, platformUpdates: false })).toBe(false);
+    expect(shouldCheckForUpdates({ isPackaged: true, hasAppUpdateYml: true, platformUpdates: true })).toBe(true);
+  });
+
+  it('counts the Windows installer as the download', () => {
+    expect(updateSize([{ url: 'Orbital-Setup-0.54.0.exe', size: 90 * MB }])).toBe(90 * MB);
+    // The Mac's zip still wins wherever both appear.
+    expect(updateSize([{ url: 'a.exe', size: 1 }, { url: 'a-mac.zip', size: 2 }])).toBe(2);
+  });
+
+  it('names no GitHub where the feed is not GitHub', () => {
+    expect(checkAnswerMessage({ kind: 'unsupported' }, { current: '1.0.0', source: null })?.detail).toBe(
+      'Only a released build checks for new versions.',
+    );
+    expect(checkAnswerMessage({ kind: 'unsupported' }, { current: '1.0.0' })?.detail).toBe(
+      'Only a released build checks GitHub for new versions.',
+    );
+  });
+});

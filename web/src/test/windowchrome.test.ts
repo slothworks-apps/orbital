@@ -6,6 +6,7 @@ import {
   windowButtonsChange,
 } from '../lib/windowChrome'
 import { SIDEBAR_COLLAPSE_MS } from '../ui/motion'
+import { platformFrom } from '../lib/platform'
 
 describe('hasWindowBand / mapTopInset', () => {
   it('draws the band, and fit keeps clear of it, only in a windowed desktop window', () => {
@@ -23,6 +24,20 @@ describe('hasWindowBand / mapTopInset', () => {
       expect(hasWindowBand({ desktop: false, fullScreen })).toBe(false)
       expect(mapTopInset({ desktop: false, fullScreen })).toBe(0)
     }
+  })
+
+  it('has no band off the Mac, where the window keeps the system frame', () => {
+    expect(hasWindowBand({ desktop: true, fullScreen: false, mac: false })).toBe(false)
+    expect(mapTopInset({ desktop: true, fullScreen: false, mac: false })).toBe(0)
+  })
+})
+
+describe('platformFrom', () => {
+  it('takes the bridge first, an older Mac shell for one without a platform, the browser without a bridge', () => {
+    expect(platformFrom({ platform: 'win32' }, () => 'darwin')).toBe('win32')
+    expect(platformFrom({}, () => 'linux')).toBe('darwin')
+    expect(platformFrom({ platform: 'beos' }, () => 'linux')).toBe('darwin')
+    expect(platformFrom(undefined, () => 'linux')).toBe('linux')
   })
 })
 

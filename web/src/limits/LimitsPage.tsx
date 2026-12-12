@@ -23,6 +23,7 @@ import { KindGlyph } from '../ui/KindGlyph'
 import { LOCAL_DEVICE } from '../lib/devices'
 import { mapHref } from '../walkthrough/route'
 import { PageBar } from '../ui/PageBar'
+import { thisDevice as thisDeviceWords } from '../lib/platform'
 import { StatsShell } from '../stats/StatsShell'
 import {
   accountViews,
@@ -308,7 +309,7 @@ function AccountGroup({
                   {device.name}
                   {device.id === LOCAL_DEVICE && device.name !== UNNAMED_THIS_DEVICE && (
                     <span className="text-ink-900/40">
-                      {device.kind === 'desktop' ? '(this Mac)' : '(this device)'}
+                      {device.kind === 'desktop' ? `(${thisDeviceWords()})` : '(this device)'}
                     </span>
                   )}
                 </span>

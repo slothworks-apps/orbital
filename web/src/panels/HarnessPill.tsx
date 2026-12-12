@@ -4,7 +4,7 @@ import type { MouseEvent, ReactNode, RefObject } from 'react'
 import { useOrbital } from '../store/store'
 import { harnessEnabled } from '../lib/experimental'
 import { pillReading, type PillGlyph } from '../lib/harnessSession'
-import { shortcutLabel } from '../lib/keymap'
+import { elsewhereHeld, shortcutLabel } from '../lib/keymap'
 import type { ApiSession, SessionHarness } from '../lib/types'
 
 /** 30a-d: "flyout after 250 ms, no motion beyond a 120 ms fade". */
@@ -104,7 +104,7 @@ export function HarnessPill({
       label={`Harness: step ${reading.count.replace('/', ' of ')}, ${reading.status}`}
       marker="data-harness-pill"
       // ⌥-click goes straight to the full window (30a-d / 30h); a mouse modifier, so QWERTZ is no concern.
-      onActivate={(e) => openHarness(session.id, { full: e.altKey })}
+      onActivate={(e) => openHarness(session.id, { full: elsewhereHeld(e) })}
       glyph={<Glyph glyph={reading.glyph} ink={reading.ink} />}
       segments={reading.segments.map((colour, i) => (
         <span key={i} className="block h-2 w-1 rounded-[1px]" style={{ background: colour }} />

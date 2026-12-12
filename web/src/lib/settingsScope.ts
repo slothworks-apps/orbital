@@ -1,5 +1,6 @@
 import { isSharedSetting } from '@orbital/shared/sharedSettings'
 import type { GroupMember } from './types'
+import { deviceNoun } from './platform'
 
 /**
  * Settings' marking of what the group shares (spec
@@ -30,12 +31,23 @@ export function rowIsDeviceOnly(keys: readonly string[]): boolean {
   return keys.length > 0 && !keys.some(isSharedSetting)
 }
 
-/** What a section heading's right end reads (canvas 63c). */
-export const SCOPE_LABEL: Record<SettingsScope, string> = {
-  shared: 'SHARED · ALL MACS & SERVERS',
-  device: 'THIS MAC ONLY',
-  mixed: 'SHARED · EXCEPT MARKED',
-  group: 'SHARED · EVERY DEVICE IN THE GROUP',
+/** What a section heading's right end reads (canvas 63c); a per-device one names this device as its platform calls it. */
+export function scopeLabel(scope: SettingsScope): string {
+  switch (scope) {
+    case 'shared':
+      return 'SHARED · ALL MACS & SERVERS'
+    case 'device':
+      return deviceOnlyLabel()
+    case 'mixed':
+      return 'SHARED · EXCEPT MARKED'
+    case 'group':
+      return 'SHARED · EVERY DEVICE IN THE GROUP'
+  }
+}
+
+/** THIS MAC ONLY, or THIS COMPUTER ONLY off the Mac. */
+export function deviceOnlyLabel(): string {
+  return `THIS ${deviceNoun().toUpperCase()} ONLY`
 }
 
 /**

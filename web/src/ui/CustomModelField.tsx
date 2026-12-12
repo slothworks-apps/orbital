@@ -1,4 +1,5 @@
 import { formatContextWindow } from '../lib/format'
+import { primaryHeld } from '../lib/keymap'
 import { useCustomModel, type CustomModelField as CustomModelFieldState, type CustomModelState, type UseCustomModelOptions } from '../lib/customModel'
 import { Button } from './Button'
 import { Input, type FieldSize } from './Input'
@@ -33,7 +34,7 @@ export function CustomModelField({ size = 'lg', autoFocus, ...options }: CustomM
         onBlur={() => void field.validate()}
         onKeyDown={(e) => {
           // Plain Enter only: ⌘⏎ belongs to the dialog's Launch.
-          if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
+          if (e.key === 'Enter' && !primaryHeld(e)) {
             e.preventDefault()
             void field.validate()
           }
@@ -90,7 +91,7 @@ export function CustomModelListField({ field, onTake, autoFocus, touch = false }
           onChange={(e) => field.setText(e.target.value)}
           onKeyDown={(e) => {
             // Plain Enter only: ⌘⏎ belongs to the dialog's Launch.
-            if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) {
+            if (e.key === 'Enter' && !primaryHeld(e)) {
               e.preventDefault()
               onTake()
             }

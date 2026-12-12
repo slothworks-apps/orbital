@@ -26,10 +26,10 @@ import { composerHintFor, composerPlaceholderFor } from '../lib/decisionCard'
 import { reportError } from '../lib/errors'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
-import { Panel, WINDOW_STRIP_INSET_PX } from '../ui/Panel'
+import { Panel, windowStripPadding } from '../ui/Panel'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { useCommand } from '../lib/commands'
-import { shortcutLabel } from '../lib/keymap'
+import { chordLabel, pasteImageHint, shortcutLabel } from '../lib/keymap'
 import { usePresence } from '../ui/usePresence'
 import {
   PANEL_CLOSED,
@@ -927,7 +927,7 @@ export function DetailPanel({
             'flex items-center',
             standalone ? 'orbital-drag-region -mx-[22px] -mt-3 h-fit min-h-10 pt-3 pr-[22px]' : 'h-fit min-h-7',
           ].join(' ')}
-          style={standalone ? { paddingLeft: WINDOW_STRIP_INSET_PX } : undefined}
+          style={standalone ? windowStripPadding(22) : undefined}
         >
           {session && showDevicePill && standalone && (
             <DevicePill session={session} hue={headerHue ?? ACCENT_HUE} placement="inline" />
@@ -1430,18 +1430,19 @@ export function DetailPanel({
               picking || rewindPicked
                 ? 'click a message · esc cancels'
                 : rewindPending
-                  ? '⏎ send — the rewind becomes permanent'
+                  ? `${chordLabel('Enter')} send — the rewind becomes permanent`
                   : openDecisionQuestion
                 ? openDecisionQuestion.changing
-                  ? `⏎ replaces the answer to ${openDecisionQuestion.question.header}`
-                  : '⏎ answers the question'
+                  ? `${chordLabel('Enter')} replaces the answer to ${openDecisionQuestion.question.header}`
+                  : `${chordLabel('Enter')} answers the question`
                 : reviewHeld
                   ? prompt.trim()
-                    ? '⏎ is held — this stays here until the answers are sent'
-                    : '⏎ here won’t send them · ⇧⇥ jumps to Send'
+                    ? `${chordLabel('Enter')} is held — this stays here until the answers are sent`
+                    : `${chordLabel('Enter')} here won’t send them · ${chordLabel('shift+Tab')} jumps to Send`
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
-                  : (setupWords?.hint ?? '⏎ send · ⇧⏎ newline · ⌘V paste image')
+                  : (setupWords?.hint ??
+                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline${pasteImageHint()}`)
             }
             answering={
               !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)
@@ -1452,7 +1453,7 @@ export function DetailPanel({
             // stands apart at the row's end, and the sentence keeps to one line.
             hintAside={
               (openDecisionQuestion || reviewHeld) && !picking && !rewindPicked && !rewindPending
-                ? '⇧⏎ newline'
+                ? `${chordLabel('shift+Enter')} newline`
                 : undefined
             }
             emphasized={rewindPending !== null}

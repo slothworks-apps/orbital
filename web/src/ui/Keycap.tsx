@@ -1,5 +1,6 @@
 import type { Chord } from '../lib/keymap'
-import { chordGlyphs } from '../lib/keymap'
+import { chordGlyphs, joinGlyphs } from '../lib/keymap'
+import { isMac } from '../lib/platform'
 
 export interface KeycapProps {
   /** Rendered through `chordGlyphs`, one glyph per inline span. */
@@ -25,7 +26,7 @@ export interface KeycapProps {
  * `chord` when both are given.
  */
 export function Keycap({ chord, display, muted, gesture }: KeycapProps) {
-  const glyphs =
+  const parts =
     typeof display === 'string'
       ? [display]
       : display !== undefined
@@ -33,6 +34,8 @@ export function Keycap({ chord, display, muted, gesture }: KeycapProps) {
         : chord !== undefined
           ? chordGlyphs(chord)
           : []
+  // Off the Mac a chord is words joined by `+` (`Alt+Shift+N`), one run of text.
+  const glyphs = isMac() || parts.length < 2 ? parts : [joinGlyphs(parts)]
   const multiGlyph = glyphs.length > 1
 
   return (

@@ -54,8 +54,12 @@ started from the Mac or the phone.
 
 - A map, or the web app, on the server. A web UI over an SSH tunnel stays
   possible later (ADR consequences); it is not built.
+  The web app on `127.0.0.1` came later, with the desktop window off the
+  Mac: [[2026-12-12-windows-and-linux-desktop-design]].
 - Arm64 Linux, other distributions, Windows. The `.deb` targets Ubuntu LTS
   on x64. Other Debian-based systems may work and are not promised.
+  Windows came later, with the server inside WSL:
+  [[off-the-mac-the-window-runs-the-packaged-linux-server]].
 - Automatic updates. An update restarts the server and stops its running
   sessions, so it happens only when someone presses Update (or runs
   `apt upgrade`).

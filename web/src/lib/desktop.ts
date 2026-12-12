@@ -3,6 +3,9 @@
  * a browser). A notification click selects the session it was about — the
  * URL mirror in sessionUrl.ts then records it like any other selection.
  */
+import { platform, serverHost, type Platform, type ServerHost } from './platform'
+import type { ShortcutModifier } from './keymap'
+
 type DesktopBridge = {
   onSelectSession?: (cb: (id: string) => void) => void
   notifySettingsChanged?: () => void
@@ -32,6 +35,16 @@ type DesktopBridge = {
   checkForUpdates?: () => Promise<UpdateCheckAnswer>
   setTerminalFocused?: (focused: boolean) => void
   onTerminalKey?: (cb: (chord: string) => void) => void
+  /** The system the shell runs on; absent in a Mac shell older than the question (`lib/platform.ts`). */
+  platform?: Platform
+  /** How the shell runs its server (spec 2026-12-12-windows-and-linux-desktop-design). */
+  serverHost?: ServerHost
+  /** The WSL distribution the server runs in, under `wsl` only. */
+  wslDistro?: string
+  /** Off the Mac: the Shortcut modifier, for the terminal's keys and the Edit menu in main. */
+  setShortcutModifier?: (mode: ShortcutModifier) => void
+  /** Under WSL: whether a dropped file has a Windows path WSL cannot reach (a network share). */
+  isPathUnreachable?: (file: File) => boolean
 }
 
 /**
@@ -197,9 +210,41 @@ export function desktopPathFor(file: File): string | null {
   }
 }
 
-/** Whether Browse… can open the native folder picker: the desktop app only. */
+/**
+ * Whether a dropped or pasted file lies where the server cannot reach it: on
+ * Windows the server runs in WSL, and a Windows path that is on no lettered
+ * drive (a network share) has no Linux path (spec
+ * 2026-12-12-windows-and-linux-desktop-design § Files and folders on Windows).
+ * The shell answers; a file with no path at all — dragged out of a mail,
+ * pasted from the clipboard — is not one, and is uploaded as on the Mac. A
+ * shell without the question finds nothing unreachable.
+ */
+export function desktopPathUnreachable(file: File): boolean {
+  try {
+    return bridge()?.isPathUnreachable?.(file) === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether Browse… can open the native folder picker: the desktop app only,
+ * and not under WSL, whose system dialog answers with a Windows path the
+ * server does not know — the web's own chooser stands in there.
+ */
 export function canChooseDirectory(): boolean {
-  return typeof bridge()?.chooseDirectory === 'function'
+  return typeof bridge()?.chooseDirectory === 'function' && serverHost() !== 'wsl'
+}
+
+/**
+ * Tells main the Shortcut modifier, which it needs for the terminal's keys
+ * and the Edit menu (spec 2026-12-12-windows-and-linux-desktop-design §
+ * Shortcuts off the Mac). Off the Mac only; a no-op in the browser and in a
+ * shell older than the setting.
+ */
+export function setDesktopShortcutModifier(mode: ShortcutModifier): void {
+  if (platform() === 'darwin') return
+  bridge()?.setShortcutModifier?.(mode)
 }
 
 /**
@@ -236,6 +281,8 @@ export function initDesktopBridge(handlers: {
  * the browser, and main ignores it from a detached window.
  */
 export function setWindowButtonsVisible(visible: boolean): void {
+  // Off the Mac the window has the system's frame and no traffic lights.
+  if (platform() !== 'darwin') return
   bridge()?.setWindowButtonsVisible?.(visible)
 }
 

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { deviceId, publicKeyOf, type Identity } from '@orbital/shared/remote/keys';
 import { FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
 import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/relayApi';
-import { HANDOVER_CAPABILITY, initiates, osName } from '@orbital/shared/remote/device';
+import { HANDOVER_CAPABILITY, hostOsName, initiates } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
 import { parseNotificationSettings } from '@orbital/shared/notifications';
 import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
@@ -225,7 +225,7 @@ export class RemoteService {
       relayTooOld: () => this.relayRefusal !== null,
       relayUrl: () => this.relayUrl,
       relaySecret: () => this.relaySecret,
-      self: () => ({ name: this.macName, platform: osName(process.platform), kind: serverDeviceKind() }),
+      self: () => ({ name: this.macName, platform: hostOsName(process.platform, process.env), kind: serverDeviceKind() }),
       inGroup: () => this.group.inGroup(),
       notPrimary: () => this.group.notPrimary()?.primary ?? null,
       isLiveMember: (id) => this.group.isLiveMember(id),
@@ -821,7 +821,7 @@ export class RemoteService {
   private selfAbout(): SelfAbout {
     return {
       kind: serverDeviceKind(), name: this.macName.slice(0, PAIR_NAME_MAX_CHARS),
-      os: osName(process.platform).slice(0, ROSTER_KIND_MAX_CHARS), links: true,
+      os: hostOsName(process.platform, process.env).slice(0, ROSTER_KIND_MAX_CHARS), links: true,
     };
   }
 

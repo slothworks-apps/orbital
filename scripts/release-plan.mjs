@@ -8,6 +8,16 @@
 //                                              that version's section of the
 //                                              changelog (desktop/CHANGELOG.md
 //                                              unless named), or nothing
+//   node scripts/release-plan.mjs win-check <ver> [--file <latest.yml>]
+//                                              whether the Windows feed
+//                                              (WIN_FEED, or that file) names
+//                                              <ver>: exit 0 yes, 1 no, 2 the
+//                                              feed could not be asked
+//   node scripts/release-plan.mjs win-installer <latest.yml> <dir>
+//                                              the installer in <dir> whose
+//                                              SHA-512 latest.yml gives, and
+//                                              the name the feed serves it
+//                                              under: `<file>\t<name>`
 //
 // "Shipped" means in the experimental channel, where every release lands
 // first (spec 2026-11-02-experimental-release-channel-design → Releasing;
@@ -16,23 +26,29 @@
 // or not (a draft is a release whose upload did not finish), the Linux
 // package (the desktop's version, spec 2026-10-19-headless-server-design →
 // The package) when the apt repository's `experimental` suite lists it, the
-// relay when its image is in GHCR, the phone's app version when Beam has its
+// Windows installer (the desktop's version too, spec
+// 2026-12-12-windows-and-linux-desktop-design → Release) when the feed's
+// latest.yml names it, the relay when its image is in GHCR, the phone's app version when Beam has its
 // bundle, in any channel (spec 2026-10-09-phone-ota-updates-design →
 // Releasing), the phone's native
 // version on iOS and on Android each when the tag its store job writes once
 // that store has the build exists. A lookup that fails for any other reason than "not there" stops the
 // run: read as "not shipped", an outage of GitHub or Beam would ship a version
-// again. The apt repository is the exception: a failed lookup reads as not
-// shipped, because shipping the package again is harmless — scripts/apt-repo.mjs
-// keeps a listed version's entry and .deb, and only signs the index again.
+// again. The apt repository and the Windows feed are the exceptions: a failed
+// lookup reads as not shipped, because shipping again is harmless —
+// scripts/apt-repo.mjs keeps a listed version's entry and .deb, and only
+// signs the index again; release.yml's win-publish reads the bucket's own
+// latest.yml first and uploads nothing when it names the version.
 //
 // Everything above the CLI is pure and takes the lookups as arguments, so
 // scripts/release-plan.test.mjs runs without gh, git, docker or Beam.
-/* global URL, console, process, fetch */
+/* global AbortSignal, URL, console, process, fetch */
 import { execFile } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { EXPERIMENTAL, check as aptLists, debVersion } from './apt-repo.mjs'
+import { APT_URL, EXPERIMENTAL, check as aptLists, debVersion } from './apt-repo.mjs'
 import { BEAM_CONFIG, bundleExists, readBeam } from './beam.mjs'
 
 export const DESKTOP_PACKAGE = 'desktop/package.json'
@@ -41,6 +57,10 @@ export const MOBILE_PACKAGE = 'mobile/package.json'
 export const GRADLE = 'mobile/android/app/build.gradle'
 export const CHANGELOG = 'desktop/CHANGELOG.md'
 export const RELAY_IMAGE = 'orbital-relay'
+// The Windows update feed, electron-updater's `generic` provider: a prefix in
+// the apt repository's bucket (spec 2026-12-12-windows-and-linux-desktop-design
+// → Updates).
+export const WIN_FEED = `${APT_URL}/win/`
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
@@ -78,6 +98,7 @@ export function readVersions(read) {
     mac,
     // The same server as the DMG, so the same version, as Debian writes it.
     deb: debVersion(mac),
+    win: mac,
     ota: packageVersion(read(MOBILE_PACKAGE), MOBILE_PACKAGE),
     ios: native,
     android: native,
@@ -96,6 +117,7 @@ export function names(versions, owner) {
   return {
     mac: `v${versions.mac}`,
     deb: `orbital=${versions.deb}`,
+    win: `${WIN_FEED}latest.yml`,
     ota: versions.ota,
     ios: `mobile-ios-v${versions.ios}`,
     android: `mobile-android-v${versions.android}`,
@@ -115,9 +137,10 @@ export const HELD = {}
 export async function plan({ read, owner, lookups, held = HELD }) {
   const versions = readVersions(read)
   const asked = names(versions, owner)
-  const [mac, deb, ota, ios, android, relay] = await Promise.all([
+  const [mac, deb, win, ota, ios, android, relay] = await Promise.all([
     lookups.release(asked.mac),
     lookups.apt(versions.deb).catch(() => false),
+    lookups.win(versions.win).catch(() => false),
     lookups.bundle(asked.ota).then(
       (answer) => answer,
       (error) => ({ error }),
@@ -130,7 +153,7 @@ export async function plan({ read, owner, lookups, held = HELD }) {
   if (ota && typeof ota === 'object' && 'error' in ota) {
     errors.ota = ota.error instanceof Error ? ota.error.message : String(ota.error)
   }
-  const shipped = { mac, deb, ios, android, relay, ...(errors.ota ? {} : { ota }) }
+  const shipped = { mac, deb, win, ios, android, relay, ...(errors.ota ? {} : { ota }) }
   for (const [app, answer] of Object.entries(shipped)) {
     if (typeof answer !== 'boolean')
       throw new Error(`the ${app} lookup answered ${String(answer)}, not true or false`)
@@ -138,6 +161,7 @@ export async function plan({ read, owner, lookups, held = HELD }) {
   const ship = {
     mac: !mac,
     deb: !deb,
+    win: !win,
     ota: errors.ota ? 'error' : !ota,
     ios: !ios,
     android: !android,
@@ -151,12 +175,14 @@ export function outputs(result) {
   return [
     `mac=${result.ship.mac}`,
     `deb=${result.ship.deb}`,
+    `win=${result.ship.win}`,
     `ota=${result.ship.ota}`,
     `ios=${result.ship.ios}`,
     `android=${result.ship.android}`,
     `relay=${result.ship.relay}`,
     `mac-version=${result.versions.mac}`,
     `deb-version=${result.versions.deb}`,
+    `win-version=${result.versions.win}`,
     `ota-version=${result.versions.ota}`,
     `ios-version=${result.versions.ios}`,
     `android-version=${result.versions.android}`,
@@ -170,6 +196,7 @@ export function summary(result) {
   return [
     line('mac', 'desktop'),
     line('deb', 'Linux package'),
+    line('win', 'Windows'),
     line('ota', 'phone app'),
     line('ios', 'iOS shell'),
     line('android', 'Android shell'),
@@ -190,6 +217,61 @@ export function changelogSection(changelog, version) {
   return body === '' ? null : body
 }
 
+// electron-builder's latest.yml, read for the three top-level fields the
+// release needs; a line-wise read, so no YAML parser is installed for it:
+//   version: 0.53.1
+//   files:
+//     - url: Orbital-Setup-0.53.1.exe
+//       sha512: <base64>
+//       size: 123
+//   path: Orbital-Setup-0.53.1.exe
+//   sha512: <base64>
+export function readFeed(yml) {
+  const top = {}
+  const urls = []
+  for (const line of String(yml).replace(/\r\n/g, '\n').split('\n')) {
+    const field = /^([A-Za-z0-9]+):\s*(.*?)\s*$/.exec(line)
+    if (field) top[field[1]] = field[2].replace(/^(['"])(.*)\1$/, '$2')
+    const url = /^\s+-?\s*url:\s*(.*?)\s*$/.exec(line)
+    if (url) urls.push(url[1].replace(/^(['"])(.*)\1$/, '$2'))
+  }
+  return { version: top.version || null, path: top.path || null, sha512: top.sha512 || null, urls }
+}
+
+/** Whether a latest.yml names `version`. */
+export function feedNames(yml, version) {
+  return readFeed(yml).version === version
+}
+
+// The name the feed serves the installer under: the one .exe latest.yml
+// lists. It can differ from the file electron-builder wrote (a product name
+// with a space is written with a dash in the feed), so the upload names it
+// after the feed, and the blockmap electron-updater fetches as `<name>.blockmap`.
+export function feedInstaller(yml) {
+  const feed = readFeed(yml)
+  const exes = [...new Set([...feed.urls, ...(feed.path ? [feed.path] : [])])].filter((u) => /\.exe$/i.test(u))
+  if (exes.length !== 1) throw new Error(`latest.yml should list one installer, lists ${exes.length}`)
+  if (!/^[A-Za-z0-9._-]+$/.test(exes[0])) throw new Error(`"${exes[0]}" is not a plain file name`)
+  if (!feed.sha512) throw new Error('latest.yml gives no sha512')
+  return { name: exes[0], sha512: feed.sha512, version: feed.version }
+}
+
+/** The file in `files` ({ path, data }) whose SHA-512, base64 as latest.yml writes it, is `sha512`. */
+export function matchInstaller(files, sha512) {
+  const found = files.filter((f) => createHash('sha512').update(f.data).digest('base64') === sha512)
+  if (found.length !== 1) throw new Error(`${found.length} files match latest.yml's sha512, not one`)
+  return found[0].path
+}
+
+// The feed's latest.yml, or null when there is none yet.
+export async function servedFeed({ base = WIN_FEED, fetchFn = fetch } = {}) {
+  const url = `${base}latest.yml`
+  const res = await fetchFn(url, { signal: AbortSignal.timeout(20_000), cache: 'no-store' })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`${url}: ${res.status} ${res.statusText}`)
+  return res.text()
+}
+
 // The real lookups. `notThere` is the one answer that means "not shipped";
 // every other failure, a missing binary included, is thrown. promote.mjs
 // runs gh through it too.
@@ -208,6 +290,12 @@ export const realLookups = {
   // The experimental suite's Packages file and its InRelease, over HTTPS
   // (scripts/apt-repo.mjs): every release lands there first.
   apt: (version) => aptLists(version, { suite: EXPERIMENTAL }),
+  // The Windows feed's latest.yml through apt.slothworks.io: the version the
+  // installed Windows apps are offered.
+  async win(version) {
+    const yml = await servedFeed()
+    return yml !== null && feedNames(yml, version)
+  },
   // Beam's version lookup, behind the app's upload key (scripts/beam.mjs).
   async bundle(version) {
     const beam = readBeam(readFileSync(new URL(`../${BEAM_CONFIG}`, import.meta.url), 'utf8'))
@@ -246,6 +334,33 @@ async function main(argv) {
     if (!argv[1]) throw new Error('usage: release-plan.mjs notes <version> [changelog]')
     const notes = changelogSection(read(argv[2] ?? CHANGELOG), argv[1])
     if (notes) process.stdout.write(`${notes}\n`)
+    return
+  }
+
+  if (argv[0] === 'win-check') {
+    const version = argv[1]
+    if (!version || (argv[2] !== undefined && (argv[2] !== '--file' || !argv[3]))) {
+      throw new Error('usage: release-plan.mjs win-check <version> [--file <latest.yml>]')
+    }
+    let yml
+    try {
+      yml = argv[3] ? readFileSync(argv[3], 'utf8') : await servedFeed()
+    } catch (e) {
+      console.error(`could not read the feed: ${e.message}`)
+      process.exit(2)
+    }
+    const ok = yml !== null && feedNames(yml, version)
+    console.log(`${argv[3] ?? `${WIN_FEED}latest.yml`} ${ok ? 'names' : 'does not name'} ${version}`)
+    process.exit(ok ? 0 : 1)
+  }
+
+  if (argv[0] === 'win-installer') {
+    if (!argv[1] || !argv[2]) throw new Error('usage: release-plan.mjs win-installer <latest.yml> <dir>')
+    const { name, sha512 } = feedInstaller(readFileSync(argv[1], 'utf8'))
+    const files = readdirSync(argv[2])
+      .filter((f) => /\.exe$/i.test(f))
+      .map((f) => ({ path: join(argv[2], f), data: readFileSync(join(argv[2], f)) }))
+    process.stdout.write(`${matchInstaller(files, sha512)}\t${name}\n`)
     return
   }
 

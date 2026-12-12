@@ -14,14 +14,22 @@ directories:
 publish: null
 files:
   - dist/**
+  # The server package the Windows build stages there (win.extraResources
+  # below) is a resource, never part of app.asar — on any platform, since a
+  # staged copy can outlive the Windows build that made it.
+  - "!dist/server/**"
   - package.json
   # The SDK's platform package is the 200 MB `claude` binary. Orbital spawns
   # the user's own CLI instead (spec 2026-09-16-electron-wrapper-design § 2),
   # and npm workspace hoisting puts this in the ROOT node_modules, so the
   # pattern has to match at any depth.
   - "!**/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/**"
-extraResources:
+mac:
   # The paths desktop/src/main.ts resolves against `process.resourcesPath`.
+  # Per platform: only the Mac bundles the server, the web app and their
+  # native prebuilds; Windows and Linux run the `orbital` package's server
+  # (ADR off-the-mac-the-window-runs-the-packaged-linux-server).
+  extraResources:
   - from: ../server/dist/index.mjs
     to: server/index.mjs
   - from: ../server/drizzle
@@ -86,7 +94,6 @@ extraResources:
     to: server/node_modules/detect-libc
   - from: ../node_modules/semver
     to: server/node_modules/semver
-mac:
   # electron-builder's default lookup is build/icon.icns already; set here
   # anyway so it isn't implicit. Regenerate with build/make-icon.sh if the
   # favicon artwork changes.
@@ -118,3 +125,68 @@ mac:
     NSRemovableVolumesUsageDescription: A Claude session you run from Orbital wants to read or write files on a removable volume.
     NSNetworkVolumesUsageDescription: A Claude session you run from Orbital wants to read or write files on a network volume.
     NSAppleMusicUsageDescription: A Claude session you run from Orbital touched your media library. Orbital itself never needs it.
+
+# Windows and Linux (spec 2026-12-12-windows-and-linux-desktop-design). No
+# server, no web app, no node_modules and no native prebuild in either: the
+# server is the `orbital` package's, which also serves the web app.
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  # Unsigned (ADR off-the-mac-the-window-runs-the-packaged-linux-server):
+  # SmartScreen warns on the first run. `afterSign` returns early off darwin.
+  # Updates come from the generic feed, set by the `dist:win` script only, so
+  # `dist:win:local` carries no app-update.yml, as the Mac's local builds.
+  extraResources:
+    - from: ../browser-extension/dist
+      to: browser-extension
+    - from: build/tray.ico
+      to: tray.ico
+    # The `orbital` server package, installed into WSL whenever its version
+    # differs from the app's (spec § The server ships inside the installer).
+    # main.ts looks it up at `resources/server/orbital.deb`. The `dist:win*`
+    # scripts stage it here from ORBITAL_SERVER_DEB (build/require-server-deb.cjs).
+    - from: dist/server/orbital.deb
+      to: server/orbital.deb
+    # The public key the update feed is signed with (main.ts verifies
+    # latest.yml.sig before any download). `dist:win` refuses to build without
+    # it; a local build without it never checks for updates.
+    - from: build/update-key.pub
+      to: update-key.pub
+nsis:
+  # No spaces: the update feed names it in latest.yml.
+  artifactName: Orbital-Setup-${version}.${ext}
+  oneClick: true
+  perMachine: false
+linux:
+  icon: build/icon.png
+  target:
+    - target: deb
+      arch: [x64]
+  # The `orbital` package owns /usr/bin/orbital (the CLI); the window is
+  # /usr/bin/orbital-desktop.
+  executableName: orbital-desktop
+  # Electron names its windows after package.json `desktopName`
+  # (orbital-desktop.desktop); the entry gets the same name, so the desktop
+  # links running windows to it.
+  syncDesktopName: true
+  category: Development
+  synopsis: The window onto your Claude Code sessions
+  description: The desktop window of Orbital. It runs the server the orbital package installs.
+  maintainer: SlothWorks s.r.o. <orbital@slothworks.io>
+  vendor: SlothWorks s.r.o.
+  extraResources:
+    - from: ../browser-extension/dist
+      to: browser-extension
+    - from: build/tray.png
+      to: tray.png
+    - from: build/tray@2x.png
+      to: tray@2x.png
+    - from: build/icon.png
+      to: icon.png
+deb:
+  packageName: orbital-desktop
+  # `depends`, with `Depends: orbital (= <version>)`, is set in
+  # electron-builder.linux.cjs, which knows the version.
+  artifactName: orbital-desktop_${version}_amd64.${ext}

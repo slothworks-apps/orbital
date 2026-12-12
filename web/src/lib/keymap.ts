@@ -14,6 +14,7 @@
 
 import type { MenuCommand } from './desktop'
 import { harnessEnabled, progressListEnabled, terminalEnabled } from './experimental'
+import { phoneReadsCtrlAsCmd, platform, type Platform } from './platform'
 
 export type Scope = 'global' | 'map' | 'session' | 'composer' | 'dialogs' | 'files' | 'terminal'
 
@@ -22,10 +23,31 @@ export type Chord = string
 
 export type Modifier = 'meta' | 'shift' | 'alt' | 'ctrl'
 
+/**
+ * Off the Mac, the key that stands in for ⌘: Alt (the default) or Ctrl.
+ * Per device; the Mac ignores it (adr alt-stands-in-for-cmd-off-the-mac).
+ */
+export type ShortcutModifier = 'alt' | 'ctrl'
+export const SHORTCUT_MODIFIER_KEY = 'shortcut_modifier'
+
+export function shortcutModifierOf(settings: Record<string, string | undefined>): ShortcutModifier {
+  return rememberedShortcutModifier(settings[SHORTCUT_MODIFIER_KEY])
+}
+
+/** Where a window remembers the mode for the windows that load no settings (a detached session's). */
+export const SHORTCUT_MODIFIER_STORAGE_KEY = 'orbital.shortcutModifier'
+
+export function rememberedShortcutModifier(value: string | null | undefined): ShortcutModifier {
+  return value === 'ctrl' ? 'ctrl' : 'alt'
+}
+
 export type KeyboardEventLike = Pick<
   KeyboardEvent,
   'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'
->
+> & { getModifierState?: (key: 'AltGraph') => boolean }
+
+/** A click with a modifier held, in the chords' terms. */
+export type Gesture = { modifier: Modifier; action: 'click' }
 
 export interface Command {
   id: string
@@ -35,6 +57,8 @@ export interface Command {
   chords: Chord[]
   /** The caps to print instead of the chords, one string per cap (rule: `dialogs.pick`'s nine digits). */
   display?: string[]
+  /** The key part to print in place of the primary chord's, keeping its modifiers (`terminal.pick-tab`'s '1–9'). */
+  displayKey?: string
   /** The pane's small line under the label. */
   note?: string
   whileTyping: boolean
@@ -46,8 +70,8 @@ export interface Command {
    * the escape layer. The dispatcher never fires these.
    */
   local?: true
-  /** A pointer gesture drawn as a dashed cap, e.g. '⌥-click'. */
-  gesture?: string
+  /** A pointer gesture drawn as a dashed cap, e.g. '⌥-click' (`gestureLabel`). */
+  gesture?: Gesture
   /**
    * The feature switch the command belongs to. While it is off the command is
    * left out of the menu, where it would do nothing, but stays in the
@@ -430,7 +454,7 @@ export const COMMANDS: readonly Command[] = [
       'meta+Digit8',
       'meta+Digit9',
     ],
-    display: ['⌘1–9'],
+    displayKey: '1–9',
     whileTyping: true,
     local: true,
     feature: 'terminal',
@@ -442,7 +466,7 @@ export const COMMANDS: readonly Command[] = [
     chords: [],
     whileTyping: true,
     local: true,
-    gesture: '⌥-click',
+    gesture: { modifier: 'alt', action: 'click' },
   },
 ]
 
@@ -463,37 +487,132 @@ export function parseChord(chord: Chord): { mods: Set<Modifier>; key: string } {
 }
 
 /**
- * `navigator.platform` / `userAgentData` sniffing, done once at module load.
- * Tests never rely on this — they pass `isMac` explicitly to `matches`.
+ * What a key event's modifiers mean depends on the platform and, off the Mac,
+ * on the Shortcut modifier setting (spec 2026-12-12-windows-and-linux-desktop
+ * -design § Shortcuts off the Mac, adr alt-stands-in-for-cmd-off-the-mac).
+ * The pure functions below take it as an argument; their defaults read the
+ * page's platform and the mode `setShortcutModifier` last set.
  */
-function detectMac(): boolean {
-  if (typeof navigator === 'undefined') return false
-  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } })
-    .userAgentData
-  const platform = uaData?.platform ?? navigator.platform ?? ''
-  return platform.toLowerCase().includes('mac')
+export type KeyContext = {
+  platform: Platform
+  mode: ShortcutModifier
+  /**
+   * The phone's hardware keyboard, read as before Windows and Linux: its
+   * screens print the Mac's glyphs (`platform` is `darwin` there), but on a
+   * phone that is no Mac ⌘ is read from Ctrl, as the keymap always did
+   * off macOS (`phoneReadsCtrlAsCmd`).
+   */
+  ctrlIsMeta?: boolean
 }
 
-const IS_MAC = detectMac()
+let currentMode: ShortcutModifier = 'alt'
+
+/** Follows the setting; `main.tsx` calls it at startup and whenever it changes. */
+export function setShortcutModifier(mode: ShortcutModifier): void {
+  currentMode = mode
+}
+
+/** The page's own context, with any field a caller (a test) overrides. */
+export function keyContext(over: Partial<KeyContext> = {}): KeyContext {
+  return {
+    platform: over.platform ?? platform(),
+    mode: over.mode ?? currentMode,
+    ctrlIsMeta: over.ctrlIsMeta ?? (over.platform === undefined && phoneReadsCtrlAsCmd()),
+  }
+}
+
+/** A physical modifier key, as a `KeyboardEvent` reports it. */
+type Physical = 'Meta' | 'Control' | 'Alt' | 'Shift'
 
 /**
- * The chord-vocabulary modifiers actually held down, given the platform.
- * `meta` reads `e.metaKey` on macOS and `e.ctrlKey` elsewhere (rule 2: Ctrl+N
- * is caret-down in a macOS text field, so ⌃ never stands in for ⌘ there) —
- * `ctrl` only exists as its own chord modifier on macOS, where it is used
- * for ⌃⇥ session cycling.
+ * The physical key each chord modifier stands for. On the Mac they are what
+ * they say (rule 2: Ctrl+N is caret-down in a macOS text field, so ⌃ never
+ * stands in for ⌘ there). Off it `meta` is Orbital's modifier (Alt, or Ctrl
+ * by the setting), `alt` — "open this somewhere else" — is the other of the
+ * two, and `ctrl` (only `ctrl+Tab` uses it) stays Ctrl: no `alt+Tab` chord
+ * exists, so the two never meet.
  */
-function eventModifiers(e: KeyboardEventLike, isMac: boolean): Set<Modifier> {
-  const mods = new Set<Modifier>()
-  if (e.shiftKey) mods.add('shift')
-  if (e.altKey) mods.add('alt')
-  if (isMac) {
-    if (e.metaKey) mods.add('meta')
-    if (e.ctrlKey) mods.add('ctrl')
-  } else if (e.ctrlKey) {
-    mods.add('meta')
+function physicalOf(mod: Modifier, ctx: KeyContext): Physical {
+  if (mod === 'shift') return 'Shift'
+  if (ctx.platform === 'darwin') {
+    if (mod === 'meta') return ctx.ctrlIsMeta ? 'Control' : 'Meta'
+    return mod === 'ctrl' ? 'Control' : 'Alt'
   }
-  return mods
+  if (mod === 'ctrl') return 'Control'
+  const primary: Physical = ctx.mode === 'ctrl' ? 'Control' : 'Alt'
+  const elsewhere: Physical = ctx.mode === 'ctrl' ? 'Alt' : 'Control'
+  return mod === 'meta' ? primary : elsewhere
+}
+
+/** The physical keys a chord asks for, or null when two of its modifiers land on one key. */
+function chordPhysical(mods: Set<Modifier>, ctx: KeyContext): Set<Physical> | null {
+  const keys = new Set<Physical>()
+  for (const mod of mods) keys.add(physicalOf(mod, ctx))
+  return keys.size === mods.size ? keys : null
+}
+
+/** The part of an event the modifier helpers read; a mouse event has it too. */
+export type ModifierEventLike = Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey'> & {
+  getModifierState?: (key: 'AltGraph') => boolean
+}
+
+/**
+ * AltGr, which types `@ [ ] { }` on a Czech layout. Browsers report it as
+ * its own state, and Windows as Ctrl and Alt together; either way it is a
+ * character, never a chord. Only asked off the Mac, whose ⌥ has no AltGr.
+ */
+function altGraph(e: ModifierEventLike): boolean {
+  if (e.ctrlKey && e.altKey) return true
+  try {
+    return e.getModifierState?.('AltGraph') === true
+  } catch {
+    return false
+  }
+}
+
+/** The physical modifiers held, or null for AltGr off the Mac. */
+function eventPhysical(e: KeyboardEventLike, ctx: KeyContext): Set<Physical> | null {
+  if (ctx.platform !== 'darwin' && altGraph(e)) return null
+  const keys = new Set<Physical>()
+  if (e.metaKey) keys.add('Meta')
+  if (e.ctrlKey) keys.add('Control')
+  if (e.altKey) keys.add('Alt')
+  if (e.shiftKey) keys.add('Shift')
+  return keys
+}
+
+function held(e: ModifierEventLike, mod: Modifier, ctx: KeyContext): boolean {
+  if (ctx.platform !== 'darwin' && altGraph(e)) return false
+  switch (physicalOf(mod, ctx)) {
+    case 'Meta':
+      return e.metaKey
+    case 'Control':
+      return e.ctrlKey
+    case 'Alt':
+      return e.altKey
+    case 'Shift':
+      return false
+  }
+}
+
+/**
+ * Whether Orbital's modifier is held — ⌘ on the Mac, Alt or Ctrl by the
+ * setting elsewhere — for a call site that reads a key or a click itself
+ * rather than through `matches`. Other modifiers are not checked: the caller
+ * decides. AltGr is never it.
+ */
+export function primaryHeld(e: ModifierEventLike, ctx: Partial<KeyContext> = {}): boolean {
+  return held(e, 'meta', keyContext(ctx))
+}
+
+/** Whether the "open this somewhere else" modifier is held: ⌥ on the Mac, the other of Alt and Ctrl elsewhere. */
+export function elsewhereHeld(e: ModifierEventLike, ctx: Partial<KeyContext> = {}): boolean {
+  return held(e, 'alt', keyContext(ctx))
+}
+
+/** Orbital's modifier and no other of ⌘/Win, Ctrl and Alt (Shift is the caller's to check). */
+export function onlyPrimaryHeld(e: ModifierEventLike, ctx: Partial<KeyContext> = {}): boolean {
+  return primaryHeld(e, ctx) && [e.metaKey, e.ctrlKey, e.altKey].filter(Boolean).length === 1
 }
 
 /** A `DigitN` key part. */
@@ -532,31 +651,40 @@ function keyMatches(key: string, e: KeyboardEventLike): boolean {
 }
 
 /**
- * Whether `e` fires `chord`. The event's modifier set must equal the
- * chord's exactly — an extra modifier held down is a miss, which is also
- * what makes rule 2's macOS `ctrl` requirement (`!e.metaKey`) true without a
- * special case: holding Cmd too adds `meta` to the event's set, and a chord
- * asking only for `ctrl` no longer matches it.
+ * Whether `e` fires `chord`. The event's physical modifiers must equal the
+ * ones the chord stands for exactly — an extra modifier held down is a miss,
+ * which is also what makes rule 2's macOS `ctrl` requirement (`!e.metaKey`)
+ * true without a special case: holding Cmd too adds Meta to the event's set,
+ * and a chord asking only for `ctrl` no longer matches it. Off the Mac the
+ * Windows key matches no chord, and neither does AltGr.
  */
-export function matches(chord: Chord, e: KeyboardEventLike, opts: { isMac?: boolean } = {}): boolean {
-  const isMac = opts.isMac ?? IS_MAC
+export function matches(chord: Chord, e: KeyboardEventLike, ctx: Partial<KeyContext> = {}): boolean {
+  const context = keyContext(ctx)
   const { mods, key } = parseChord(chord)
-  const eventMods = eventModifiers(e, isMac)
-  if (mods.size !== eventMods.size) return false
-  for (const mod of mods) {
-    if (!eventMods.has(mod)) return false
+  const wanted = chordPhysical(mods, context)
+  const pressed = eventPhysical(e, context)
+  if (!wanted || !pressed || wanted.size !== pressed.size) return false
+  for (const k of wanted) {
+    if (!pressed.has(k)) return false
   }
   return keyMatches(key, e)
 }
 
 /**
  * `e.code` `Digit1`…`Digit9` or `Numpad1`…`Numpad9` → 1…9, else null. The
- * numpad's keys are positions too, and they print digits on every layout.
- * Modifiers are not checked here — the caller decides.
+ * numpad's keys are positions too, and they print digits on every layout —
+ * except with Alt held on Windows in Alt mode, where Alt+numpad types a
+ * character code and so binds nothing. Modifiers are not checked otherwise:
+ * the caller decides.
  */
-export function digitFromEvent(e: KeyboardEventLike): number | null {
+export function digitFromEvent(e: KeyboardEventLike, ctx: Partial<KeyContext> = {}): number | null {
   const match = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
-  return match ? Number(match[1]) : null
+  if (!match) return null
+  if (e.code.startsWith('Numpad') && e.altKey) {
+    const context = keyContext(ctx)
+    if (context.platform === 'win32' && context.mode === 'alt') return null
+  }
+  return Number(match[1])
 }
 
 /** True while focus sits in a text input/textarea/contenteditable — global shortcuts should not fire there. */
@@ -600,20 +728,73 @@ function keyGlyph(key: string): string {
   return key
 }
 
-/** 'meta+shift+n' → ['⌘','⇧','N'] */
-export function chordGlyphs(chord: Chord): string[] {
+/**
+ * Off the Mac a label is words joined by `+`, in the order Windows and Linux
+ * print them: Ctrl, Alt, Shift, then the key (`Ctrl+Shift+Tab`).
+ */
+const WORD_ORDER: readonly Physical[] = ['Control', 'Alt', 'Shift']
+
+const PHYSICAL_WORDS: Record<Physical, string> = {
+  Meta: 'Win',
+  Control: 'Ctrl',
+  Alt: 'Alt',
+  Shift: 'Shift',
+}
+
+const NAMED_KEY_WORDS: Record<string, string> = {
+  Enter: 'Enter',
+  Backspace: 'Backspace',
+  Tab: 'Tab',
+  ' ': 'Space',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  Escape: 'Esc',
+}
+
+function keyWord(key: string): string {
+  return NAMED_KEY_WORDS[key] ?? keyGlyph(key)
+}
+
+/** A modifier as this platform prints it: '⌘' on the Mac, 'Alt' or 'Ctrl' by the mode elsewhere. */
+export function modifierLabel(mod: Modifier, ctx: Partial<KeyContext> = {}): string {
+  const context = keyContext(ctx)
+  if (context.platform === 'darwin') return MODIFIER_GLYPHS[mod]
+  return PHYSICAL_WORDS[physicalOf(mod, context)]
+}
+
+/**
+ * The printed parts of a chord: 'meta+shift+n' → ['⌘','⇧','N'] on the Mac,
+ * ['Alt','Shift','N'] off it in Alt mode.
+ */
+export function chordGlyphs(chord: Chord, ctx: Partial<KeyContext> = {}): string[] {
+  const context = keyContext(ctx)
   const { mods, key } = parseChord(chord)
   const glyphs: string[] = []
-  for (const mod of GLYPH_MODIFIER_ORDER) {
-    if (mods.has(mod)) glyphs.push(MODIFIER_GLYPHS[mod])
+  if (context.platform === 'darwin') {
+    for (const mod of GLYPH_MODIFIER_ORDER) {
+      if (mods.has(mod)) glyphs.push(MODIFIER_GLYPHS[mod])
+    }
+    glyphs.push(keyGlyph(key))
+    return glyphs
   }
-  glyphs.push(keyGlyph(key))
+  const physical = new Set([...mods].map((mod) => physicalOf(mod, context)))
+  for (const k of WORD_ORDER) {
+    if (physical.has(k)) glyphs.push(PHYSICAL_WORDS[k])
+  }
+  glyphs.push(keyWord(key))
   return glyphs
 }
 
-/** '⌘⇧N' — for keycap hints in the UI. */
-export function chordLabel(chord: Chord): string {
-  return chordGlyphs(chord).join('')
+/** How a chord's parts join on this platform: glyphs run together on the Mac, words take `+`. */
+export function joinGlyphs(glyphs: readonly string[], ctx: Partial<KeyContext> = {}): string {
+  return glyphs.join(keyContext(ctx).platform === 'darwin' ? '' : '+')
+}
+
+/** '⌘⇧N' on the Mac, 'Alt+Shift+N' off it — for keycap hints in the UI. */
+export function chordLabel(chord: Chord, ctx: Partial<KeyContext> = {}): string {
+  return joinGlyphs(chordGlyphs(chord, ctx), ctx)
 }
 
 /**
@@ -621,18 +802,53 @@ export function chordLabel(chord: Chord): string {
  * or title of the control that triggers it. Going through `command` means a
  * hint can only name a binding the app listens for.
  */
-export function shortcutLabel(id: string): string {
-  return chordLabel(command(id).chords[0])
+export function shortcutLabel(id: string, ctx: Partial<KeyContext> = {}): string {
+  const context = keyContext(ctx)
+  const cmd = command(id)
+  return chordLabel(shownChord(cmd, cmd.chords[0], context), context)
+}
+
+/**
+ * The chord a command answers to on this device. A focused terminal's own
+ * keys take Shift on top in Ctrl mode, since the shell keeps every Ctrl+key
+ * (spec § Shortcuts off the Mac): ⌘W is Ctrl+Shift+W there.
+ */
+function shownChord(cmd: Command, chord: Chord, ctx: KeyContext): Chord {
+  if (cmd.scope !== 'terminal' || ctx.platform === 'darwin' || ctx.mode !== 'ctrl') return chord
+  return parseChord(chord).mods.has('shift') ? chord : `shift+${chord}`
+}
+
+/** A pointer gesture with a modifier: '⌥-click' on the Mac, 'Ctrl-click' off it in Alt mode. */
+export function gestureLabel(gesture: Gesture, ctx: Partial<KeyContext> = {}): string {
+  return `${modifierLabel(gesture.modifier, ctx)}-${gesture.action}`
+}
+
+/**
+ * The text-editing keys (copy, cut, paste, select all) as their hint prints
+ * them: ⌘ on the Mac, and Ctrl off it in either mode — the system's own keys,
+ * which every text field answers to (spec § Shortcuts off the Mac).
+ */
+export function editKeyLabel(letter: string, ctx: Partial<KeyContext> = {}): string {
+  const context = keyContext(ctx)
+  return context.platform === 'darwin' ? `⌘${letter.toUpperCase()}` : `Ctrl+${letter.toUpperCase()}`
+}
+
+/**
+ * The composer hint's closing ` · ⌘V paste image`, on the Mac only: off it the
+ * word labels are longer, and the hint keeps to one line by leaving it out.
+ */
+export function pasteImageHint(ctx: Partial<KeyContext> = {}): string {
+  return keyContext(ctx).platform === 'darwin' ? ` · ${editKeyLabel('v', ctx)} paste image` : ''
 }
 
 /** Electron accelerator modifier order: CmdOrCtrl/Ctrl, then Alt, then Shift, then the key. */
-const ACCELERATOR_MODIFIER_ORDER: readonly Modifier[] = ['meta', 'ctrl', 'alt', 'shift']
+const ACCELERATOR_ORDER: readonly Physical[] = ['Meta', 'Control', 'Alt', 'Shift']
 
-const ACCELERATOR_MODIFIERS: Record<Modifier, string> = {
-  meta: 'CmdOrCtrl',
-  ctrl: 'Ctrl',
-  alt: 'Alt',
-  shift: 'Shift',
+const ACCELERATOR_MODIFIERS: Record<Physical, string> = {
+  Meta: 'CmdOrCtrl',
+  Control: 'Ctrl',
+  Alt: 'Alt',
+  Shift: 'Shift',
 }
 
 const NAMED_ACCELERATOR_KEYS: Record<string, string> = {
@@ -655,12 +871,18 @@ function acceleratorKey(key: string): string {
   return key
 }
 
-/** 'meta+shift+n' → 'CmdOrCtrl+Shift+N' — Electron accelerator syntax. */
-export function accelerator(chord: Chord): string {
+/**
+ * 'meta+shift+n' → 'CmdOrCtrl+Shift+N' — Electron accelerator syntax. Off the
+ * Mac the modifiers follow the mode: 'Alt+Shift+N' in Alt mode,
+ * 'Ctrl+Shift+N' in Ctrl mode.
+ */
+export function accelerator(chord: Chord, ctx: Partial<KeyContext> = {}): string {
+  const context = keyContext(ctx)
   const { mods, key } = parseChord(chord)
+  const physical = new Set([...mods].map((mod) => physicalOf(mod, context)))
   const parts: string[] = []
-  for (const mod of ACCELERATOR_MODIFIER_ORDER) {
-    if (mods.has(mod)) parts.push(ACCELERATOR_MODIFIERS[mod])
+  for (const k of ACCELERATOR_ORDER) {
+    if (physical.has(k)) parts.push(ACCELERATOR_MODIFIERS[k])
   }
   parts.push(acceleratorKey(key))
   return parts.join('+')
@@ -675,14 +897,14 @@ const MENU_ORDER: readonly MenuCommand['menu'][] = ['File', 'Session', 'View', '
  * on its primary chord, sorted by menu and then by `order`. A command that
  * must not fire while typing asks main not to claim its key.
  */
-export function menuCommands(settings?: Settings): MenuCommand[] {
+export function menuCommands(settings?: Settings, ctx: Partial<KeyContext> = {}): MenuCommand[] {
   return COMMANDS.flatMap((cmd) =>
     cmd.menu && available(cmd, settings)
       ? [
           {
             id: cmd.id,
             label: cmd.label,
-            accelerator: accelerator(cmd.chords[0]),
+            accelerator: accelerator(cmd.chords[0], ctx),
             menu: cmd.menu.menu,
             order: cmd.menu.order,
             registerAccelerator: cmd.whileTyping,
@@ -711,23 +933,28 @@ export interface Group {
   rows: Row[]
 }
 
-function commandCaps(cmd: Command): string[][] {
+function commandCaps(cmd: Command, ctx: KeyContext): string[][] {
   if (cmd.display) return cmd.display.map((cap) => [cap])
   if (cmd.chords.length === 0) return []
-  return [chordGlyphs(cmd.chords[0])]
+  const glyphs = chordGlyphs(shownChord(cmd, cmd.chords[0], ctx), ctx)
+  if (cmd.displayKey === undefined) return [glyphs]
+  return [[joinGlyphs([...glyphs.slice(0, -1), cmd.displayKey], ctx)]]
 }
 
 /** Appended to the note of a command whose feature is switched off. */
 const FEATURE_OFF_NOTE = 'off in Settings'
 
-function commandRow(cmd: Command, settings?: Settings): Row {
+function commandRow(cmd: Command, ctx: KeyContext, settings?: Settings): Row {
   return {
     id: cmd.id,
     label: cmd.label,
     note: available(cmd, settings) ? cmd.note : [cmd.note, FEATURE_OFF_NOTE].filter(Boolean).join(' · '),
-    caps: commandCaps(cmd),
-    muted: !cmd.display && cmd.chords.length > 1 ? chordGlyphs(cmd.chords[1]) : undefined,
-    gesture: cmd.gesture,
+    caps: commandCaps(cmd, ctx),
+    muted:
+      !cmd.display && cmd.displayKey === undefined && cmd.chords.length > 1
+        ? chordGlyphs(shownChord(cmd, cmd.chords[1], ctx), ctx)
+        : undefined,
+    gesture: cmd.gesture ? gestureLabel(cmd.gesture, ctx) : undefined,
   }
 }
 
@@ -742,12 +969,13 @@ function rowHaystack(row: Row): string {
  * matching row drop out. Every command is listed, a switched-off feature's one
  * with a note saying so.
  */
-export function keymapGroups(query = '', settings?: Settings): Group[] {
+export function keymapGroups(query = '', settings?: Settings, ctx: Partial<KeyContext> = {}): Group[] {
+  const context = keyContext(ctx)
   const q = query.trim().toLowerCase()
   const groups: Group[] = []
   for (const { scope, title, when } of SCOPES) {
     const rows = COMMANDS.filter((cmd) => cmd.scope === scope)
-      .map((cmd) => commandRow(cmd, settings))
+      .map((cmd) => commandRow(cmd, context, settings))
       .filter((row) => q === '' || rowHaystack(row).includes(q))
     if (rows.length > 0) groups.push({ scope, title, when, rows })
   }
