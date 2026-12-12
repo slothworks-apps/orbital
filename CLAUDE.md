@@ -23,11 +23,12 @@ Eight npm workspaces:
   token from `<dataDir>/api-token`.
 - `web/` — React + Vite frontend; the map renders with react-three-fiber,
   state lives in zustand.
-- `desktop/` — Electron shell (macOS arm64): one window and native
-  notifications. The main process is thin — it forks the bundled server or
-  attaches to a running dev server, and every decision lives in pure
-  functions under `desktop/src/lib` that vitest exercises without launching
-  Electron.
+- `desktop/` — Electron shell for macOS (arm64), Windows and Linux (x64):
+  one window and native notifications. The main process is thin — it
+  starts a server (the bundled one on the Mac, the `orbital` package's on
+  Linux, the same package inside WSL on Windows) or attaches to a running
+  one, and every decision lives in pure functions under `desktop/src/lib`
+  that vitest exercises without launching Electron.
 - `browser-extension/` — the browser bridge's Manifest V3 extension for
   Chromium browsers: sends a selection or a screenshot to the session open
   in Orbital over `/ws/browser`. Ships inside the desktop app.
@@ -45,14 +46,15 @@ Three things ship, and each carries its own version; the phone carries two:
 
 | what ships | its version | changed by |
 |---|---|---|
-| the desktop DMG | `version` in `desktop/package.json` | `desktop/`, `server/`, `web/`, `shared/`, `browser-extension/` |
+| the desktop app (DMG, Windows installer, `orbital-desktop`) | `version` in `desktop/package.json` | `desktop/`, `server/`, `web/`, `shared/`, `browser-extension/` |
 | the relay image | `version` in `relay/package.json` | `relay/`, `shared/` |
 | the phone app, over the air (Android and iOS) | `version` in `mobile/package.json` | `mobile/`, `web/src/mobile` and what it imports, `shared/` |
 | the phone's native shell, through the stores | `versionName` in `mobile/android/app/build.gradle` | a native plugin, a permission, an `Info.plist` or manifest change, a Capacitor upgrade |
 
 The Linux package (`orbital_<version>_amd64.deb`, `docs/ops/run-orbital-on-an-ubuntu-server.md`)
 is the same server as the DMG: it carries the desktop's version and its
-lines go in `desktop/CHANGELOG.md`.
+lines go in `desktop/CHANGELOG.md`. So do the Windows installer and the
+`orbital-desktop` package, the window on Windows and on Linux.
 
 Every change that reaches the phone bumps its app version, which ships as a
 signed bundle through Beam. Only a change the bundle cannot carry bumps the
@@ -164,6 +166,19 @@ worth doing later, write an `idea` for it.
 A phone feature built on something new on the Mac must also work against
 an older Mac, because the phone updates first. Gate it in `MAC_FEATURES`
 (`mobile/CLAUDE.md` → A feature that needs a newer Mac).
+
+### Every change to the desktop holds on three systems
+
+The desktop app ships for macOS, Windows (the shell on Windows, the server
+inside WSL) and Linux. A change to the shell, the keymap or what the server
+spawns has to work on all three
+(`docs/superpowers/specs/2026-12-12-windows-and-linux-desktop-design.md`).
+The per-platform answers live in one place each: shell behaviour in
+`desktop/src/lib/platform.ts`, how the server starts in `serverHost.ts`,
+everything about WSL (argv, paths across the boundary) in `wsl.ts`, the
+modifiers in the keymap's mapping (`web/src/lib/keymap.ts`). Add a branch
+there, not in `main.ts` or a component. None of it can be run from a Mac:
+say in the PR what was not run, and on which system.
 
 `npm run dev` starts the server and the web app. The README covers run/test commands, billing
 (`ANTHROPIC_API_KEY` is deleted from the server's environment on startup

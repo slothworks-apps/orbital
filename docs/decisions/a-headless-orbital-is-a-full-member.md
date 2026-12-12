@@ -56,3 +56,5 @@ shows no map; it is joined and managed from the terminal
 - The server needs the Linux fixes in the spec's § 11 and a runbook.
 - A web UI on the server, over an SSH tunnel, stays possible later; it
   is not built.
+  It was built later, served on `127.0.0.1`:
+  [[off-the-mac-the-window-runs-the-packaged-linux-server]].
