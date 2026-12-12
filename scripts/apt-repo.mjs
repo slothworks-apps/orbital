@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The apt repository the `orbital` package ships through (spec
-// 2026-10-19-headless-server-design → The apt repository): two suites
+// 2026-10-19-headless-server-design → The apt repository), and with it
+// `orbital-desktop`, the window that depends on the same version of
+// `orbital` (spec 2026-12-12-windows-and-linux-desktop-design → Linux): two suites
 // (SUITES: `experimental`, where every release lands, and `stable`, which
 // Promote fills — spec 2026-11-02-experimental-release-channel-design), one
 // component (`main`), one architecture (`amd64`), one pool both suites share,
@@ -11,27 +13,32 @@
 // The commands that write name their suite; the ones that read default to
 // `stable`, the suite a server follows unless it chose experimental.
 //
-//   node scripts/apt-repo.mjs add --suite <suite> --deb <file> --packages <file|-> --out <dir>
+//   node scripts/apt-repo.mjs add --suite <suite> --deb <file> [--deb <file>] --packages <file|-> --out <dir>
 //       The repository's new files in <dir>, to upload over the bucket:
-//         pool/main/o/orbital/<the .deb>
+//         pool/main/o/<package>/<each .deb>   (poolFor)
 //         dists/<suite>/main/binary-amd64/Packages, Packages.gz,
 //           and by-hash/SHA256/<hash> copies of both
 //         dists/<suite>/Release, Release.gpg, InRelease
 //         orbital.gpg                      the public key, binary
 //       --packages is the suite's current Packages file (`-` for none, the
 //       suite's first release); its entries are kept, so the pool on the
-//       bucket is never downloaded or rewritten. A version it lists already
-//       is not added again (mergePackages). The key is the armored secret key
+//       bucket is never downloaded or rewritten. A package of a version it
+//       lists already is not added again (mergePackages), so a retry after a
+//       half-finished upload adds only what is missing. The .debs of one call
+//       carry one version, and `orbital-desktop` is never listed without the
+//       `orbital` of its version (checkDepends). The key is the armored secret key
 //       in APT_GPG_PRIVATE_KEY, its passphrase (if any) in APT_GPG_PASSPHRASE.
 //       Needs dpkg-scanpackages and gpg.
 //
 //       Writes added=true|false to $GITHUB_OUTPUT when it is set.
 //
 //   node scripts/apt-repo.mjs promote --version <version> --from <Packages> --packages <file|-> --out <dir>
-//       The `stable` index with orbital <version> (a Debian version) added:
-//       its entry is taken as it is from --from, the `experimental` suite's
-//       Packages file, into --packages, the `stable` one (`-` for none). No
-//       .deb is touched: the entry names the pool file the release put there.
+//       The `stable` index with <version> (a Debian version) added: the
+//       entries of every package in PACKAGES that --from, the `experimental`
+//       suite's Packages file, lists at that version (`orbital`, and
+//       `orbital-desktop` from the first release that built it), taken as
+//       they are into --packages, the `stable` one (`-` for none). No .deb is
+//       touched: each entry names the pool file the release put there.
 //       Writes dists/stable/… and orbital.gpg into <dir>, as `add` does, and
 //       added=true|false to $GITHUB_OUTPUT. Run by .github/workflows/promote.yml.
 //
@@ -41,9 +48,10 @@
 //       Valid-Until (APT_VALID_DAYS) between releases. `-` signs an empty
 //       index, so a suite exists before its first release.
 //
-//   node scripts/apt-repo.mjs --check <version> [--suite <suite>] [--base <URL> | --file <Packages>]
+//   node scripts/apt-repo.mjs --check <version> [--suite <suite>] [--package <name>]… [--base <URL> | --file <Packages>]
 //       Whether the suite (`stable` unless named) of the repository
-//       (apt.slothworks.io unless --base) lists `orbital` <version>, a Debian
+//       (apt.slothworks.io unless --base) lists each --package (`orbital`
+//       unless named; repeat it to ask for several) at <version>, a Debian
 //       version (debVersion), in a Packages file its valid InRelease vouches
 //       for (`check`); with --file, whether that Packages file lists it.
 //       Exit 0 listed, 1 not listed, 2 the repository could not be asked.
@@ -78,7 +86,19 @@ export const EXPERIMENTAL = 'experimental'
 export const SUITES = [STABLE, EXPERIMENTAL]
 export const COMPONENT = 'main'
 export const ARCH = 'amd64'
-export const POOL = `pool/${COMPONENT}/o/orbital`
+// The packages a release publishes, in the order a suite lists them:
+// `orbital-desktop` depends on the `orbital` of its own version.
+export const PACKAGE = 'orbital'
+export const DESKTOP_PACKAGE = 'orbital-desktop'
+export const PACKAGES = [PACKAGE, DESKTOP_PACKAGE]
+
+/** A package's directory in the pool both suites share, as Debian lays it out. */
+export function poolFor(pkg) {
+  if (!/^[a-z0-9][a-z0-9+.-]+$/.test(pkg ?? '')) throw new Error(`"${pkg}" is not a package name`)
+  return `pool/${COMPONENT}/${pkg[0]}/${pkg}`
+}
+
+export const POOL = poolFor(PACKAGE)
 
 export function checkSuite(suite) {
   if (!SUITES.includes(suite)) {
@@ -117,8 +137,27 @@ export function parsePackages(text) {
     })
 }
 
-export function listsVersion(text, version, pkg = 'orbital') {
+export function listsVersion(text, version, pkg = PACKAGE) {
   return parsePackages(text).some((e) => e.fields.package === pkg && e.fields.version === version)
+}
+
+/** The packages of PACKAGES a Packages file lists at `version`, in PACKAGES order. */
+export function listedPackages(text, version) {
+  return PACKAGES.filter((pkg) => listsVersion(text ?? '', version, pkg))
+}
+
+// apt could never install an `orbital-desktop` whose `orbital` the suite
+// does not have: its Depends names that exact version. An index that would
+// list one is refused before it is signed.
+export function checkDepends(text) {
+  const entries = parsePackages(text)
+  for (const e of entries) {
+    if (e.fields.package !== DESKTOP_PACKAGE) continue
+    if (!entries.some((o) => o.fields.package === PACKAGE && o.fields.version === e.fields.version)) {
+      throw new Error(`${DESKTOP_PACKAGE} ${e.fields.version} would be listed without ${PACKAGE} ${e.fields.version}`)
+    }
+  }
+  return text
 }
 
 // The current entries with the new one added. A version already listed is
@@ -135,13 +174,30 @@ export function mergePackages(current, added) {
   return { text: `${all.map((e) => e.raw).join('\n\n')}\n`, added: !listed, version }
 }
 
-// Promote's index: `stable` with the entry `experimental` lists for `version`
-// added as it is, byte for byte, so it names the same pool file with the same
-// hashes. A version `stable` lists already is left as it is (mergePackages).
-export function promoteEntry({ from, into, version, pkg = 'orbital' }) {
-  const entry = parsePackages(from).find((e) => e.fields.package === pkg && e.fields.version === version)
-  if (!entry) throw new Error(`the experimental suite does not list ${pkg} ${version}: nothing to promote`)
-  return mergePackages(into, `${entry.raw}\n`)
+// Promote's index: `stable` with the entries `experimental` lists for
+// `version` added as they are, byte for byte, so they name the same pool
+// files with the same hashes. Every package of PACKAGES experimental lists at
+// that version moves together, so `orbital-desktop` never reaches stable
+// without its `orbital`, nor is left behind; a version released before it
+// existed carries `orbital` alone. A package `stable` lists already is left
+// as it is (mergePackages).
+export function promoteEntry({ from, into, version }) {
+  const entries = parsePackages(from).filter(
+    (e) => PACKAGES.includes(e.fields.package) && e.fields.version === version,
+  )
+  if (!entries.some((e) => e.fields.package === PACKAGE)) {
+    throw new Error(`the experimental suite does not list ${PACKAGE} ${version}: nothing to promote`)
+  }
+  let text = into
+  const added = []
+  for (const pkg of PACKAGES) {
+    const entry = entries.find((e) => e.fields.package === pkg)
+    if (!entry) continue
+    const merged = mergePackages(text, `${entry.raw}\n`)
+    text = merged.text
+    if (merged.added) added.push(pkg)
+  }
+  return { text: checkDepends(text), added: added.length > 0, packages: added, version }
 }
 
 // How long a signed Release stays valid. apt refuses an index past its
@@ -253,29 +309,65 @@ function sign(dir, out) {
   }
 }
 
-export function addRelease({ suite, deb, packages, out, now = new Date(), signed = true }) {
-  checkSuite(suite)
-  // The new .deb's entry alone, scanned where it is the only file, with its
-  // Filename relative to the repository's root.
+// One .deb's Packages entry, scanned where it is the only file, in its
+// package's pool directory, so its Filename is relative to the repository's
+// root.
+function scanDeb(deb) {
+  const pkg = execFileSync('dpkg-deb', ['--field', deb, 'Package'], { stdio: ['ignore', 'pipe', 'inherit'] })
+    .toString()
+    .trim()
+  if (!PACKAGES.includes(pkg)) {
+    throw new Error(`${basename(deb)} is the package "${pkg}", not one of ${PACKAGES.join(', ')}`)
+  }
+  const pool = poolFor(pkg)
   const scan = mkdtempSync(join(tmpdir(), 'orbital-scan-'))
-  let entry
   try {
-    mkdirSync(join(scan, POOL), { recursive: true })
-    copyFileSync(deb, join(scan, POOL, basename(deb)))
-    entry = execFileSync('dpkg-scanpackages', ['--multiversion', POOL, '/dev/null'], {
+    mkdirSync(join(scan, pool), { recursive: true })
+    copyFileSync(deb, join(scan, pool, basename(deb)))
+    const entry = execFileSync('dpkg-scanpackages', ['--multiversion', pool, '/dev/null'], {
       cwd: scan,
       stdio: ['ignore', 'pipe', 'ignore'],
     }).toString()
+    return { deb, pkg, pool, entry }
   } finally {
     rmSync(scan, { recursive: true, force: true })
   }
-  const { text, added, version } = mergePackages(packages, entry)
-  if (added) {
-    mkdirSync(join(out, POOL), { recursive: true })
-    copyFileSync(deb, join(out, POOL, basename(deb)))
+}
+
+// `debs` are one release's packages: one version, each package once. Each is
+// merged on its own, so a retry after an upload that stopped half way adds
+// only a package the suite does not list yet, and copies only its .deb.
+export function addRelease({ suite, debs, packages, out, now = new Date(), signed = true }) {
+  checkSuite(suite)
+  if (!debs?.length) throw new Error('no .deb to add')
+  const scanned = debs.map(scanDeb).sort((a, b) => PACKAGES.indexOf(a.pkg) - PACKAGES.indexOf(b.pkg))
+  if (new Set(scanned.map((s) => s.pkg)).size !== scanned.length) throw new Error('a package is given twice')
+  const versions = new Set(scanned.map((s) => parsePackages(s.entry)[0]?.fields.version))
+  if (versions.size !== 1) {
+    throw new Error(`the .debs of one release carry one version, not ${[...versions].join(', ')}`)
   }
 
-  return { packages: text, added, version, key: writeIndex({ suite, text, out, now, signed }) }
+  let text = packages
+  let version
+  const added = []
+  for (const { deb, pkg, pool, entry } of scanned) {
+    const merged = mergePackages(text, entry)
+    text = merged.text
+    version = merged.version
+    if (!merged.added) continue
+    added.push(pkg)
+    mkdirSync(join(out, pool), { recursive: true })
+    copyFileSync(deb, join(out, pool, basename(deb)))
+  }
+  checkDepends(text)
+
+  return {
+    packages: text,
+    added: added.length > 0,
+    addedPackages: added,
+    version,
+    key: writeIndex({ suite, text, out, now, signed }),
+  }
 }
 
 // The index for `text` in out/dists/<suite>: Packages, Packages.gz, their
@@ -328,19 +420,22 @@ export async function publishedPackages({ suite = STABLE, base = APT_URL, fetchF
   return packages.toString('utf8')
 }
 
-// Whether the suite lists `version` (a Debian version) as published: in a
-// Packages file publishedPackages vouches for. One that is not is not
-// shipped, so the release job runs and signs it again.
-export async function check(version, options = {}) {
+// Whether the suite lists each of `pkgs` at `version` (a Debian version) as
+// published: in a Packages file publishedPackages vouches for. One that is
+// not is not shipped, so the release job runs and signs it again.
+export async function check(version, { pkgs = [PACKAGE], ...options } = {}) {
   const packages = await publishedPackages(options)
-  return packages !== null && listsVersion(packages, version)
+  return packages !== null && pkgs.every((pkg) => listsVersion(packages, version, pkg))
 }
 
-function flags(argv) {
+// `--name value` pairs; a name in `many` may repeat and comes back as a list.
+function flags(argv, many = []) {
   const out = {}
   for (let i = 0; i < argv.length; i += 2) {
     if (!argv[i].startsWith('--') || argv[i + 1] === undefined) throw new Error(`bad argument: ${argv[i]}`)
-    out[argv[i].slice(2)] = argv[i + 1]
+    const name = argv[i].slice(2)
+    if (many.includes(name)) (out[name] ??= []).push(argv[i + 1])
+    else out[name] = argv[i + 1]
   }
   return out
 }
@@ -359,37 +454,45 @@ async function main(argv) {
   if (argv[0] === '--check' || argv[0] === '--valid') {
     const valid = argv[0] === '--valid'
     const version = valid ? null : argv[1]
-    const f = flags(argv.slice(valid ? 1 : 2))
+    const f = flags(argv.slice(valid ? 1 : 2), ['package'])
     if (!valid && !version) {
-      throw new Error('usage: apt-repo.mjs --check <version> [--suite <suite>] [--base <URL> | --file <Packages>]')
+      throw new Error(
+        'usage: apt-repo.mjs --check <version> [--suite <suite>] [--package <name>]… [--base <URL> | --file <Packages>]',
+      )
     }
     const suite = checkSuite(f.suite ?? STABLE)
+    const pkgs = f.package ?? [PACKAGE]
     const options = { suite, ...(f.base ? { base: f.base } : {}) }
     let ok
     try {
       if (valid) ok = (await publishedPackages(options)) !== null
-      else if (f.file) ok = listsVersion(readFileSync(f.file, 'utf8'), version)
-      else ok = await check(version, options)
+      else if (f.file) {
+        const text = readFileSync(f.file, 'utf8')
+        ok = pkgs.every((pkg) => listsVersion(text, version, pkg))
+      } else ok = await check(version, { ...options, pkgs })
     } catch (e) {
       console.error(`could not ask the repository: ${e.message}`)
       process.exit(2)
     }
     if (valid) console.log(ok ? `the ${suite} index is valid` : `the ${suite} index is missing, unvouched or expired`)
-    else console.log(`orbital ${version} is ${ok ? '' : 'not '}listed in ${suite}`)
+    else console.log(`${pkgs.join(' and ')} ${version}: ${ok ? '' : 'not '}listed in ${suite}`)
     process.exit(ok ? 0 : 1)
   }
   if (argv[0] === 'add') {
-    const f = flags(argv.slice(1))
+    const f = flags(argv.slice(1), ['deb'])
     if (!f.suite || !f.deb || !f.packages || !f.out) {
-      throw new Error('usage: apt-repo.mjs add --suite <suite> --deb <file> --packages <file|-> --out <dir>')
+      throw new Error(
+        'usage: apt-repo.mjs add --suite <suite> --deb <file> [--deb <file>] --packages <file|-> --out <dir>',
+      )
     }
-    const { key, added, version } = addRelease({
+    const { key, added, addedPackages, version } = addRelease({
       suite: f.suite,
-      deb: resolve(f.deb),
+      debs: f.deb.map((d) => resolve(d)),
       packages: readPackages(f.packages),
       out: resolve(f.out),
     })
-    if (!added) console.log(`orbital ${version} is listed already: its entry and .deb stay; the index is signed again.`)
+    if (added) console.log(`Added ${addedPackages.join(' and ')} ${version}.`)
+    else console.log(`${version} is listed already: its entries and .debs stay; the index is signed again.`)
     console.log(`Signed ${f.suite} with ${key}; the repository's files are in ${f.out}`)
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `added=${added}\n`)
     return
@@ -399,13 +502,14 @@ async function main(argv) {
     if (!f.version || !f.from || !f.packages || !f.out) {
       throw new Error('usage: apt-repo.mjs promote --version <version> --from <Packages> --packages <file|-> --out <dir>')
     }
-    const { text, added } = promoteEntry({
+    const { text, added, packages } = promoteEntry({
       from: readPackages(f.from),
       into: readPackages(f.packages),
       version: f.version,
     })
     const key = writeIndex({ suite: STABLE, text, out: resolve(f.out) })
-    if (!added) console.log(`orbital ${f.version} is in ${STABLE} already; the index is signed again.`)
+    if (added) console.log(`Promoted ${packages.join(' and ')} ${f.version} to ${STABLE}.`)
+    else console.log(`${f.version} is in ${STABLE} already; the index is signed again.`)
     console.log(`Signed ${STABLE} with ${key}; the repository's files are in ${f.out}`)
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `added=${added}\n`)
     return

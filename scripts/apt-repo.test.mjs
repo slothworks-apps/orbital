@@ -1,15 +1,20 @@
 /* global Buffer, Response */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
   APT_VALID_DAYS,
+  addRelease,
   check,
+  checkDepends,
   debVersion,
+  listedPackages,
   listsVersion,
+  poolFor,
   mergePackages,
   packagesPath,
   parsePackages,
@@ -184,6 +189,130 @@ test("promote copies experimental's entry into stable as it is", () => {
   const again = promoteEntry({ from: experimental, into: promoted.text, version: '0.46.0' })
   assert.equal(again.added, false)
   assert.equal(again.text, promoted.text)
+})
+
+test('promote carries orbital-desktop with the orbital of its version, and only that version', () => {
+  const experimental = [entry('0.53.0'), entry('0.54.0'), entry('0.54.0', 'orbital-desktop'), entry('0.54.0', 'other')]
+    .join('\n\n')
+  const promoted = promoteEntry({ from: `${experimental}\n`, into: `${entry('0.53.0')}\n`, version: '0.54.0' })
+  assert.equal(promoted.added, true)
+  assert.deepEqual(promoted.packages, ['orbital', 'orbital-desktop'])
+  assert.deepEqual(
+    parsePackages(promoted.text).map((e) => `${e.fields.package} ${e.fields.version}`),
+    ['orbital 0.53.0', 'orbital 0.54.0', 'orbital-desktop 0.54.0'],
+  )
+  // A stable that got orbital alone (by hand) gets the desktop on the next run.
+  const half = promoteEntry({ from: experimental, into: `${entry('0.54.0')}\n`, version: '0.54.0' })
+  assert.deepEqual(half.packages, ['orbital-desktop'])
+  assert.equal(promoteEntry({ from: experimental, into: promoted.text, version: '0.54.0' }).added, false)
+  // A version released before orbital-desktop existed moves alone.
+  assert.deepEqual(promoteEntry({ from: experimental, into: '', version: '0.53.0' }).packages, ['orbital'])
+})
+
+test('promote refuses a desktop without its orbital', () => {
+  const experimental = `${entry('0.54.0', 'orbital-desktop')}\n`
+  assert.throws(() => promoteEntry({ from: experimental, into: '', version: '0.54.0' }), /does not list orbital 0.54.0/)
+})
+
+test('an index never lists orbital-desktop without the orbital of its version', () => {
+  const both = `${entry('0.54.0')}\n\n${entry('0.54.0', 'orbital-desktop')}\n`
+  assert.equal(checkDepends(both), both)
+  assert.equal(checkDepends(''), '')
+  assert.throws(
+    () => checkDepends(`${entry('0.53.0')}\n\n${entry('0.54.0', 'orbital-desktop')}\n`),
+    /orbital-desktop 0.54.0 would be listed without orbital 0.54.0/,
+  )
+  assert.deepEqual(listedPackages(both, '0.54.0'), ['orbital', 'orbital-desktop'])
+  assert.deepEqual(listedPackages(`${entry('0.54.0')}\n`, '0.54.0'), ['orbital'])
+  assert.deepEqual(listedPackages(null, '0.54.0'), [])
+})
+
+test('each package has its own directory in the shared pool', () => {
+  assert.equal(poolFor('orbital'), 'pool/main/o/orbital')
+  assert.equal(poolFor('orbital-desktop'), 'pool/main/o/orbital-desktop')
+  assert.throws(() => poolFor('../x'), /not a package name/)
+})
+
+test('--check asks for every package named', async () => {
+  const now = new Date(Date.UTC(2026, 9, 20))
+  const fetchFn = repo({ packages: `${entry('0.54.0')}\n`, suite: 'experimental' })
+  const ask = (pkgs) => check('0.54.0', { suite: 'experimental', fetchFn, now, pkgs })
+  assert.equal(await ask(['orbital']), true)
+  assert.equal(await ask(['orbital', 'orbital-desktop']), false)
+  const both = repo({ packages: `${entry('0.54.0')}\n\n${entry('0.54.0', 'orbital-desktop')}\n`, suite: 'experimental' })
+  assert.equal(await check('0.54.0', { suite: 'experimental', fetchFn: both, now, pkgs: ['orbital', 'orbital-desktop'] }), true)
+})
+
+// A real .deb of `pkg` at `version`, made with dpkg-deb where it is installed
+// (Ubuntu; Homebrew's dpkg on a Mac).
+const hasDpkg = ['dpkg-deb', 'dpkg-scanpackages'].every((tool) => {
+  try {
+    execFileSync('which', [tool], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})
+function makeDeb(dir, pkg, version) {
+  const root = join(dir, `${pkg}-${version}`)
+  mkdirSync(join(root, 'DEBIAN'), { recursive: true })
+  const depends = pkg === 'orbital-desktop' ? `Depends: orbital (= ${version})\n` : ''
+  writeFileSync(
+    join(root, 'DEBIAN/control'),
+    `Package: ${pkg}\nVersion: ${version}\nArchitecture: amd64\nMaintainer: Test <test@example.invalid>\n${depends}Description: test\n`,
+  )
+  const deb = join(dir, `${pkg}_${version}_amd64.deb`)
+  execFileSync('dpkg-deb', ['--root-owner-group', '--build', root, deb], { stdio: 'ignore' })
+  return deb
+}
+
+test('add puts both packages of a release in the pool and the index, and a retry adds only what is missing', { skip: !hasDpkg && 'no dpkg-deb' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'apt-repo-add-'))
+  try {
+    const server = makeDeb(dir, 'orbital', '0.54.0')
+    const desktop = makeDeb(dir, 'orbital-desktop', '0.54.0')
+    const out = join(dir, 'out')
+    // Given desktop first: the index still lists orbital first.
+    const first = addRelease({ suite: 'experimental', debs: [desktop, server], packages: `${entry('0.53.0')}\n`, out, signed: false })
+    assert.equal(first.added, true)
+    assert.deepEqual(first.addedPackages, ['orbital', 'orbital-desktop'])
+    assert.deepEqual(
+      parsePackages(first.packages).map((e) => `${e.fields.package} ${e.fields.version} ${e.fields.filename}`),
+      [
+        'orbital 0.53.0 pool/main/o/orbital/orbital_0.53.0_amd64.deb',
+        'orbital 0.54.0 pool/main/o/orbital/orbital_0.54.0_amd64.deb',
+        'orbital-desktop 0.54.0 pool/main/o/orbital-desktop/orbital-desktop_0.54.0_amd64.deb',
+      ],
+    )
+    assert.deepEqual(readdirSync(join(out, 'pool/main/o')).sort(), ['orbital', 'orbital-desktop'])
+    assert.equal(readFileSync(join(out, packagesPath('experimental')), 'utf8'), first.packages)
+
+    // The upload stopped after orbital alone reached the index: the retry
+    // keeps its entry and copies only the desktop's .deb.
+    const out2 = join(dir, 'out2')
+    const half = parsePackages(first.packages).filter((e) => e.fields.package === 'orbital').map((e) => e.raw).join('\n\n')
+    const retry = addRelease({ suite: 'experimental', debs: [server, desktop], packages: `${half}\n`, out: out2, signed: false })
+    assert.deepEqual(retry.addedPackages, ['orbital-desktop'])
+    assert.deepEqual(readdirSync(join(out2, 'pool/main/o')), ['orbital-desktop'])
+
+    // Everything listed: nothing added, the index signed again.
+    const again = addRelease({ suite: 'experimental', debs: [server, desktop], packages: first.packages, out: join(dir, 'out3'), signed: false })
+    assert.equal(again.added, false)
+    assert.equal(again.packages, first.packages)
+
+    // The desktop alone, into a suite without its orbital, is refused.
+    assert.throws(
+      () => addRelease({ suite: 'experimental', debs: [desktop], packages: '', out: join(dir, 'out4'), signed: false }),
+      /would be listed without orbital 0.54.0/,
+    )
+    const older = makeDeb(dir, 'orbital', '0.53.9')
+    assert.throws(
+      () => addRelease({ suite: 'experimental', debs: [older, desktop], packages: '', out: join(dir, 'out5'), signed: false }),
+      /carry one version/,
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('promote refuses a version experimental does not list', () => {

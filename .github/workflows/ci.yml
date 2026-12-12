@@ -70,11 +70,13 @@ jobs:
               - 'desktop/**'
               - *browser-extension
             relay-image: *relay
-            # The Linux package: the server, its build script and the
-            # package's own files; its version is the desktop's.
+            # The Linux package: the server, the web app it carries, its
+            # build script and the package's own files; its version is the
+            # desktop's.
             deb:
               - *shared
               - 'server/**'
+              - 'web/**'
               - 'linux/**'
               - scripts/build-deb.mjs
               - scripts/apt-repo.mjs
@@ -159,6 +161,31 @@ jobs:
           CSC_FOR_PULL_REQUEST: 'true'
         run: npx electron-builder --mac --arm64 --dir -c.mac.identity=- -c.mac.notarize=false
 
+  desktop-platforms:
+    # The desktop's tests on the other systems it ships for (spec
+    # 2026-12-12-windows-and-linux-desktop-design → Release): its path and
+    # argv functions must pass on the system they are for. Linux runs them
+    # in `check (desktop)`. No install scripts: vitest needs none, and the
+    # tests never start Electron or load the server's native modules.
+    name: test (desktop, ${{ matrix.os }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.filters), 'desktop')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test -w desktop
+
   relay-image:
     # The image release.yml pushes once its version is bumped, built here
     # and thrown away.
@@ -197,9 +224,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # As release.yml builds it: no install scripts.
+      # As release.yml builds it: no install scripts, and the web app inside.
       - run: npm ci --ignore-scripts
       - run: npm run build -w server
+      - run: npm run build -w web
       - run: node scripts/build-deb.mjs --out "$RUNNER_TEMP/deb"
       - run: dpkg-deb --info "$RUNNER_TEMP"/deb/orbital_*_amd64.deb
 
@@ -434,7 +462,7 @@ jobs:
     # not.
     name: ci passed
     if: always()
-    needs: [changes, check, desktop-app, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
+    needs: [changes, check, desktop-app, desktop-platforms, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
     runs-on: ubuntu-latest
     steps:
       - env:

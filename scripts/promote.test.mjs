@@ -81,7 +81,7 @@ test('a fresh release moves on all three platforms', () => {
   const plan = decide(released)
   assert.deepEqual(plan, {
     desktop: { version: '0.46.0', from: '0.45.1', action: 'promote' },
-    apt: { version: '0.46.0', from: '0.45.1', action: 'promote' },
+    apt: { version: '0.46.0', from: '0.45.1', packages: ['orbital'], action: 'promote' },
     phone: { version: '0.23.0', from: '0.22.1', action: 'promote' },
   })
   assert.equal(
@@ -122,8 +122,26 @@ test('stops when the experimental suite does not list the version: the release h
 test('an empty or missing stable suite is promoted into', () => {
   for (const stable of ['', null]) {
     const plan = decide({ ...released, apt: { experimental: packages('0.46.0'), stable } })
-    assert.deepEqual(plan.apt, { version: '0.46.0', from: null, action: 'promote' })
+    assert.deepEqual(plan.apt, { version: '0.46.0', from: null, packages: ['orbital'], action: 'promote' })
   }
+})
+
+test('the Linux window moves with its server: stable is done only when it lists both', () => {
+  const desktop = (version) => entry(version).replace(/orbital/g, 'orbital-desktop')
+  const both = (version) => `${entry(version)}\n\n${desktop(version)}`
+  const plan = (stable) =>
+    decide({ ...released, apt: { experimental: `${both('0.46.0')}\n`, stable } }).apt
+  assert.deepEqual(plan(packages('0.45.1')), {
+    version: '0.46.0',
+    from: '0.45.1',
+    packages: ['orbital', 'orbital-desktop'],
+    action: 'promote',
+  })
+  // orbital reached stable without the window (by hand): promote again.
+  assert.equal(plan(packages('0.45.1', '0.46.0')).action, 'promote')
+  assert.equal(plan(`${entry('0.45.1')}\n\n${both('0.46.0')}\n`).action, 'stable')
+  // lastListed reads the server's version, not the window's.
+  assert.equal(plan(`${both('0.45.1')}\n`).from, '0.45.1')
 })
 
 test('a desktop prerelease version is looked up as its Debian version', () => {

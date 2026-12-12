@@ -33,6 +33,7 @@ import {
   EXPERIMENTAL,
   STABLE,
   debVersion,
+  listedPackages,
   listsVersion,
   parsePackages,
   publishedPackages,
@@ -138,10 +139,18 @@ export function decide({ releases, apt, beam }) {
         'has not finished. Run Release again (Actions → Release → Run workflow), then Promote.',
     )
   }
+  // `orbital`, and `orbital-desktop` once a release built it: they move
+  // together (apt-repo.mjs promoteEntry), so stable is done only when it
+  // lists every one of them.
+  const packages = listedPackages(apt.experimental, deb)
   const aptPlan = {
     version: deb,
     from: lastListed(apt.stable),
-    action: apt.stable !== null && listsVersion(apt.stable, deb) ? 'stable' : 'promote',
+    packages,
+    action:
+      apt.stable !== null && packages.every((pkg) => listsVersion(apt.stable, deb, pkg))
+        ? 'stable'
+        : 'promote',
   }
 
   const to = beam.experimental
