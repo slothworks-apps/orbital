@@ -5,7 +5,8 @@ import { classifyProbe, VITE_URL, type ProbeOutcome } from './startup';
 const PROBE_TIMEOUT_MS = 1000;
 
 /**
- * One `GET /api/health` against 127.0.0.1, classified.
+ * One `GET /api/health` against the server's base URL (`serverBaseUrl`:
+ * 127.0.0.1, or localhost for a server in WSL), classified.
  *
  * Thin glue on purpose: every decision it feeds lives in `startup.ts`, which is
  * what the tests exercise.
@@ -14,9 +15,9 @@ const PROBE_TIMEOUT_MS = 1000;
  * fork-or-attach needs; with one it adds `claudeCli`, which the missing-CLI
  * prompt reads.
  */
-export async function probeHealth(port: number, token: string | null = null): Promise<ProbeOutcome> {
+export async function probeHealth(baseUrl: string, token: string | null = null): Promise<ProbeOutcome> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
+    const res = await fetch(`${baseUrl}/api/health`, {
       headers: bearerHeaders(token),
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });

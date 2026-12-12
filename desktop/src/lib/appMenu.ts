@@ -10,11 +10,19 @@
  * window list ⌘` cycles, and the Edit roles — without those, ⌘C and ⌘V do
  * nothing in an input on macOS.
  *
+ * Off the Mac (spec 2026-12-12-windows-and-linux-desktop-design) the
+ * Mac-only roles are left out and every item carries its accelerator on
+ * Orbital's modifier, Alt or Ctrl: the menu bar is hidden there, and its
+ * accelerators are what is left of it. In Alt mode that keeps Ctrl+C,
+ * Ctrl+R and the rest out of the menu, so a terminal gets them, while the
+ * text fields still do Ctrl+C, X, V, A, Z themselves.
+ *
  * Nothing here may import electron (spec 2026-09-16-electron-wrapper-design
  * § 4 "Testing"); the shape below is the subset of Electron's
  * `MenuItemConstructorOptions` this menu uses, and main hands it to
  * `Menu.buildFromTemplate` as it is.
  */
+import type { ShortcutMode } from './platform';
 
 export type MenuRole =
   | 'appMenu'
@@ -26,6 +34,12 @@ export type MenuRole =
   | 'quit'
   | 'fileMenu'
   | 'editMenu'
+  | 'undo'
+  | 'redo'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'selectAll'
   | 'window'
   | 'close'
   | 'minimize'
@@ -111,6 +125,8 @@ export function appMenuTemplate({
   run = () => {},
   runInMain = () => {},
   checkForUpdates,
+  macRoles = true,
+  mode = 'meta',
 }: {
   dev: boolean;
   /** Shows and focuses the main window, rebuilding it if it is gone. */
@@ -125,7 +141,12 @@ export function appMenuTemplate({
    * App update`). Without it the app menu is the role's own.
    */
   checkForUpdates?: () => void;
+  /** The Mac's own roles (`appMenu`, `services`, `hide`, `front`, `zoom`…); false off the Mac. */
+  macRoles?: boolean;
+  /** Orbital's modifier, which every accelerator off the Mac is on. */
+  mode?: ShortcutMode;
 }): MenuItemTemplate[] {
+  if (!macRoles) return offMacTemplate({ dev, showMap, commands, run, runInMain, checkForUpdates, mode });
   const devTools: MenuItemTemplate[] = dev ? [{ role: 'toggleDevTools' }] : [];
   const itemsOf = (menu: MenuCommand['menu']): MenuItemTemplate[] =>
     commands
@@ -174,7 +195,7 @@ export function appMenuTemplate({
         SEPARATOR,
         {
           label: 'Map',
-          accelerator: 'CmdOrCtrl+1',
+          accelerator: onModifier(mode, '1'),
           // Showing the window works with no renderer listening — before the
           // page has loaded, or after it crashed; `MAP_COMMAND` then takes a
           // main window that is on another page back to the map. It goes to
@@ -232,4 +253,106 @@ function commandItem(command: MenuCommand, run: (id: string) => void): MenuItemT
     ...(command.registerAccelerator ? { accelerator: command.accelerator } : {}),
     click: () => run(command.id),
   };
+}
+
+/** An accelerator on Orbital's modifier. */
+export function onModifier(mode: ShortcutMode, key: string): string {
+  return `${mode === 'alt' ? 'Alt' : mode === 'ctrl' ? 'Ctrl' : 'CmdOrCtrl'}+${key}`;
+}
+
+/**
+ * The menu off the Mac: the Mac's menus without its own roles, every item on
+ * Orbital's modifier — the roles' own accelerators would be Ctrl ones, which
+ * in Alt mode belong to the terminal. Shift+Z is redo, as on the Mac; Ctrl+Y
+ * still works in a text field by itself.
+ */
+function offMacTemplate({
+  dev,
+  showMap,
+  commands,
+  run,
+  runInMain,
+  checkForUpdates,
+  mode,
+}: {
+  dev: boolean;
+  showMap: () => void;
+  commands: MenuCommand[];
+  run: (id: string) => void;
+  runInMain: (id: string) => void;
+  checkForUpdates?: () => void;
+  mode: ShortcutMode;
+}): MenuItemTemplate[] {
+  const on = (key: string) => onModifier(mode, key);
+  const itemsOf = (menu: MenuCommand['menu']): MenuItemTemplate[] =>
+    commands
+      .filter((command) => command.menu === menu && command.id !== MAP_COMMAND)
+      .sort((a, b) => a.order - b.order)
+      .map((command) => commandItem(command, run));
+  const fileItems = itemsOf('File');
+  const sessionItems = itemsOf('Session');
+  const viewItems = itemsOf('View');
+  const windowItems = itemsOf('Window');
+  const devTools: MenuItemTemplate[] = dev ? [{ role: 'toggleDevTools', accelerator: on('Shift+I') }] : [];
+  return [
+    {
+      label: 'Orbital',
+      submenu: [
+        { role: 'about' },
+        ...(checkForUpdates ? [{ label: 'Check for Updates…', click: checkForUpdates }] : []),
+        SEPARATOR,
+        { role: 'quit', accelerator: on('Q') },
+      ],
+    },
+    {
+      label: 'File',
+      submenu: [...fileItems, ...(fileItems.length > 0 ? [SEPARATOR] : []), { role: 'close', accelerator: on('W') }],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo', accelerator: on('Z') },
+        { role: 'redo', accelerator: on('Shift+Z') },
+        SEPARATOR,
+        { role: 'cut', accelerator: on('X') },
+        { role: 'copy', accelerator: on('C') },
+        { role: 'paste', accelerator: on('V') },
+        { role: 'selectAll', accelerator: on('A') },
+      ],
+    },
+    ...(sessionItems.length > 0 ? [{ label: 'Session', submenu: sessionItems }] : []),
+    {
+      label: 'View',
+      submenu: [
+        ...viewItems,
+        ...(viewItems.length > 0 ? [SEPARATOR] : []),
+        { role: 'reload', accelerator: on('R') },
+        { role: 'forceReload', accelerator: on('Shift+R') },
+        ...devTools,
+        SEPARATOR,
+        { role: 'resetZoom', accelerator: on('0') },
+        { role: 'zoomIn', accelerator: on('Plus') },
+        { role: 'zoomOut', accelerator: on('-') },
+        SEPARATOR,
+        { role: 'togglefullscreen', accelerator: 'F11' },
+      ],
+    },
+    {
+      role: 'window',
+      submenu: [
+        { role: 'minimize', accelerator: on('M') },
+        SEPARATOR,
+        {
+          label: 'Map',
+          accelerator: on('1'),
+          // As on the Mac, above.
+          click: () => {
+            showMap();
+            runInMain(MAP_COMMAND);
+          },
+        },
+        ...windowItems,
+      ],
+    },
+  ];
 }

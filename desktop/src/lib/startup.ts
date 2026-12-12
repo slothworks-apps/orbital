@@ -163,19 +163,24 @@ export function decideWindowTarget(input: {
   port: number;
   serverServesStatic: boolean;
   viteReachable: boolean;
+  /** The server's origin when it is not `serverUrl(port)` — `localhost` for a server in WSL (`lib/serverHost`). */
+  serverBase?: string;
 }): WindowTarget {
   if (input.dev) return { kind: 'vite', url: VITE_URL };
-  if (input.serverServesStatic) return { kind: 'server', url: serverUrl(input.port) };
+  if (input.serverServesStatic) return { kind: 'server', url: input.serverBase ?? serverUrl(input.port) };
   if (input.viteReachable) return { kind: 'vite', url: VITE_URL };
   return { kind: 'no-ui' };
 }
 
-/** The only origins that are Orbital: every window target, whatever mode. */
-export function appOrigins(port: number): string[] {
+/**
+ * The only origins that are Orbital: every window target, whatever mode.
+ * `serverBase` is the server's origin when it is not `serverUrl(port)`.
+ */
+export function appOrigins(port: number, serverBase?: string): string[] {
   // Both spellings of loopback for vite: which one it binds is its own config's
   // business, and either way a dev server on vite's port is ours.
   const vitePort = new URL(VITE_URL).port;
-  return [VITE_URL, `http://127.0.0.1:${vitePort}`, serverUrl(port)].map((url) => new URL(url).origin);
+  return [VITE_URL, `http://127.0.0.1:${vitePort}`, serverBase ?? serverUrl(port)].map((url) => new URL(url).origin);
 }
 
 export type NavigationDecision =
@@ -195,14 +200,14 @@ export type NavigationDecision =
  * handler application for other schemes, which is the same class of hole this
  * function exists to close.
  */
-export function decideNavigation(url: string, port: number): NavigationDecision {
+export function decideNavigation(url: string, port: number, serverBase?: string): NavigationDecision {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     return 'deny';
   }
-  if (appOrigins(port).includes(parsed.origin)) return 'allow';
+  if (appOrigins(port, serverBase).includes(parsed.origin)) return 'allow';
   if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return 'external';
   return 'deny';
 }
@@ -216,7 +221,7 @@ export function decideNavigation(url: string, port: number): NavigationDecision 
  * `window.open`, which `decideNavigation` hands to the user's browser. So
  * there is no `external` here: a frame that tries to leave is stopped.
  */
-export function decideFrameNavigation(url: string, port: number): 'allow' | 'deny' {
+export function decideFrameNavigation(url: string, port: number, serverBase?: string): 'allow' | 'deny' {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -225,5 +230,5 @@ export function decideFrameNavigation(url: string, port: number): 'allow' | 'den
   }
   if (parsed.protocol === 'about:') return parsed.pathname === 'srcdoc' || parsed.pathname === 'blank' ? 'allow' : 'deny';
   // A `blob:` URL carries the origin that made it: one Orbital made is Orbital's.
-  return appOrigins(port).includes(parsed.origin) ? 'allow' : 'deny';
+  return appOrigins(port, serverBase).includes(parsed.origin) ? 'allow' : 'deny';
 }

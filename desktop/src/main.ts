@@ -2,6 +2,7 @@ import {
   app,
   autoUpdater as nativeUpdater,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -13,10 +14,12 @@ import {
   shell,
   Tray,
   utilityProcess,
+  type BrowserWindowConstructorOptions,
   type UtilityProcess,
   type WebContents,
 } from 'electron';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { autoUpdater } from 'electron-updater';
@@ -24,7 +27,37 @@ import { parseServerMessage, type MainMessage } from '@orbital/shared/remote/ser
 import type { UpdateChannel } from '@orbital/shared/updateChannel';
 import { apiTokenPath, authCookies, bearerHeaders, parseApiToken } from './lib/apiToken';
 import { appMenuTemplate, parseMenuCommands, type MenuCommand } from './lib/appMenu';
-import { parseTerminalFocused, terminalKeyDecision } from './lib/terminalKeys';
+import { parseTerminalFocused, terminalIgnoresMenu, terminalKeyDecision } from './lib/terminalKeys';
+import {
+  parseShortcutModifier,
+  platformTraits,
+  shortcutMode,
+  type DesktopInfo,
+  type ShortcutModifier,
+} from './lib/platform';
+import {
+  hostBehaviour,
+  orphanStopCommand,
+  serverBaseUrl,
+  serverLaunch,
+  tokenCommand,
+} from './lib/serverHost';
+import {
+  decideWslStart,
+  decodeWslOutput,
+  installArgv,
+  lastLines,
+  listArgv,
+  serverPackageStep,
+  statusArgv,
+  versionArgv,
+  windowsToWsl,
+  WSL_CALL_ENV,
+  WSL_EXE,
+  wslToWindows,
+  type WslCall,
+} from './lib/wsl';
+import { launchPageUrl, launchView, type LaunchActionResult, type LaunchState } from './lib/launchState';
 import { decideQuit, decideWindowClose, WorkingSessions } from './lib/background';
 import { pickerStartPath } from './lib/chooseDirectory';
 import { parseRevealPath } from './lib/showInFolder';
@@ -39,7 +72,7 @@ import {
 } from './lib/mainWindow';
 import { SessionNotifier, parseNotificationSettings, type SessionNotification } from './lib/notifications';
 import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/presence';
-import { NOTIFICATION_SETTINGS_URL, probeNotificationPermission } from './lib/notificationPermission';
+import { probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
 import { startSessionsFeed } from './lib/sessionsFeed';
 import {
@@ -113,10 +146,27 @@ import {
 const PORT = Number(process.env.ORBITAL_PORT ?? 4737);
 const DEV = process.env.ORBITAL_DESKTOP_DEV === '1';
 
+/**
+ * Every per-platform answer (`lib/platform`) and how this platform's server
+ * runs (`lib/serverHost`). This file reads them and never asks
+ * `process.platform` itself.
+ */
+const traits = platformTraits(process.platform);
+const host = traits.serverHost;
+const behaviour = hostBehaviour(host);
+/** Where the server is probed and the window loaded from: 127.0.0.1, or localhost into WSL. */
+const serverBase = serverBaseUrl(host, PORT);
+/** How messages name the server's address. */
+const serverAddress = new URL(serverBase).host;
+/** The WSL distribution the server runs in, once `prepareWsl` has found the default one. */
+let wslDistro: string | null = null;
+/** The shortcut modifier the renderer last set; null until it does (`set-shortcut-modifier`). */
+let shortcutSetting: ShortcutModifier | null = null;
+
 const HEALTH_POLL_INTERVAL_MS = 200;
-// The server resolves the login shell's PATH and probes the CLI's version
+// How long a started server gets to answer is the host's (`behaviour.healthTimeoutMs`):
+// the server resolves the login shell's PATH and probes the CLI's version
 // before it listens, which can take seconds on a cold machine.
-const HEALTH_POLL_TIMEOUT_MS = 15_000;
 // How long a server we stop gets to exit before it is killed outright, and
 // again after that before we stop waiting for it. Its shutdown closes the
 // database and every session's CLI, which is quick; this is the bound on a
@@ -180,9 +230,87 @@ const migrationsDir = app.isPackaged
 // unpackaged it sits beside dist/ rather than up in the repo. `nativeImage`
 // finds the @2x file itself, and the `Template` in the name is what marks the
 // image as one macOS may restyle (spec: 2026-09-22-desktop-background-mode-design).
-const trayIcon = app.isPackaged
-  ? join(process.resourcesPath, 'trayTemplate.png')
-  : join(__dirname, '..', 'build', 'trayTemplate.png');
+// Off the Mac it is a coloured image of its own (`traits.trayIcon`).
+const ownAsset = (file: string) =>
+  app.isPackaged ? join(process.resourcesPath, file) : join(__dirname, '..', 'build', file);
+const trayIcon = ownAsset(traits.trayIcon);
+/** The window icon where the system does not take it from the bundle or the exe (Linux). */
+const windowIcon = traits.windowIcon ? ownAsset(traits.windowIcon) : null;
+/** The `.deb` the Windows installer carries (electron-builder.yml `win.extraResources`). */
+const carriedServerDeb = app.isPackaged
+  ? join(process.resourcesPath, 'server', 'orbital.deb')
+  : (process.env.ORBITAL_SERVER_DEB ?? null);
+
+/**
+ * The server, however it was started: a utility process on the Mac, a
+ * spawned one elsewhere (`lib/serverHost`). Only a utility process has a
+ * message channel; a spawned one keeps its last output for the launch window.
+ */
+type ServerProc = {
+  readonly pid: number | undefined;
+  kill(): void;
+  /** Heard once, when it exits; a spawn that failed counts as an exit. */
+  onExit(listener: (code: number) => void): void;
+  /** Null where the server has no `process.parentPort` to hear it. */
+  postMessage: ((message: MainMessage) => void) | null;
+  onMessage(listener: (raw: unknown) => void): void;
+  /** What it printed lately; empty where its output goes to this app's console. */
+  output(): string;
+};
+
+function wrapUtility(proc: UtilityProcess): ServerProc {
+  return {
+    get pid() {
+      return proc.pid;
+    },
+    kill: () => proc.kill(),
+    onExit: (listener) => proc.once('exit', listener),
+    postMessage: (message) => proc.postMessage(message),
+    onMessage: (listener) => proc.on('message', listener),
+    output: () => '',
+  };
+}
+
+/** How much of a spawned server's output is kept for a launch state. */
+const SERVER_OUTPUT_KEEP = 16_384;
+
+function wrapSpawned(proc: ChildProcess): ServerProc {
+  let output = '';
+  const keep = (chunk: Buffer, to: NodeJS.WriteStream) => {
+    to.write(chunk);
+    output = (output + chunk.toString('utf8')).slice(-SERVER_OUTPUT_KEEP);
+  };
+  proc.stdout?.on('data', (chunk: Buffer) => keep(chunk, process.stdout));
+  proc.stderr?.on('data', (chunk: Buffer) => keep(chunk, process.stderr));
+  const listeners: ((code: number) => void)[] = [];
+  let exitCode: number | null = null;
+  const exit = (code: number) => {
+    if (exitCode !== null) return;
+    exitCode = code;
+    for (const listener of listeners.splice(0)) listener(code);
+  };
+  // A spawn that fails (the program is missing) emits `error`, and may never emit `exit`.
+  proc.on('error', (err) => {
+    output += `\n${err.message}\n`;
+    exit(-1);
+  });
+  proc.on('exit', (code) => exit(code ?? -1));
+  return {
+    get pid() {
+      return proc.pid;
+    },
+    kill: () => {
+      proc.kill();
+    },
+    onExit: (listener) => {
+      if (exitCode !== null) listener(exitCode);
+      else listeners.push(listener);
+    },
+    postMessage: null,
+    onMessage: () => {},
+    output: () => output,
+  };
+}
 
 let win: BrowserWindow | null = null;
 /**
@@ -198,7 +326,7 @@ let mainWindowButtonsVisible = true;
  */
 const sessionWindows = new Map<string, BrowserWindow>();
 let tray: Tray | null = null;
-let child: UtilityProcess | null = null;
+let child: ServerProc | null = null;
 let feed: { close(): void } | null = null;
 /** Every rule about what is worth saying lives in here, not in this file. */
 const notifier = new SessionNotifier({ notify: showNotification });
@@ -329,6 +457,9 @@ function readStartExit(): number | null {
  * (spec 2026-10-03-api-token-and-named-files-design § 1).
  */
 function readApiToken(): string | null {
+  // In WSL the file is behind a `wsl.exe` call, too slow for every request:
+  // `refreshApiToken` reads it whenever a server may have minted a new one.
+  if (behaviour.token === 'wsl') return wslToken;
   let text: string | null = null;
   try {
     text = readFileSync(apiTokenPath({ env: process.env, home: homedir(), platform: process.platform }), 'utf8');
@@ -336,6 +467,17 @@ function readApiToken(): string | null {
     /* not minted yet, or a server too old to have a guard */
   }
   return parseApiToken(text);
+}
+
+/** The token as last read from WSL. */
+let wslToken: string | null = null;
+
+/** Read the token again where it is cached (`behaviour.token`); a no-op where it is a file here. */
+async function refreshApiToken(): Promise<void> {
+  const argv = tokenCommand(host, wslDistro);
+  if (!argv) return;
+  const read = await runWsl(argv);
+  wslToken = parseApiToken(read.spawn === 'ok' && read.code === 0 ? read.stdout : null);
 }
 
 /** What every main-process request to the server carries. */
@@ -349,10 +491,11 @@ function authHeaders(): Record<string, string> {
  * windows use the default session (no partition in `webPreferences`).
  */
 async function installAuthCookies(): Promise<void> {
+  await refreshApiToken();
   const token = readApiToken();
   if (!token) return;
   try {
-    await Promise.all(authCookies(token, PORT).map((cookie) => session.defaultSession.cookies.set(cookie)));
+    await Promise.all(authCookies(token, PORT, serverBase).map((cookie) => session.defaultSession.cookies.set(cookie)));
   } catch (err) {
     // The window then shows the web app's unauthorized screen, which names the
     // way in; a dialog here would only say the same thing less usefully.
@@ -364,39 +507,71 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function forkServer(): UtilityProcess {
-  const proc = utilityProcess.fork(serverEntry, [], {
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      // An app launched from Finder inherits a bare PATH; the server rebuilds
-      // it from the login shell so the CLI and the tools sessions run can be
-      // found (spec 2026-09-16-electron-wrapper-design § 3).
-      ORBITAL_RESOLVE_PATH: '1',
-      ORBITAL_STATIC_DIR: staticDir,
-      // The bundle's own default migrations path is relative to its source
-      // module, so it is wrong by construction once bundled — always pass this.
-      ORBITAL_MIGRATIONS_DIR: migrationsDir,
-      // What the phone's `hello` and the health payload report as this build
-      // (spec 2026-10-07-version-compatibility-design); unset, it says 'dev'.
-      ORBITAL_VERSION: app.getVersion(),
-      // The server stops itself once this process is gone, so a crash leaves
-      // no orphan, and health names it, so a next launch can tell one apart.
-      ORBITAL_PARENT_PID: String(process.pid),
-    },
+/** How long one `wsl.exe` call may take; the first one boots the WSL VM. */
+const WSL_CALL_TIMEOUT_MS = 60_000;
+/** `dpkg -i` of the carried server package. */
+const WSL_INSTALL_TIMEOUT_MS = 5 * 60_000;
+
+/** One `wsl.exe` call, its output decoded (`lib/wsl`). Never throws. */
+function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall & { stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      WSL_EXE,
+      args,
+      {
+        encoding: 'buffer',
+        windowsHide: true,
+        timeout,
+        maxBuffer: 16 * 1024 * 1024,
+        env: { ...process.env, ...WSL_CALL_ENV },
+      },
+      (err, stdout, stderr) => {
+        const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
+        const spawnFailed = err && typeof err.code === 'string';
+        resolve({
+          spawn: spawnFailed ? (err.code === 'ENOENT' ? 'missing' : 'failed') : 'ok',
+          code,
+          stdout: decodeWslOutput(stdout ?? Buffer.alloc(0)),
+          stderr: decodeWslOutput(stderr ?? Buffer.alloc(0)),
+        });
+      },
+    );
   });
+}
+
+/** How this host starts the server (`lib/serverHost`). */
+function currentLaunch() {
+  return serverLaunch(host, {
+    env: process.env,
+    appVersion: app.getVersion(),
+    parentPid: process.pid,
+    bundled: { entry: serverEntry, staticDir, migrationsDir },
+    wslDistro: wslDistro ?? undefined,
+  });
+}
+
+function startServerProcess(): ServerProc {
+  const launch = currentLaunch();
+  if (launch.kind === 'fork') return wrapUtility(utilityProcess.fork(launch.entry, [], { stdio: 'inherit', env: launch.env }));
+  return wrapSpawned(
+    spawn(launch.command, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }),
+  );
+}
+
+function forkServer(): ServerProc {
+  const proc = startServerProcess();
 
   // The server's messages (spec 2026-10-19-headless-server-design § A Mac,
   // too): a member asked this Mac to update, or the server gave up waiting
   // on it. Anything else is ignored.
   lastServerUpdateState = null;
-  proc.on('message', (raw: unknown) => {
+  proc.onMessage((raw: unknown) => {
     const message = parseServerMessage(raw);
     if (proc !== child || !message) return;
     applyUpdateStep(message.t === 'update_start' ? updates.remoteStart(message.by?.name ?? null, message.when) : updates.remoteCancel());
   });
 
-  proc.on('exit', (code) => {
+  proc.onExit((code) => {
     switch (classifyChildExit({ quitting, current: child === proc, awaitingStart })) {
       case 'ignore':
         return;
@@ -417,10 +592,10 @@ function forkServer(): UtilityProcess {
 
 /** Poll until the server answers as Orbital, it dies, or we give up on it. */
 async function waitForHealth(): Promise<HealthInfo | null> {
-  const deadline = Date.now() + HEALTH_POLL_TIMEOUT_MS;
+  const deadline = Date.now() + behaviour.healthTimeoutMs;
   for (;;) {
     if (startExit !== null) return null; // it died; there is nothing left to answer
-    const outcome = await probeHealth(PORT);
+    const outcome = await probeHealth(serverBase);
     if (outcome.kind === 'orbital') return outcome.health;
     if (Date.now() >= deadline) return null;
     await delay(HEALTH_POLL_INTERVAL_MS);
@@ -428,10 +603,10 @@ async function waitForHealth(): Promise<HealthInfo | null> {
 }
 
 /** Resolve when `proc` exits, or false once `ms` has passed without it doing so. */
-function exited(proc: UtilityProcess, ms: number): Promise<boolean> {
+function exited(proc: ServerProc, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(false), ms);
-    proc.once('exit', () => {
+    proc.onExit(() => {
       clearTimeout(timer);
       resolve(true);
     });
@@ -474,7 +649,7 @@ function processAlive(pid: number): boolean {
 async function waitForPortFree(ms: number): Promise<boolean> {
   const deadline = Date.now() + ms;
   for (;;) {
-    if ((await probeHealth(PORT)).kind === 'refused') return true;
+    if ((await probeHealth(serverBase)).kind === 'refused') return true;
     if (Date.now() >= deadline) return false;
     await delay(HEALTH_POLL_INTERVAL_MS);
   }
@@ -485,18 +660,24 @@ async function waitForPortFree(ms: number): Promise<boolean> {
  * one can take the port. Its pid came from its own authenticated health.
  */
 async function stopOrphan(pid: number): Promise<boolean> {
+  await signalOrphan(pid, 'TERM');
+  if (await waitForPortFree(CHILD_EXIT_TIMEOUT_MS)) return true;
+  await signalOrphan(pid, 'KILL');
+  return waitForPortFree(CHILD_EXIT_TIMEOUT_MS);
+}
+
+/** A signal to an orphan: from here, or by `kill` inside WSL, where its pid lives (`orphanStopCommand`). */
+async function signalOrphan(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
+  const argv = orphanStopCommand(host, wslDistro, pid, signal);
+  if (argv) {
+    await runWsl(argv);
+    return;
+  }
   try {
-    process.kill(pid, 'SIGTERM');
+    process.kill(pid, signal === 'TERM' ? 'SIGTERM' : 'SIGKILL');
   } catch {
     /* already gone, or not ours to signal — the port tells us which */
   }
-  if (await waitForPortFree(CHILD_EXIT_TIMEOUT_MS)) return true;
-  try {
-    process.kill(pid, 'SIGKILL');
-  } catch {
-    /* as above */
-  }
-  return waitForPortFree(CHILD_EXIT_TIMEOUT_MS);
 }
 
 /**
@@ -506,9 +687,17 @@ async function stopOrphan(pid: number): Promise<boolean> {
  */
 async function bringServerUp(): Promise<HealthInfo | null> {
   for (;;) {
+    // Off the Mac the server is the `orbital` package's; without it there is nothing to start.
+    const launch = currentLaunch();
+    if (launch.kind === 'spawn' && !launch.requires.every((file) => existsSync(file))) {
+      await showLaunchState({ kind: 'package-missing' });
+      return null;
+    }
+
     awaitingStart = true;
     startExit = null;
-    child = forkServer();
+    const started = forkServer();
+    child = started;
     const health = await waitForHealth();
     const exitCode = readStartExit();
     awaitingStart = false;
@@ -516,6 +705,7 @@ async function bringServerUp(): Promise<HealthInfo | null> {
     if (health) {
       // Answering, it listens: what the updater knows goes to it now, and on every change after.
       pushServerUpdateState();
+      await refreshApiToken();
       return health;
     }
 
@@ -524,8 +714,14 @@ async function bringServerUp(): Promise<HealthInfo | null> {
 
     const detail =
       exitCode === null
-        ? `It did not answer on 127.0.0.1:${PORT} in time.`
+        ? `It did not answer on ${serverAddress} in time.`
         : `It exited with code ${exitCode} before it answered.`;
+    if (behaviour.startFailure === 'launch-window') {
+      const answer = await showLaunchState({ kind: 'no-answer', output: lastLines(started.output()) || detail });
+      if (answer !== 'retry') return null;
+      void showLaunchState({ kind: 'starting' });
+      continue;
+    }
     const { response } = await dialog.showMessageBox({
       type: 'error',
       message: 'Orbital’s server did not start',
@@ -574,7 +770,7 @@ async function promptForCli(): Promise<boolean> {
     type: 'warning',
     message: 'The Claude Code CLI was not found',
     detail:
-      'Orbital spawns sessions through the Claude Code CLI installed on this Mac. Until it can find one, the map still opens but no session can be started.',
+      `Orbital spawns sessions through the Claude Code CLI installed on ${traits.machineName}. Until it can find one, the map still opens but no session can be started.`,
     buttons: ['Choose executable…', 'Continue anyway'],
     defaultId: 0,
     cancelId: 1,
@@ -588,7 +784,7 @@ async function promptForCli(): Promise<boolean> {
   if (picked.canceled || picked.filePaths.length === 0) return true;
 
   try {
-    const res = await fetch(`http://127.0.0.1:${PORT}/api/settings`, {
+    const res = await fetch(`${serverBase}/api/settings`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ claude_executable_path: picked.filePaths[0] }),
@@ -611,11 +807,173 @@ async function promptForCli(): Promise<boolean> {
   return false;
 }
 
+/**
+ * The plain window that says why the server cannot start, before there is a
+ * map (spec 2026-12-12-windows-and-linux-desktop-design § Launch states;
+ * `lib/launchState`). One at a time; a new state replaces the page in it.
+ */
+let launchWindow: BrowserWindow | null = null;
+/** What the launch window's page is waiting on: Try again, or the window closing. */
+let launchAnswer: ((answer: 'retry' | 'closed') => void) | null = null;
+/** The command the launch window's Copy puts on the clipboard; null when it has none. */
+let launchCopy: string | null = null;
+
+/**
+ * Show a launch state. Resolves on Try again, or on the window closing —
+ * which, while there is no map yet, quits.
+ */
+function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
+  const view = launchView(state);
+  if (!launchWindow || launchWindow.isDestroyed()) {
+    const opened = new BrowserWindow({
+      width: 560,
+      height: view.output ? 420 : 220,
+      title: 'Orbital',
+      ...(windowIcon ? { icon: windowIcon } : {}),
+      autoHideMenuBar: false,
+      webPreferences: {
+        preload: join(__dirname, 'launchPreload.cjs'),
+        contextIsolation: true,
+        sandbox: true,
+      },
+    });
+    opened.setMenuBarVisibility(false);
+    opened.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    opened.webContents.on('will-navigate', (event) => event.preventDefault());
+    opened.on('closed', () => {
+      if (launchWindow === opened) launchWindow = null;
+      const answer = launchAnswer;
+      launchAnswer = null;
+      answer?.('closed');
+      // Nothing else is open before the map: closing this one is quitting.
+      if (!win) {
+        quitConfirmed = true;
+        app.quit();
+      }
+    });
+    launchWindow = opened;
+  }
+  launchCopy = view.action?.kind === 'copy' ? view.action.text : null;
+  void launchWindow.loadURL(launchPageUrl(view));
+  bringForward(launchWindow);
+  // A state replacing one still waiting reads as that one closing.
+  launchAnswer?.('closed');
+  return new Promise((resolve) => {
+    launchAnswer = resolve;
+  });
+}
+
+/** Close the launch window once the map is open — never before, or the app would quit with it. */
+function closeLaunchWindow(): void {
+  launchAnswer = null;
+  const closing = launchWindow;
+  launchWindow = null;
+  if (closing && !closing.isDestroyed()) closing.close();
+}
+
+/**
+ * Windows: find WSL and its default distribution, and install the server
+ * package the installer carries when the one in WSL is another version
+ * (spec § The server ships inside the installer). False when it ended in a
+ * launch state the user closed, and the app quits.
+ */
+async function prepareWsl(): Promise<boolean> {
+  for (;;) {
+    const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
+    const start = decideWslStart({ status, list });
+    if (start.kind !== 'ready') {
+      await showLaunchState(start);
+      return false;
+    }
+    wslDistro = start.distro;
+
+    const version = await runWsl(versionArgv(start.distro));
+    const versionFile = version.spawn === 'ok' && version.code === 0 ? version.stdout : null;
+    // From the repository with no package to install, the server already in WSL is used.
+    if (serverPackageStep(versionFile, app.getVersion()) === 'ready' || carriedServerDeb === null) return true;
+
+    const deb = carriedDebInWsl(carriedServerDeb);
+    const installed = deb
+      ? await runWsl(installArgv(start.distro, deb), WSL_INSTALL_TIMEOUT_MS)
+      : { spawn: 'ok' as const, code: 1, stdout: '', stderr: `The server package is missing: ${carriedServerDeb}` };
+    if (installed.spawn === 'ok' && installed.code === 0) return true;
+    const answer = await showLaunchState({
+      kind: 'install-failed',
+      output: lastLines(`${installed.stdout}\n${installed.stderr}`),
+    });
+    if (answer !== 'retry') return false;
+    void showLaunchState({ kind: 'starting' });
+  }
+}
+
+/**
+ * The carried `.deb` as a path inside WSL: `/mnt/<drive>/…`. An install
+ * that is not on a lettered drive (a network share) cannot be reached from
+ * WSL, so the file is copied to the temp directory first. Null when the file
+ * is not there.
+ */
+function carriedDebInWsl(path: string): string | null {
+  if (!existsSync(path) || !wslDistro) return null;
+  const direct = windowsToWsl(path, wslDistro);
+  if (direct) return direct;
+  const copy = join(app.getPath('temp'), `orbital_${app.getVersion()}.deb`);
+  try {
+    copyFileSync(path, copy);
+  } catch {
+    return null;
+  }
+  return windowsToWsl(copy, wslDistro);
+}
+
 /** The main window and every detached one run the same renderer and bridge. */
 const webPreferences = {
   preload: join(__dirname, 'preload.cjs'),
   contextIsolation: true,
 };
+
+/**
+ * What every Orbital window shares off the Mac: the system's frame, the menu
+ * bar hidden (not auto-hidden: a bare Alt must not open it, and its
+ * accelerators still work), and the window icon where the system wants one.
+ * On the Mac, the hidden-inset title bar with the lights where `lights` says.
+ */
+function chromeOptions(lights: { x: number; y: number }): BrowserWindowConstructorOptions {
+  if (traits.frame === 'hidden-inset') return { titleBarStyle: 'hiddenInset', trafficLightPosition: lights };
+  return { autoHideMenuBar: false, ...(windowIcon ? { icon: windowIcon } : {}) };
+}
+
+/** After construction: hide the menu bar where the traits say so. */
+function applyMenuBar(target: BrowserWindow): void {
+  if (traits.menuBar === 'hidden') target.setMenuBarVisibility(false);
+}
+
+/**
+ * Run `remember` once a window's frame has settled after a drag or a resize.
+ * `moved`/`resized` fire once, when it has, where they exist (the Mac);
+ * elsewhere `move`/`resize` fire for every intermediate frame and are
+ * debounced (`traits.frameSettleMs`).
+ */
+function onFrameSettled(target: BrowserWindow, remember: () => void): void {
+  const settleMs = traits.frameSettleMs;
+  if (settleMs === null) {
+    target.on('moved', remember);
+    target.on('resized', remember);
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const later = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!target.isDestroyed()) remember();
+    }, settleMs);
+  };
+  target.on('move', later);
+  target.on('resize', later);
+  target.once('closed', () => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 /** The windows whose renderer says a terminal in them has focus, by `WebContents` id. */
 const terminalFocused = new Set<number>();
@@ -629,8 +987,17 @@ const terminalFocused = new Set<number>();
  */
 function watchTerminalKeys(contents: WebContents): void {
   const id = contents.id;
+  // Whether this window's menu accelerators currently stand down (Ctrl mode,
+  // a focused terminal: `terminalIgnoresMenu`). Starts as Electron's default.
+  let ignoringMenu = false;
   contents.on('before-input-event', (event, input) => {
-    const decision = terminalKeyDecision(input, terminalFocused.has(id));
+    const mode = currentShortcutMode();
+    const ignore = terminalIgnoresMenu(terminalFocused.has(id), mode);
+    if (ignore !== ignoringMenu) {
+      ignoringMenu = ignore;
+      contents.setIgnoreMenuShortcuts(ignore);
+    }
+    const decision = terminalKeyDecision(input, terminalFocused.has(id), mode);
     if (decision.action === 'pass') return;
     event.preventDefault();
     if (decision.action === 'forward') contents.send('terminal-key', decision.chord);
@@ -668,11 +1035,11 @@ function watchWindowShown(w: BrowserWindow): void {
 function confineToOrbital(contents: WebContents): void {
   watchTerminalKeys(contents);
   contents.setWindowOpenHandler(({ url }) => {
-    if (decideNavigation(url, PORT) === 'external') void shell.openExternal(url);
+    if (decideNavigation(url, PORT, serverBase) === 'external') void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    const decision = decideNavigation(url, PORT);
+    const decision = decideNavigation(url, PORT, serverBase);
     if (decision === 'allow') return;
     event.preventDefault();
     if (decision === 'external') void shell.openExternal(url);
@@ -681,7 +1048,7 @@ function confineToOrbital(contents: WebContents): void {
   // the main frame is `will-navigate`'s above.
   contents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame) return;
-    if (decideFrameNavigation(event.url, PORT) === 'deny') event.preventDefault();
+    if (decideFrameNavigation(event.url, PORT, serverBase) === 'deny') event.preventDefault();
   });
 }
 
@@ -700,11 +1067,11 @@ function openWindow(url: string, page: string = url): void {
   const main = new BrowserWindow({
     ...(remembered ?? { width: MAIN_WINDOW_WIDTH, height: MAIN_WINDOW_HEIGHT }),
     title: 'Orbital',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: MAIN_WINDOW_TRAFFIC_LIGHTS,
+    ...chromeOptions(MAIN_WINDOW_TRAFFIC_LIGHTS),
     webPreferences,
   });
   win = main;
+  applyMenuBar(main);
   confineToOrbital(main.webContents);
   watchWindowShown(main);
   main.on('page-title-updated', (event) => event.preventDefault());
@@ -738,9 +1105,9 @@ function openWindow(url: string, page: string = url): void {
   // and at once when the window goes away, whether hidden or closed on quit.
   // `moved`/`resized`, not `move`/`resize`: the latter fire for every
   // intermediate frame of a drag or of an animated `setBounds`, the former
-  // once, when the window has settled (macOS, the only platform built).
-  main.on('moved', () => rememberMainWindow('soon'));
-  main.on('resized', () => rememberMainWindow('soon'));
+  // once, when the window has settled — on the Mac; elsewhere `onFrameSettled`
+  // debounces the former.
+  onFrameSettled(main, () => rememberMainWindow('soon'));
   main.webContents.on('did-navigate', () => rememberMainWindow('soon'));
   main.webContents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
     if (isMainFrame) rememberMainWindow('soon');
@@ -774,6 +1141,8 @@ function sendFullScreenChanged(): void {
  */
 function setMainWindowButtons(visible: boolean): void {
   mainWindowButtonsVisible = visible;
+  // The system's frame has no lights to move (`traits.windowButtons`).
+  if (!traits.windowButtons) return;
   if (!win || win.isDestroyed()) return;
   const apply = decideWindowButtons(visible, win.isFullScreen());
   if (apply === null) return;
@@ -842,11 +1211,11 @@ function openSessionWindow(sessionId: string): void {
     ...cascadeFrom(start, open, areas, SESSION_WINDOW_CASCADE_STEP),
     minWidth: SESSION_WINDOW_WIDTH,
     minHeight: SESSION_WINDOW_MIN_HEIGHT,
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: SESSION_WINDOW_TRAFFIC_LIGHTS,
+    ...chromeOptions(SESSION_WINDOW_TRAFFIC_LIGHTS),
     backgroundColor: sessionWindowBackground,
     webPreferences,
   });
+  applyMenuBar(detached);
   confineToOrbital(detached.webContents);
   watchWindowShown(detached);
   sessionWindows.set(sessionId, detached);
@@ -857,9 +1226,9 @@ function openSessionWindow(sessionId: string): void {
   sessionWindowOpenedAt.set(detached, frameOf(detached));
   // The settled events only (see the main window): the subagent panel's grow
   // and shrink animate through widths `sessionFrameToRemember` cannot tell
-  // from a drag, and `resize` would hand it every one of them.
-  detached.on('moved', () => rememberSessionWindow(detached));
-  detached.on('resized', () => rememberSessionWindow(detached));
+  // from a drag, and `resize` would hand it every one of them. Off the Mac
+  // the grow is not animated, and the debounced events see only its end.
+  onFrameSettled(detached, () => rememberSessionWindow(detached));
   detached.on('close', () => flushWindowFrames());
   detached.on('closed', () => {
     sessionWindows.delete(sessionId);
@@ -988,6 +1357,8 @@ function createTray(): void {
       { label: 'Quit Orbital', click: () => app.quit() },
     ]),
   );
+  // On Windows and Linux a click on the icon is how the window comes back.
+  if (traits.trayClickShows) tray.on('click', () => showWindow());
 }
 
 /**
@@ -1006,7 +1377,7 @@ function createTray(): void {
  */
 async function loadSettings(): Promise<void> {
   try {
-    const res = await fetch(`http://127.0.0.1:${PORT}/api/settings`, {
+    const res = await fetch(`${serverBase}/api/settings`, {
       headers: authHeaders(),
       signal: AbortSignal.timeout(2_000),
     });
@@ -1051,7 +1422,7 @@ function applyChannel(channel: UpdateChannel): void {
 async function seedWorkingSessions(): Promise<void> {
   const token = working.beginSeed();
   try {
-    const res = await fetch(`http://127.0.0.1:${PORT}/api/sessions?source=web&limit=${SEED_SESSIONS_LIMIT}`, {
+    const res = await fetch(`${serverBase}/api/sessions?source=web&limit=${SEED_SESSIONS_LIMIT}`, {
       headers: authHeaders(),
       signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
     });
@@ -1081,7 +1452,7 @@ function startNotifications(): void {
   if (!Notification.isSupported()) return;
   void loadSettings();
   feed = startSessionsFeed({
-    url: `ws://127.0.0.1:${PORT}/ws`,
+    url: `${serverBase.replace(/^http/, 'ws')}/ws`,
     headers: authHeaders,
     // A new socket means the world is about to replay; what we knew is stale.
     onReconnect: () => {
@@ -1235,7 +1606,9 @@ function writeSkippedVersion(version: string | null): void {
  */
 function startUpdates(): void {
   const hasAppUpdateYml = existsSync(join(process.resourcesPath, 'app-update.yml'));
-  if (!shouldCheckForUpdates({ isPackaged: app.isPackaged, hasAppUpdateYml })) return;
+  if (!shouldCheckForUpdates({ isPackaged: app.isPackaged, hasAppUpdateYml, platformUpdates: traits.updates !== 'none' })) {
+    return;
+  }
   updatesEnabled = true;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -1258,11 +1631,14 @@ function startUpdates(): void {
   // quit, and the quit dialog would ask again about sessions the user already
   // chose to interrupt — so both guards stand down, for this quit only. The
   // `before-quit` handler still stops the feed and the server, and
-  // `will-quit` still writes the window frames.
-  nativeUpdater.on('before-quit-for-update', () => {
-    quitting = true;
-    quitConfirmed = true;
-  });
+  // `will-quit` still writes the window frames. Windows has no such event:
+  // `restartIntoUpdate` stands them down itself.
+  if (traits.updates === 'squirrel-mac') {
+    nativeUpdater.on('before-quit-for-update', () => {
+      quitting = true;
+      quitConfirmed = true;
+    });
+  }
   void checkForUpdates(false);
   setInterval(() => void checkForUpdates(false), UPDATE_CHECK_INTERVAL_MS);
   // The interval stands still while the Mac sleeps, so a release published
@@ -1319,7 +1695,7 @@ async function checkForUpdates(manual: boolean): Promise<UpdateCheckAnswer> {
  */
 async function checkForUpdatesFromMenu(): Promise<void> {
   const answer = await checkForUpdates(true);
-  const message = checkAnswerMessage(answer, { current: app.getVersion() });
+  const message = checkAnswerMessage(answer, { current: app.getVersion(), source: traits.updateSource });
   if (message) await dialog.showMessageBox({ type: 'none', message: message.message, detail: message.detail });
 }
 
@@ -1373,7 +1749,23 @@ function applyUpdateStep(step: UpdateStep): void {
     // still goes, and counts what it stops then.
     setTimeout(() => applyUpdateStep(updates.holdEnded()), step.holdMs);
   }
-  if (step.restart) autoUpdater.quitAndInstall();
+  if (step.restart) restartIntoUpdate();
+}
+
+/**
+ * Quit into the downloaded update. On the Mac Squirrel.Mac stands the quit
+ * guards down through `before-quit-for-update`; the NSIS updater has no such
+ * event, so they stand down here, and the installer runs silently and starts
+ * Orbital again, as the Mac's restart does.
+ */
+function restartIntoUpdate(): void {
+  if (traits.updates === 'nsis') {
+    quitting = true;
+    quitConfirmed = true;
+    autoUpdater.quitAndInstall(true, true);
+    return;
+  }
+  autoUpdater.quitAndInstall();
 }
 
 /** The last `update_state` sent to the current server; null since it was forked. */
@@ -1386,7 +1778,7 @@ let lastServerUpdateState: SentServerState | null = null;
  * Mac's `GET /api/server/update` sees what Settings › Updates shows.
  */
 function pushServerUpdateState(): void {
-  if (!forked || !child) return;
+  if (!forked || !child || !child.postMessage) return;
   const message = updates.serverState(app.getVersion());
   const json = JSON.stringify(message);
   const now = Date.now();
@@ -1396,7 +1788,9 @@ function pushServerUpdateState(): void {
 
 /** A message to the forked server; false when there is none, or it could not be sent. A server this app attached to rather than forked has no channel. */
 function tellServer(message: MainMessage): boolean {
-  if (!forked || !child) return false;
+  // A spawned server (`package`, `wsl`) has no `process.parentPort` to hear
+  // it; the web app still sees the update through `update-state`.
+  if (!forked || !child || !child.postMessage) return false;
   try {
     child.postMessage(message);
     return true;
@@ -1428,10 +1822,15 @@ function failHard(err: unknown): void {
 }
 
 async function start(): Promise<void> {
+  // Windows: WSL, its distribution and the server package in it come first.
+  // Development attaches to the user's own dev server and needs none of it.
+  if (host === 'wsl' && !DEV && !(await prepareWsl())) return;
+  await refreshApiToken();
+
   // With the token when there is one, so the answer says which build the
   // server is and whether a desktop app forked it — what `decideAttach` reads.
   // A server too old to say, or one with another token, answers as before.
-  let outcome = await probeHealth(PORT, readApiToken());
+  let outcome = await probeHealth(serverBase, readApiToken());
 
   if (outcome.kind === 'orbital') {
     const owner = desktopOwner(outcome.health);
@@ -1439,13 +1838,15 @@ async function start(): Promise<void> {
       dev: DEV,
       appVersion: app.getVersion(),
       health: outcome.health,
-      parentAlive: owner ? processAlive(owner.parentPid) : false,
+      // Across WSL a pid cannot be checked; with the single-instance lock a
+      // desktop-owned server found now is an orphan (`behaviour.ownerAlive`).
+      parentAlive: owner && behaviour.ownerAlive === 'pid' ? processAlive(owner.parentPid) : false,
     });
     if (decision === 'refuse') {
       const theirs = typeof outcome.health.version === 'string' ? outcome.health.version : 'another version';
       dialog.showErrorBox(
         'Another Orbital is running',
-        `A copy of Orbital ${theirs} is already running its server on 127.0.0.1:${PORT}, and this is Orbital ${app.getVersion()}. Quit the other one, then open this one again.`,
+        `A copy of Orbital ${theirs} is already running its server on ${serverAddress}, and this is Orbital ${app.getVersion()}. Quit the other one, then open this one again.`,
       );
       app.quit();
       return;
@@ -1454,7 +1855,7 @@ async function start(): Promise<void> {
       if (!(await stopOrphan(owner.pid))) {
         dialog.showErrorBox(
           'Orbital’s old server would not stop',
-          `A server left behind by an Orbital that is no longer running still holds 127.0.0.1:${PORT} (process ${owner.pid}). Stop it, then open Orbital again.`,
+          `A server left behind by an Orbital that is no longer running still holds ${serverAddress} (process ${owner.pid}). Stop it, then open Orbital again.`,
         );
         app.quit();
         return;
@@ -1468,7 +1869,7 @@ async function start(): Promise<void> {
     case 'occupied':
       dialog.showErrorBox(
         `Port ${PORT} is taken`,
-        `Something that is not Orbital already answers on 127.0.0.1:${PORT}. Stop it, or start Orbital with ORBITAL_PORT set to a free port.`,
+        `Something that is not Orbital already answers on ${serverAddress}. Stop it, or start Orbital with ORBITAL_PORT set to a free port.`,
       );
       app.quit();
       return;
@@ -1479,7 +1880,7 @@ async function start(): Promise<void> {
         // does not own tsx or vite.
         dialog.showErrorBox(
           'No Orbital dev server is running',
-          `Nothing answers on 127.0.0.1:${PORT}. Run \`npm run dev\` first, then start the desktop app again.`,
+          `Nothing answers on ${serverAddress}. Run \`npm run dev\` first, then start the desktop app again.`,
         );
         app.quit();
         return;
@@ -1505,23 +1906,26 @@ async function start(): Promise<void> {
   // `claudeCli`, which the prompt below reads.
   const token = readApiToken();
   if (token) {
-    const full = await probeHealth(PORT, token);
+    const full = await probeHealth(serverBase, token);
     if (full.kind === 'orbital') health = full.health;
   }
 
   // `false` means the CLI prompt ended in a quit — there is nothing to open.
-  if (needsCliPrompt(health, forked) && !(await promptForCli())) return;
+  // Under WSL the web app's own `missing` state says it instead: a file
+  // picker here would return a Windows path.
+  if (behaviour.cliPrompt && needsCliPrompt(health, forked) && !(await promptForCli())) return;
 
   const target = decideWindowTarget({
     dev: DEV,
     port: PORT,
     serverServesStatic: health.static === true,
     viteReachable: await probeVite(),
+    serverBase,
   });
   if (target.kind === 'no-ui') {
     dialog.showErrorBox(
       'Orbital has no map to show',
-      `The server on 127.0.0.1:${PORT} is a development server: it answers the API but serves no web app, and nothing answers on ${VITE_URL} either.\n\nEither run \`npm run dev\` so vite serves the map and start Orbital again, or stop \`npm run dev\` so Orbital can start its own server.`,
+      `The server on ${serverAddress} is a development server: it answers the API but serves no web app, and nothing answers on ${VITE_URL} either.\n\nEither run \`npm run dev\` so vite serves the map and start Orbital again, or stop \`npm run dev\` so Orbital can start its own server.`,
     );
     app.quit();
     return;
@@ -1533,6 +1937,8 @@ async function start(): Promise<void> {
   const rememberedPath = windowFrames.main?.path;
   await installAuthCookies();
   openWindow(target.url, rememberedPath ? mainWindowUrl(target.url, rememberedPath) : target.url);
+  // Only now: with no window left open the app would quit.
+  closeLaunchWindow();
   // Once, and only once there is a window for it to open. Every path above
   // this line ends in `app.quit()`, where a menu bar item would be a leak.
   createTray();
@@ -1546,7 +1952,7 @@ let present = false;
 
 function sendPresence(atMac: boolean): void {
   present = atMac;
-  void fetch(`http://127.0.0.1:${PORT}/api/presence`, {
+  void fetch(`${serverBase}/api/presence`, {
     method: 'PUT',
     headers: { ...authHeaders(), 'content-type': 'application/json' },
     body: JSON.stringify({ atMac }),
@@ -1595,10 +2001,18 @@ function rebuildMenu(): void {
         commands: menuCommands,
         run: runCommand,
         runInMain: runCommandInMain,
-        checkForUpdates: () => void checkForUpdatesFromMenu(),
+        // Linux updates through apt; the menu offers no check there.
+        checkForUpdates: traits.updates === 'none' ? undefined : () => void checkForUpdatesFromMenu(),
+        macRoles: traits.macMenuRoles,
+        mode: currentShortcutMode(),
       }),
     ),
   );
+}
+
+/** Orbital's modifier as main applies it: ⌘ on the Mac, the renderer's setting elsewhere. */
+function currentShortcutMode() {
+  return shortcutMode(traits, shortcutSetting);
 }
 
 /**
@@ -1617,13 +2031,30 @@ function runCommandInMain(id: string): void {
   win?.webContents.send('command', id);
 }
 
-void app.whenReady().then(() => {
-  // Before `start`, so ⌘Q and the Edit roles already work in its dialogs.
-  // Map does nothing until startup has chosen a URL, as the Dock icon does not.
-  rebuildMenu();
-  loadWindowFrames();
-  return start();
-}).catch(failHard);
+// Windows ties notifications to the installer's shortcut by this id.
+if (traits.appUserModelId) app.setAppUserModelId(traits.appUserModelId);
+
+/**
+ * One Orbital at a time off the Mac (spec § One Orbital at a time): a second
+ * launch hands over to the first, which shows its window, and quits.
+ */
+const primaryInstance = !traits.singleInstance || app.requestSingleInstanceLock();
+if (!primaryInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (showWindow()) return;
+    // Still starting, or stuck in a launch state: that window is the app.
+    if (launchWindow && !launchWindow.isDestroyed()) bringForward(launchWindow);
+  });
+  void app.whenReady().then(() => {
+    // Before `start`, so ⌘Q and the Edit roles already work in its dialogs.
+    // Map does nothing until startup has chosen a URL, as the Dock icon does not.
+    rebuildMenu();
+    loadWindowFrames();
+    return start();
+  }).catch(failHard);
+}
 
 // The detail panel's detach control, and the renderer's `select` landing on a
 // detached session (spec: 2026-09-23-detached-session-windows-design). The
@@ -1666,6 +2097,48 @@ ipcMain.on('set-menu-commands', (event, payload: unknown) => {
   menuCommands = parseMenuCommands(payload);
   rebuildMenu();
 });
+// Settings → Shortcuts → Shortcut modifier, off the Mac (ADR
+// alt-stands-in-for-cmd-off-the-mac): the menu's accelerators and the
+// terminal's keys follow it at once. The Mac keeps ⌘ whatever is sent.
+ipcMain.on('set-shortcut-modifier', (event, payload: unknown) => {
+  if (!fromOrbitalWindow(event.sender)) return;
+  const modifier = parseShortcutModifier(payload);
+  if (modifier === null || modifier === shortcutSetting) return;
+  shortcutSetting = modifier;
+  rebuildMenu();
+});
+// What the preload hands the web app as plain values (`lib/platform`
+// `DesktopInfo`), asked once as it loads. The distribution is known by the
+// time any Orbital window opens.
+ipcMain.on('desktop-info', (event) => {
+  const info: DesktopInfo = {
+    platform: traits.platform,
+    serverHost: host,
+    ...(wslDistro ? { wslDistro } : {}),
+  };
+  event.returnValue = info;
+});
+// A dropped file under WSL: its Windows path as the server in WSL reaches
+// it, or '' when it cannot (a network share, another distribution).
+ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
+  event.returnValue =
+    behaviour.paths === 'wsl' && wslDistro && typeof payload === 'string' && fromOrbitalWindow(event.sender)
+      ? (windowsToWsl(payload, wslDistro) ?? '')
+      : '';
+});
+// The launch window's one button (`lib/launchState`): copy its command, or try again.
+ipcMain.handle('launch-action', (event): LaunchActionResult => {
+  if (!launchWindow || BrowserWindow.fromWebContents(event.sender) !== launchWindow) return null;
+  if (launchCopy !== null) {
+    clipboard.writeText(launchCopy);
+    return 'copied';
+  }
+  const answer = launchAnswer;
+  if (!answer) return null;
+  launchAnswer = null;
+  answer('retry');
+  return 'retry';
+});
 // The subagent panel opening or closing inside a detached window. Only a
 // detached window's own renderer is heard, and only about itself; it is
 // answered with its resulting width, anything else with undefined.
@@ -1682,6 +2155,9 @@ ipcMain.handle('session-window-subagent', (event, payload: unknown) => {
 ipcMain.handle('choose-directory', async (event, payload: unknown) => {
   const sender = BrowserWindow.fromWebContents(event.sender);
   if (!sender || (sender !== win && ![...sessionWindows.values()].includes(sender))) return null;
+  // Under WSL the dialog would return a Windows path; the web app uses its
+  // own chooser there and should never ask.
+  if (!behaviour.chooseDirectory) return null;
   const picked = await dialog.showOpenDialog(sender, {
     title: 'Choose the project directory',
     buttonLabel: 'Choose',
@@ -1698,6 +2174,8 @@ ipcMain.handle('choose-directory', async (event, payload: unknown) => {
 ipcMain.handle('request-notification-permission', (event) => {
   if (!win || BrowserWindow.fromWebContents(event.sender) !== win) return 'unknown';
   if (!Notification.isSupported()) return 'denied';
+  // Off the Mac nothing asks before the first notification: reported as granted.
+  if (!traits.notificationProbe) return 'granted';
   return probeNotificationPermission(
     () => new Notification({ title: 'Orbital', body: 'Notifications are on.', silent: true }),
   );
@@ -1731,12 +2209,20 @@ ipcMain.on('terminal-focus', (event, payload: unknown) => {
 });
 ipcMain.on('settings-changed', () => void loadSettings());
 // The refused tip's one way out (canvas 1d): System Settings → Notifications.
+// Windows: Settings → Notifications; Linux has no such page.
 ipcMain.on('open-notification-settings', () => {
-  void shell.openExternal(NOTIFICATION_SETTINGS_URL);
+  if (traits.notificationSettingsUrl) void shell.openExternal(traits.notificationSettingsUrl);
 });
-// The media viewer's Show in Finder: reveals a file, never opens it.
+// The media viewer's Show in Finder: reveals a file, never opens it. Under
+// WSL the path is a Linux one, translated for Explorer first.
 ipcMain.on('show-in-folder', (event, payload: unknown) => {
   if (!fromOrbitalWindow(event.sender)) return;
+  if (behaviour.paths === 'wsl') {
+    const linuxPath = parseRevealPath(payload, 'posix');
+    const windowsPath = linuxPath !== null && wslDistro ? wslToWindows(linuxPath, wslDistro) : null;
+    if (windowsPath !== null) shell.showItemInFolder(windowsPath);
+    return;
+  }
   const path = parseRevealPath(payload);
   if (path !== null) shell.showItemInFolder(path);
 });

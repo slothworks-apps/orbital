@@ -225,18 +225,24 @@ export function receiptAtLaunch(receipt: UpdateReceipt | null, running: string):
  * or `dist:self` carries no `app-update.yml` — it does not know where its
  * releases are, and must not replace itself with a published one.
  */
-export function shouldCheckForUpdates(build: { isPackaged: boolean; hasAppUpdateYml: boolean }): boolean {
-  return build.isPackaged && build.hasAppUpdateYml;
+export function shouldCheckForUpdates(build: {
+  isPackaged: boolean;
+  hasAppUpdateYml: boolean;
+  /** False where the platform updates the app itself (Linux: apt). */
+  platformUpdates?: boolean;
+}): boolean {
+  return build.platformUpdates !== false && build.isPackaged && build.hasAppUpdateYml;
 }
 
 /**
  * The bytes a download of this release moves: the Mac updater fetches the
- * zip, not the DMG published beside it. Zero when the release does not say.
+ * zip, not the DMG published beside it; on Windows it is the installer. Zero
+ * when the release does not say.
  */
 export function updateSize(files: ReadonlyArray<{ url: string; size?: number }> | undefined): number {
   if (!files || files.length === 0) return 0;
-  const zip = files.find((file) => file.url.endsWith('.zip'));
-  const size = (zip ?? files[0]).size;
+  const download = files.find((file) => file.url.endsWith('.zip')) ?? files.find((file) => file.url.endsWith('.exe'));
+  const size = (download ?? files[0]).size;
   return typeof size === 'number' && size > 0 ? size : 0;
 }
 
@@ -451,8 +457,13 @@ export function parseUpdateCheckAnswer(raw: unknown): UpdateCheckAnswer {
  */
 export function checkAnswerMessage(
   answer: UpdateCheckAnswer,
-  ctx: { current: string },
+  ctx: {
+    current: string;
+    /** Where a released build looks, named in the `unsupported` answer; null for a feed with no name a user knows. GitHub by default, as on the Mac. */
+    source?: string | null;
+  },
 ): { message: string; detail: string } | null {
+  const source = ctx.source === undefined ? 'GitHub' : ctx.source;
   switch (answer.kind) {
     case 'up-to-date':
       return { message: `Orbital ${ctx.current} is up to date.`, detail: '' };
@@ -486,7 +497,7 @@ export function checkAnswerMessage(
     case 'unsupported':
       return {
         message: 'This build of Orbital does not update itself.',
-        detail: 'Only a released build checks GitHub for new versions.',
+        detail: source ? `Only a released build checks ${source} for new versions.` : 'Only a released build checks for new versions.',
       };
   }
 }

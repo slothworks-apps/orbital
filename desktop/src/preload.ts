@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { parseFullScreen } from './lib/mainWindow';
+import { parseDesktopInfo } from './lib/platform';
 import { parseDetachedIds } from './lib/sessionWindows';
 import { parseUpdateCheckAnswer, parseUpdateView, type UpdateCheckAnswer, type UpdateView } from './lib/updates';
 
@@ -12,16 +13,35 @@ ipcRenderer.on('window-shown', (_e, shown) => {
   for (const listener of windowShownListeners) listener(windowShown);
 });
 
+// Which platform this is and where its server runs (spec
+// 2026-12-12-windows-and-linux-desktop-design § What the web app learns).
+// Asked of main once, synchronously: this preload is sandboxed, and main is
+// the one that knows the server host and the WSL distribution.
+const info = parseDesktopInfo(ipcRenderer.sendSync('desktop-info'));
+
 // The bridge the renderer sees. `select-session` is sent by main.ts when the
 // user clicks a native notification; `web/src/lib/desktop.ts` is the other end,
 // and turns it into an ordinary selection in the store.
 contextBridge.exposeInMainWorld('orbitalDesktop', {
+  platform: info.platform,
+  serverHost: info.serverHost,
+  ...(info.wslDistro ? { wslDistro: info.wslDistro } : {}),
   // A dropped file's own path, so the composer can hand the agent the file
   // where it lies instead of uploading a copy (spec:
   // 2026-10-01-file-attachments-design). Empty for a file with no path behind
-  // it — pasted from the clipboard, dragged out of a mail.
+  // it — pasted from the clipboard, dragged out of a mail. Under WSL the
+  // Windows path is translated to the one the server reaches, and is empty
+  // when it cannot be (a network share).
   pathForFile(file: File): string {
-    return webUtils.getPathForFile(file);
+    const path = webUtils.getPathForFile(file);
+    if (info.serverHost !== 'wsl' || path === '') return path;
+    const translated: unknown = ipcRenderer.sendSync('wsl-path-from-windows', path);
+    return typeof translated === 'string' ? translated : '';
+  },
+  // Settings → Shortcuts → Shortcut modifier, off the Mac: main's menu and
+  // terminal keys follow it. Main validates the value.
+  setShortcutModifier(mode: 'alt' | 'ctrl') {
+    ipcRenderer.send('set-shortcut-modifier', mode);
   },
   // The New session dialog's Browse…: main opens the native folder picker at
   // the path already typed, and resolves to the chosen directory or null.
