@@ -6,6 +6,7 @@ import './mobile.css'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
+import { markPhone } from '../lib/platform'
 import { MobileApp } from './MobileApp'
 import { boot } from './boot'
 import { loadPhoneColours, paintLastColourTheme } from './platform/colourTheme'
@@ -35,6 +36,10 @@ function Started(): null {
   useEffect(() => notifyStarted(__MOBILE_VERSION__), [])
   return null
 }
+
+// Before anything renders: the phone's screens speak of the Mac they drive, in
+// its glyphs, whatever system the phone runs (`lib/platform` `markPhone`).
+markPhone()
 
 // The theme painted last time, before anything renders (canvas `Feature -
 // Colour themes` 1k); the stored choice is read with boot and confirms it.

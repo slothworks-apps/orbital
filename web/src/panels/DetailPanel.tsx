@@ -29,7 +29,7 @@ import { useViewportWidth } from '../lib/useViewportWidth'
 import { Panel, windowStripPadding } from '../ui/Panel'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { useCommand } from '../lib/commands'
-import { chordLabel, editKeyLabel, shortcutLabel } from '../lib/keymap'
+import { chordLabel, pasteImageHint, shortcutLabel } from '../lib/keymap'
 import { usePresence } from '../ui/usePresence'
 import {
   PANEL_CLOSED,
@@ -1442,7 +1442,7 @@ export function DetailPanel({
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
                   : (setupWords?.hint ??
-                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline · ${editKeyLabel('v')} paste image`)
+                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline${pasteImageHint()}`)
             }
             answering={
               !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)

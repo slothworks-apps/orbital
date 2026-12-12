@@ -3,7 +3,8 @@
  * a browser). A notification click selects the session it was about — the
  * URL mirror in sessionUrl.ts then records it like any other selection.
  */
-import { platform, serverHost } from './platform'
+import { platform, serverHost, type Platform, type ServerHost } from './platform'
+import type { ShortcutModifier } from './keymap'
 
 type DesktopBridge = {
   onSelectSession?: (cb: (id: string) => void) => void
@@ -35,13 +36,15 @@ type DesktopBridge = {
   setTerminalFocused?: (focused: boolean) => void
   onTerminalKey?: (cb: (chord: string) => void) => void
   /** The system the shell runs on; absent in a Mac shell older than the question (`lib/platform.ts`). */
-  platform?: 'darwin' | 'win32' | 'linux'
+  platform?: Platform
   /** How the shell runs its server (spec 2026-12-12-windows-and-linux-desktop-design). */
-  serverHost?: 'bundled' | 'package' | 'wsl'
+  serverHost?: ServerHost
   /** The WSL distribution the server runs in, under `wsl` only. */
   wslDistro?: string
   /** Off the Mac: the Shortcut modifier, for the terminal's keys and the Edit menu in main. */
-  setShortcutModifier?: (mode: 'alt' | 'ctrl') => void
+  setShortcutModifier?: (mode: ShortcutModifier) => void
+  /** Under WSL: whether a dropped file has a Windows path WSL cannot reach (a network share). */
+  isPathUnreachable?: (file: File) => boolean
 }
 
 /**
@@ -209,15 +212,16 @@ export function desktopPathFor(file: File): string | null {
 
 /**
  * Whether a dropped or pasted file lies where the server cannot reach it: on
- * Windows the server runs in WSL, and the preload answers `''` for a path WSL
- * cannot see (a network share; spec 2026-12-12-windows-and-linux-desktop
- * -design § Files and folders on Windows). Elsewhere `''` only means "no
- * path behind it", and the file is uploaded instead.
+ * Windows the server runs in WSL, and a Windows path that is on no lettered
+ * drive (a network share) has no Linux path (spec
+ * 2026-12-12-windows-and-linux-desktop-design § Files and folders on Windows).
+ * The shell answers; a file with no path at all — dragged out of a mail,
+ * pasted from the clipboard — is not one, and is uploaded as on the Mac. A
+ * shell without the question finds nothing unreachable.
  */
 export function desktopPathUnreachable(file: File): boolean {
-  if (serverHost() !== 'wsl') return false
   try {
-    return bridge()?.pathForFile?.(file) === ''
+    return bridge()?.isPathUnreachable?.(file) === true
   } catch {
     return false
   }
@@ -238,7 +242,7 @@ export function canChooseDirectory(): boolean {
  * Shortcuts off the Mac). Off the Mac only; a no-op in the browser and in a
  * shell older than the setting.
  */
-export function setDesktopShortcutModifier(mode: 'alt' | 'ctrl'): void {
+export function setDesktopShortcutModifier(mode: ShortcutModifier): void {
   if (platform() === 'darwin') return
   bridge()?.setShortcutModifier?.(mode)
 }

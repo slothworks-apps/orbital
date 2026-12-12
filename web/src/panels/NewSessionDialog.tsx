@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
-import { chordLabel, command, editKeyLabel, matches, shortcutLabel } from '../lib/keymap'
+import { chordLabel, command, matches, pasteImageHint, shortcutLabel } from '../lib/keymap'
 import { reportError } from '../lib/errors'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../lib/useDirectoryState'
 import { shortenPath } from '../lib/format'
 import { canChooseDirectory, chooseDirectory, hasDesktopBridge } from '../lib/desktop'
-import { deviceNoun, wslDistro } from '../lib/platform'
+import { ThisDevice, thisDevice, wslDistro } from '../lib/platform'
 import { Dialog } from '../ui/Dialog'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isDemo } from '../lib/demo'
@@ -674,7 +674,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   }
 
   const dirState = useDirectoryState(cwd, open, machine)
-  const dirLine = directoryLine(dirState, remote ? deviceName : `this ${deviceNoun()}`)
+  const dirLine = directoryLine(dirState, remote ? deviceName : thisDevice())
   // The WORKTREE group's repository and choice (canvas 63a). Asked while the
   // path is a directory or not yet known to be anything else.
   const worktree = useWorktreeChoice(
@@ -1252,7 +1252,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     // A fresh chooser per device: it opens where that device's field points.
                     key={device}
                     machine={remote ? device : undefined}
-                    name={remote ? deviceName : deviceName || wslDistro() || 'This device'}
+                    name={remote ? deviceName : deviceName || wslDistro() || ThisDevice()}
                     kind={options.find((o) => o.id === device)?.kind ?? 'headless'}
                     start={cwd}
                     recents={projects}
@@ -1455,8 +1455,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 variant="dialog"
                 hint={
                   step2
-                    ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness · ${editKeyLabel('v')} paste image`
-                    : `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} start session · ${editKeyLabel('v')} paste image`
+                    ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness${pasteImageHint()}`
+                    : `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} start session${pasteImageHint()}`
                 }
                 placeholder={
                   step2 ? 'Optional. Anything to add to step 1, e.g. where to look first.' : 'What should this session do?'

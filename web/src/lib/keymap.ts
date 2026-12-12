@@ -14,7 +14,7 @@
 
 import type { MenuCommand } from './desktop'
 import { harnessEnabled, progressListEnabled, terminalEnabled } from './experimental'
-import { platform, type Platform } from './platform'
+import { phoneReadsCtrlAsCmd, platform, type Platform } from './platform'
 
 export type Scope = 'global' | 'map' | 'session' | 'composer' | 'dialogs' | 'files' | 'terminal'
 
@@ -493,18 +493,32 @@ export function parseChord(chord: Chord): { mods: Set<Modifier>; key: string } {
  * The pure functions below take it as an argument; their defaults read the
  * page's platform and the mode `setShortcutModifier` last set.
  */
-export type KeyContext = { platform: Platform; mode: ShortcutModifier }
+export type KeyContext = {
+  platform: Platform
+  mode: ShortcutModifier
+  /**
+   * The phone's hardware keyboard, read as before Windows and Linux: its
+   * screens print the Mac's glyphs (`platform` is `darwin` there), but on a
+   * phone that is no Mac ⌘ is read from Ctrl, as the keymap always did
+   * off macOS (`phoneReadsCtrlAsCmd`).
+   */
+  ctrlIsMeta?: boolean
+}
 
 let currentMode: ShortcutModifier = 'alt'
 
-/** Follows the setting; `App` calls it at startup and whenever it changes. */
+/** Follows the setting; `main.tsx` calls it at startup and whenever it changes. */
 export function setShortcutModifier(mode: ShortcutModifier): void {
   currentMode = mode
 }
 
 /** The page's own context, with any field a caller (a test) overrides. */
 export function keyContext(over: Partial<KeyContext> = {}): KeyContext {
-  return { platform: over.platform ?? platform(), mode: over.mode ?? currentMode }
+  return {
+    platform: over.platform ?? platform(),
+    mode: over.mode ?? currentMode,
+    ctrlIsMeta: over.ctrlIsMeta ?? (over.platform === undefined && phoneReadsCtrlAsCmd()),
+  }
 }
 
 /** A physical modifier key, as a `KeyboardEvent` reports it. */
@@ -520,7 +534,10 @@ type Physical = 'Meta' | 'Control' | 'Alt' | 'Shift'
  */
 function physicalOf(mod: Modifier, ctx: KeyContext): Physical {
   if (mod === 'shift') return 'Shift'
-  if (ctx.platform === 'darwin') return mod === 'meta' ? 'Meta' : mod === 'ctrl' ? 'Control' : 'Alt'
+  if (ctx.platform === 'darwin') {
+    if (mod === 'meta') return ctx.ctrlIsMeta ? 'Control' : 'Meta'
+    return mod === 'ctrl' ? 'Control' : 'Alt'
+  }
   if (mod === 'ctrl') return 'Control'
   const primary: Physical = ctx.mode === 'ctrl' ? 'Control' : 'Alt'
   const elsewhere: Physical = ctx.mode === 'ctrl' ? 'Alt' : 'Control'
@@ -814,6 +831,14 @@ export function gestureLabel(gesture: Gesture, ctx: Partial<KeyContext> = {}): s
 export function editKeyLabel(letter: string, ctx: Partial<KeyContext> = {}): string {
   const context = keyContext(ctx)
   return context.platform === 'darwin' ? `⌘${letter.toUpperCase()}` : `Ctrl+${letter.toUpperCase()}`
+}
+
+/**
+ * The composer hint's closing ` · ⌘V paste image`, on the Mac only: off it the
+ * word labels are longer, and the hint keeps to one line by leaving it out.
+ */
+export function pasteImageHint(ctx: Partial<KeyContext> = {}): string {
+  return keyContext(ctx).platform === 'darwin' ? ` · ${editKeyLabel('v', ctx)} paste image` : ''
 }
 
 /** Electron accelerator modifier order: CmdOrCtrl/Ctrl, then Alt, then Shift, then the key. */

@@ -172,7 +172,7 @@ class TerminalRuntime {
   private clipboard(key: TerminalClipboardKey): void {
     if (key === 'copy') {
       const selected = this.term.getSelection()
-      if (selected) void navigator.clipboard?.writeText(selected).catch(() => {})
+      if (selected) void navigator.clipboard?.writeText(selected).catch((err: unknown) => console.warn('[terminal] could not copy the selection', err))
       return
     }
     void navigator.clipboard
@@ -180,7 +180,7 @@ class TerminalRuntime {
       .then((text) => {
         if (text && !this.disposed) this.term.paste(text)
       })
-      .catch(() => {})
+      .catch((err: unknown) => console.warn('[terminal] could not paste from the clipboard', err))
   }
 
   private exited(): boolean {

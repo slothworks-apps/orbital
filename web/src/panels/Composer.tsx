@@ -8,7 +8,8 @@ import { Placeholder } from '@tiptap/extensions'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { api } from '../lib/api'
-import { chordLabel, command, editKeyLabel, matches } from '../lib/keymap'
+import { chordLabel, command, matches, pasteImageHint } from '../lib/keymap'
+import { isMac } from '../lib/platform'
 import {
   commandNameSet,
   completionContext,
@@ -102,7 +103,7 @@ const COMMAND_TOOLTIP_DELAY_MS = PIN_TOOLTIP_DELAY_MS
  * The same in both mounts: with the list open, ⏎ is the list's in either one,
  * so the mount's own resting copy would be describing a key it does not have.
  */
-const popupHint = () => `${chordLabel('Enter')} accept · esc closes the list · ${editKeyLabel('v')} paste image`
+const popupHint = () => `${chordLabel('Enter')} accept · esc closes the list${pasteImageHint()}`
 
 /**
  * The editable root. `orbital-composer-field` carries the formatted content's
@@ -491,6 +492,9 @@ export function Composer({
    * field's `aria-activedescendant`.
    */
   const popupShown = activeDescendant !== null
+  // The hint keeps to one line and truncates beside an aside, and always off
+  // the Mac, whose word labels run longer than the glyphs.
+  const oneLine = hintAside !== undefined || !isMac()
 
   /** The command whose file the skill viewer shows; the list stays shut under it. */
   const [viewingSkill, setViewingSkill] = useState<string | null>(null)
@@ -948,7 +952,7 @@ export function Composer({
           className="@container flex items-center gap-2"
         >
           {popupShown ? (
-            <span className="font-mono fs-10 tracking-[0.06em] text-ink-900/50">
+            <span className={!isMac() ? 'min-w-0 truncate font-mono fs-10 tracking-[0.06em] text-ink-900/50' : 'font-mono fs-10 tracking-[0.06em] text-ink-900/50'}>
               {popupHint()}
             </span>
           ) : refusal ? (
@@ -986,20 +990,20 @@ export function Composer({
             <span
               className={[
                 'flex items-center gap-1.5 font-mono fs-10 tracking-[0.06em] text-accent/90',
-                hintAside ? 'min-w-0' : '',
+                oneLine ? 'min-w-0' : '',
               ].join(' ')}
             >
               <span
                 aria-hidden
                 className="orbital-pulse block h-[5px] w-[5px] shrink-0 rounded-full bg-accent"
               />
-              {hintAside ? <span className="truncate">{hint}</span> : hint}
+              {oneLine ? <span className="truncate">{hint}</span> : hint}
             </span>
           ) : (
             <span
               className={[
                 'font-mono fs-10 tracking-[0.06em]',
-                hintAside ? 'min-w-0 truncate' : '',
+                oneLine ? 'min-w-0 truncate' : '',
                 locked
                   ? 'text-ink-900/25'
                   : hintBright

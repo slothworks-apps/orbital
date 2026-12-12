@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { thisDevice } from '../lib/platform'
+import { noClaudeExecutableLine, thisDevice } from '../lib/platform'
 import type { ClaudeDirInfo, LoginKind, LoginRun, ProfileLogin } from '../lib/types'
 import {
   cancelLogin,
@@ -137,7 +137,7 @@ export function ProfileLoginRow({
       )}
       {!cli && !limited && (
         <div className="ml-7 font-mono fs-10.5 leading-[1.7] text-ink-900/60">
-          Orbital knows no Claude Code executable on {thisDevice()}.
+          {noClaudeExecutableLine()}
         </div>
       )}
     </div>
