@@ -1,8 +1,10 @@
 {
   "name": "@orbital/desktop",
   "version": "0.53.1",
-  "description": "Orbital as a macOS desktop app: the window, the notifications and the server's lifecycle.",
+  "description": "Orbital as a desktop app for macOS, Windows and Linux: the window, the notifications and the server's lifecycle.",
   "author": "SlothWorks s.r.o.",
+  "homepage": "https://orbital.slothworks.io",
+  "desktopName": "orbital-desktop.desktop",
   "private": true,
   "main": "dist/main.cjs",
   "scripts": {
@@ -11,6 +13,10 @@
     "dist": "npm run build && APPLE_KEYCHAIN_PROFILE=${APPLE_KEYCHAIN_PROFILE:-orbital-notary} electron-builder --mac --arm64 -c.publish.provider=github -c.publish.owner=slothworks-apps -c.publish.repo=orbital --publish never",
     "dist:local": "npm run build && electron-builder --mac --arm64 -c.mac.notarize=false -c.directories.output=release/local '-c.dmg.artifactName=${productName}-${version}-${arch}-local.${ext}'",
     "dist:self": "npm run build && electron-builder --mac --arm64 '-c.mac.identity=Orbital Local' -c.mac.notarize=false -c.directories.output=release/local '-c.dmg.artifactName=${productName}-${version}-${arch}-local.${ext}'",
+    "dist:linux": "npm run build && electron-builder --config electron-builder.linux.cjs --linux deb --x64 --publish never",
+    "dist:linux:local": "npm run build && electron-builder --config electron-builder.linux.cjs --linux deb --x64 -c.directories.output=release/local --publish never",
+    "dist:win": "npm run build && node build/require-server-deb.cjs && electron-builder --win nsis --x64 -c.win.publish.provider=generic -c.win.publish.url=https://apt.slothworks.io/win/ --publish never",
+    "dist:win:local": "npm run build && node build/require-server-deb.cjs && electron-builder --win nsis --x64 -c.directories.output=release/local --publish never",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
