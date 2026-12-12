@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import {
   APT_VALID_DAYS,
@@ -310,6 +310,30 @@ test('add puts both packages of a release in the pool and the index, and a retry
       () => addRelease({ suite: 'experimental', debs: [older, desktop], packages: '', out: join(dir, 'out5'), signed: false }),
       /carry one version/,
     )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a prerelease pair is added, asked for and promoted by its Debian version', { skip: !hasDpkg && 'no dpkg-deb' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'apt-repo-pre-'))
+  try {
+    const version = debVersion('0.55.0-beta.1')
+    const debs = [makeDeb(dir, 'orbital', version), makeDeb(dir, 'orbital-desktop', version)]
+    // The name the release's artifact glob matches.
+    assert.match(basename(debs[1]), /^orbital-desktop_.*_amd64\.deb$/)
+    const added = addRelease({ suite: 'experimental', debs, packages: `${entry('0.54.0')}\n`, out: join(dir, 'out'), signed: false })
+    assert.deepEqual(added.addedPackages, ['orbital', 'orbital-desktop'])
+    assert.equal(added.version, '0.55.0~beta.1')
+    assert.deepEqual(listedPackages(added.packages, '0.55.0~beta.1'), ['orbital', 'orbital-desktop'])
+    assert.deepEqual(listedPackages(added.packages, '0.55.0-beta.1'), [])
+
+    const now = new Date(Date.UTC(2026, 9, 20))
+    const fetchFn = repo({ packages: added.packages, suite: 'experimental' })
+    assert.equal(await check(version, { suite: 'experimental', fetchFn, now, pkgs: ['orbital', 'orbital-desktop'] }), true)
+
+    const promoted = promoteEntry({ from: added.packages, into: `${entry('0.54.0')}\n`, version })
+    assert.deepEqual(promoted.packages, ['orbital', 'orbital-desktop'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

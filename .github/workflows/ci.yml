@@ -161,6 +161,49 @@ jobs:
           CSC_FOR_PULL_REQUEST: 'true'
         run: npx electron-builder --mac --arm64 --dir -c.mac.identity=- -c.mac.notarize=false
 
+  desktop-app-other:
+    # The Windows and Linux shells packed the way release.yml builds them,
+    # minus the installer, the .deb and any publishing: electron-builder
+    # `--dir`. It catches a resource the platform's config names that the
+    # build no longer makes. No install scripts, as in release.yml; neither
+    # carries a server or the web app. `pack:win` needs a server .deb to
+    # carry, and any small file named .deb stands in for it here.
+    name: build (desktop, ${{ matrix.name }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.filters), 'desktop-app')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            script: pack:win
+          - name: linux
+            os: ubuntu-22.04
+            script: pack:linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @orbital/browser-extension
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DEB: ${{ runner.temp }}\orbital_0.0.0_amd64.deb
+        run: |
+          Set-Content -LiteralPath $env:DEB -Value 'stand-in for the server package'
+          "ORBITAL_SERVER_DEB=$env:DEB" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: npm run ${{ matrix.script }} -w desktop
+
   desktop-platforms:
     # The desktop's tests on the other systems it ships for (spec
     # 2026-12-12-windows-and-linux-desktop-design → Release): its path and
@@ -462,7 +505,7 @@ jobs:
     # not.
     name: ci passed
     if: always()
-    needs: [changes, check, desktop-app, desktop-platforms, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
+    needs: [changes, check, desktop-app, desktop-app-other, desktop-platforms, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
     runs-on: ubuntu-latest
     steps:
       - env:
