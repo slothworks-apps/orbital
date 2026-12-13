@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.30.3] — 2026-12-13
+### Changed
+- Carries the same attachment handling as Orbital desktop 0.54.1; nothing changes on the phone.
+
 ## [0.30.2] — 2026-12-12
 ### Changed
 - Carries the same composer and question card as Orbital desktop 0.54.0; nothing changes on the phone.
