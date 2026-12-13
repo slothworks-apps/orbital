@@ -36,8 +36,9 @@ result is.
    and Electron gets Windows ones. Show in folder, a dropped or pasted
    file, a dialog result each cross through `wsl.ts`. `path.join`,
    `path.sep` or `path.resolve` in the shell on a server path puts
-   backslashes into a Linux path. The system folder dialog under `wsl` is
-   a finding (`canChooseDirectory`).
+   backslashes into a Linux path. The system folder dialog under `wsl`
+   answers Windows paths: they go back through `lib/chooseDirectory.ts`, and
+   one that has no Linux path is refused, never put in a field.
 3. **Keys through the keymap.** A chord or click gesture that reads
    `metaKey`, `ctrlKey` or `altKey` itself, instead of `matches`,
    `primaryHeld` or `elsewhereHeld` (`web/src/lib/keymap.ts`), works only

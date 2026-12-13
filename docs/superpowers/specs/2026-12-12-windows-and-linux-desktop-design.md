@@ -213,9 +213,18 @@ Sessions live in WSL, so every path the server knows is a Linux path.
 
 - Windows drives are `/mnt/c/…` there. They work, and are slower than a
   repository inside WSL (git, installs, file watching). The runbook says so.
-- **Choosing a folder** uses the web app's own folder chooser (the one a
-  remote member gets, over `GET /api/dirs`), not the system dialog, which
-  would return a Windows path. `canChooseDirectory` is false under `wsl`.
+- **Choosing a folder** uses the system's folder dialog, as on the Mac, with
+  the paths translated in main (`desktop/src/lib/chooseDirectory.ts`). It
+  opens at the field's folder in its Windows form, or at the Windows home
+  when the field is empty or names nothing, since that is where a Windows
+  user's projects are. The folder chosen comes back as its Linux path. One
+  WSL cannot reach — a network share, another distribution, a drive when
+  the distribution does not mount drives at `/mnt` (the probe reports
+  whether `/mnt/c` exists) — is refused with a sentence and never reaches
+  the field as a Windows path. The bridge keeps `chooseDirectory` answering
+  a path or null, and adds `chooseDirectoryResult`, which says chosen,
+  cancelled or unreachable. Profiles → Browse… uses the same picker. The web
+  app's own chooser stays for another device's folders.
 - **Show in folder** translates the Linux path for Explorer:
   `/mnt/c/a/b` → `C:\a\b`, anything else → `\\wsl.localhost\<distro>\…`.
 - **A dropped or pasted file** arrives as a Windows path and is translated
@@ -264,7 +273,6 @@ A bridge without `platform` is an older Mac shell.
 
 - `hasWindowBand` is true only on `darwin`: no drag band, no room left for
   traffic lights elsewhere. The window-button calls become no-ops off the Mac.
-- `canChooseDirectory` is false under `wsl`.
 - Labels that name the Mac or Finder read from the platform: "Show in
   Finder", the "THIS MAC ONLY" settings scope, the update wording.
 - The keymap takes its platform from the bridge, then from the browser.

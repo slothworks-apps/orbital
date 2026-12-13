@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type Key
 import { thisDevice } from '../lib/platform'
 import { api, type ClaudeDirRefusal } from '../lib/api'
 import { claudeDirDisplayPath, claudeDirMonograms, claudeDirRefusalSentence } from '../lib/claudeDirs'
-import { canChooseDirectory, chooseDirectory } from '../lib/desktop'
-import { reportError } from '../lib/errors'
+import { canChooseDirectory, pickDirectory, UNREACHABLE_FOLDER } from '../lib/desktop'
+import { reportError, reportFailure } from '../lib/errors'
 import type { ClaudeDirInfo } from '../lib/types'
 import { refusalOf, useProfileLogins } from '../store/profileLogins'
 import { useOrbital } from '../store/store'
@@ -403,9 +403,10 @@ function Refusal({ refusal }: { refusal: ClaudeDirRefusal | null }) {
 function folderPicker(from: string, onPick: (dir: string) => void): (() => void) | null {
   if (!canChooseDirectory()) return null
   return () => {
-    chooseDirectory(from)
-      .then((dir) => {
-        if (dir) onPick(dir)
+    pickDirectory(from)
+      .then((pick) => {
+        if (pick.kind === 'chosen') onPick(pick.path)
+        else if (pick.kind === 'unreachable') reportFailure(UNREACHABLE_FOLDER)
       })
       .catch((err: unknown) => reportError(err, 'Could not open the folder picker'))
   }

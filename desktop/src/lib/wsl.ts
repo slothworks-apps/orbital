@@ -271,6 +271,14 @@ export type DistroProbe = {
   orbital: boolean;
   /** The default user's name; null when it did not say. */
   user: string | null;
+  /** The default user's home; null when it did not say. */
+  home: string | null;
+  /**
+   * Windows drives are where WSL mounts them by default (`/mnt/c` exists);
+   * null when it did not say. With them elsewhere (`[automount] root`) or
+   * not mounted at all, a `C:\…` path has no Linux path here.
+   */
+  drives: boolean | null;
 };
 
 /** A distribution Orbital could run in, with what is known of it. */
@@ -307,7 +315,8 @@ export const PROBE_SCRIPT =
   'set -f; IFS=; ' +
   'if command -v claude >/dev/null 2>&1 || [ -x $HOME/.local/bin/claude ]; then echo claude=yes; else echo claude=no; fi; ' +
   `if [ -f ${PACKAGE_VERSION_FILE} ]; then echo orbital=yes; else echo orbital=no; fi; ` +
-  'echo user=$(id -un)';
+  'echo user=$(id -un); echo home=$HOME; ' +
+  'if [ -d /mnt/c ]; then echo drives=yes; else echo drives=no; fi';
 
 export function probeArgv(distro: string): string[] {
   return [...inDistro(distro), 'sh', '-lc', PROBE_SCRIPT];
@@ -320,11 +329,19 @@ export function probeArgv(distro: string): string[] {
 export function parseProbe(stdout: string): DistroProbe {
   const said = new Map<string, string>();
   for (const line of stdout.split('\n')) {
-    const m = /^(claude|orbital|user)=(.*)$/.exec(line.trim());
+    const m = /^(claude|orbital|user|home|drives)=(.*)$/.exec(line.trim());
     if (m) said.set(m[1], m[2]);
   }
   const user = said.get('user');
-  return { claude: said.get('claude') === 'yes', orbital: said.get('orbital') === 'yes', user: user ? user : null };
+  const home = said.get('home');
+  const drives = said.get('drives');
+  return {
+    claude: said.get('claude') === 'yes',
+    orbital: said.get('orbital') === 'yes',
+    user: user ? user : null,
+    home: home && posix.isAbsolute(home) ? home : null,
+    drives: drives === 'yes' ? true : drives === 'no' ? false : null,
+  };
 }
 
 /** The file in the app's data where the distribution the user chose is kept. */

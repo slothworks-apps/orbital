@@ -32,8 +32,6 @@ export interface HostBehaviour {
   token: 'file' | 'wsl';
   /** The missing-CLI dialog's file picker returns a path the server can use. */
   cliPrompt: boolean;
-  /** The system folder dialog returns a path the server can use. */
-  chooseDirectory: boolean;
   /** Paths the server sends are this machine's own, or Linux paths in WSL that need translating. */
   paths: 'native' | 'wsl';
   /** A server that does not start: the app's dialog, or a launch window with its output. */
@@ -51,7 +49,6 @@ const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
     ownerAlive: 'pid',
     token: 'file',
     cliPrompt: true,
-    chooseDirectory: true,
     paths: 'native',
     startFailure: 'dialog',
   },
@@ -60,7 +57,6 @@ const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
     ownerAlive: 'pid',
     token: 'file',
     cliPrompt: true,
-    chooseDirectory: true,
     paths: 'native',
     startFailure: 'launch-window',
   },
@@ -71,7 +67,6 @@ const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
     // The picker would return a Windows path; the web app's own `missing`
     // state names the CLI inside WSL instead.
     cliPrompt: false,
-    chooseDirectory: false,
     paths: 'wsl',
     startFailure: 'launch-window',
   },

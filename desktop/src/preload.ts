@@ -57,6 +57,12 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   chooseDirectory(startPath: string): Promise<unknown> {
     return ipcRenderer.invoke('choose-directory', startPath);
   },
+  // The same picker, saying what it came to: `{ kind: 'chosen', path }`,
+  // `{ kind: 'cancelled' }`, or `{ kind: 'unreachable' }` for a folder the
+  // server in WSL cannot reach (a network share, another distribution).
+  chooseDirectoryResult(startPath: string): Promise<unknown> {
+    return ipcRenderer.invoke('choose-directory-result', startPath);
+  },
   onSelectSession(cb: (id: string) => void) {
     ipcRenderer.on('select-session', (_e, id) => cb(String(id)));
   },

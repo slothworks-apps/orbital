@@ -224,7 +224,7 @@ describe('decideWslStart', () => {
   const none = { remembered: null, probes: {} };
   const decide = (list: string, extra: Partial<Parameters<typeof decideWslStart>[0]> = {}) =>
     decideWslStart({ status: ok(''), list: ok(list), ...none, ...extra });
-  const probe = (claude: boolean, orbital = false, user = 'jan'): DistroProbe => ({ claude, orbital, user });
+  const probe = (claude: boolean, orbital = false, user = 'jan'): DistroProbe => ({ claude, orbital, user, home: null, drives: null });
 
   // A default another tool installed, a second distribution with Windows
   // drives not mounted and no Claude Code (listed first), and the user's own.
@@ -328,9 +328,21 @@ describe('probe', () => {
   });
 
   it('reads what it said; anything unsaid is no', () => {
-    expect(parseProbe('claude=yes\norbital=no\nuser=jan\n')).toEqual({ claude: true, orbital: false, user: 'jan' });
-    expect(parseProbe('Welcome to Ubuntu!\nclaude=no\r\norbital=yes\nuser=root')).toEqual({ claude: false, orbital: true, user: 'root' });
-    expect(parseProbe('')).toEqual({ claude: false, orbital: false, user: null });
+    expect(parseProbe('claude=yes\norbital=no\nuser=jan\nhome=/home/jan\ndrives=yes\n')).toEqual({
+      claude: true,
+      orbital: false,
+      user: 'jan',
+      home: '/home/jan',
+      drives: true,
+    });
+    expect(parseProbe('Welcome to Ubuntu!\nclaude=no\r\norbital=yes\nuser=root\nhome=/root\ndrives=no')).toEqual({
+      claude: false,
+      orbital: true,
+      user: 'root',
+      home: '/root',
+      drives: false,
+    });
+    expect(parseProbe('home=relative')).toEqual({ claude: false, orbital: false, user: null, home: null, drives: null });
   });
 
   it.skipIf(!hasSh)('finds Claude Code at ~/.local/bin even off the PATH', () => {

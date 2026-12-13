@@ -114,8 +114,11 @@ Sessions live in WSL, so every path Orbital shows is a Linux path.
 - **Keep repositories inside WSL**, under your Linux home directory
   (`~/…`). Windows drives are reachable as `/mnt/c/…` and work, but git,
   installs and file watching are much slower there.
-- **Choosing a folder** uses Orbital's own folder list, not the Windows
-  dialog: it lists the folders WSL sees.
+- **Choosing a folder** (Browse…) opens the Windows folder dialog, at your
+  Windows home when the field is empty. Orbital fills in the folder as WSL
+  sees it (`C:\Users\you\Projects` becomes `/mnt/c/Users/you/Projects`).
+  A folder WSL cannot reach — a network share, another distribution — is
+  refused with a sentence saying so.
 - **Show in Explorer** opens a folder under `/mnt/c/a/b` as `C:\a\b`, and
   any other as `\\wsl.localhost\<distro>\…`.
 - **Dropping or pasting a file** from Windows works for files on a lettered

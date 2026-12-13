@@ -82,7 +82,7 @@ import {
   type HeldUpdateInfo,
 } from './lib/updateSignature';
 import { decideQuit, decideWindowClose, WorkingSessions } from './lib/background';
-import { pickerStartPath } from './lib/chooseDirectory';
+import { pickerStartPath, wslPickedPath, wslPickerStart, type WslPick } from './lib/chooseDirectory';
 import { parseRevealPath } from './lib/showInFolder';
 import { browserExtensionDir } from './lib/browserExtension';
 import { parseEditCommand } from './lib/editCommand';
@@ -1098,6 +1098,15 @@ const DPKG_LOCK_WAIT_MS = 10_000;
 /** How long one distribution's probe may take before it counts as having found nothing. */
 const WSL_PROBE_TIMEOUT_MS = 15_000;
 
+/** What the chosen distribution's probe said of its home and drives, for the folder dialog. */
+let wslDistroFacts: { home: string | null; drives: boolean | null } = { home: null, drives: null };
+
+/** Keep the chosen distribution's probe, probing it now when the remembered choice skipped that. */
+async function learnDistroFacts(distro: string, probes: Record<string, DistroProbe | null>): Promise<void> {
+  const probe = distro in probes ? probes[distro] : (await probeDistros([distro]))[distro];
+  wslDistroFacts = { home: probe?.home ?? null, drives: probe?.drives ?? null };
+}
+
 /** How many usable distributions there are to choose from; "Use another distribution" needs two. */
 let wslCandidateCount = 0;
 
@@ -1153,6 +1162,7 @@ async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean }
   if (start.kind === 'ready') {
     wslDistro = start.distro;
     console.log(describeDistroChoice(start.distro, start.why));
+    await learnDistroFacts(start.distro, probes);
     return true;
   }
   if (opts.quiet) {
@@ -1165,6 +1175,7 @@ async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean }
     wslDistro = answer.distro;
     writeRememberedDistro(answer.distro);
     console.log(describeDistroChoice(answer.distro, 'chosen'));
+    await learnDistroFacts(answer.distro, probes);
     showStarting('wsl');
     return true;
   }
@@ -2583,19 +2594,58 @@ ipcMain.handle('session-window-subagent', (event, payload: unknown) => {
 // The New session dialog's Browse… (canvas 1d): the native folder picker,
 // sheet-attached to the window that asked. Only Orbital's own windows are
 // heard. Resolves to the chosen directory, or null when the user cancels.
-ipcMain.handle('choose-directory', async (event, payload: unknown) => {
-  const sender = BrowserWindow.fromWebContents(event.sender);
-  if (!sender || (sender !== win && ![...sessionWindows.values()].includes(sender))) return null;
-  // Under WSL the dialog would return a Windows path; the web app uses its
-  // own chooser there and should never ask.
-  if (!behaviour.chooseDirectory) return null;
+/** What a Browse… press came to: a folder the server can use, a cancel, or one in WSL's blind spot. */
+type DirectoryPick = WslPick | { kind: 'cancelled' };
+
+/**
+ * The system folder dialog, sheet-attached to the window that asked. Under
+ * WSL the field's Linux path is translated for it, it opens at the Windows
+ * home when the field names nothing, and its answer is translated back
+ * (`lib/chooseDirectory`); a folder WSL cannot reach is never handed on as a
+ * Windows path.
+ */
+async function pickDirectory(sender: BrowserWindow, payload: unknown): Promise<DirectoryPick> {
+  const ctx = behaviour.paths === 'wsl' && wslDistro ? { distro: wslDistro, ...wslDistroFacts } : null;
+  let defaultPath = pickerStartPath(payload, homedir());
+  if (ctx) {
+    const start = wslPickerStart(payload, ctx);
+    defaultPath = start !== null && existsSync(start) ? start : homedir();
+  }
   const picked = await dialog.showOpenDialog(sender, {
     title: 'Choose the project directory',
     buttonLabel: 'Choose',
-    defaultPath: pickerStartPath(payload, homedir()),
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
-  return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  const chosen = picked.canceled ? undefined : picked.filePaths[0];
+  if (!chosen) return { kind: 'cancelled' };
+  if (!ctx) return { kind: 'chosen', path: chosen };
+  const pick = wslPickedPath(chosen, ctx);
+  if (pick.kind === 'unreachable') console.error(`Orbital: WSL (${ctx.distro}) cannot reach the folder chosen: ${chosen}`);
+  return pick;
+}
+
+function pickingWindow(sender: WebContents): BrowserWindow | null {
+  const from = BrowserWindow.fromWebContents(sender);
+  return from && (from === win || [...sessionWindows.values()].includes(from)) ? from : null;
+}
+
+// The New session dialog's and Profiles' Browse… (canvas 1d): the folder
+// chosen, or null — for a cancel, and for a folder WSL cannot reach, so a web
+// app older than `choose-directory-result` keeps working as it did.
+ipcMain.handle('choose-directory', async (event, payload: unknown) => {
+  const sender = pickingWindow(event.sender);
+  if (!sender) return null;
+  const pick = await pickDirectory(sender, payload);
+  return pick.kind === 'chosen' ? pick.path : null;
+});
+// The same, saying which: `{ kind: 'chosen', path }`, `{ kind: 'cancelled' }`
+// or `{ kind: 'unreachable' }`, so the web can tell a cancel from a folder it
+// cannot use.
+ipcMain.handle('choose-directory-result', async (event, payload: unknown): Promise<DirectoryPick> => {
+  const sender = pickingWindow(event.sender);
+  if (!sender) return { kind: 'cancelled' };
+  return pickDirectory(sender, payload);
 });
 
 // The notifications tip's Turn on (spec
