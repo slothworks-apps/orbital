@@ -424,21 +424,29 @@ export const api = {
   },
 
   /**
-   * The progress tool's calls and their results across the session's whole
-   * transcript, oldest first, in the messages route's shape and ids (spec
-   * 2026-11-09-progress-list-design § Where the state comes from).
+   * The session's notes, newest first, the user's deleted ones included and
+   * marked (spec 2026-12-12-session-notes-design). 403 while Labs has them off.
    */
-  /** The session's notes, oldest first (spec 2026-12-12-session-notes-design). 403 while Labs has them off. */
   async getSessionNotes(id: string): Promise<SessionNote[]> {
     const data = await request<{ notes: SessionNote[] }>('GET', apiPath`/api/sessions/${id}/notes`)
     return data.notes
   },
 
-  /** Deletes one note: one click, no confirmation. */
+  /** Deletes one note: one click, no confirmation, restorable for ever. */
   async deleteSessionNote(id: string, noteId: string): Promise<void> {
     await request<{ ok: true }>('DELETE', apiPath`/api/sessions/${id}/notes/${noteId}`)
   },
 
+  /** Undoes the deletion of one note. */
+  async restoreSessionNote(id: string, noteId: string): Promise<void> {
+    await request<{ ok: true }>('POST', apiPath`/api/sessions/${id}/notes/${noteId}/restore`)
+  },
+
+  /**
+   * The progress tool's calls and their results across the session's whole
+   * transcript, oldest first, in the messages route's shape and ids (spec
+   * 2026-11-09-progress-list-design § Where the state comes from).
+   */
   async getProgressCalls(id: string): Promise<ChatMessage[]> {
     const data = await request<{ messages: ChatMessage[] }>('GET', apiPath`/api/sessions/${id}/progress-calls`)
     return data.messages

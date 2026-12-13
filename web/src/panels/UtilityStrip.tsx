@@ -39,7 +39,6 @@ import { BRANCH_FADE_MS, WhereLine } from './WhereLine'
 import { useSessionHarness } from './HarnessPill'
 import { MediaReadout } from './MediaReadout'
 import { TerminalStripButton } from '../terminal/TerminalEntry'
-import { NotesStripButton } from './NotesPanel'
 
 /**
  * How long the pointer rests on a strip button before its tooltip appears
@@ -501,9 +500,6 @@ export function UtilityStrip({
           so it never folds; it leaves for the state row's chip with the
           first tab. Behind its experimental switch. */}
       {session && <TerminalStripButton session={session} delayMs={PIN_TOOLTIP_DELAY_MS} />}
-      {/* The session's notes (spec 2026-12-12-session-notes-design): not one
-          of the six, so it never folds; present once the agent kept a note. */}
-      {session && <NotesStripButton session={session} delayMs={PIN_TOOLTIP_DELAY_MS} />}
       <span
         className="flex h-full flex-none items-center"
         onPointerEnter={() => setPointerIn(true)}

@@ -1,94 +1,212 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { noteAsMarkdown, type SessionNote } from '@orbital/shared/notes'
-import { copyToClipboard } from '../lib/clipboard'
 import { sessionNotesShown } from '../lib/experimental'
 import { stampTime } from '../lib/format'
 import type { ApiSession } from '../lib/types'
+import { useCopied } from '../lib/useCopied'
 import { useSessionNotes } from '../lib/useSessionNotes'
 import { useOrbital } from '../store/store'
-import { Button } from '../ui/Button'
 import { Panel } from '../ui/Panel'
-import { Tooltip } from '../ui/Tooltip'
 import { useEscapeLayer } from '../ui/escapeLayer'
-import { CloseGlyph, PageGlyph, UtilityButton } from '../ui/UtilityButton'
+import { CloseGlyph, CopyGlyph, NoteGlyph } from '../ui/UtilityButton'
 import { slotChrome } from './HarnessPanel'
-import { DashedSeam, HeadButton, HeaderBlock, Kicker } from './harness/parts'
-import { COPIED_FEEDBACK_MS, MessageView } from './MessageView'
+import { DashedSeam, HeadButton, Kicker } from './harness/parts'
+import { MessageView } from './MessageView'
 import { BackToSession, type SubagentPanelProps } from './SubagentPanel'
 
 /**
- * The notes' way in on the session panel's strip (spec
- * 2026-12-12-session-notes-design § Showing it): after the path, like the
- * media readout, present only once the session has notes and the Labs switch
- * is on. No count and no mark: a note saved changes nothing about how the
- * session looks. Provisional until Claude Design places it.
+ * The notes' way in (canvas `Feature - Session notes` 77d): a chip in the
+ * header's state row after the subagent and task chips, in their form — the
+ * note glyph and how many notes the session keeps. A stock, not an unread
+ * count: reading changes nothing. Only while the session has notes and the
+ * Labs switch is on; active while the panel is open, and a second click
+ * closes it.
  */
-export function NotesStripButton({ session, delayMs }: { session: ApiSession; delayMs: number }) {
-  const enabled = useOrbital((s) => sessionNotesShown(s.settings, session.noteCount))
+export function NotesChip({ session }: { session: ApiSession }) {
+  const shown = useOrbital((s) => sessionNotesShown(s.settings, session.noteCount))
   const open = useOrbital((s) => s.notesPanel?.sessionId === session.id)
-  if (!enabled || !session.noteCount) return null
+  const count = session.noteCount ?? 0
+  if (!shown || count === 0) return null
   return (
-    <span className="ml-2.5 flex flex-none">
-      <Tooltip variant="name" title="Notes" align="right" delayMs={delayMs}>
-        <UtilityButton aria-label="Notes" open={open} onClick={() => useOrbital.getState().openNotes(session.id)}>
-          <PageGlyph />
-        </UtilityButton>
-      </Tooltip>
-    </span>
+    <button
+      type="button"
+      data-notes-chip
+      aria-pressed={open}
+      aria-label={`Session notes: ${count}`}
+      title="Session notes"
+      onClick={() => useOrbital.getState().openNotes(session.id)}
+      // 77d: the subagent and task chips' 22 px chip; open, the active chip.
+      className={[
+        'orbital-no-drag flex h-fit min-h-[22px] flex-none items-center gap-[7px] rounded-md border px-2 font-mono fs-10.5 whitespace-nowrap',
+        'transition-[background-color,border-color,color] duration-[180ms] ease-[ease]',
+        open ? 'border-line/30 bg-line/14 text-ink-100' : 'border-line/14 text-ink-900/75 hover:border-line/30 hover:text-ink-100',
+      ].join(' ')}
+    >
+      <NoteGlyph size="chip" />
+      {count}
+    </button>
   )
 }
 
-/** Copy and Delete on one note: the code block's pill buttons. */
-function NoteActions({ note, onDelete }: { note: SessionNote; onDelete: () => void }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
+/** Canvas 77c's LABS mark beside SESSION NOTES. */
+export function LabsMark() {
   return (
-    <span className="flex flex-none gap-1.5">
-      <Button
-        variant="pill-muted"
-        size="pill"
-        aria-label={`Copy the note ${note.title}`}
-        onClick={() => void copyToClipboard(noteAsMarkdown(note)).then((ok) => setCopied(ok))}
+    <span className="rounded-[4px] border border-line/14 px-1.5 py-px font-mono fs-9 tracking-[0.14em] text-ink-900/60">LABS</span>
+  )
+}
+
+/** The mono line under a note's title (77c): when and why it was saved, and when it was last changed. */
+export function noteMeta(note: SessionNote): string {
+  const parts = [`saved ${stampTime(note.createdAt)}`, note.asked ? 'you asked' : 'on its own']
+  if (note.updatedAt !== note.createdAt) parts.push(`updated ${stampTime(note.updatedAt)}`)
+  return parts.join(' · ')
+}
+
+/**
+ * The notes the panel or the phone's sheet lists: the standing ones, and
+ * those deleted while it was open — a deleted note keeps its Undo line until
+ * the panel closes (77c). `seen` collects the notes it has shown standing.
+ */
+export function shownNotes(notes: readonly SessionNote[], seen: Set<string>): SessionNote[] {
+  for (const note of notes) if (note.deletedAt === null) seen.add(note.id)
+  return notes.filter((note) => note.deletedAt === null || seen.has(note.id))
+}
+
+/**
+ * A note the user deleted with the panel open (77c), or the phone's sheet
+ * (77e, one size up with a 44 px Undo): one dashed line with Undo.
+ */
+export function DeletedNote({ note, onUndo, phone = false }: { note: SessionNote; onUndo: () => void; phone?: boolean }) {
+  return (
+    <li
+      className={[
+        'flex items-center gap-2.5 rounded-[10px] border border-dashed border-line/20 pr-1.5 pl-3 text-ink-900/70',
+        phone ? 'min-h-12 fs-14' : 'min-h-[38px] fs-12.5',
+      ].join(' ')}
+    >
+      <span className="min-w-0 flex-1 truncate">Deleted “{note.title}”</span>
+      <button
+        type="button"
+        onClick={onUndo}
+        className={['flex-none rounded-[7px] px-2.5 font-semibold text-accent hover:bg-line/8', phone ? 'h-11 fs-14' : 'h-6 fs-12.5'].join(' ')}
       >
-        {copied ? 'Copied' : 'Copy'}
-      </Button>
-      {/* One click, no confirmation: the agent may save notes nobody asked for (spec § What the user does). */}
-      <Button variant="pill-muted" size="pill" aria-label={`Delete the note ${note.title}`} onClick={onDelete}>
-        Delete
-      </Button>
-    </span>
+        Undo
+      </button>
+    </li>
   )
 }
 
-/** One note: its title, its copy and delete, and its body rendered as a transcript message is. */
-function NoteCard({ note, onDelete }: { note: SessionNote; onDelete: () => void }) {
+/**
+ * One note (77c): the fold caret, the title, Copy and ✕, the mono line, and
+ * the markdown body as a transcript message renders it. Copy says ✓ Copied
+ * until the pointer leaves the note; folding closes the body over 240 ms.
+ * `phone` is the sheet's (77e): one size up, 44 px targets, and Copied until
+ * the next tap.
+ */
+export function NoteCard({
+  note, focused, folded, onFold, onDelete, cardRef, phone = false,
+}: {
+  note: SessionNote
+  focused: boolean
+  folded: boolean
+  onFold: () => void
+  onDelete: () => void
+  cardRef?: (el: HTMLLIElement | null) => void
+  phone?: boolean
+}) {
+  const { copied, copy, reset } = useCopied({ until: phone ? 'next-tap' : 'reset' })
   return (
-    <li data-note-id={note.id} className="flex flex-col gap-1 border-b border-line/8 py-3 last:border-b-0">
-      <div className="flex items-center gap-2">
-        <span data-selectable className="min-w-0 flex-1 truncate fs-13 font-semibold text-ink-100" title={note.title}>
+    <li
+      ref={cardRef}
+      data-note-id={note.id}
+      onMouseLeave={phone ? undefined : reset}
+      // 77c "OPENED FROM THE TRANSCRIPT": an accent outline that stays until something else is opened.
+      className={[
+        'flex flex-col gap-[9px] rounded-[10px] border',
+        phone ? 'pt-3 pr-2.5 pb-3.5 pl-3' : 'pt-2.5 pr-2 pb-3 pl-2.5',
+        focused ? 'border-accent/40 bg-accent/6' : 'border-transparent',
+      ].join(' ')}
+    >
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={folded ? 'Unfold the note' : 'Fold the note'}
+          aria-expanded={!folded}
+          onClick={onFold}
+          className={['-ml-1 flex-none fs-10 text-ink-900/60', phone ? 'h-11 w-8' : 'h-6 w-5'].join(' ')}
+        >
+          <span
+            aria-hidden
+            className="inline-block transition-transform duration-[240ms] ease-[ease]"
+            style={{ transform: folded ? 'rotate(-90deg)' : undefined }}
+          >
+            ▾
+          </span>
+        </button>
+        <span
+          data-selectable
+          className={['min-w-0 flex-1 leading-[1.35] font-semibold text-pretty text-ink-100', phone ? 'fs-15.5' : 'fs-14'].join(' ')}
+        >
           {note.title}
         </span>
-        <NoteActions note={note} onDelete={onDelete} />
+        <button
+          type="button"
+          aria-label={`Copy the note ${note.title}`}
+          onClick={() => copy(noteAsMarkdown(note))}
+          className={[
+            'flex flex-none items-center gap-1.5 rounded-[7px] font-mono hover:bg-line/8',
+            phone ? 'h-11 px-3 fs-12' : 'h-6 px-2 fs-10.5',
+            copied ? 'text-ink-100' : 'text-ink-500/80',
+          ].join(' ')}
+        >
+          {copied ? <span className="text-accent">✓</span> : <CopyGlyph />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+        {/* One click, no confirmation: the agent may save notes nobody asked for (spec § What the user does). */}
+        <button
+          type="button"
+          aria-label={`Delete the note ${note.title}`}
+          title="Delete note"
+          onClick={onDelete}
+          className={[
+            'grid flex-none place-items-center rounded-[7px] text-ink-500/70 hover:bg-line/8 hover:text-ink-100',
+            phone ? 'size-11' : 'size-6',
+          ].join(' ')}
+        >
+          <CloseGlyph />
+        </button>
       </div>
-      <div data-selectable className="min-w-0">
-        <MessageView message={{ id: `note-${note.id}`, role: 'assistant', text: note.body }} />
+      <div className={['-mt-[5px] font-mono text-ink-900/55', phone ? 'pl-7 fs-11' : 'pl-4 fs-10'].join(' ')}>{noteMeta(note)}</div>
+      <div
+        className="grid transition-[grid-template-rows,opacity,margin-top] duration-[240ms] ease-[ease]"
+        style={{ gridTemplateRows: folded ? '0fr' : '1fr', opacity: folded ? 0 : 1, marginTop: folded ? -9 : 0 }}
+      >
+        <div data-selectable className={['min-h-0 overflow-hidden', phone ? 'pl-7' : 'pl-4'].join(' ')} inert={folded || undefined}>
+          <MessageView message={{ id: `note-${note.id}`, role: 'assistant', text: note.body }} />
+        </div>
       </div>
-      <span className="font-mono fs-9.5 text-ink-900/50">
-        {note.updatedAt !== note.createdAt ? `updated ${stampTime(note.updatedAt)}` : `saved ${stampTime(note.createdAt)}`}
-      </span>
     </li>
   )
 }
 
 function NotesSlot({ sessionId, widthPx, inWindow, swap }: { sessionId: string; widthPx: number; inWindow: boolean; swap: boolean }) {
   const close = useOrbital((s) => s.closeNotes)
+  const focus = useOrbital((s) => s.notesPanel?.focus ?? null)
   const session = useOrbital((s) => s.sessions[sessionId])
-  const { notes, loaded, remove } = useSessionNotes(sessionId, { always: true })
+  const { notes, loaded, remove, restore } = useSessionNotes(sessionId)
+  const seen = useRef(new Set<string>()).current
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const cards = useRef(new Map<string, HTMLLIElement>())
   useEscapeLayer(true, close)
+
+  const listed = shownNotes(notes, seen)
+  const standing = listed.filter((n) => n.deletedAt === null).length
+  const focusShown = focus !== null && listed.some((n) => n.id === focus && n.deletedAt === null)
+
+  // 77c: Open › scrolls the panel to the note, once it is there to scroll to.
+  useEffect(() => {
+    if (focus && focusShown) cards.current.get(focus)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [focus, focusShown])
 
   const chrome = slotChrome({
     inWindow,
@@ -101,42 +219,77 @@ function NotesSlot({ sessionId, widthPx, inWindow, swap }: { sessionId: string; 
     ),
   })
 
+  const toggleFold = (id: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+
   return (
     <Panel side={swap ? 'right' : 'subagent'} widthPx={widthPx} fill={inWindow} className="relative flex h-full flex-col overflow-hidden">
       {!swap && <DashedSeam />}
-      <HeaderBlock chrome={chrome}>
+      {/* 77c's header: 14/16/13 over a hairline; SESSION NOTES · LABS and ✕, then ↖ the session. */}
+      <div className="orbital-band-controls relative flex-none border-b border-line/10 px-4 pt-[14px] pb-[13px]">
+        {chrome.swapStrip}
         {chrome.row(
           <>
-            <span className="flex text-ink-900/60">
-              <PageGlyph />
-            </span>
-            <Kicker>NOTES</Kicker>
+            <Kicker>SESSION NOTES</Kicker>
+            <LabsMark />
             <span className="flex-1" />
             {chrome.close}
           </>,
         )}
-      </HeaderBlock>
-      {notes.length > 0 ? (
-        <ul aria-label="Session notes" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[18px] pb-2">
-          {notes.map((note) => (
-            <NoteCard key={note.id} note={note} onDelete={() => remove(note.id)} />
-          ))}
-        </ul>
-      ) : (
-        <div className="flex-1 px-[18px] pt-3 font-mono fs-10 text-ink-900/55">{loaded ? 'No notes in this session.' : ''}</div>
-      )}
-      <div className="flex-none border-t border-line/8 px-[18px] py-[11px] font-mono fs-9.5 text-ink-900/50">
-        the agent keeps these notes · ask it to change one
+        <div className="mt-1 flex items-center gap-[7px] overflow-hidden font-mono fs-10 whitespace-nowrap text-ink-900/60">
+          <span aria-hidden className="text-line/35">↖</span>
+          <span className="truncate">{session?.title || 'Untitled session'}</span>
+        </div>
+      </div>
+      <ul aria-label="Session notes" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-2 pt-2.5 pb-3.5">
+        {listed.map((note) =>
+          note.deletedAt !== null ? (
+            <DeletedNote key={note.id} note={note} onUndo={() => restore(note.id)} />
+          ) : (
+            <NoteCard
+              key={note.id}
+              note={note}
+              focused={note.id === focus}
+              folded={folded.has(note.id)}
+              onFold={() => toggleFold(note.id)}
+              onDelete={() => remove(note.id)}
+              cardRef={(el) => {
+                if (el) cards.current.set(note.id, el)
+                else cards.current.delete(note.id)
+              }}
+            />
+          ),
+        )}
+        {loaded && standing === 0 && (
+          // 77c EMPTY: after the last note is deleted with the panel open.
+          <li className="mx-1.5 mt-1.5 flex flex-col gap-1.5 rounded-[10px] border border-dashed border-line/16 px-4 py-[18px]">
+            <span className="fs-13 font-semibold text-ink-100">No notes</span>
+            <span className="fs-12.5 leading-[1.55] text-pretty text-ink-900/75">
+              Notes the agent keeps for this session appear here. Ask it to “save this to notes”, or it may keep one on its own.
+            </span>
+          </li>
+        )}
+      </ul>
+      {/* 77c's foot, the subagent panel's strip (11b): nothing here accepts text. */}
+      <div className="flex flex-none items-center gap-2 border-t border-line/10 bg-space/40 px-4 py-[11px] font-mono fs-10 tracking-[0.06em] text-ink-900/50">
+        <span>kept by the agent · ask it to change one</span>
+        <span aria-hidden className="flex-1" />
+        <span>⎋ close</span>
       </div>
     </Panel>
   )
 }
 
 /**
- * The session's notes in the side slot (spec 2026-12-12-session-notes-design):
- * the progress list's slot and shell, the notes in the order they were saved,
- * each with Copy and Delete. Renders nothing while `store.notesPanel` is null.
- * Provisional until the design for it lands.
+ * The session's notes in the third panel (canvas `Feature - Session notes`
+ * 77a, 77c; spec 2026-12-12-session-notes-design): the subagent panel's slot
+ * and shell, one slot, so a moon's panel swaps them out. Newest first; each
+ * note folds, copies and deletes, and a deleted one keeps its Undo until the
+ * panel closes. Renders nothing while `store.notesPanel` is null.
  */
 export function NotesPanel({ widthPx, inWindow = false, swap = false }: SubagentPanelProps) {
   const view = useOrbital((s) => s.notesPanel)

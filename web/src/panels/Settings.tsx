@@ -1641,10 +1641,11 @@ export function Settings({ open, onClose }: SettingsProps) {
                           onChange={(checked) => void patchAndSet({ [PROGRESS_LIST_ENABLED_KEY]: checked ? 'true' : 'false' })}
                         />
                       </Row>
+                      {/* `Feature - Session notes` 77f. */}
                       <Row
                         title="Session notes"
                         setting={SESSION_NOTES_ENABLED_KEY}
-                        desc="The agent keeps notes for you in each Orbital session: a procedure, a command, where something lives. Ask it to save one, or it saves one itself, sparingly. You read, copy and delete them beside the session panel; to change one, ask the agent."
+                        desc="The agent can keep short notes with a session: a procedure, a command for later, where something lives. You read, copy and delete them; only the agent writes them. Sessions Orbital starts only."
                       >
                         <Toggle
                           aria-label="Session notes"

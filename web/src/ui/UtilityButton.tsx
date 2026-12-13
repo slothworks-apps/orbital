@@ -568,6 +568,26 @@ export function PageGlyph({ size = 'menu' }: { size?: keyof typeof PAGE_GLYPH })
 }
 
 /**
+ * A session note: a page with two lines of writing, the second shorter
+ * (canvas `Feature - Session notes`): 10×12 on a transcript row and the
+ * phone's way in (77b, 77e), 9×11 in the header's chip (77d); 1.3 px, r2.
+ */
+const NOTE_GLYPH = {
+  row: { width: '10px', height: '12px' },
+  chip: { width: '9px', height: '11px' },
+} as const
+
+export function NoteGlyph({ size = 'row' }: { size?: keyof typeof NOTE_GLYPH }) {
+  const line = 'absolute block bg-current'
+  return (
+    <span aria-hidden className="relative box-border block shrink-0 rounded-[2px] border-[1.3px] border-current" style={NOTE_GLYPH[size]}>
+      <span className={line} style={{ left: '1.5px', right: '1.5px', top: '2.5px', height: '1.2px' }} />
+      <span className={line} style={{ left: '1.5px', right: '3px', top: '5.5px', height: '1.2px' }} />
+    </span>
+  )
+}
+
+/**
  * Cut: scissors — two rings in the bottom corners, each blade meeting its
  * ring on the outer side (canvas `Feature - Path menu glyphs` 1h).
  */

@@ -630,9 +630,11 @@ export interface OrbitalState {
   progressPanel: { sessionId: string } | null
   /**
    * The session's notes in the side slot, which it shares with the panels
-   * above (spec 2026-12-12-session-notes-design).
+   * above (spec 2026-12-12-session-notes-design, canvas 77a). `focus` is the
+   * note a transcript row's Open › asked for: scrolled to and outlined until
+   * something else is opened (77c).
    */
-  notesPanel: { sessionId: string } | null
+  notesPanel: { sessionId: string; focus: string | null } | null
   /**
    * Where Settings → Harness templates should start, set by the harness
    * panel's links (canvas 30c "both open Settings → Harness templates · scope
@@ -963,8 +965,10 @@ export interface OrbitalActions {
   /** Opens the progress list in the side slot, or closes it when it is already open on this session. */
   openProgress(sessionId: string): void
   closeProgress(): void
-  /** Opens the session's notes in the side slot, or closes them when they are already open on this session. */
+  /** The header chip: opens the session's notes in the side slot, or closes them when they are already open on this session. */
   openNotes(sessionId: string): void
+  /** A transcript row's Open ›: opens the notes at one note, outlined, or moves the open panel to it. */
+  showNote(sessionId: string, noteId: string): void
   closeNotes(): void
   /** Opens Settings on Harness with `focus` for it to read. */
   openHarnessTemplates(focus: HarnessTemplatesFocus): void
@@ -3595,7 +3599,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   },
 
   openNotes(sessionId) {
-    // The strip button and a transcript row toggle it, as the progress list is toggled.
+    // The header chip toggles it (canvas 77d: "Click again to close").
     if (get().notesPanel?.sessionId === sessionId) {
       get().closeNotes()
       return
@@ -3605,7 +3609,18 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeHarness()
     get().closeProgress()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
-    set({ notesPanel: { sessionId } })
+    set({ notesPanel: { sessionId, focus: null } })
+  },
+
+  showNote(sessionId, noteId) {
+    if (get().notesPanel?.sessionId !== sessionId) {
+      get().closeSubagent()
+      get().closeTaskOutput()
+      get().closeHarness()
+      get().closeProgress()
+      if (get().ui.selectedId !== sessionId) void get().select(sessionId)
+    }
+    set({ notesPanel: { sessionId, focus: noteId } })
   },
 
   closeNotes() {
