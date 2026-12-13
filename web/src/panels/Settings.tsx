@@ -1645,7 +1645,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Session notes"
                         setting={SESSION_NOTES_ENABLED_KEY}
-                        desc="The agent can keep short notes with a session: a procedure, a command for later, where something lives. You read, copy and delete them; only the agent writes them. Sessions Orbital starts only."
+                        desc="The agent can keep short notes with a session: a procedure, a command for later, where something lives. You read, copy and delete them; only the agent writes them. Sessions Orbital starts only, from the next one started or resumed after it is turned on."
                       >
                         <Toggle
                           aria-label="Session notes"

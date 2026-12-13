@@ -6,6 +6,7 @@ import type { ApiSession } from '../lib/types'
 import { useCopied } from '../lib/useCopied'
 import { useSessionNotes } from '../lib/useSessionNotes'
 import { useOrbital } from '../store/store'
+import { headerChipClass } from '../ui/Chip'
 import { Panel } from '../ui/Panel'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { CloseGlyph, CopyGlyph, NoteGlyph } from '../ui/UtilityButton'
@@ -36,11 +37,7 @@ export function NotesChip({ session }: { session: ApiSession }) {
       title="Session notes"
       onClick={() => useOrbital.getState().openNotes(session.id)}
       // 77d: the subagent and task chips' 22 px chip; open, the active chip.
-      className={[
-        'orbital-no-drag flex h-fit min-h-[22px] flex-none items-center gap-[7px] rounded-md border px-2 font-mono fs-10.5 whitespace-nowrap',
-        'transition-[background-color,border-color,color] duration-[180ms] ease-[ease]',
-        open ? 'border-line/30 bg-line/14 text-ink-100' : 'border-line/14 text-ink-900/75 hover:border-line/30 hover:text-ink-100',
-      ].join(' ')}
+      className={headerChipClass(open)}
     >
       <NoteGlyph size="chip" />
       {count}
@@ -56,7 +53,7 @@ export function LabsMark() {
 }
 
 /** The mono line under a note's title (77c): when and why it was saved, and when it was last changed. */
-export function noteMeta(note: SessionNote): string {
+function noteMeta(note: SessionNote): string {
   const parts = [`saved ${stampTime(note.createdAt)}`, note.asked ? 'you asked' : 'on its own']
   if (note.updatedAt !== note.createdAt) parts.push(`updated ${stampTime(note.updatedAt)}`)
   return parts.join(' · ')
@@ -67,9 +64,41 @@ export function noteMeta(note: SessionNote): string {
  * those deleted while it was open — a deleted note keeps its Undo line until
  * the panel closes (77c). `seen` collects the notes it has shown standing.
  */
-export function shownNotes(notes: readonly SessionNote[], seen: Set<string>): SessionNote[] {
+function shownNotes(notes: readonly SessionNote[], seen: Set<string>): SessionNote[] {
   for (const note of notes) if (note.deletedAt === null) seen.add(note.id)
   return notes.filter((note) => note.deletedAt === null || seen.has(note.id))
+}
+
+/**
+ * What the panel and the phone's sheet keep about their list: the notes
+ * listed (`shownNotes`), which are folded, and each card's element, so
+ * Open › (or a row's tap on the phone) scrolls to the focused note once it
+ * is there to scroll to.
+ */
+export function useNotesList(notes: readonly SessionNote[], focus: string | null, scroll: ScrollIntoViewOptions) {
+  const seen = useRef(new Set<string>()).current
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const cards = useRef(new Map<string, HTMLLIElement>())
+  const listed = shownNotes(notes, seen)
+  const focusShown = focus !== null && listed.some((n) => n.id === focus && n.deletedAt === null)
+
+  useEffect(() => {
+    if (focus && focusShown) cards.current.get(focus)?.scrollIntoView?.(scroll)
+    // The options are the caller's constant; a new object each render must not scroll again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, focusShown])
+
+  const toggleFold = (id: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const cardRef = (id: string) => (el: HTMLLIElement | null) => {
+    if (el) cards.current.set(id, el)
+    else cards.current.delete(id)
+  }
+  return { listed, folded, toggleFold, cardRef }
 }
 
 /**
@@ -178,8 +207,12 @@ export function NoteCard({
       </div>
       <div className={['-mt-[5px] font-mono text-ink-900/55', phone ? 'pl-7 fs-11' : 'pl-4 fs-10'].join(' ')}>{noteMeta(note)}</div>
       <div
-        className="grid transition-[grid-template-rows,opacity,margin-top] duration-[240ms] ease-[ease]"
-        style={{ gridTemplateRows: folded ? '0fr' : '1fr', opacity: folded ? 0 : 1, marginTop: folded ? -9 : 0 }}
+        className="grid transition-[grid-template-rows,opacity,margin-top] ease-[ease]"
+        // 77c/77e: grid-template-rows .24s, opacity .2s, margin-top .24s.
+        style={{
+          gridTemplateRows: folded ? '0fr' : '1fr', opacity: folded ? 0 : 1, marginTop: folded ? -9 : 0,
+          transitionDuration: '240ms, 200ms, 240ms',
+        }}
       >
         <div data-selectable className={['min-h-0 overflow-hidden', phone ? 'pl-7' : 'pl-4'].join(' ')} inert={folded || undefined}>
           <MessageView message={{ id: `note-${note.id}`, role: 'assistant', text: note.body }} />
@@ -189,24 +222,18 @@ export function NoteCard({
   )
 }
 
+const PANEL_SCROLL: ScrollIntoViewOptions = { block: 'nearest', behavior: 'smooth' }
+
 function NotesSlot({ sessionId, widthPx, inWindow, swap }: { sessionId: string; widthPx: number; inWindow: boolean; swap: boolean }) {
   const close = useOrbital((s) => s.closeNotes)
   const focus = useOrbital((s) => s.notesPanel?.focus ?? null)
   const session = useOrbital((s) => s.sessions[sessionId])
   const { notes, loaded, remove, restore } = useSessionNotes(sessionId)
-  const seen = useRef(new Set<string>()).current
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
-  const cards = useRef(new Map<string, HTMLLIElement>())
+  // 77c: Open › scrolls the panel to the note.
+  const { listed, folded, toggleFold, cardRef } = useNotesList(notes, focus, PANEL_SCROLL)
   useEscapeLayer(true, close)
 
-  const listed = shownNotes(notes, seen)
   const standing = listed.filter((n) => n.deletedAt === null).length
-  const focusShown = focus !== null && listed.some((n) => n.id === focus && n.deletedAt === null)
-
-  // 77c: Open › scrolls the panel to the note, once it is there to scroll to.
-  useEffect(() => {
-    if (focus && focusShown) cards.current.get(focus)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
-  }, [focus, focusShown])
 
   const chrome = slotChrome({
     inWindow,
@@ -218,13 +245,6 @@ function NotesSlot({ sessionId, widthPx, inWindow, swap }: { sessionId: string; 
       </HeadButton>
     ),
   })
-
-  const toggleFold = (id: string) =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
 
   return (
     <Panel side={swap ? 'right' : 'subagent'} widthPx={widthPx} fill={inWindow} className="relative flex h-full flex-col overflow-hidden">
@@ -257,10 +277,7 @@ function NotesSlot({ sessionId, widthPx, inWindow, swap }: { sessionId: string; 
               folded={folded.has(note.id)}
               onFold={() => toggleFold(note.id)}
               onDelete={() => remove(note.id)}
-              cardRef={(el) => {
-                if (el) cards.current.set(note.id, el)
-                else cards.current.delete(note.id)
-              }}
+              cardRef={cardRef(note.id)}
             />
           ),
         )}

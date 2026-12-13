@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { create } from 'zustand'
 import { sessionNotesShown } from '../../lib/experimental'
 import type { ApiSession } from '../../lib/types'
 import { useSessionNotes } from '../../lib/useSessionNotes'
-import { DeletedNote, LabsMark, NoteCard, shownNotes } from '../../panels/NotesPanel'
+import { DeletedNote, LabsMark, NoteCard, useNotesList } from '../../panels/NotesPanel'
 import { useOrbital } from '../../store/store'
-import { NoteGlyph } from '../../ui/UtilityButton'
+import { CloseGlyph, NoteGlyph } from '../../ui/UtilityButton'
 import { BottomSheet, SheetPresence } from '../ui'
 import { sessionSupports } from '../version'
 import type { SlotProps } from '../session/slot'
@@ -73,28 +73,19 @@ export function NotesSheetHost({ session }: { session: ApiSession }) {
  * 44 px Copy and ✕, fold, and a deleted note's Undo until the sheet closes.
  * No swipe to delete. Closes by a swipe down, a tap outside or ✕.
  */
+const SHEET_SCROLL: ScrollIntoViewOptions = { block: 'start' }
+
 function NotesSheet({ session }: { session: ApiSession }) {
   const focus = useNotesSheet((s) => s.focus)
   const { notes, remove, restore } = useSessionNotes(session.id)
-  const seen = useRef(new Set<string>()).current
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
-  const cards = useRef(new Map<string, HTMLLIElement>())
-  const listed = shownNotes(notes, seen)
-  const focusShown = focus !== null && listed.some((n) => n.id === focus && n.deletedAt === null)
-
-  useEffect(() => {
-    if (focus && focusShown) cards.current.get(focus)?.scrollIntoView?.({ block: 'start' })
-  }, [focus, focusShown])
-
-  const toggleFold = (id: string) =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+  const { listed, folded, toggleFold, cardRef } = useNotesList(notes, focus, SHEET_SCROLL)
 
   return (
     <BottomSheet label="Session notes" onDismiss={closeNotesSheet} swipeToDismiss height="92%">
+      {/*
+        BottomSheet's `menu` variant pads its panel px-2.5 and puts its 22 px handle above the children:
+        -mx-2.5 cancels the padding so the hairlines run edge to edge, and the column fills what the handle leaves.
+      */}
       <div className="-mx-2.5 flex h-[calc(100%-22px)] flex-col">
         {/* 77e's head: SESSION NOTES · LABS over the session's name, ✕ at 44 px. */}
         <div className="flex flex-none items-center gap-2 border-b border-line/10 pt-0.5 pr-2 pb-2.5 pl-[18px]">
@@ -111,10 +102,7 @@ function NotesSheet({ session }: { session: ApiSession }) {
             onClick={closeNotesSheet}
             className="grid size-11 flex-none place-items-center text-ink-500/75"
           >
-            <span aria-hidden className="relative block size-[11px]">
-              <span className="absolute top-0 left-1/2 -ml-[.7px] block h-full w-[1.4px] rotate-45 rounded-[1px] bg-current" />
-              <span className="absolute top-0 left-1/2 -ml-[.7px] block h-full w-[1.4px] -rotate-45 rounded-[1px] bg-current" />
-            </span>
+            <CloseGlyph size="sheet" />
           </button>
         </div>
         <ul data-sheet-scroll className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-2.5 pb-[18px]">
@@ -130,10 +118,7 @@ function NotesSheet({ session }: { session: ApiSession }) {
                 folded={folded.has(note.id)}
                 onFold={() => toggleFold(note.id)}
                 onDelete={() => remove(note.id)}
-                cardRef={(el) => {
-                  if (el) cards.current.set(note.id, el)
-                  else cards.current.delete(note.id)
-                }}
+                cardRef={cardRef(note.id)}
               />
             ),
           )}

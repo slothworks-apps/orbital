@@ -643,10 +643,20 @@ export function SelectAllGlyph() {
   )
 }
 
-/** Close: two 1.4 px strokes in a 9 px box (canvas 30b; the tip card's ×, 68c). */
-export function CloseGlyph() {
+/**
+ * Close: two 1.4 px strokes in a 9 px box (canvas 30b; the tip card's ×,
+ * 68c); 8 px on a note's transcript row (`Feature - Session notes` 77b),
+ * 11 px in the head of the phone's notes sheet (77e).
+ */
+const CLOSE_GLYPH = {
+  panel: 'size-[9px]',
+  row: 'size-2',
+  sheet: 'size-[11px]',
+} as const
+
+export function CloseGlyph({ size = 'panel' }: { size?: keyof typeof CLOSE_GLYPH }) {
   return (
-    <span aria-hidden className="relative block size-[9px]">
+    <span aria-hidden className={['relative block', CLOSE_GLYPH[size]].join(' ')}>
       <span className="absolute left-1/2 top-0 -ml-[0.7px] block h-full w-[1.4px] rotate-45 rounded-[1px] bg-current" />
       <span className="absolute left-1/2 top-0 -ml-[0.7px] block h-full w-[1.4px] -rotate-45 rounded-[1px] bg-current" />
     </span>

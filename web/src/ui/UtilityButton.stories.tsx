@@ -109,7 +109,9 @@ export const HeaderStrip: Story = {
 const GLYPHS: { name: string; glyph: ReactNode }[] = [
   { name: 'ClearGlyph', glyph: <ClearGlyph /> },
   { name: 'EndGlyph', glyph: <EndGlyph /> },
-  { name: 'CloseGlyph', glyph: <CloseGlyph /> },
+  { name: 'CloseGlyph panel', glyph: <CloseGlyph /> },
+  { name: 'CloseGlyph row', glyph: <CloseGlyph size="row" /> },
+  { name: 'CloseGlyph sheet', glyph: <CloseGlyph size="sheet" /> },
   { name: 'CollapseGlyph right', glyph: <CollapseGlyph /> },
   { name: 'CollapseGlyph left', glyph: <CollapseGlyph direction="left" /> },
   { name: 'MoreGlyph', glyph: <MoreGlyph /> },
