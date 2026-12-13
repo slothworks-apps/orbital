@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+
+## [0.31.0] — 2026-12-13
 ### Added
 - Session notes: the notes the agent kept in a session open from the session menu, where you can read, copy and delete them. Needs Labs → Session notes turned on, on a Mac that has it.
 
