@@ -1,8 +1,19 @@
 import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   decideWslStart,
   decodeWslOutput,
+  describeDistroChoice,
+  parseProbe,
+  parseRememberedDistro,
+  PROBE_SCRIPT,
+  probeArgv,
+  serializeRememberedDistro,
+  wslCandidates,
+  type DistroProbe,
   describeWslFailure,
   dpkgCheckArgv,
   installArgv,
@@ -54,21 +65,41 @@ describe('argv', () => {
     expect(versionArgv('Ubuntu-24.04')).toEqual(['-d', 'Ubuntu-24.04', '--exec', 'cat', '/usr/lib/orbital/VERSION']);
   });
 
-  it('installs the carried package as root, sbin on PATH, its path one argument', () => {
+  it('installs the carried package as root from stdin, sbin on PATH, without double quotes', () => {
     expect(ROOT_PATH.split(':')).toEqual(expect.arrayContaining(['/usr/sbin', '/sbin']));
-    expect(installArgv('Ubuntu', '/mnt/c/Users/Jan Novák/orbital.deb')).toEqual([
-      '-d',
-      'Ubuntu',
-      '-u',
-      'root',
-      '--exec',
-      'env',
-      `PATH=${ROOT_PATH}`,
-      'dpkg',
-      '-i',
-      '/mnt/c/Users/Jan Novák/orbital.deb',
-    ]);
-    expect(() => installArgv('Ubuntu', 'C:\\orbital.deb')).toThrow();
+    const argv = installArgv('Ubuntu', 42753416);
+    expect(argv.slice(0, 9)).toEqual(['-d', 'Ubuntu', '-u', 'root', '--exec', 'env', `PATH=${ROOT_PATH}`, 'sh', '-c']);
+    expect(argv[9]).toContain('dpkg -i $f');
+    expect(argv[9]).toContain('-ne 42753416');
+    expect(argv[9]).not.toContain('"');
+    expect(argv[9]).not.toContain('/mnt/');
+    for (const size of [0, -1, 1.5]) expect(() => installArgv('Ubuntu', size)).toThrow();
+  });
+
+  it.skipIf(!hasSh)('installs only a copy that arrived whole, and removes it either way', () => {
+    // The same script, with dpkg standing in as a command that reports its file.
+    const run = (input: Buffer, size: number) => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'install-'));
+      const dpkg = path.join(dir, 'dpkg');
+      writeFileSync(dpkg, '#!/bin/sh\necho installed $(wc -c < $2)\n');
+      chmodSync(dpkg, 0o755);
+      try {
+        const out = execFileSync('sh', ['-c', installArgv('Ubuntu', size)[9]], {
+          input,
+          encoding: 'utf8',
+          env: { PATH: `${dir}:/usr/bin:/bin`, TMPDIR: dir },
+        });
+        return { code: 0, out, left: readdirSync(dir).length };
+      } catch (err) {
+        return { code: (err as { status: number }).status, out: '', left: readdirSync(dir).length };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const bytes = Buffer.from([0, 1, 2, 255, 13, 10, 26, 0]);
+    expect(run(bytes, bytes.length)).toMatchObject({ code: 0, left: 1 });
+    expect(run(bytes, bytes.length).out.trim()).toBe(`installed ${bytes.length}`);
+    expect(run(bytes, bytes.length + 1)).toMatchObject({ code: 72, left: 1 });
   });
 
   it('stops an orphan by its pid inside WSL, and refuses anything that is not a pid', () => {
@@ -190,34 +221,77 @@ describe('parseDistroList', () => {
 
 describe('decideWslStart', () => {
   const ok = (stdout: string, code = 0): WslCall => ({ spawn: 'ok', code, stdout });
-  const rows = '  NAME STATE VERSION\n* Ubuntu Running 2\n  Old Stopped 1\n';
+  const none = { remembered: null, probes: {} };
+  const decide = (list: string, extra: Partial<Parameters<typeof decideWslStart>[0]> = {}) =>
+    decideWslStart({ status: ok(''), list: ok(list), ...none, ...extra });
+  const probe = (claude: boolean, orbital = false, user = 'jan'): DistroProbe => ({ claude, orbital, user });
 
-  it('is ready on the default distribution', () => {
-    expect(decideWslStart({ status: ok(''), list: ok(rows) })).toEqual({ kind: 'ready', distro: 'Ubuntu' });
+  // A default another tool installed, a second distribution with Windows
+  // drives not mounted and no Claude Code (listed first), and the user's own.
+  const THREE = '  NAME STATE VERSION\n* docker-desktop Stopped 2\n  isolated Running 2\n  Ubuntu Running 2\n';
+
+  it('takes the only distribution where Claude Code is installed, whatever the list order', () => {
+    const probes = { isolated: probe(false, false, 'root'), Ubuntu: probe(true) };
+    expect(decide(THREE, { probes })).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'claude' });
+    const reordered = '* Ubuntu Running 2\n  isolated Running 2\n  docker-desktop Stopped 2\n';
+    expect(decide(reordered, { probes })).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'claude' });
   });
 
-  it('takes the first distribution when none is marked default', () => {
-    expect(decideWslStart({ status: ok(''), list: ok('  Debian Stopped 2\n  Ubuntu Stopped 2\n') })).toEqual({
+  it('keeps the choice the user made, while it is still a candidate', () => {
+    const probes = { isolated: probe(false), Ubuntu: probe(true) };
+    expect(decide(THREE, { remembered: 'isolated', probes })).toEqual({ kind: 'ready', distro: 'isolated', why: 'remembered' });
+    expect(decide(THREE, { remembered: 'docker-desktop', probes }).kind).toBe('ready');
+    expect(decide(THREE, { remembered: 'gone', probes })).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'claude' });
+  });
+
+  it('keeps the distribution Orbital’s server is already installed in, ahead of Claude Code', () => {
+    const probes = { isolated: probe(false, true), Ubuntu: probe(true) };
+    expect(decide(THREE, { probes })).toEqual({ kind: 'ready', distro: 'isolated', why: 'orbital-installed' });
+  });
+
+  it('falls back to the WSL default, then to the only candidate', () => {
+    const list = '* Ubuntu Running 2\n  Debian Stopped 2\n';
+    expect(decide(list, { probes: { Ubuntu: probe(true), Debian: probe(true) } })).toEqual({
       kind: 'ready',
-      distro: 'Debian',
+      distro: 'Ubuntu',
+      why: 'default',
+    });
+    expect(decide('* docker-desktop Running 2\n  Ubuntu Stopped 2\n')).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'only' });
+  });
+
+  it('asks when the evidence does not decide, saying what each holds', () => {
+    const result = decide(THREE, { probes: { isolated: probe(false, false, 'root'), Ubuntu: null } });
+    expect(result).toEqual({
+      kind: 'choose',
+      candidates: [
+        { name: 'isolated', isDefault: false, claude: false, orbital: false, root: true },
+        { name: 'Ubuntu', isDefault: false, claude: false, orbital: false, root: false },
+      ],
     });
   });
 
-  it('asks for WSL 2 when the default distribution is WSL 1', () => {
-    expect(decideWslStart({ status: ok(''), list: ok('* Old Stopped 1\n  Ubuntu Stopped 2\n') })).toEqual({
-      kind: 'wsl1',
-      distro: 'Old',
-    });
+  it('asks on "Use another distribution" whenever there is more than one', () => {
+    const probes = { isolated: probe(false), Ubuntu: probe(true) };
+    expect(decide(THREE, { probes, remembered: 'Ubuntu', forceChoice: true }).kind).toBe('choose');
+    expect(decide('* Ubuntu Running 2\n', { forceChoice: true })).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'default' });
+  });
+
+  it('asks for WSL 2 when the only usable distributions are WSL 1, the default first', () => {
+    expect(decide('  Old Stopped 1\n* Older Stopped 1\n')).toEqual({ kind: 'wsl1', distro: 'Older' });
+    // A WSL 2 candidate is used rather than a WSL 1 default.
+    expect(decide('* Old Stopped 1\n  Ubuntu Stopped 2\n')).toEqual({ kind: 'ready', distro: 'Ubuntu', why: 'only' });
   });
 
   it('says WSL is missing when there is no wsl.exe, or it fails and lists nothing', () => {
     const missing: WslCall = { spawn: 'missing', code: null, stdout: '' };
-    expect(decideWslStart({ status: missing, list: missing })).toEqual({ kind: 'wsl-missing' });
-    expect(decideWslStart({ status: ok('not installed', 1), list: ok('not installed', 1) })).toEqual({ kind: 'wsl-missing' });
+    expect(decideWslStart({ status: missing, list: missing, ...none })).toEqual({ kind: 'wsl-missing' });
+    expect(decideWslStart({ status: ok('not installed', 1), list: ok('not installed', 1), ...none })).toEqual({
+      kind: 'wsl-missing',
+    });
   });
 
   it('says there is no distribution when WSL works and lists none', () => {
-    expect(decideWslStart({ status: ok('Default Version: 2'), list: ok('no installed distributions', -1) })).toEqual({
+    expect(decideWslStart({ status: ok('Default Version: 2'), list: ok('no installed distributions', -1), ...none })).toEqual({
       kind: 'no-distro',
     });
   });
@@ -227,27 +301,64 @@ describe('decideWslStart', () => {
       expect(isUsableDistro(name)).toBe(false);
     }
     expect(isUsableDistro('Ubuntu-24.04')).toBe(true);
-    // Docker Desktop made itself the default: the user's Ubuntu is used.
-    expect(decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  Ubuntu Stopped 2\n') })).toEqual({
+    expect(wslCandidates({ status: ok(''), list: ok(THREE) })).toMatchObject({
+      kind: 'candidates',
+      candidates: [{ name: 'isolated' }, { name: 'Ubuntu' }],
+    });
+  });
+
+  it('asks for Ubuntu when only tool distributions are installed', () => {
+    expect(decide('* docker-desktop Running 2\n  docker-desktop-data Stopped 2\n')).toEqual({ kind: 'needs-ubuntu' });
+  });
+
+  it('trusts listed rows even when --status failed', () => {
+    expect(decideWslStart({ status: ok('', 1), list: ok('* Ubuntu Running 2\n'), ...none })).toMatchObject({
       kind: 'ready',
       distro: 'Ubuntu',
     });
   });
+});
 
-  it('prefers a usable WSL 2 distribution over a WSL 1 one that is not the default', () => {
-    expect(
-      decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  Old Stopped 1\n  Ubuntu Stopped 2\n') }),
-    ).toEqual({ kind: 'ready', distro: 'Ubuntu' });
+describe('probe', () => {
+  it('asks the login shell, without double quotes', () => {
+    const argv = probeArgv('Ubuntu');
+    expect(argv.slice(0, 5)).toEqual(['-d', 'Ubuntu', '--exec', 'sh', '-lc']);
+    expect(argv[5]).not.toContain('"');
+    expect(argv[5]).toContain('$HOME/.local/bin/claude');
   });
 
-  it('asks for Ubuntu when only tool distributions are installed', () => {
-    expect(
-      decideWslStart({ status: ok(''), list: ok('* docker-desktop Running 2\n  docker-desktop-data Stopped 2\n') }),
-    ).toEqual({ kind: 'needs-ubuntu' });
+  it('reads what it said; anything unsaid is no', () => {
+    expect(parseProbe('claude=yes\norbital=no\nuser=jan\n')).toEqual({ claude: true, orbital: false, user: 'jan' });
+    expect(parseProbe('Welcome to Ubuntu!\nclaude=no\r\norbital=yes\nuser=root')).toEqual({ claude: false, orbital: true, user: 'root' });
+    expect(parseProbe('')).toEqual({ claude: false, orbital: false, user: null });
   });
 
-  it('trusts listed rows even when --status failed', () => {
-    expect(decideWslStart({ status: ok('', 1), list: ok(rows) })).toEqual({ kind: 'ready', distro: 'Ubuntu' });
+  it.skipIf(!hasSh)('finds Claude Code at ~/.local/bin even off the PATH', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'probe-'));
+    mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    const bin = path.join(home, '.local', 'bin', 'claude');
+    writeFileSync(bin, '#!/bin/sh\n');
+    chmodSync(bin, 0o755);
+    const run = (h: string) =>
+      parseProbe(execFileSync('sh', ['-c', PROBE_SCRIPT], { encoding: 'utf8', env: { HOME: h, PATH: '/usr/bin:/bin' } }));
+    expect(run(home).claude).toBe(true);
+    expect(run(path.join(home, 'nobody')).claude).toBe(false);
+    rmSync(home, { recursive: true, force: true });
+  });
+});
+
+describe('remembered distribution', () => {
+  it('reads back what it wrote, and nothing that is not a distribution name', () => {
+    expect(parseRememberedDistro(serializeRememberedDistro('Ubuntu-24.04'))).toBe('Ubuntu-24.04');
+    for (const text of [null, '', '{', '{"distro":"-u"}', '{"distro":7}', '[]']) expect(parseRememberedDistro(text)).toBeNull();
+  });
+});
+
+describe('describeDistroChoice', () => {
+  it('names the distribution and why, in one line', () => {
+    expect(describeDistroChoice('Ubuntu', 'claude')).toBe(
+      'Orbital runs its server in the WSL distribution Ubuntu: the only one where Claude Code is installed.',
+    );
   });
 });
 

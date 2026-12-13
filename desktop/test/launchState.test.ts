@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launchPage, launchPageUrl, launchView } from '../src/lib/launchState';
+import { candidateDetail, launchPage, launchPageUrl, launchView, parseLaunchRequest } from '../src/lib/launchState';
 
 describe('launchView', () => {
   it('offers the command each WSL state needs, naming the distribution', () => {
@@ -47,5 +47,57 @@ describe('launchPage', () => {
     const url = launchPageUrl(launchView({ kind: 'wsl-missing' }));
     expect(url.startsWith('data:text/html;charset=utf-8,')).toBe(true);
     expect(decodeURIComponent(url.slice(url.indexOf(',') + 1))).toContain('wsl --install');
+  });
+});
+
+describe('the distribution chooser', () => {
+  const candidates = [
+    { name: 'isolated', isDefault: false, claude: false, orbital: false, root: true },
+    { name: 'Ubuntu', isDefault: true, claude: true, orbital: true, root: false },
+  ];
+
+  it('offers one button per distribution, saying what was found there', () => {
+    const view = launchView({ kind: 'choose-distro', candidates });
+    expect(view.sentence).toBe('Which Linux distribution should Orbital run in?');
+    expect(view.choices).toEqual([
+      { distro: 'isolated', detail: 'no Claude Code · runs as root' },
+      { distro: 'Ubuntu', detail: 'Claude Code is installed · Orbital’s server is installed · the WSL default' },
+    ]);
+    expect(candidateDetail(candidates[0])).toBe('no Claude Code · runs as root');
+  });
+
+  it('offers "Use another distribution" after a failure only when there is another', () => {
+    expect(launchView({ kind: 'install-failed', output: 'x', canSwitch: true }).secondary).toEqual({ kind: 'other-distro' });
+    expect(launchView({ kind: 'no-answer', output: 'x', canSwitch: true }).secondary).toEqual({ kind: 'other-distro' });
+    expect(launchView({ kind: 'install-failed', output: 'x' }).secondary).toBeUndefined();
+  });
+
+  it('escapes the names it shows', () => {
+    const page = launchPage({ sentence: 's', choices: [{ distro: '<b>', detail: '"x"' }] });
+    expect(page).not.toContain('data-distro="<b>"');
+    expect(page).toContain('data-distro="&#60;b&#62;"');
+  });
+});
+
+describe('parseLaunchRequest', () => {
+  const chooser = launchView({
+    kind: 'choose-distro',
+    candidates: [{ name: 'Ubuntu', isDefault: true, claude: true, orbital: false, root: false }],
+  });
+  const failed = launchView({ kind: 'install-failed', output: 'x', canSwitch: true });
+
+  it('takes a button the page on screen has', () => {
+    expect(parseLaunchRequest({ button: 'choose', distro: 'Ubuntu' }, chooser)).toEqual({ kind: 'choose', distro: 'Ubuntu' });
+    expect(parseLaunchRequest({ button: 'action' }, chooser)).toEqual({ kind: 'action', action: { kind: 'quit' } });
+    expect(parseLaunchRequest({ button: 'action' }, failed)).toEqual({ kind: 'action', action: { kind: 'retry' } });
+    expect(parseLaunchRequest({ button: 'secondary' }, failed)).toEqual({ kind: 'action', action: { kind: 'other-distro' } });
+  });
+
+  it('drops a distribution the chooser did not offer, a button the page lacks, and junk', () => {
+    expect(parseLaunchRequest({ button: 'choose', distro: 'docker-desktop' }, chooser)).toBeNull();
+    expect(parseLaunchRequest({ button: 'choose', distro: 'Ubuntu' }, failed)).toBeNull();
+    expect(parseLaunchRequest({ button: 'secondary' }, chooser)).toBeNull();
+    expect(parseLaunchRequest('action', failed)).toBeNull();
+    expect(parseLaunchRequest({ button: 'action' }, null)).toBeNull();
   });
 });

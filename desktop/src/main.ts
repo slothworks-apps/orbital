@@ -19,7 +19,7 @@ import {
   type WebContents,
 } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { autoUpdater } from 'electron-updater';
@@ -38,6 +38,7 @@ import {
 import { hostBehaviour, serverLaunch, serverStopCommand, tokenCommand } from './lib/serverHost';
 import {
   decideWslStart,
+  describeDistroChoice,
   decodeWslOutput,
   describeWslFailure,
   dpkgCheckArgv,
@@ -45,6 +46,11 @@ import {
   isDpkgLockError,
   lastLines,
   listArgv,
+  parseProbe,
+  parseRememberedDistro,
+  probeArgv,
+  REMEMBERED_DISTRO_FILE,
+  serializeRememberedDistro,
   serverPackageStep,
   statusArgv,
   versionArgv,
@@ -52,14 +58,17 @@ import {
   WSL_CALL_ENV,
   WSL_EXE,
   wslCallOk,
+  wslCandidates,
   wslToWindows,
+  type DistroProbe,
   type WslCall,
 } from './lib/wsl';
 import {
   launchPageUrl,
   launchView,
-  type LaunchAction,
+  parseLaunchRequest,
   type LaunchActionResult,
+  type LaunchView,
   type LaunchState,
   type StartingStep,
 } from './lib/launchState';
@@ -173,7 +182,7 @@ const behaviour = hostBehaviour(host);
 const serverBase = serverUrl(PORT);
 /** How messages name the server's address. */
 const serverAddress = new URL(serverBase).host;
-/** The WSL distribution the server runs in, once `prepareWsl` has found the default one. */
+/** The WSL distribution the server runs in, once `resolveWslDistro` has chosen it: the one answer every WSL call, path and the bridge use. */
 let wslDistro: string | null = null;
 /** The shortcut modifier the renderer last set; null until it does (`set-shortcut-modifier`). */
 let shortcutSetting: ShortcutModifier | null = null;
@@ -547,10 +556,18 @@ const WSL_CALL_TIMEOUT_MS = 60_000;
 /** `dpkg -i` of the carried server package. */
 const WSL_INSTALL_TIMEOUT_MS = 5 * 60_000;
 
-/** One `wsl.exe` call, its output decoded (`lib/wsl`). Never throws. */
-function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall & { stderr: string }> {
+/**
+ * One `wsl.exe` call, its output decoded (`lib/wsl`). Never throws.
+ * `stdinFile` is piped to the call's stdin as raw bytes — a read stream of
+ * Buffers into the pipe, nothing decoded or re-encoded on the way.
+ */
+function runWsl(
+  args: string[],
+  opts: { timeout?: number; stdinFile?: string } = {},
+): Promise<WslCall & { stderr: string }> {
+  const timeout = opts.timeout ?? WSL_CALL_TIMEOUT_MS;
   return new Promise((resolve) => {
-    execFile(
+    const proc = execFile(
       WSL_EXE,
       args,
       {
@@ -581,6 +598,19 @@ function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall 
         resolve(call);
       },
     );
+    if (opts.stdinFile && proc.stdin) {
+      const input = createReadStream(opts.stdinFile);
+      // A child that exits early (dpkg refusing, a timeout) closes the pipe:
+      // its exit code says what happened, not the broken pipe.
+      proc.stdin.on('error', () => {});
+      input.on('error', (err) => {
+        console.error(`Orbital could not read ${opts.stdinFile}:`, err);
+        proc.stdin?.destroy();
+      });
+      input.pipe(proc.stdin);
+    } else {
+      proc.stdin?.end();
+    }
   });
 }
 
@@ -775,7 +805,12 @@ async function signalServer(pid: number, signal: 'TERM' | 'KILL'): Promise<void>
  * on failure this is the only place that reports, and the user retries or quits.
  * Returns null when they chose to quit.
  */
-async function bringServerUp(): Promise<HealthInfo | null> {
+/**
+ * `canSwitch`: the launch states may offer "Use another distribution" (WSL,
+ * at startup, with more than one candidate), which ends this with
+ * `'other-distro'` for the caller to choose again.
+ */
+async function bringServerUp(opts: { canSwitch?: boolean } = {}): Promise<HealthInfo | null | 'other-distro'> {
   for (;;) {
     // Off the Mac the server is the `orbital` package's; without it there is nothing to start.
     const launch = currentLaunch();
@@ -792,8 +827,10 @@ async function bringServerUp(): Promise<HealthInfo | null> {
       const answer = await showLaunchState({
         kind: 'no-answer',
         output: `Another server still answers on ${serverAddress} and would not stop.`,
+        canSwitch: opts.canSwitch,
       });
-      if (answer !== 'retry') return null;
+      if (answer.kind === 'other-distro') return 'other-distro';
+      if (answer.kind !== 'retry') return null;
       continue;
     }
 
@@ -823,8 +860,13 @@ async function bringServerUp(): Promise<HealthInfo | null> {
         ? `It did not answer on ${serverAddress} in time.`
         : `It exited with code ${exitCode} before it answered.`;
     if (behaviour.startFailure === 'launch-window') {
-      const answer = await showLaunchState({ kind: 'no-answer', output: lastLines(started.output()) || detail });
-      if (answer !== 'retry') return null;
+      const answer = await showLaunchState({
+        kind: 'no-answer',
+        output: lastLines(started.output()) || detail,
+        canSwitch: opts.canSwitch,
+      });
+      if (answer.kind === 'other-distro') return 'other-distro';
+      if (answer.kind !== 'retry') return null;
       continue;
     }
     const { response } = await dialog.showMessageBox({
@@ -855,7 +897,7 @@ async function reportServerDeath(code: number): Promise<void> {
     return;
   }
 
-  if (!(await bringServerUp())) {
+  if ((await bringServerUp()) === null) {
     app.quit();
     return;
   }
@@ -909,7 +951,7 @@ async function promptForCli(): Promise<boolean> {
   // The server reads claude_executable_path once, at boot — so the PATCH has to
   // land before the restart, never after.
   await discardChild();
-  if (await bringServerUp()) return true;
+  if ((await bringServerUp()) !== null) return true;
   app.quit();
   return false;
 }
@@ -923,9 +965,16 @@ async function promptForCli(): Promise<boolean> {
  */
 let launchWindow: BrowserWindow | null = null;
 /** What the launch window's page is waiting on: Try again, or the window closing. */
-let launchAnswer: ((answer: 'retry' | 'closed') => void) | null = null;
+let launchAnswer: ((answer: LaunchAnswer) => void) | null = null;
 /** What the launch window's one button does, as the shown state says. */
-let launchAction: LaunchAction | null = null;
+let launchShown: LaunchView | null = null;
+
+/** How a launch state that waits on the user ended. */
+type LaunchAnswer =
+  | { kind: 'retry' }
+  | { kind: 'closed' }
+  | { kind: 'other-distro' }
+  | { kind: 'choose'; distro: string };
 /** True while `dpkg -i` runs in WSL: a quit then waits for it rather than cutting it off. */
 let installing = false;
 /** Quit was asked for while `installing`; done as soon as dpkg is. */
@@ -954,7 +1003,7 @@ function renderLaunchState(state: LaunchState): void {
   if (!launchWindowOpen()) {
     const opened = new BrowserWindow({
       width: 560,
-      height: view.output ? 420 : 220,
+      height: view.output || view.choices ? 420 : 220,
       title: 'Orbital',
       ...(windowIcon ? { icon: windowIcon } : {}),
       autoHideMenuBar: false,
@@ -977,7 +1026,7 @@ function renderLaunchState(state: LaunchState): void {
       if (launchWindow === opened) launchWindow = null;
       const answer = launchAnswer;
       launchAnswer = null;
-      answer?.('closed');
+      answer?.({ kind: 'closed' });
       // Nothing else is open before the map: closing this one is quitting.
       if (!win) {
         quitConfirmed = true;
@@ -985,24 +1034,24 @@ function renderLaunchState(state: LaunchState): void {
       }
     });
     launchWindow = opened;
-  } else if (view.output) {
+  } else if (view.output || view.choices) {
     const [width, height] = launchWindow!.getSize();
     if (height < 420) launchWindow!.setSize(width, 420);
   }
-  launchAction = view.action ?? null;
+  launchShown = view;
   void launchWindow!.loadURL(launchPageUrl(view));
   bringForward(launchWindow!);
   // A state replacing one still waiting reads as that one closing.
   const previous = launchAnswer;
   launchAnswer = null;
-  previous?.('closed');
+  previous?.({ kind: 'closed' });
 }
 
 /**
  * Show a launch state that waits on the user. Resolves on Try again, or on
  * the window closing — which, while there is no map yet, quits.
  */
-function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
+function showLaunchState(state: LaunchState): Promise<LaunchAnswer> {
   renderLaunchState(state);
   return new Promise((resolve) => {
     launchAnswer = resolve;
@@ -1037,7 +1086,7 @@ function showStartingSoon(step: StartingStep): () => void {
  */
 function closeLaunchWindow(): void {
   launchAnswer = null;
-  launchAction = null;
+  launchShown = null;
   const closing = launchWindow;
   launchWindow = null;
   if (closing && !closing.isDestroyed()) closing.close();
@@ -1046,20 +1095,78 @@ function closeLaunchWindow(): void {
 /** How long a held dpkg lock is given before the one automatic retry. */
 const DPKG_LOCK_WAIT_MS = 10_000;
 
+/** How long one distribution's probe may take before it counts as having found nothing. */
+const WSL_PROBE_TIMEOUT_MS = 15_000;
+
+/** How many usable distributions there are to choose from; "Use another distribution" needs two. */
+let wslCandidateCount = 0;
+
+function rememberedDistroPath(): string {
+  return join(app.getPath('userData'), REMEMBERED_DISTRO_FILE);
+}
+
+function readRememberedDistro(): string | null {
+  try {
+    return parseRememberedDistro(readFileSync(rememberedDistroPath(), 'utf8'));
+  } catch {
+    return null; // nothing chosen yet
+  }
+}
+
+function writeRememberedDistro(distro: string | null): void {
+  try {
+    if (distro === null) rmSync(rememberedDistroPath(), { force: true });
+    else writeFileSync(rememberedDistroPath(), serializeRememberedDistro(distro));
+  } catch (err) {
+    // Costs the choice at the next launch, which asks or decides again.
+    console.error('Orbital could not remember the WSL distribution:', err);
+  }
+}
+
+/** Probe each candidate at once (`probeArgv`); one that fails or times out found nothing. */
+async function probeDistros(names: string[]): Promise<Record<string, DistroProbe | null>> {
+  const answers = await Promise.all(
+    names.map(async (name) => {
+      const call = await runWsl(probeArgv(name), { timeout: WSL_PROBE_TIMEOUT_MS });
+      return [name, wslCallOk(call) ? parseProbe(call.stdout) : null] as const;
+    }),
+  );
+  return Object.fromEntries(answers);
+}
+
 /**
- * Find WSL and the distribution to use (`decideWslStart`). False, with the
+ * Find WSL and the distribution to use (`decideWslStart`): remembered, or by
+ * what the candidates hold, or asked in the launch window. False, with the
  * launch state shown, when there is none. `quiet` (development) only logs.
+ * `forceChoice` ("Use another distribution") asks whenever there is a choice.
  */
-async function resolveWslDistro(quiet: boolean): Promise<boolean> {
+async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean } = {}): Promise<boolean> {
   const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
-  const start = decideWslStart({ status, list });
+  const found = wslCandidates({ status, list });
+  const names = found.kind === 'candidates' ? found.candidates.map((d) => d.name) : [];
+  wslCandidateCount = names.length;
+  const remembered = opts.forceChoice ? null : readRememberedDistro();
+  // The remembered choice decides on its own; probing is for everything else.
+  const probes = remembered && names.includes(remembered) ? {} : await probeDistros(names);
+  if (quitting) return false;
+  const start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
   if (start.kind === 'ready') {
     wslDistro = start.distro;
+    console.log(describeDistroChoice(start.distro, start.why));
     return true;
   }
-  if (quiet) {
+  if (opts.quiet) {
     console.error(`Orbital found no WSL distribution to use (${start.kind}); the token cannot be read.`);
     return false;
+  }
+  if (start.kind === 'choose') {
+    const answer = await showLaunchState({ kind: 'choose-distro', candidates: start.candidates });
+    if (answer.kind !== 'choose') return false;
+    wslDistro = answer.distro;
+    writeRememberedDistro(answer.distro);
+    console.log(describeDistroChoice(answer.distro, 'chosen'));
+    showStarting('wsl');
+    return true;
   }
   await showLaunchState(start);
   return false;
@@ -1071,10 +1178,12 @@ async function resolveWslDistro(quiet: boolean): Promise<boolean> {
  * server ships inside the installer). False when it ended in a launch state
  * the user closed, or in a quit; the app is quitting then.
  */
-async function prepareWsl(): Promise<boolean> {
+async function prepareWsl(opts: { forceChoice?: boolean } = {}): Promise<boolean> {
+  let forceChoice = opts.forceChoice ?? false;
   for (;;) {
     showStarting('wsl');
-    if (!(await resolveWslDistro(false)) || quitting) return false;
+    if (!(await resolveWslDistro({ forceChoice })) || quitting) return false;
+    forceChoice = false;
     const distro = wslDistro!;
 
     const version = await runWsl(versionArgv(distro));
@@ -1090,19 +1199,24 @@ async function prepareWsl(): Promise<boolean> {
       return false;
     }
 
-    const deb = carriedDebInWsl(carriedServerDeb);
-    let output: string;
-    if ('error' in deb) {
-      console.error(`Orbital could not hand its server package to WSL: ${deb.error}`);
-      output = deb.error;
-    } else {
+    let output = '';
+    let size = 0;
+    try {
+      size = statSync(carriedServerDeb).size;
+    } catch (err) {
+      output = `The server package is missing from this install: ${carriedServerDeb} (${err instanceof Error ? err.message : String(err)})`;
+    }
+    if (size > 0) {
+      // The package goes in over stdin (`installArgv`), never through /mnt.
+      const install = () =>
+        runWsl(installArgv(distro, size), { timeout: WSL_INSTALL_TIMEOUT_MS, stdinFile: carriedServerDeb });
       showStarting('install');
       installing = true;
-      let installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+      let installed = await install();
       // Another package manager holds the lock (an unattended upgrade): wait, then once more.
       if (!wslCallOk(installed) && !quitAfterInstall && isDpkgLockError(`${installed.stdout}\n${installed.stderr}`)) {
         await delay(DPKG_LOCK_WAIT_MS);
-        installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+        installed = await install();
       }
       installing = false;
       if (quitAfterInstall) {
@@ -1111,32 +1225,19 @@ async function prepareWsl(): Promise<boolean> {
         return false;
       }
       if (wslCallOk(installed)) return true;
-      output = lastLines(`${installed.stdout}\n${installed.stderr}`) || describeWslFailure(installArgv(distro, deb.path), installed);
+      output = lastLines(`${installed.stdout}\n${installed.stderr}`) || describeWslFailure(installArgv(distro, size), installed);
+    } else {
+      output ||= `The server package is empty: ${carriedServerDeb}`;
+      console.error(`Orbital could not hand its server package to WSL: ${output}`);
     }
-    const answer = await showLaunchState({ kind: 'install-failed', output });
-    if (answer !== 'retry') return false;
+    const answer = await showLaunchState({ kind: 'install-failed', output, canSwitch: wslCandidateCount > 1 });
+    if (answer.kind === 'other-distro') {
+      writeRememberedDistro(null);
+      forceChoice = true;
+      continue;
+    }
+    if (answer.kind !== 'retry') return false;
   }
-}
-
-/**
- * The carried `.deb` as a path inside WSL: `/mnt/<drive>/…`. An install
- * that is not on a lettered drive (a network share) cannot be reached from
- * WSL, so the file is copied to the temp directory first. The error says
- * what went wrong otherwise.
- */
-function carriedDebInWsl(path: string): { path: string } | { error: string } {
-  if (!wslDistro) return { error: 'No WSL distribution was chosen.' };
-  if (!existsSync(path)) return { error: `The server package is missing from this install: ${path}` };
-  const direct = windowsToWsl(path, wslDistro);
-  if (direct) return { path: direct };
-  const copy = join(app.getPath('temp'), `orbital_${app.getVersion()}.deb`);
-  try {
-    copyFileSync(path, copy);
-  } catch (err) {
-    return { error: `Could not copy the server package to ${copy}: ${err instanceof Error ? err.message : String(err)}` };
-  }
-  const translated = windowsToWsl(copy, wslDistro);
-  return translated ? { path: translated } : { error: `WSL cannot reach the temp directory ${copy}.` };
 }
 
 /** The main window and every detached one run the same renderer and bridge. */
@@ -2133,7 +2234,7 @@ async function start(): Promise<void> {
   // Development attaches to the user's own dev server, and only needs the
   // distribution to read the token from.
   if (host === 'wsl') {
-    if (DEV) await resolveWslDistro(true);
+    if (DEV) await resolveWslDistro({ quiet: true });
     else if (!(await prepareWsl())) return;
   }
   await refreshApiToken();
@@ -2198,7 +2299,13 @@ async function start(): Promise<void> {
         return;
       }
       forked = true;
-      const up = await bringServerUp();
+      let up = await bringServerUp({ canSwitch: host === 'wsl' && wslCandidateCount > 1 });
+      // "Use another distribution": forget the choice, ask, and start there instead.
+      while (up === 'other-distro') {
+        writeRememberedDistro(null);
+        if (!(await prepareWsl({ forceChoice: true }))) return;
+        up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+      }
       if (!up || quitting) {
         app.quit();
         return;
@@ -2438,24 +2545,29 @@ ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
       : '';
 });
 // The launch window's one button (`lib/launchState`): copy its command, or try again.
-ipcMain.handle('launch-action', (event): LaunchActionResult => {
+ipcMain.handle('launch-action', (event, payload: unknown): LaunchActionResult => {
   if (!launchWindow || BrowserWindow.fromWebContents(event.sender) !== launchWindow) return null;
-  switch (launchAction?.kind) {
+  const request = parseLaunchRequest(payload, launchShown);
+  if (!request) return null;
+  const answer = (value: LaunchAnswer) => {
+    const waiting = launchAnswer;
+    if (!waiting) return false;
+    launchAnswer = null;
+    waiting(value);
+    return true;
+  };
+  if (request.kind === 'choose') return answer({ kind: 'choose', distro: request.distro }) ? 'chosen' : null;
+  switch (request.action.kind) {
     case 'copy':
-      void clipboard.writeText(launchAction.text);
+      void clipboard.writeText(request.action.text);
       return 'copied';
     case 'quit':
       quitFromLaunch();
       return 'quit';
-    case 'retry': {
-      const answer = launchAnswer;
-      if (!answer) return null;
-      launchAnswer = null;
-      answer('retry');
-      return 'retry';
-    }
-    default:
-      return null;
+    case 'retry':
+      return answer({ kind: 'retry' }) ? 'retry' : null;
+    case 'other-distro':
+      return answer({ kind: 'other-distro' }) ? 'other-distro' : null;
   }
 });
 // The subagent panel opening or closing inside a detached window. Only a

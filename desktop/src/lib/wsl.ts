@@ -74,14 +74,34 @@ export function versionArgv(distro: string): string[] {
 }
 
 /**
- * Install the `.deb` the installer carries, as root. `wsl.exe -u root` asks
- * for no password, and no apt repository is involved.
+ * Install the `.deb` the installer carries, as root, from this call's stdin:
+ * main pipes the file in as raw bytes. The package never goes through a
+ * Windows path inside WSL, so it does not depend on the drives being mounted
+ * (`[automount]`), on where they are mounted, or on the install being on a
+ * lettered drive at all. `wsl.exe -u root` asks for no password, and no apt
+ * repository is involved.
+ *
+ * The script writes stdin to a fresh `mktemp` file (root writing to a fixed
+ * name in /tmp could be pointed elsewhere by a link), refuses a copy that is
+ * not exactly `byteCount` long, installs it and removes it, exiting with
+ * dpkg's status. `--exec` gives no login environment; dpkg and its
+ * maintainer scripts need the sbin directories (ldconfig, start-stop-daemon)
+ * on PATH. No double quotes, which would have to survive Windows'
+ * command-line quoting.
  */
-export function installArgv(distro: string, debPath: string): string[] {
-  if (!posix.isAbsolute(debPath)) throw new Error(`not an absolute path in WSL: ${debPath}`);
-  // `--exec` gives no login environment; dpkg and its maintainer scripts
-  // need the sbin directories (ldconfig, start-stop-daemon) on PATH.
-  return [...inDistro(distro, 'root'), 'env', `PATH=${ROOT_PATH}`, 'dpkg', '-i', debPath];
+export function installArgv(distro: string, byteCount: number): string[] {
+  if (!Number.isInteger(byteCount) || byteCount <= 0) throw new Error(`not a package size: ${byteCount}`);
+  const script = [
+    'f=$(mktemp) || exit 71',
+    'cat > $f || { rm -f $f; exit 71; }',
+    'n=$(wc -c < $f)',
+    `if [ $n -ne ${byteCount} ]; then echo the server package arrived as $n of ${byteCount} bytes >&2; rm -f $f; exit 72; fi`,
+    'dpkg -i $f',
+    's=$?',
+    'rm -f $f',
+    'exit $s',
+  ].join('; ');
+  return [...inDistro(distro, 'root'), 'env', `PATH=${ROOT_PATH}`, 'sh', '-c', script];
 }
 
 /** A root PATH, as Debian's login gives one. */
@@ -243,13 +263,110 @@ export function describeWslFailure(args: readonly string[], call: WslCall & { st
   return `wsl.exe ${args.join(' ')}: ${how}${said ? ` — ${said}` : ''}`;
 }
 
-/** The launch states `decideWslStart` can end in, and `ready` with the distribution to use. */
+/** What a probe of one distribution found (`probeArgv`). */
+export type DistroProbe = {
+  /** `claude` resolves for the default user. */
+  claude: boolean;
+  /** Orbital's server package is installed there. */
+  orbital: boolean;
+  /** The default user's name; null when it did not say. */
+  user: string | null;
+};
+
+/** A distribution Orbital could run in, with what is known of it. */
+export type DistroCandidate = {
+  name: string;
+  isDefault: boolean;
+  claude: boolean;
+  orbital: boolean;
+  /** Its default user is root: the server and every session would run as root. */
+  root: boolean;
+};
+
+/** Why a distribution was used: a choice remembered or just made, or the evidence below. */
+export type DistroReason = 'remembered' | 'chosen' | 'orbital-installed' | 'claude' | 'default' | 'only';
+
+/** The launch states `decideWslStart` can end in, `ready` with the distribution to use, or `choose` to ask. */
 export type WslStart =
   | { kind: 'wsl-missing' }
   | { kind: 'no-distro' }
   | { kind: 'needs-ubuntu' }
   | { kind: 'wsl1'; distro: string }
-  | { kind: 'ready'; distro: string };
+  | { kind: 'ready'; distro: string; why: DistroReason }
+  | { kind: 'choose'; candidates: DistroCandidate[] };
+
+/**
+ * Answer, from the distribution's own login environment, what choosing it
+ * needs: whether `claude` resolves for the default user — on the login PATH,
+ * or at `~/.local/bin/claude`, where the native installer puts it and a
+ * login `sh` may not look — whether Orbital's server is installed, and who
+ * the default user is. One line each, `key=value`. An empty `IFS` and
+ * `set -f` keep the unquoted expansions whole, without double quotes.
+ */
+export const PROBE_SCRIPT =
+  'set -f; IFS=; ' +
+  'if command -v claude >/dev/null 2>&1 || [ -x $HOME/.local/bin/claude ]; then echo claude=yes; else echo claude=no; fi; ' +
+  `if [ -f ${PACKAGE_VERSION_FILE} ]; then echo orbital=yes; else echo orbital=no; fi; ` +
+  'echo user=$(id -un)';
+
+export function probeArgv(distro: string): string[] {
+  return [...inDistro(distro), 'sh', '-lc', PROBE_SCRIPT];
+}
+
+/**
+ * A probe's output. Anything it did not say counts as "no": a probe that
+ * failed or timed out is passed as null by the caller, and found nothing.
+ */
+export function parseProbe(stdout: string): DistroProbe {
+  const said = new Map<string, string>();
+  for (const line of stdout.split('\n')) {
+    const m = /^(claude|orbital|user)=(.*)$/.exec(line.trim());
+    if (m) said.set(m[1], m[2]);
+  }
+  const user = said.get('user');
+  return { claude: said.get('claude') === 'yes', orbital: said.get('orbital') === 'yes', user: user ? user : null };
+}
+
+/** The file in the app's data where the distribution the user chose is kept. */
+export const REMEMBERED_DISTRO_FILE = 'wsl-distribution.json';
+
+/** The remembered choice from its file; null for none, or anything that is not a distribution name. */
+export function parseRememberedDistro(text: string | null): string | null {
+  if (!text) return null;
+  try {
+    const value: unknown = (JSON.parse(text) as { distro?: unknown }).distro;
+    return isDistroName(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeRememberedDistro(distro: string): string {
+  return `${JSON.stringify({ distro: requireDistro(distro) })}\n`;
+}
+
+/** What the WSL list leaves to choose from, before any probe: an outcome already, or the candidates. */
+export type WslCandidates = Exclude<WslStart, { kind: 'ready' } | { kind: 'choose' }> | { kind: 'candidates'; candidates: WslDistro[] };
+
+/**
+ * The distributions Orbital could run in: listed, not another tool's own
+ * (Docker Desktop's, say), and on WSL 2. With none, why: WSL missing, no
+ * distribution, only WSL 1 ones (the default first), only tools'.
+ *
+ * With no distribution listed, a `--status` that failed reads as WSL not
+ * installed. The two are hard to tell apart on every Windows build, and the
+ * command offered for the first (`wsl --install`) installs Ubuntu as well, so
+ * mistaking one for the other still leads somewhere.
+ */
+export function wslCandidates(input: { status: WslCall; list: WslCall }): WslCandidates {
+  const distros = input.list.spawn === 'ok' ? parseDistroList(input.list.stdout) : [];
+  if (distros.length === 0) return wslCallOk(input.status) ? { kind: 'no-distro' } : { kind: 'wsl-missing' };
+  const usable = distros.filter((d) => isUsableDistro(d.name));
+  if (usable.length === 0) return { kind: 'needs-ubuntu' };
+  const candidates = usable.filter((d) => d.version === 2);
+  if (candidates.length === 0) return { kind: 'wsl1', distro: (usable.find((d) => d.isDefault) ?? usable[0]).name };
+  return { kind: 'candidates', candidates };
+}
 
 /**
  * Distributions other tools install for themselves, which are never a place
@@ -262,31 +379,68 @@ export function isUsableDistro(name: string): boolean {
 }
 
 /**
- * What the shell does with WSL before it starts the server (spec § Launch
- * states), from `--status` and `--list --verbose`.
+ * Which distribution Orbital runs in (spec § Launch states), by evidence,
+ * never by the list's order (WSL lists the default first, so the order
+ * moves with it). Among the candidates (`wslCandidates`):
  *
- * The default distribution, when it can be Orbital's; otherwise the first
- * usable WSL 2 one. Without a `*` (older output) the first usable one counts
- * as the default. A usable distribution only on WSL 1 asks for WSL 2; only
- * tool distributions (Docker Desktop's, say) ask for Ubuntu.
+ * 1. the one the user chose before, while it is still a candidate;
+ * 2. the only one with Orbital's server installed — someone who already
+ *    runs Orbital in a distribution keeps it;
+ * 3. the only one where Claude Code resolves for the default user;
+ * 4. the WSL default;
+ * 5. the only candidate;
+ * 6. otherwise the user is asked (`choose`), as they are with `forceChoice`
+ *    ("Use another distribution") whenever there is more than one.
  *
- * With no distribution listed, a `--status` that failed reads as WSL not
- * installed. The two are hard to tell apart on every Windows build, and the
- * command offered for the first (`wsl --install`) installs Ubuntu as well, so
- * mistaking one for the other still leads somewhere.
+ * `probes` holds a probe per candidate by name; a missing or null one (it
+ * failed, or timed out) found nothing. They are not needed when the
+ * remembered choice decides.
  */
-export function decideWslStart(input: { status: WslCall; list: WslCall }): WslStart {
-  const distros = input.list.spawn === 'ok' ? parseDistroList(input.list.stdout) : [];
-  if (distros.length === 0) return wslCallOk(input.status) ? { kind: 'no-distro' } : { kind: 'wsl-missing' };
-  const usable = distros.filter((d) => isUsableDistro(d.name));
-  if (usable.length === 0) return { kind: 'needs-ubuntu' };
-  const preferred = usable.find((d) => d.isDefault) ?? usable[0];
-  if (preferred.version === 2) return { kind: 'ready', distro: preferred.name };
-  const wsl2 = usable.find((d) => d.version === 2);
-  // The user's chosen distribution is on WSL 1: ask them to move it, rather
-  // than quietly use another — unless it was only the first, not the default.
-  if (preferred.isDefault || !wsl2) return { kind: 'wsl1', distro: preferred.name };
-  return { kind: 'ready', distro: wsl2.name };
+export function decideWslStart(input: {
+  status: WslCall;
+  list: WslCall;
+  remembered: string | null;
+  probes: Readonly<Record<string, DistroProbe | null>>;
+  forceChoice?: boolean;
+}): WslStart {
+  const found = wslCandidates(input);
+  if (found.kind !== 'candidates') return found;
+  const candidates: DistroCandidate[] = found.candidates.map((d) => {
+    const probe = input.probes[d.name] ?? null;
+    return {
+      name: d.name,
+      isDefault: d.isDefault,
+      claude: probe?.claude ?? false,
+      orbital: probe?.orbital ?? false,
+      root: probe?.user === 'root',
+    };
+  });
+  const ready = (distro: string, why: DistroReason): WslStart => ({ kind: 'ready', distro, why });
+  const only = (matching: DistroCandidate[]) => (matching.length === 1 ? matching[0].name : null);
+
+  if (input.forceChoice && candidates.length > 1) return { kind: 'choose', candidates };
+  if (input.remembered && candidates.some((c) => c.name === input.remembered)) return ready(input.remembered, 'remembered');
+  const withOrbital = only(candidates.filter((c) => c.orbital));
+  if (withOrbital) return ready(withOrbital, 'orbital-installed');
+  const withClaude = only(candidates.filter((c) => c.claude));
+  if (withClaude) return ready(withClaude, 'claude');
+  const byDefault = candidates.find((c) => c.isDefault);
+  if (byDefault) return ready(byDefault.name, 'default');
+  if (candidates.length === 1) return ready(candidates[0].name, 'only');
+  return { kind: 'choose', candidates };
+}
+
+/** The one log line saying which distribution was used, and why. */
+export function describeDistroChoice(distro: string, why: DistroReason): string {
+  const because: Record<DistroReason, string> = {
+    remembered: 'the distribution chosen before',
+    chosen: 'chosen just now',
+    'orbital-installed': 'the only one with Orbital’s server installed',
+    claude: 'the only one where Claude Code is installed',
+    default: 'the WSL default',
+    only: 'the only usable one',
+  };
+  return `Orbital runs its server in the WSL distribution ${distro}: ${because[why]}.`;
 }
 
 /**

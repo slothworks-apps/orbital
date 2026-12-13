@@ -38,7 +38,9 @@ transcripts and repositories live.
 - On Linux the shell is a second package, `orbital-desktop`, that depends on
   the same version of `orbital`.
 - On Windows the installer carries the `orbital` `.deb` and installs it into
-  WSL as root whenever the versions differ.
+  WSL as root whenever the versions differ, handing it over the call's stdin
+  rather than through a Windows path, into the distribution the shell picks
+  by what it finds there, or the user picks (spec § Which distribution).
 - The Electron shell has one non-Mac variant. Per-platform answers are data
   (`platformTraits`), and the three ways to start a server are one seam
   (`serverHost`).

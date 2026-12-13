@@ -70,11 +70,19 @@ result is.
    signal, `SIGTERM`, process groups or `detached` children differ on
    Windows: there the stop is ending the `wsl.exe` child, and a server
    inside WSL is killed with `wsl.exe -- kill`.
-10. **Updates on Windows.** Every update path checks `latest.yml.sig`
+10. **More than one WSL distribution.** A WSL machine can hold several,
+    some not the user's own (another tool's, an isolated one with Windows
+    drives not mounted and no Claude Code). Code that assumes a single
+    distribution, takes one by `wsl --list` order (it moves with the
+    default), or uses one other than the shell's chosen `wslDistro` is a
+    finding. So is reaching a Windows file from Linux through
+    `/mnt/<letter>` where the data could be passed another way (stdin, as
+    the server package is): drives may be mounted elsewhere or not at all.
+11. **Updates on Windows.** Every update path checks `latest.yml.sig`
     against the carried key and the version and sha512 about to download
     (ADR `the-windows-update-feed-is-signed-with-our-own-key`); one that
     downloads or installs around that check is must-fix.
-11. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
+12. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
     jobs block `mac`, or one platform's publish wait on another's. The
     desktop's tests run on macOS, Windows and Ubuntu: one whose result
     depends on the runner (`path` instead of `path.posix`/`path.win32`, the
