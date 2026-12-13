@@ -79,6 +79,10 @@ result is.
     finding. So is reaching a Windows file from Linux through
     `/mnt/<letter>` where the data could be passed another way (stdin, as
     the server package is): drives may be mounted elsewhere or not at all.
+    The distributions share one network but each has its own pid
+    namespace: a pid from one means nothing in another, so a `kill` sent to
+    a distribution other than the one the server was started in is a
+    finding.
 11. **Updates on Windows.** Every update path checks `latest.yml.sig`
     against the carried key and the version and sha512 about to download
     (ADR `the-windows-update-feed-is-signed-with-our-own-key`); one that

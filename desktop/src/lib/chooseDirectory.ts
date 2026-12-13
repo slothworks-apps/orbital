@@ -1,5 +1,5 @@
 import path, { isAbsolute } from 'node:path';
-import { windowsToWsl, wslToWindows } from './wsl';
+import { windowsToWsl, wslToWindows, type DriveRoot } from './wsl';
 
 /**
  * Where the New session dialog's Browse… opens the native folder picker: the
@@ -19,10 +19,10 @@ export function pickerStartPath(payload: unknown, home: string): string {
 
 /**
  * What the shell knows of the WSL distribution for the folder dialog: its
- * name, the default user's home (for a `~` in the field) and whether Windows
- * drives are mounted at `/mnt/<letter>` — null where a probe did not say.
+ * name, the default user's home (for a `~` in the field) and where Windows
+ * drives are mounted (`DriveRoot`) — null where a probe did not say.
  */
-export type WslPickerContext = { distro: string; home: string | null; drives: boolean | null };
+export type WslPickerContext = { distro: string; home: string | null; driveRoot: DriveRoot };
 
 /**
  * Under WSL, where the Windows folder dialog opens (spec
@@ -41,22 +41,20 @@ export function wslPickerStart(payload: unknown, ctx: WslPickerContext): string 
     typed = ctx.home + typed.slice(1);
   }
   if (!path.posix.isAbsolute(typed)) return null;
-  return wslToWindows(typed, ctx.distro);
+  return wslToWindows(typed, ctx.distro, ctx.driveRoot);
 }
 
 /** What the Windows folder dialog's answer is, for the server in WSL. */
 export type WslPick = { kind: 'chosen'; path: string } | { kind: 'unreachable' };
 
 /**
- * The dialog's answer as the server in WSL reaches it: a drive path as
- * `/mnt/<letter>/…`, `\\wsl.localhost\<distro>\…` or `\\wsl$\<distro>\…` as
- * the Linux path. Unreachable — never a Windows path in the field — for a
- * network share, another distribution, or a drive when this distribution
- * does not mount drives at `/mnt` (`drives` false; unknown counts as mounted).
+ * The dialog's answer as the server in WSL reaches it: a drive path under
+ * the distribution's drive root (`/mnt/<letter>/…` by default),
+ * `\\wsl.localhost\<distro>\…` or `\\wsl$\<distro>\…` as the Linux path.
+ * Unreachable — never a Windows path in the field — for a network share,
+ * another distribution, or a drive when this distribution mounts none.
  */
 export function wslPickedPath(windowsPath: string, ctx: WslPickerContext): WslPick {
-  const linux = windowsToWsl(windowsPath, ctx.distro);
-  if (linux === null) return { kind: 'unreachable' };
-  if (ctx.drives === false && /^\/mnt\/[a-z](?:\/|$)/.test(linux)) return { kind: 'unreachable' };
-  return { kind: 'chosen', path: linux };
+  const linux = windowsToWsl(windowsPath, ctx.distro, ctx.driveRoot);
+  return linux === null ? { kind: 'unreachable' } : { kind: 'chosen', path: linux };
 }

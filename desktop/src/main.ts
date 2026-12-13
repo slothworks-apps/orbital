@@ -19,6 +19,8 @@ import {
   type WebContents,
 } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { access } from 'node:fs/promises';
+import { pipeline } from 'node:stream';
 import { createReadStream, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -58,9 +60,13 @@ import {
   WSL_CALL_ENV,
   WSL_EXE,
   wslCallOk,
-  wslCandidates,
+  SERVER_DISTRO_FILE,
+  usableDistroCount,
   wslToWindows,
-  type DistroProbe,
+  wslUncAlternatives,
+  type DistroReason,
+  type DriveRoot,
+  type ProbeOutcome,
   type WslCall,
 } from './lib/wsl';
 import {
@@ -599,15 +605,14 @@ function runWsl(
       },
     );
     if (opts.stdinFile && proc.stdin) {
-      const input = createReadStream(opts.stdinFile);
-      // A child that exits early (dpkg refusing, a timeout) closes the pipe:
-      // its exit code says what happened, not the broken pipe.
-      proc.stdin.on('error', () => {});
-      input.on('error', (err) => {
-        console.error(`Orbital could not read ${opts.stdinFile}:`, err);
-        proc.stdin?.destroy();
+      // `pipeline` closes the file whatever ends first: the copy, a read
+      // error, or a child that exits early (dpkg refusing, a timeout) and
+      // breaks the pipe. The exit code says what happened, not the pipe.
+      pipeline(createReadStream(opts.stdinFile), proc.stdin, (err) => {
+        if (err && err.code !== 'EPIPE') {
+          console.error(`Orbital could not hand ${opts.stdinFile} to WSL:`, err);
+        }
       });
-      input.pipe(proc.stdin);
     } else {
       proc.stdin?.end();
     }
@@ -627,6 +632,7 @@ function currentLaunch() {
 
 function startServerProcess(): ServerProc {
   const launch = currentLaunch();
+  if (host === 'wsl' && wslDistro) setWslServerDistro(wslDistro);
   if (launch.kind === 'fork') return wrapUtility(utilityProcess.fork(launch.entry, [], { stdio: 'inherit', env: launch.env }));
   return wrapSpawned(
     spawn(launch.command, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }),
@@ -788,7 +794,12 @@ async function freePortForStart(): Promise<boolean> {
 
 /** A signal to a server: from here, or by `kill` inside WSL, where its pid lives (`serverStopCommand`). */
 async function signalServer(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
-  const argv = serverStopCommand(host, wslDistro, pid, signal);
+  if (host === 'wsl' && wslServerDistro === null) {
+    // A pid means something only in its own distribution's pid namespace.
+    console.error(`Orbital cannot tell which WSL distribution runs the server with pid ${pid}; it is not signalled.`);
+    return;
+  }
+  const argv = serverStopCommand(host, wslServerDistro, pid, signal);
   if (argv) {
     await runWsl(argv);
     return;
@@ -1095,74 +1106,101 @@ function closeLaunchWindow(): void {
 /** How long a held dpkg lock is given before the one automatic retry. */
 const DPKG_LOCK_WAIT_MS = 10_000;
 
-/** How long one distribution's probe may take before it counts as having found nothing. */
-const WSL_PROBE_TIMEOUT_MS = 15_000;
+/**
+ * How long one distribution's probe may take. The first call to a stopped
+ * distribution boots it (and a cold WSL VM first), and the probe runs its
+ * login shell once, so this is generous; one that still does not answer is
+ * tried once more, then shown to the user as not having answered.
+ */
+const WSL_PROBE_TIMEOUT_MS = 45_000;
 
-/** What the chosen distribution's probe said of its home and drives, for the folder dialog. */
-let wslDistroFacts: { home: string | null; drives: boolean | null } = { home: null, drives: null };
+/** What the chosen distribution's probe said of its home and drives, for paths across the boundary. */
+let wslDistroFacts: { home: string | null; driveRoot: DriveRoot } = { home: null, driveRoot: null };
 
-/** Keep the chosen distribution's probe, probing it now when the remembered choice skipped that. */
-async function learnDistroFacts(distro: string, probes: Record<string, DistroProbe | null>): Promise<void> {
-  const probe = distro in probes ? probes[distro] : (await probeDistros([distro]))[distro];
-  wslDistroFacts = { home: probe?.home ?? null, drives: probe?.drives ?? null };
-}
-
-/** How many usable distributions there are to choose from; "Use another distribution" needs two. */
+/** How many usable distributions there are to choose from; switching needs two. */
 let wslCandidateCount = 0;
 
-function rememberedDistroPath(): string {
-  return join(app.getPath('userData'), REMEMBERED_DISTRO_FILE);
+function userDataFile(name: string): string {
+  return join(app.getPath('userData'), name);
 }
 
-function readRememberedDistro(): string | null {
+function readDistroFile(name: string): string | null {
   try {
-    return parseRememberedDistro(readFileSync(rememberedDistroPath(), 'utf8'));
+    return parseRememberedDistro(readFileSync(userDataFile(name), 'utf8'));
   } catch {
-    return null; // nothing chosen yet
+    return null; // nothing kept yet
   }
 }
 
-function writeRememberedDistro(distro: string | null): void {
+function writeDistroFile(name: string, distro: string | null): void {
   try {
-    if (distro === null) rmSync(rememberedDistroPath(), { force: true });
-    else writeFileSync(rememberedDistroPath(), serializeRememberedDistro(distro));
+    if (distro === null) rmSync(userDataFile(name), { force: true });
+    else writeFileSync(userDataFile(name), serializeRememberedDistro(distro));
   } catch (err) {
-    // Costs the choice at the next launch, which asks or decides again.
-    console.error('Orbital could not remember the WSL distribution:', err);
+    // Costs what it kept at the next launch, which decides it again.
+    console.error(`Orbital could not write ${name}:`, err);
   }
 }
 
-/** Probe each candidate at once (`probeArgv`); one that fails or times out found nothing. */
-async function probeDistros(names: string[]): Promise<Record<string, DistroProbe | null>> {
+/** The distribution in use, remembered whether chosen or picked by evidence, so a launch probes only it. */
+const readRememberedDistro = () => readDistroFile(REMEMBERED_DISTRO_FILE);
+const writeRememberedDistro = (distro: string | null) => writeDistroFile(REMEMBERED_DISTRO_FILE, distro);
+
+/**
+ * The distribution the server Orbital last started runs in. Its pid lives in
+ * that distribution's pid namespace only, so it is signalled there and
+ * nowhere else — whichever distribution is chosen now.
+ */
+let wslServerDistro: string | null = null;
+
+function setWslServerDistro(distro: string): void {
+  wslServerDistro = distro;
+  writeDistroFile(SERVER_DISTRO_FILE, distro);
+}
+
+/** Probe each distribution at once (`probeArgv`), and once more each one that did not answer. */
+async function probeDistros(names: string[]): Promise<Record<string, ProbeOutcome>> {
+  const once = (name: string) =>
+    runWsl(probeArgv(name), { timeout: WSL_PROBE_TIMEOUT_MS }).then(
+      (call): ProbeOutcome => (wslCallOk(call) ? parseProbe(call.stdout) : 'no-answer'),
+    );
   const answers = await Promise.all(
     names.map(async (name) => {
-      const call = await runWsl(probeArgv(name), { timeout: WSL_PROBE_TIMEOUT_MS });
-      return [name, wslCallOk(call) ? parseProbe(call.stdout) : null] as const;
+      const first = await once(name);
+      return [name, first === 'no-answer' ? await once(name) : first] as const;
     }),
   );
   return Object.fromEntries(answers);
 }
 
 /**
- * Find WSL and the distribution to use (`decideWslStart`): remembered, or by
- * what the candidates hold, or asked in the launch window. False, with the
- * launch state shown, when there is none. `quiet` (development) only logs.
- * `forceChoice` ("Use another distribution") asks whenever there is a choice.
+ * Find WSL and the distribution to use (`decideWslStart`, asked again with
+ * the probes it names until it decides): remembered, or by what the
+ * candidates hold, or asked in the launch window. Whatever is used is
+ * remembered, so the next launch probes it alone. False, with the launch
+ * state shown, when there is none. `quiet` (development) only logs.
+ * `forceChoice` asks whenever there is a choice.
  */
 async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean } = {}): Promise<boolean> {
   const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
-  const found = wslCandidates({ status, list });
-  const names = found.kind === 'candidates' ? found.candidates.map((d) => d.name) : [];
-  wslCandidateCount = names.length;
+  wslCandidateCount = usableDistroCount(list);
   const remembered = opts.forceChoice ? null : readRememberedDistro();
-  // The remembered choice decides on its own; probing is for everything else.
-  const probes = remembered && names.includes(remembered) ? {} : await probeDistros(names);
-  if (quitting) return false;
-  const start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
+  const probes: Record<string, ProbeOutcome> = {};
+  let start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
+  while (start.kind === 'probe') {
+    Object.assign(probes, await probeDistros(start.names));
+    if (quitting) return false;
+    start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
+  }
+  const use = async (distro: string, why: DistroReason) => {
+    wslDistro = distro;
+    writeRememberedDistro(distro);
+    console.log(describeDistroChoice(distro, why));
+    const probe = probes[distro] ?? (await probeDistros([distro]))[distro];
+    wslDistroFacts = probe === 'no-answer' ? { home: null, driveRoot: null } : { home: probe.home, driveRoot: probe.driveRoot };
+  };
   if (start.kind === 'ready') {
-    wslDistro = start.distro;
-    console.log(describeDistroChoice(start.distro, start.why));
-    await learnDistroFacts(start.distro, probes);
+    await use(start.distro, start.why);
     return true;
   }
   if (opts.quiet) {
@@ -1172,11 +1210,8 @@ async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean }
   if (start.kind === 'choose') {
     const answer = await showLaunchState({ kind: 'choose-distro', candidates: start.candidates });
     if (answer.kind !== 'choose') return false;
-    wslDistro = answer.distro;
-    writeRememberedDistro(answer.distro);
-    console.log(describeDistroChoice(answer.distro, 'chosen'));
-    await learnDistroFacts(answer.distro, probes);
     showStarting('wsl');
+    await use(answer.distro, 'chosen');
     return true;
   }
   await showLaunchState(start);
@@ -1677,6 +1712,11 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Orbital', click: () => showWindow() },
+      // Windows, with more than one distribution to run in: the way to move
+      // that is not a failure screen.
+      ...(host === 'wsl' && !DEV && wslCandidateCount > 1
+        ? [{ label: 'Choose Linux distribution…', click: () => void switchDistribution().catch(failHard) }]
+        : []),
       { type: 'separator' },
       // `app.quit()` rather than a teardown of our own, so this meets the same
       // guard ⌘Q does.
@@ -2245,6 +2285,9 @@ async function start(): Promise<void> {
   // Development attaches to the user's own dev server, and only needs the
   // distribution to read the token from.
   if (host === 'wsl') {
+    // Where a server a previous run left behind lives: its pid means
+    // something only there.
+    wslServerDistro = readDistroFile(SERVER_DISTRO_FILE);
     if (DEV) await resolveWslDistro({ quiet: true });
     else if (!(await prepareWsl())) return;
   }
@@ -2552,7 +2595,7 @@ ipcMain.on('desktop-info', (event) => {
 ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
   event.returnValue =
     behaviour.paths === 'wsl' && wslDistro && typeof payload === 'string' && fromOrbitalWindow(event.sender)
-      ? (windowsToWsl(payload, wslDistro) ?? '')
+      ? (windowsToWsl(payload, wslDistro, wslDistroFacts.driveRoot) ?? '')
       : '';
 });
 // The launch window's one button (`lib/launchState`): copy its command, or try again.
@@ -2594,6 +2637,29 @@ ipcMain.handle('session-window-subagent', (event, payload: unknown) => {
 // The New session dialog's Browse… (canvas 1d): the native folder picker,
 // sheet-attached to the window that asked. Only Orbital's own windows are
 // heard. Resolves to the chosen directory, or null when the user cancels.
+/** How long a path inside WSL may take to answer whether it exists before it counts as not there. */
+const UNC_CHECK_TIMEOUT_MS = 1_500;
+
+/**
+ * The first of these paths that exists, or null — asked asynchronously and
+ * within a bound: a `\\wsl.localhost\…` path is answered by the
+ * distribution, and a stopped or busy one would block every window if asked
+ * synchronously.
+ */
+async function firstReachable(paths: string[]): Promise<string | null> {
+  for (const candidate of paths) {
+    const found = await Promise.race([
+      access(candidate).then(
+        () => true,
+        () => false,
+      ),
+      delay(UNC_CHECK_TIMEOUT_MS).then(() => false),
+    ]);
+    if (found) return candidate;
+  }
+  return null;
+}
+
 /** What a Browse… press came to: a folder the server can use, a cancel, or one in WSL's blind spot. */
 type DirectoryPick = WslPick | { kind: 'cancelled' };
 
@@ -2609,7 +2675,7 @@ async function pickDirectory(sender: BrowserWindow, payload: unknown): Promise<D
   let defaultPath = pickerStartPath(payload, homedir());
   if (ctx) {
     const start = wslPickerStart(payload, ctx);
-    defaultPath = start !== null && existsSync(start) ? start : homedir();
+    defaultPath = (start !== null ? await firstReachable(wslUncAlternatives(start)) : null) ?? homedir();
   }
   const picked = await dialog.showOpenDialog(sender, {
     title: 'Choose the project directory',
@@ -2700,8 +2766,10 @@ ipcMain.on('show-in-folder', (event, payload: unknown) => {
   if (!fromOrbitalWindow(event.sender)) return;
   if (behaviour.paths === 'wsl') {
     const linuxPath = parseRevealPath(payload, 'posix');
-    const windowsPath = linuxPath !== null && wslDistro ? wslToWindows(linuxPath, wslDistro) : null;
-    if (windowsPath !== null) shell.showItemInFolder(windowsPath);
+    const windowsPath = linuxPath !== null && wslDistro ? wslToWindows(linuxPath, wslDistro, wslDistroFacts.driveRoot) : null;
+    if (windowsPath === null) return;
+    // `\\wsl$\…` where a Windows 10 build has no `\\wsl.localhost\…`.
+    void firstReachable(wslUncAlternatives(windowsPath)).then((reachable) => shell.showItemInFolder(reachable ?? windowsPath));
     return;
   }
   const path = parseRevealPath(payload);
@@ -2742,6 +2810,61 @@ app.on('activate', () => showWindow());
  */
 /** True while the quit dialog is up — a second ⌘Q must not stack another. */
 let confirmInFlight = false;
+
+/** True while a switch of distribution runs; a second one waits for it. */
+let switchingDistribution = false;
+
+/**
+ * The tray's Choose Linux distribution…: asks first when sessions are
+ * working (stopping the server ends their turns, as quitting does), stops
+ * the server in the distribution it runs in and waits for the port, forgets
+ * the pick, shows the chooser, and starts the server where the user points.
+ * Closing the chooser, with no server left, quits.
+ */
+async function switchDistribution(): Promise<void> {
+  if (switchingDistribution || quitting) return;
+  if (decideQuit({ forked, workingCount: working.count }) === 'confirm') {
+    const count = working.count;
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: `${count} ${count === 1 ? 'session' : 'sessions'} still working — switch anyway?`,
+      detail:
+        'Switching stops Orbital’s server, and the turns it is running end where they are. Sessions you started in a terminal are not affected.',
+      buttons: ['Switch', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+  }
+  switchingDistribution = true;
+  try {
+    await discardChild();
+    writeRememberedDistro(null);
+    if (!(await prepareWsl({ forceChoice: true }))) {
+      quitConfirmed = true;
+      app.quit();
+      return;
+    }
+    let up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+    while (up === 'other-distro') {
+      writeRememberedDistro(null);
+      if (!(await prepareWsl({ forceChoice: true }))) break;
+      up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+    }
+    if (!up || up === 'other-distro') {
+      quitConfirmed = true;
+      app.quit();
+      return;
+    }
+    forked = true;
+    await installAuthCookies();
+    void win?.loadURL(windowTargetUrl);
+    closeLaunchWindow();
+    showWindow();
+  } finally {
+    switchingDistribution = false;
+  }
+}
 
 async function confirmQuit(): Promise<void> {
   if (confirmInFlight) return;

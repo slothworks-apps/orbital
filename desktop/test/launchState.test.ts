@@ -52,8 +52,9 @@ describe('launchPage', () => {
 
 describe('the distribution chooser', () => {
   const candidates = [
-    { name: 'isolated', isDefault: false, claude: false, orbital: false, root: true },
-    { name: 'Ubuntu', isDefault: true, claude: true, orbital: true, root: false },
+    { name: 'isolated', isDefault: false, answered: true, claude: false, orbital: false, root: true },
+    { name: 'Ubuntu', isDefault: true, answered: true, claude: true, orbital: true, root: false },
+    { name: 'Debian', isDefault: false, answered: false, claude: false, orbital: false, root: false },
   ];
 
   it('offers one button per distribution, saying what was found there', () => {
@@ -62,6 +63,7 @@ describe('the distribution chooser', () => {
     expect(view.choices).toEqual([
       { distro: 'isolated', detail: 'no Claude Code · runs as root' },
       { distro: 'Ubuntu', detail: 'Claude Code is installed · Orbital’s server is installed · the WSL default' },
+      { distro: 'Debian', detail: 'did not answer' },
     ]);
     expect(candidateDetail(candidates[0])).toBe('no Claude Code · runs as root');
   });
@@ -82,7 +84,7 @@ describe('the distribution chooser', () => {
 describe('parseLaunchRequest', () => {
   const chooser = launchView({
     kind: 'choose-distro',
-    candidates: [{ name: 'Ubuntu', isDefault: true, claude: true, orbital: false, root: false }],
+    candidates: [{ name: 'Ubuntu', isDefault: true, answered: true, claude: true, orbital: false, root: false }],
   });
   const failed = launchView({ kind: 'install-failed', output: 'x', canSwitch: true });
 

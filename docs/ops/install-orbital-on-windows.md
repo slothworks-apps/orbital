@@ -93,16 +93,20 @@ shows one sentence and, where there is one, one action:
 
 Distributions that other tools create for themselves — `docker-desktop`,
 `rancher-desktop`, `podman-machine` — are never used, even as the default,
-and neither is one on WSL 1. If no other is left, Orbital asks for Ubuntu.
-Among the rest it uses, in this order: the one you picked before; the only
-one where Orbital's server is already installed; the only one where Claude
-Code is installed for the default user; the WSL default; the only one left.
-Otherwise it asks. A distribution whose default user is root can be used,
-but the server and every session then run as root; the chooser says so.
+and neither is one on WSL 1 or one without `dpkg`. If no other is left,
+Orbital asks for Ubuntu. Among the rest it uses, in this order: the one it
+used before (and then it starts no other distribution at all); the only
+one where Claude Code is installed for the default user; the only one
+where Orbital's server is already installed; the WSL default; the only one
+left. Otherwise it asks, and a distribution that did not answer in time is
+shown as such. Whatever it uses is remembered. A distribution whose
+default user is root can be used, but the server and every session then
+run as root; the chooser says so.
 
-To move Orbital to another distribution, use **Use another distribution**
-when a start fails, or delete `wsl-distribution.json` in
-`%AppData%\@orbital\desktop` (the app's data folder) and start Orbital again.
+To move Orbital to another distribution, use **Choose Linux
+distribution…** in the tray menu (shown when there is more than one). It
+asks first if sessions are working, stops the server and shows the
+chooser. **Use another distribution** on a failed start does the same.
 
 Quit and Try again stop the server inside WSL and wait until its port is
 free, so a retry starts clean.
@@ -187,12 +191,14 @@ is the maintainer's: [[set-up-the-windows-update-feed]].
   `cat /usr/lib/orbital/VERSION`. If the error names a distribution you did
   not mean Orbital to use, choose **Use another distribution**.
 - **Orbital runs in the wrong distribution.** Its log line names the one it
-  chose and why. Use another distribution, or delete `wsl-distribution.json`
-  as above.
-- **Show in Explorer or a dropped file does nothing** in a distribution that
-  mounts Windows drives elsewhere than `/mnt/<letter>` (`[automount] root`
-  in `/etc/wsl.conf`) or not at all: those translations assume `/mnt/c`.
-  Files inside the distribution's own folders are not affected.
+  chose and why. Use **Choose Linux distribution…** in the tray menu, or
+  quit and delete `wsl-distribution.json` in `%AppData%\@orbital\desktop`
+  (the app's data folder).
+- **A file on a Windows drive is refused, or Browse… says WSL can't reach
+  it,** in a distribution with automount off (`[automount] enabled=false`
+  in `/etc/wsl.conf`): it has no Linux path for Windows drives. A custom
+  `[automount] root` is read from the distribution and works. Files inside
+  the distribution's own folders are not affected.
 
 ## What to check by hand
 

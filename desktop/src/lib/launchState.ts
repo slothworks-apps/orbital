@@ -53,6 +53,7 @@ export type LaunchView = {
 
 /** What the chooser says it found in a distribution, in a few words. */
 export function candidateDetail(candidate: DistroCandidate): string {
+  if (!candidate.answered) return ['did not answer', ...(candidate.isDefault ? ['the WSL default'] : [])].join(' · ');
   return [
     candidate.claude ? 'Claude Code is installed' : 'no Claude Code',
     ...(candidate.orbital ? ['Orbital’s server is installed'] : []),

@@ -161,29 +161,49 @@ action. They are decided by `decideWslStart` from what `wsl.exe` answered:
 
 **Which distribution.** A distribution that cannot be Orbital's —
 `docker-desktop`, `rancher-desktop`, `podman-machine` — is never a
-candidate, nor is one on WSL 1. Among the rest the shell decides by
-evidence, never by the list's order (`wsl --list` puts the default first,
-so the order moves with it):
+candidate, nor is one on WSL 1, nor one without `dpkg` (the package could
+not go in). Among the rest the shell decides by evidence, never by the
+list's order (`wsl --list` puts the default first, so the order moves with
+it):
 
-1. the one the user chose before, while it is still a candidate (kept in
-   `wsl-distribution.json` in the app's data);
-2. the only one with Orbital's server already installed;
-3. the only one where `claude` resolves for the default user (a login
-   shell's PATH, or `~/.local/bin/claude`);
+1. the one used before, while it is still listed (kept in
+   `wsl-distribution.json` in the app's data). Only it is probed at launch;
+   the others are not started at all. If it is now on WSL 1, the launch
+   says so rather than moving to another distribution;
+2. the only one where `claude` resolves for the default user, looked for as
+   the server will: the login shell's `command -v claude`, its failure
+   tolerated, then the server's fallback directories (`~/.local/bin` and the
+   rest);
+3. the only one with Orbital's server already installed;
 4. the WSL default;
 5. the only candidate;
-6. otherwise the launch window asks, and the pick is remembered.
+6. otherwise the launch window asks.
 
-Each candidate is probed once, in parallel, with a short timeout; a probe
-that fails counts as having found nothing. The case this guards against: a
+Whatever is used, chosen or picked by evidence, is remembered. Without a
+remembered one every candidate is probed once, in parallel, with a timeout
+a cold boot survives, under plain `sh` (no profile is read except the
+login shell asked about `claude`). A probe that does not answer is tried
+once more; one that still does not stops the evidence: the chooser shows
+it as "did not answer". The probe also reports the default user's home
+and where Windows drives are mounted, read from `/proc/mounts` (a drive's
+mount point, so a custom `[automount] root` translates and a distribution
+with drives off reads as having none). The case this guards against: a
 second distribution, set up for something else with Windows drives not
 mounted and no Claude Code, listed ahead of the user's own. The choice and
 its reason are logged in one line. That one distribution is then used for
-everything: the install, the server, the token, stopping it, path
-translation and the `wslDistro` the web app sees, which Settings → About
-names. A distribution whose
-default user is root is not ruled out; the server and its sessions then run
-as root there, and the chooser says so.
+everything: the install, the server, the token, path translation and the
+`wslDistro` the web app sees, which Settings → About names. A distribution
+whose default user is root is not ruled out; the server and its sessions
+then run as root there, and the chooser says so.
+
+The tray's **Choose Linux distribution…** (Windows, with more than one
+candidate) moves Orbital: it asks first when sessions are working, stops
+the server, forgets the choice and shows the chooser. Every WSL 2
+distribution shares one network but has its own pid namespace, so a
+server is stopped by its pid in the distribution it was started in (kept
+in `wsl-server-distribution.json`), never in the one chosen now; a server
+on the port Orbital cannot place is not signalled anywhere, and the launch
+says it would not stop.
 
 Quit, and Try again, also stop the server inside WSL by its pid and wait for
 the port to be free, so a retry never meets the previous server.

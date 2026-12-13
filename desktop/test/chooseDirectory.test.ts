@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pickerStartPath, wslPickedPath, wslPickerStart } from '../src/lib/chooseDirectory';
+import type { DriveRoot } from '../src/lib/wsl';
 
 const HOME = '/Users/me';
 
@@ -23,7 +24,7 @@ describe('pickerStartPath', () => {
 });
 
 describe('the Windows folder dialog under WSL', () => {
-  const ctx = { distro: 'Ubuntu', home: '/home/jan', drives: true };
+  const ctx = { distro: 'Ubuntu', home: '/home/jan', driveRoot: '/mnt' as DriveRoot };
 
   it('opens at the field’s folder, translated for Explorer', () => {
     expect(wslPickerStart('/home/jan/repo', ctx)).toBe('\\\\wsl.localhost\\Ubuntu\\home\\jan\\repo');
@@ -48,12 +49,14 @@ describe('the Windows folder dialog under WSL', () => {
     expect(wslPickedPath('\\\\wsl.localhost\\Other\\home\\jan', ctx)).toEqual({ kind: 'unreachable' });
     expect(wslPickedPath('\\\\server\\share\\repo', ctx)).toEqual({ kind: 'unreachable' });
     // Drives not mounted at /mnt in this distribution: a drive path has no Linux path.
-    expect(wslPickedPath('D:\\work', { ...ctx, drives: false })).toEqual({ kind: 'unreachable' });
-    expect(wslPickedPath('\\\\wsl.localhost\\Ubuntu\\home\\jan', { ...ctx, drives: false })).toEqual({
+    expect(wslPickedPath('D:\\work', { ...ctx, driveRoot: false })).toEqual({ kind: 'unreachable' });
+    expect(wslPickedPath('\\\\wsl.localhost\\Ubuntu\\home\\jan', { ...ctx, driveRoot: false })).toEqual({
       kind: 'chosen',
       path: '/home/jan',
     });
     // Not known: as mounted.
-    expect(wslPickedPath('D:\\work', { ...ctx, drives: null })).toEqual({ kind: 'chosen', path: '/mnt/d/work' });
+    expect(wslPickedPath('D:\\work', { ...ctx, driveRoot: null })).toEqual({ kind: 'chosen', path: '/mnt/d/work' });
+    // A custom [automount] root.
+    expect(wslPickedPath('D:\\work', { ...ctx, driveRoot: '/mnt/host' })).toEqual({ kind: 'chosen', path: '/mnt/host/d/work' });
   });
 });
