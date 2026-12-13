@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 12 December 2026
+Last updated: 13 December 2026
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -29,6 +29,11 @@ says of the Mac app holds for them too, except for updates (below).
 - It keeps its own index of your sessions, your settings, and the images and
   files you attach to a session in that data folder. Images and attachments
   are kept under a size cap.
+- With Labs → Session notes on, it also keeps there the notes a session's
+  agent saves for you: text the agent writes, kept with its session, with
+  the ones you delete marked so you can undo it. They go when the session is
+  deleted, and reach your phone encrypted end to end like the rest of the
+  session.
 - A session forked to it from another of your devices arrives as that
   session's transcript, kept in that data folder until the fork starts and
   for at most an hour.

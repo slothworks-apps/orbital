@@ -6,7 +6,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [0.55.0] — 2026-12-13
 ### Added
-- Labs → Session notes: the agent keeps notes for you in a session — a procedure, a command, where something lives — which you read, copy and delete beside the session panel. Ask it to save one, or it saves one itself, sparingly.
+- Labs → Session notes: the agent keeps notes for you in a session — a procedure, a command, where something lives. A chip in the session's header opens them beside the session panel, where you read, copy and delete them, and a deleted note can always be brought back. Ask it to save one, or it saves one itself, sparingly; each note says which.
 
 ## [0.54.0] — 2026-12-12
 ### Added

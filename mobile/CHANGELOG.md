@@ -6,7 +6,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [0.31.0] — 2026-12-13
 ### Added
-- Session notes: the notes the agent kept in a session open from the session menu, where you can read, copy and delete them. Needs Labs → Session notes turned on, on a Mac that has it.
+- Session notes: "3 notes ›" in a session's status row opens the notes the agent kept there, to read, copy and delete; a deleted note can always be brought back. Needs Labs → Session notes turned on, on a Mac that has it.
 
 ## [0.30.2] — 2026-12-12
 ### Changed
