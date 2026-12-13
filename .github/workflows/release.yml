@@ -46,6 +46,11 @@ name: Release
 # failure on Windows holds back neither the Mac nor the apt repository, and
 # neither the Linux window nor the apt upload holds back Windows.
 #
+# The publish jobs take the packages from the build jobs' artifacts, which
+# expire (`retention-days`). After a failed `mac`, "Re-run failed jobs" does
+# not rebuild them, so once they have expired use "Re-run all jobs" or a new
+# run instead; either builds them again.
+#
 # A merge without a version bump ships nothing. Run it by hand (Actions →
 # Release → Run workflow) to retry what an outage stopped; any later run
 # retries a failed store job and leaves the other alone. A store refusing a
