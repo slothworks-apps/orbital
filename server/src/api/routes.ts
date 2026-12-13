@@ -2085,11 +2085,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   }
 
   /**
-   * Starts a web session and announces it: the run, the row born already
-   * claimed, the optional manual tag, the `upsert` the map draws the planet
-   * from. Shared by the new-session dialog's route and `spawn_session`.
-   */
-  /**
    * Starts a session that inherits `from`'s notes — a fork, a handoff or a
    * Clear on this device — with the notes copied under the id it is pinned
    * to before it starts, so its first turn can already list them. Without
@@ -2109,6 +2104,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
   }
 
+  /**
+   * Starts a web session and announces it: the run, the row born already
+   * claimed, the optional manual tag, the `upsert` the map draws the planet
+   * from. Shared by the new-session dialog's route and `spawn_session`.
+   */
   async function launchSession(opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode;
     tagId?: number; model?: string; resume?: string;

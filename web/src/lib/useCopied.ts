@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { copyToClipboard } from './clipboard'
 
 /** How long a copy button says "Copied" before it goes back to "Copy", where nothing else ends it. */
-export const COPIED_FEEDBACK_MS = 1500
+const COPIED_FEEDBACK_MS = 1500
 
 /**
  * A copy button's "Copy" → "Copied": `copy` writes the text and, once it has

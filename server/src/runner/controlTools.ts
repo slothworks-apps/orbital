@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
 import { CONTROL_OPERATIONS, type ControlOperation } from '../control/catalog.js';
 import { memberRefusal } from '../remote/grants.js';
+import { textAnswer } from './mainSessionTools.js';
 
 /**
  * The `orbital` server's tools for driving Orbital itself (spec
@@ -110,10 +111,6 @@ const ACT_DESCRIPTION = [
   'Use it only for what the user asked for. Operations that would stop this session\'s own turn are refused on the calling session.',
 ].join(' ');
 
-function text(value: string, isError = false) {
-  return { content: [{ type: 'text' as const, text: value }], ...(isError ? { isError: true } : {}) };
-}
-
 function listed(op: ControlOperation) {
   return {
     name: op.name, area: op.area, kind: op.method === 'GET' ? 'read' : 'act',
@@ -142,7 +139,7 @@ export function operationsTool(labsOn?: LabsOn) {
       const ops = offeredOperations(labsOn)
         .filter((o) => !args.area || o.area === args.area)
         .filter((o) => !word || o.name.includes(word) || o.does.toLowerCase().includes(word));
-      return Promise.resolve(text(JSON.stringify(ops.map(listed), null, 2)));
+      return Promise.resolve(textAnswer({ ok: true, text: JSON.stringify(ops.map(listed), null, 2) }));
     },
   );
 }
@@ -166,7 +163,7 @@ function runTool(
     },
     async (args) => {
       const req = onMachine(controlRequest(callerId, args.operation, args.params, kind, offeredOperations(labsOn)), args.machine);
-      if (!req.ok) return text(req.error, true);
+      if (!req.ok) return textAnswer({ ok: false, text: req.error });
       try {
         const res = await call(req);
         const failed = res.statusCode >= 400;
@@ -178,11 +175,11 @@ function runTool(
             /* not JSON: said as it came */
           }
           const refusal = memberRefusal(res.statusCode, body, getDeviceName?.(args.machine) ?? null, args.machine);
-          if (refusal) return text(refusal, true);
+          if (refusal) return textAnswer({ ok: false, text: refusal });
         }
-        return text(`${failed ? `HTTP ${res.statusCode}: ` : ''}${res.body || '{}'}`, failed);
+        return textAnswer({ ok: !failed, text: `${failed ? `HTTP ${res.statusCode}: ` : ''}${res.body || '{}'}` });
       } catch (err) {
-        return text(`Failed: ${(err as Error).message}`, true);
+        return textAnswer({ ok: false, text: `Failed: ${(err as Error).message}` });
       }
     },
   );
