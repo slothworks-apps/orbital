@@ -1214,6 +1214,13 @@ export async function buildServer(overrides: {
       republish(sessionId);
       hub.publish(`session:${sessionId}`, { event: NOTES_EVENT });
     },
+    recordError: (sessionId, err) => errors.record({
+      source: 'server',
+      kind: 'notes_publish_failed',
+      sessionId,
+      message: `A note was saved, but telling the clients failed: ${err instanceof Error ? err.message : String(err)}`,
+      detail: err instanceof Error ? (err.stack ?? null) : null,
+    }),
   });
 
   // Generated views (spec 2026-11-18-generated-views-design): the `show_view`

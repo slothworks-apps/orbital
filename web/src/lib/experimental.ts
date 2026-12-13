@@ -141,12 +141,14 @@ export function sessionNotesEnabled(settings: Settings): boolean {
 /**
  * Whether a session's notes are shown: the switch on, or — on a phone that
  * has not read the Mac's switch since it changed — a note count the Mac
- * sends, which it does only while the switch is on. A switch read as off
- * hides them whatever the count says.
+ * sends. The Mac sends one (0 included, once every note is deleted) only
+ * while the switch is on and the session has had a note, so a count that
+ * is not null means both. A switch read as off hides them whatever the
+ * count says.
  */
 export function sessionNotesShown(settings: Settings, noteCount: number | null | undefined): boolean {
   const stored = settings[SESSION_NOTES_ENABLED_KEY]
-  return stored === 'true' || (stored === undefined && (noteCount ?? 0) > 0)
+  return stored === 'true' || (stored === undefined && noteCount != null)
 }
 
 /** The stored limit as a whole number in the slider's range, the default when unset or unparsable. */

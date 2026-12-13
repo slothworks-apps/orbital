@@ -227,15 +227,19 @@ export const viewDomainApprovals = sqliteTable(
  * 2026-12-12-session-notes-design): a one-line title and a markdown body,
  * listed newest first. Not in the transcript, so a rewind
  * keeps them. A fork, a handoff or a Clear on the same device copies them to
- * the new session under new ids; deleting the session deletes them
+ * the new session under the same ids; deleting the session deletes them
  * (`deleteSessionRows`), archiving keeps them. The user's deletion only
  * marks a note (`deleted_at`), so it can be restored.
  */
 export const sessionNotes = sqliteTable(
   'session_notes',
   {
-    /** Short and opaque; the agent sees it through `notes_list` and its tools' results. */
-    id: text('id').primaryKey(),
+    /**
+     * Short and opaque; the agent sees it through `notes_list` and its tools'
+     * results. Unique within its session only: a fork's copy keeps the ids
+     * the forked conversation remembers.
+     */
+    id: text('id').notNull(),
     sessionId: text('session_id').notNull(),
     title: text('title').notNull(),
     body: text('body').notNull(),
@@ -251,7 +255,10 @@ export const sessionNotes = sqliteTable(
      */
     deletedAt: integer('deleted_at'),
   },
-  (table) => [index('idx_session_notes_session').on(table.sessionId, table.createdAt)],
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.id] }),
+    index('idx_session_notes_session').on(table.sessionId, table.createdAt),
+  ],
 );
 
 /**

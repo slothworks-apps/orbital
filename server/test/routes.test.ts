@@ -293,6 +293,7 @@ function makeApp(opts: {
         db,
         isEnabled: () => settings.get(SESSION_NOTES_ENABLED_KEY) === 'true',
         onChange: (id) => hub.publish(`session:${id}`, { event: NOTES_EVENT }),
+        recordError: (_id, err) => { throw err; },
       })
     : undefined;
   registerRoutes(app, {

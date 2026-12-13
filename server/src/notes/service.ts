@@ -94,7 +94,7 @@ function newNoteId(): string {
 }
 
 /** `notes_list`'s answer: every note with its id, newest first. */
-export function listText(notes: readonly SessionNote[]): string {
+function listText(notes: readonly SessionNote[]): string {
   if (notes.length === 0) return 'This session has no notes.';
   return notes
     .map((note) => `## ${note.title}\nid: ${note.id} · ${note.asked ? 'the user asked for it' : 'saved on your own'}\n\n${note.body}`)
@@ -107,6 +107,12 @@ export interface NotesDeps {
   isEnabled(): boolean;
   /** The session's notes changed: its shape is published again, and open clients read them again. */
   onChange(sessionId: string): void;
+  /**
+   * `onChange` threw after a note was written: the write stands and the tool
+   * answers success, so the failure goes to Orbital's error log
+   * (decision errors-are-recorded-not-announced).
+   */
+  recordError(sessionId: string, err: unknown): void;
   now?: () => number;
 }
 
@@ -126,6 +132,15 @@ export class NotesService {
 
   isEnabled(): boolean {
     return this.deps.isEnabled();
+  }
+
+  /** Tells `onChange`; a throw is recorded, never answered to the agent as a failed write. */
+  private changed(sessionId: string): void {
+    try {
+      this.deps.onChange(sessionId);
+    } catch (err) {
+      this.deps.recordError(sessionId, err);
+    }
   }
 
   /**
@@ -152,14 +167,25 @@ export class NotesService {
   }
 
   /**
-   * `ApiSession.noteCount`: how many notes the session holds, null with none
-   * and for every session while the Labs switch is off — the desktop and the
-   * phone alike stop showing them, and nothing is deleted.
+   * `ApiSession.noteCount`: how many standing notes the session holds, as a
+   * number whenever it has any note rows at all, the user's deleted ones
+   * included — 0 when every note is deleted, so a client still knows notes
+   * exist here and the switch is on, and keeps offering Undo. Null for a
+   * session that never had a note, and for every session while the Labs
+   * switch is off: the desktop and the phone alike stop showing them, and
+   * nothing is deleted.
    */
   countOf(sessionId: string): number | null {
     if (!this.deps.isEnabled()) return null;
-    const n = this.count(sessionId);
-    return n > 0 ? n : null;
+    const row = this.deps.db
+      .select({
+        all: sql<number>`COUNT(*)`,
+        standing: sql<number>`COUNT(*) FILTER (WHERE ${sessionNotes.deletedAt} IS NULL)`,
+      })
+      .from(sessionNotes)
+      .where(eq(sessionNotes.sessionId, sessionId))
+      .get();
+    return row && row.all > 0 ? row.standing : null;
   }
 
   /** A standing note of the session: a deleted one is gone for the agent. */
@@ -177,7 +203,7 @@ export class NotesService {
     const at = this.now();
     const note = { id: newNoteId(), title: input.title.trim(), body: input.body };
     this.deps.db.insert(sessionNotes).values({ ...note, asked: input.asked, sessionId, createdAt: at, updatedAt: at }).run();
-    this.deps.onChange(sessionId);
+    this.changed(sessionId);
     return { ok: true, text: noteResultText('saved', note) };
   }
 
@@ -189,9 +215,9 @@ export class NotesService {
     const title = input.title !== undefined ? input.title.trim() : found.title;
     this.deps.db.update(sessionNotes)
       .set({ title, ...(input.body !== undefined ? { body: input.body } : {}), updatedAt: this.now() })
-      .where(eq(sessionNotes.id, noteId))
+      .where(and(eq(sessionNotes.sessionId, sessionId), eq(sessionNotes.id, noteId)))
       .run();
-    this.deps.onChange(sessionId);
+    this.changed(sessionId);
     return { ok: true, text: noteResultText('updated', { id: noteId, title }) };
   }
 
@@ -202,8 +228,8 @@ export class NotesService {
   remove(sessionId: string, noteId: string): { id: string; title: string } | null {
     const found = this.find(sessionId, noteId);
     if (!found) return null;
-    this.deps.db.delete(sessionNotes).where(eq(sessionNotes.id, noteId)).run();
-    this.deps.onChange(sessionId);
+    this.deps.db.delete(sessionNotes).where(and(eq(sessionNotes.sessionId, sessionId), eq(sessionNotes.id, noteId))).run();
+    this.changed(sessionId);
     return found;
   }
 
@@ -213,12 +239,12 @@ export class NotesService {
    * deleting one already deleted changes nothing and answers true.
    */
   deleteByUser(sessionId: string, noteId: string): boolean {
-    const changed = this.deps.db.update(sessionNotes)
+    const marked = this.deps.db.update(sessionNotes)
       .set({ deletedAt: this.now() })
       .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId), isNull(sessionNotes.deletedAt)))
       .run().changes;
-    if (changed > 0) this.deps.onChange(sessionId);
-    return changed > 0 || this.exists(sessionId, noteId);
+    if (marked > 0) this.changed(sessionId);
+    return marked > 0 || this.exists(sessionId, noteId);
   }
 
   /**
@@ -227,12 +253,12 @@ export class NotesService {
    * so it is not held to `NOTES_PER_SESSION_MAX`: the limit is the agent's.
    */
   restore(sessionId: string, noteId: string): boolean {
-    const changed = this.deps.db.update(sessionNotes)
+    const marked = this.deps.db.update(sessionNotes)
       .set({ deletedAt: null })
       .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId), isNotNull(sessionNotes.deletedAt)))
       .run().changes;
-    if (changed > 0) this.deps.onChange(sessionId);
-    return changed > 0 || this.exists(sessionId, noteId);
+    if (marked > 0) this.changed(sessionId);
+    return marked > 0 || this.exists(sessionId, noteId);
   }
 
   private exists(sessionId: string, noteId: string): boolean {
@@ -245,7 +271,9 @@ export class NotesService {
 
   /**
    * The new session of a fork, a handoff or a Clear on this device gets a
-   * copy of the standing notes, under new ids (spec § Lifecycle), at most
+   * copy of the standing notes under the same ids (spec § Lifecycle): the
+   * forked conversation remembers them, so its tool calls and transcript
+   * rows keep resolving to the copies. At most
    * `NOTES_PER_SESSION_MAX` of them, the newest. From then on each
    * session's notes change on their own. Called before the new session
    * starts, under the id it will start with, so its first turn already has
@@ -255,7 +283,7 @@ export class NotesService {
     const notes = this.list(fromId).slice(0, NOTES_PER_SESSION_MAX);
     if (notes.length === 0) return;
     this.deps.db.insert(sessionNotes)
-      .values(notes.map((note) => ({ ...note, id: newNoteId(), sessionId: toId })))
+      .values(notes.map((note) => ({ ...note, sessionId: toId })))
       .run();
   }
 

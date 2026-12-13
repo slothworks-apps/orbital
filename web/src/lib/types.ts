@@ -337,9 +337,10 @@ export interface ApiSession {
    */
   progress?: { done: number; total: number; frozen: boolean; frozenAt: number | null } | null
   /**
-   * How many notes the agent kept for the user in this session; null with
-   * none and while the Mac's Labs switch is off, absent from a Mac older than
-   * the feature. The notes themselves come from `GET /api/sessions/:id/notes`.
+   * How many standing notes the agent kept for the user in this session: a
+   * number (0 once every note is deleted) whenever the session has had a
+   * note and the Mac's Labs switch is on; null otherwise, absent from a Mac
+   * older than the feature. The notes themselves come from `GET /api/sessions/:id/notes`.
    * Mirrors `server/src/api/shape.ts` (spec 2026-12-12-session-notes-design).
    */
   noteCount?: number | null
@@ -1659,6 +1660,8 @@ export type ErrorKind =
   | 'handoff_failed'
   /** A session could not be moved to another folder. Mirrors `server/src/types.ts`. */
   | 'move_failed'
+  /** A note was written but publishing the change threw. Mirrors `server/src/types.ts`. */
+  | 'notes_publish_failed'
 
 export interface ErrorRecord {
   id: number

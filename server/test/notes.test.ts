@@ -13,11 +13,15 @@ function makeService() {
     { id: 's', projectDir: 'p', cwd: '/w', lastAt: 1, source: 'web' },
     { id: 't', projectDir: 'p', cwd: '/w', lastAt: 1, source: 'web' },
   ]).run();
-  const state = { enabled: true, changes: [] as string[], now: 1000 };
+  const state = { enabled: true, changes: [] as string[], errors: [] as string[], failChange: false, now: 1000 };
   const service = new NotesService({
     db,
     isEnabled: () => state.enabled,
-    onChange: (id) => state.changes.push(id),
+    onChange: (id) => {
+      if (state.failChange) throw new Error('publish failed');
+      state.changes.push(id);
+    },
+    recordError: (id, err) => state.errors.push(`${id}: ${(err as Error).message}`),
     now: () => state.now++,
   });
   return { db, service, state };
@@ -83,10 +87,15 @@ describe('NotesService', () => {
     expect(service.count('s')).toBe(NOTES_PER_SESSION_MAX);
   });
 
-  it('carries a count only with notes and while the switch is on', () => {
+  it('carries a count once the session has had a note, 0 when all are deleted, and only while the switch is on', () => {
     const { service, state } = makeService();
     expect(service.countOf('s')).toBeNull();
-    idOf(service.add('s', { title: 't', body: 'b', asked: true }));
+    const a = idOf(service.add('s', { title: 't', body: 'b', asked: true }));
+    expect(service.countOf('s')).toBe(1);
+    service.deleteByUser('s', a);
+    // Notes still exist here: the client keeps the Undo of the deleted one alive.
+    expect(service.countOf('s')).toBe(0);
+    service.restore('s', a);
     expect(service.countOf('s')).toBe(1);
     state.enabled = false;
     expect(service.countOf('s')).toBeNull();
@@ -94,16 +103,29 @@ describe('NotesService', () => {
     expect(service.count('s')).toBe(1);
   });
 
-  it('copies the notes to a new session under new ids; from then on each changes on its own', () => {
+  it('copies the notes to a new session under the same ids; from then on each changes on its own', () => {
     const { service } = makeService();
     const a = idOf(service.add('s', { title: 'A', body: 'a', asked: true }));
-    idOf(service.add('s', { title: 'B', body: 'b', asked: true }));
+    const b = idOf(service.add('s', { title: 'B', body: 'b', asked: true }));
     service.copy('s', 't');
     const copied = service.list('t');
-    expect(copied.map((n) => n.title)).toEqual(['B', 'A']);
-    expect(copied.map((n) => n.id)).not.toContain(a);
+    expect(copied.map((n) => [n.id, n.title])).toEqual([[b, 'B'], [a, 'A']]);
+    // The same id names a different note in each session.
     service.remove('s', a);
-    expect(service.list('t')).toHaveLength(2);
+    expect(service.list('t').map((n) => n.id)).toEqual([b, a]);
+    expect(service.update('t', b, { body: 'changed in t' }).ok).toBe(true);
+    expect(service.list('s').map((n) => n.body)).toEqual(['b']);
+    service.deleteByUser('t', b);
+    expect(service.list('s').map((n) => n.id)).toEqual([b]);
+  });
+
+  it('records a failed publish and still answers the write as done', () => {
+    const { service, state } = makeService();
+    state.failChange = true;
+    const answer = service.add('s', { title: 'A', body: 'a', asked: true });
+    expect(answer.ok).toBe(true);
+    expect(service.list('s')).toHaveLength(1);
+    expect(state.errors).toEqual(['s: publish failed']);
   });
 
   it('gives the tools while the switch is on, and refuses a call made after it was turned off', async () => {
@@ -173,6 +195,7 @@ describe('NotesService', () => {
     expect(copied).toHaveLength(NOTES_PER_SESSION_MAX);
     expect(copied[0]).toMatchObject({ title: `n${NOTES_PER_SESSION_MAX + 2}`, asked: true, createdAt: 100 + NOTES_PER_SESSION_MAX + 2 });
     expect(copied.map((n) => n.title)).not.toContain('n0');
+    expect(copied[0].id).toBe(`n${NOTES_PER_SESSION_MAX + 2}`);
     service.drop('t');
     expect(service.list('t', { withDeleted: true })).toEqual([]);
   });

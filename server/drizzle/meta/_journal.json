@@ -327,15 +327,8 @@
     {
       "idx": 46,
       "version": "6",
-      "when": 1797103906970,
+      "when": 1797153276251,
       "tag": "0046_session_notes",
-      "breakpoints": true
-    },
-    {
-      "idx": 47,
-      "version": "6",
-      "when": 1797151508166,
-      "tag": "0047_session_notes_asked_and_deleted",
       "breakpoints": true
     }
   ]

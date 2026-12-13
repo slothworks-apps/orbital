@@ -40,8 +40,5 @@ describe('note rows in the transcript', () => {
     expect(updated).toEqual({ change: 'updated', noteId: 'n1', title: 'Steps', asked: null })
     const saved = noteRowReading(call('a', NOTES_ADD_TOOL, { title: 'Deploy', body: 'b', asked: false }), result('a', noteResultText('saved', { id: 'n2', title: 'Deploy' })))
     expect(saved).toEqual({ change: 'saved', noteId: 'n2', title: 'Deploy', asked: false })
-    // A call from before `asked` existed says neither.
-    expect(noteRowReading(call('a', NOTES_ADD_TOOL, { title: 'Deploy', body: 'b' }), result('a', noteResultText('saved', { id: 'n2', title: 'Deploy' })))?.asked)
-      .toBeNull()
   })
 })

@@ -311,9 +311,10 @@ export interface ApiSession {
    */
   progress: ProgressFigure | null;
   /**
-   * How many notes the agent kept for the user in this session; null with
-   * none, and for every session while Labs → Session notes is off (spec
-   * 2026-12-12-session-notes-design). The notes themselves are read from
+   * How many standing notes the agent kept for the user in this session: a
+   * number whenever it has any note rows, 0 when the user deleted them all;
+   * null for a session that never had one, and for every session while
+   * Labs → Session notes is off (spec 2026-12-12-session-notes-design). The notes themselves are read from
    * `GET /api/sessions/:id/notes`.
    */
   noteCount: number | null;

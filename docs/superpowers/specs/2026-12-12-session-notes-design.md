@@ -133,7 +133,11 @@ The look comes from Claude Design, "Feature - Session notes", artboards
   the user does not want is one click away. Nothing disappears behind the
   user's back.
 - **Fork, handoff and Clear on the same device:** the new session gets a copy
-  of the notes that are not deleted. From then on each session's notes change independently.
+  of the notes that are not deleted, under the same ids: the forked
+  conversation remembers them, so its `notes_update` and `notes_remove` calls
+  and the transcript rows it carries over keep resolving to the copies. A row
+  whose note the copy did not take (deleted before the fork) says "not in
+  notes". From then on each session's notes change independently.
 - **A session that is deleted** takes its notes with it. Archiving keeps
   them.
 - **Turning the Labs switch off:** the sessions lose the tools and the system
@@ -147,10 +151,16 @@ The look comes from Claude Design, "Feature - Session notes", artboards
   `created_at`, `updated_at`, `deleted_at`. A user's deletion sets
   `deleted_at`; a restore clears it. The agent's `notes_remove` deletes the
   row: there is nothing to restore. Ids are short and opaque, and the agent sees them through
-  `notes_list` and the results of `notes_add`.
-- `ApiSession` carries a note count (notes not deleted) only when there are
-  any and the switch is on, so the header knows whether to show the chip
-  without an extra read.
+  `notes_list` and the results of `notes_add`. An id is unique within its
+  session only (a fork's copy keeps it), so the key is
+  `(session_id, id)`.
+- `ApiSession.noteCount` is the number of notes not deleted, carried whenever
+  the switch is on and the session has any note rows at all — 0 once the
+  user deleted every note — and null otherwise. A count that is not null
+  tells a client the notes exist and the switch is on: a phone that has not
+  stored the Mac's switch keeps showing a deleted note's Undo by it. The
+  chip and "N notes ›" show only when it is above 0, so the header needs no
+  extra read.
 - Routes: `GET /api/sessions/:id/notes` (deleted notes included, marked, so
   a transcript row can offer Undo), `DELETE /api/sessions/:id/notes/:noteId`
   and `POST /api/sessions/:id/notes/:noteId/restore`. Changes reach open clients over

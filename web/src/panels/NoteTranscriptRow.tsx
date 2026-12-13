@@ -5,7 +5,7 @@ import {
 import type { ChatMessage } from '../lib/types'
 import { useSessionNotes } from '../lib/useSessionNotes'
 import { useOrbital } from '../store/store'
-import { NoteGlyph } from '../ui/UtilityButton'
+import { CloseGlyph, NoteGlyph } from '../ui/UtilityButton'
 
 /** The note tools that get a row of their own; `notes_list` stays an ordinary tool row. */
 export const NOTE_ROW_TOOLS: readonly string[] = [NOTES_ADD_TOOL, NOTES_UPDATE_TOOL, NOTES_REMOVE_TOOL]
@@ -23,7 +23,7 @@ export interface NoteRowReading {
   change: NoteChange
   noteId: string
   title: string
-  /** `notes_add`'s `asked`; null for an update or a removal, and for a call made before the parameter existed. */
+  /** `notes_add`'s `asked`; null for an update or a removal. */
   asked: boolean | null
 }
 
@@ -37,27 +37,15 @@ export function noteRowReading(toolUse: ChatMessage, toolResult: ChatMessage | u
   if (!toolResult || toolResult.isError || !toolResult.text) return null
   const read = readNoteResult(toolResult.text)
   if (!read) return null
-  const asked = (toolUse.toolInput as { asked?: unknown } | null)?.asked
   return {
     change: read.change,
     noteId: read.id,
     title: read.title,
-    asked: read.change === 'saved' && typeof asked === 'boolean' ? asked : null,
+    asked: read.change === 'saved' ? (toolUse.toolInput as { asked?: unknown } | null)?.asked === true : null,
   }
 }
 
 const VERB: Record<NoteChange, string> = { saved: 'Saved to notes', updated: 'Updated note', removed: 'Removed note' }
-
-/** The ✕ in a row (77b: an 8 px cross). */
-function SmallCross() {
-  const bar = 'absolute top-0 left-1/2 -ml-[.7px] block h-full w-[1.4px] rounded-[1px] bg-current'
-  return (
-    <span aria-hidden className="relative block size-2">
-      <span className={bar} style={{ transform: 'rotate(45deg)' }} />
-      <span className={bar} style={{ transform: 'rotate(-45deg)' }} />
-    </span>
-  )
-}
 
 /**
  * A `notes_add`, `notes_update` or `notes_remove` call in the transcript
@@ -72,7 +60,8 @@ export function NoteTranscriptRow({
 }: { sessionId: string; reading: NoteRowReading; readOnly: boolean }) {
   const phoneOpen = useContext(NoteRowPhoneContext)
   const phone = phoneOpen !== null
-  const { notes, loaded, remove, restore } = useSessionNotes(sessionId)
+  // Always: a row of a session whose notes are all gone (the agent removed them) still reads as "not in notes".
+  const { notes, loaded, remove, restore } = useSessionNotes(sessionId, { always: true })
   const note = reading.change === 'removed' ? undefined : notes.find((n) => n.id === reading.noteId)
   // Before the first read the row shows as it was written, with nothing to act on yet.
   const state =
@@ -143,7 +132,7 @@ export function NoteTranscriptRow({
               }}
               className={['grid place-items-center rounded-[6px] text-ink-500/70 hover:bg-line/8', phone ? 'size-11' : 'size-[26px]'].join(' ')}
             >
-              <SmallCross />
+              <CloseGlyph size="row" />
             </button>
           )}
         </span>
@@ -157,7 +146,10 @@ export function NoteTranscriptRow({
           Undo
         </button>
       )}
-      {/* Removed by the agent after this row, or a row a fork carried over from its original: nothing to open. */}
+      {/*
+        Removed by the agent after this row; or, in a fork, a note the copy did not take (deleted before the
+        fork, or a fork made on another device). A fork's copy keeps the ids, so its other rows resolve.
+      */}
       {state === 'gone' && <span className="flex-none pr-2 font-mono fs-10 text-ink-900/45">not in notes</span>}
     </div>
   )

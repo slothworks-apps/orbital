@@ -27,6 +27,32 @@ const reading = new Map<string, Promise<void>>()
 /** Sessions changed again while a read was out: read once more after it. */
 const again = new Set<string>()
 
+/**
+ * Orders reads against the user's own deletes and restores. Each local
+ * change stamps its session when it starts and again when the Mac has
+ * answered; a read that started before the latest stamp may predate the
+ * change and is not applied, or it would undo the change on screen. The
+ * session is read again once the change is answered.
+ */
+let tick = 0
+const changedAt = new Map<string, number>()
+/** Sessions whose read was set aside for a local change still out. */
+const setAside = new Set<string>()
+
+async function changeLocally(sessionId: string, optimistic: () => void, ask: () => Promise<unknown>, failure: string): Promise<void> {
+  changedAt.set(sessionId, ++tick)
+  optimistic()
+  try {
+    await ask()
+  } catch (err) {
+    recordError(err, failure)
+    setAside.add(sessionId)
+  } finally {
+    changedAt.set(sessionId, ++tick)
+  }
+  if (setAside.delete(sessionId)) void readNotes(sessionId)
+}
+
 /** Per session: how many hooks show its notes, and the subscription they share. */
 interface Reader {
   refs: number
@@ -63,8 +89,13 @@ async function readNotes(sessionId: string): Promise<void> {
     return
   }
   const read = (async () => {
+    const started = tick
     try {
       const notes = await api.getSessionNotes(sessionId)
+      if ((changedAt.get(sessionId) ?? 0) > started) {
+        setAside.add(sessionId)
+        return
+      }
       // A session dropped while the read was out stays dropped.
       if (readers.has(sessionId)) useNotes.setState((s) => ({ notes: { ...s.notes, [sessionId]: notes } }))
     } catch (err) {
@@ -132,45 +163,45 @@ useOrbital.subscribe((state, prev) => {
 })
 
 /** Marks the note deleted at once, then asks the Mac; a refusal is recorded and the notes read again. */
-export async function deleteNote(sessionId: string, noteId: string): Promise<void> {
+function deleteNote(sessionId: string, noteId: string): Promise<void> {
   const at = Date.now()
-  setNotes(sessionId, (list) => list.map((n) => (n.id === noteId && n.deletedAt === null ? { ...n, deletedAt: at } : n)))
-  try {
-    await api.deleteSessionNote(sessionId, noteId)
-  } catch (err) {
-    recordError(err, 'Could not delete the note')
-    void readNotes(sessionId)
-  }
+  return changeLocally(
+    sessionId,
+    () => setNotes(sessionId, (list) => list.map((n) => (n.id === noteId && n.deletedAt === null ? { ...n, deletedAt: at } : n))),
+    () => api.deleteSessionNote(sessionId, noteId),
+    'Could not delete the note',
+  )
 }
 
 /** Undo: the note stands again at once, then the Mac is asked; a refusal is recorded and the notes read again. */
-export async function restoreNote(sessionId: string, noteId: string): Promise<void> {
-  setNotes(sessionId, (list) => list.map((n) => (n.id === noteId ? { ...n, deletedAt: null } : n)))
-  try {
-    await api.restoreSessionNote(sessionId, noteId)
-  } catch (err) {
-    recordError(err, 'Could not restore the note')
-    void readNotes(sessionId)
-  }
+function restoreNote(sessionId: string, noteId: string): Promise<void> {
+  return changeLocally(
+    sessionId,
+    () => setNotes(sessionId, (list) => list.map((n) => (n.id === noteId ? { ...n, deletedAt: null } : n))),
+    () => api.restoreSessionNote(sessionId, noteId),
+    'Could not restore the note',
+  )
 }
 
 const NO_NOTES: SessionNote[] = []
 
 /**
- * The session's notes, newest first and deleted ones included, while the
- * Labs switch is on; empty otherwise. `sessionId` undefined reads nothing.
- * `loaded` is false until the first read lands.
+ * The session's notes, newest first and deleted ones included, while they
+ * are shown (`sessionNotesShown`) and the session has had a note — its
+ * `noteCount` is not null, 0 when every note is deleted — or `always`;
+ * empty otherwise. `sessionId` undefined reads nothing. `loaded` is false
+ * until the first read lands.
  */
-export function useSessionNotes(sessionId: string | undefined): {
+export function useSessionNotes(sessionId: string | undefined, { always = false }: { always?: boolean } = {}): {
   notes: SessionNote[]
   loaded: boolean
   remove: (noteId: string) => void
   restore: (noteId: string) => void
 } {
-  const count = useOrbital((s) => (sessionId ? (s.sessions[sessionId]?.noteCount ?? 0) : 0))
-  const enabled = useOrbital((s) => sessionNotesShown(s.settings, count))
+  const count = useOrbital((s) => (sessionId ? (s.sessions[sessionId]?.noteCount ?? null) : null))
+  const shown = useOrbital((s) => sessionNotesShown(s.settings, count))
   const held = useNotes((s) => (sessionId ? s.notes[sessionId] : undefined))
-  const active = Boolean(sessionId) && enabled
+  const active = Boolean(sessionId) && shown && (count !== null || always)
 
   useEffect(() => {
     if (!active || !sessionId) return
