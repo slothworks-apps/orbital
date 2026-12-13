@@ -225,10 +225,11 @@ export const viewDomainApprovals = sqliteTable(
 /**
  * The notes the agent keeps for the user in a session (spec
  * 2026-12-12-session-notes-design): a one-line title and a markdown body,
- * listed in the order they were made. Not in the transcript, so a rewind
+ * listed newest first. Not in the transcript, so a rewind
  * keeps them. A fork, a handoff or a Clear on the same device copies them to
  * the new session under new ids; deleting the session deletes them
- * (`deleteSessionRows`), archiving keeps them.
+ * (`deleteSessionRows`), archiving keeps them. The user's deletion only
+ * marks a note (`deleted_at`), so it can be restored.
  */
 export const sessionNotes = sqliteTable(
   'session_notes',
@@ -238,10 +239,17 @@ export const sessionNotes = sqliteTable(
     sessionId: text('session_id').notNull(),
     title: text('title').notNull(),
     body: text('body').notNull(),
+    /** The user asked for the note (`notes_add`'s `asked`); false, the agent saved it on its own. */
+    asked: integer('asked', { mode: 'boolean' }).notNull().default(false),
     /** Epoch ms. */
     createdAt: integer('created_at').notNull(),
     /** Epoch ms. */
     updatedAt: integer('updated_at').notNull(),
+    /**
+     * Epoch ms of the user's deletion; null while the note stands. Restorable
+     * for ever; the agent's `notes_remove` deletes the row instead.
+     */
+    deletedAt: integer('deleted_at'),
   },
   (table) => [index('idx_session_notes_session').on(table.sessionId, table.createdAt)],
 );

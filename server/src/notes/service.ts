@@ -4,12 +4,14 @@
  * they keep, the sentence the session's appendix carries, and the
  * `session_notes` rows they write. Unlike the progress list, notes are not
  * folded from the transcript: the user deletes them from the UI, which the
- * transcript cannot represent, and they outlive a rewind.
+ * transcript cannot represent, and they outlive a rewind. A user's deletion
+ * only marks the row, so it can be restored for ever; the agent no longer
+ * sees a deleted note and is not told of the deletion or the restore.
  */
 
 import { randomBytes } from 'node:crypto';
-import { tool, type HookInput, type HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   NOTES_ADD_TOOL_NAME, NOTES_LIST_TOOL_NAME, NOTES_PER_SESSION_MAX, NOTES_REMOVE_TOOL_NAME, NOTES_TOOLS,
@@ -18,14 +20,15 @@ import {
 import type { OrbitalDb } from '../db/database.js';
 import { sessionNotes } from '../db/schema.js';
 import type { SessionTools } from '../runner/runner.js';
+import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 
 /** The appendix's paragraph for a session with the note tools (spec § Who writes notes). */
 export const SESSION_NOTES_INSTRUCTION =
   `You can keep notes for the user in this session with ${NOTES_ADD_TOOL_NAME}, ${NOTES_UPDATE_TOOL_NAME}, ` +
   `${NOTES_REMOVE_TOOL_NAME} and ${NOTES_LIST_TOOL_NAME}; Orbital shows them beside the session. ` +
-  'Save a note when the user asks for one. On your own, save one only for something durable the user will come ' +
-  'back to: a procedure, a command, where something lives, a decision. Prefer updating an existing note to adding ' +
-  'a near-duplicate. Never put secrets in a note: passwords, tokens or keys.';
+  'Save a note when the user asks for one, with `asked` true. On your own (`asked` false), save one only for ' +
+  'something durable the user will come back to: a procedure, a command, where something lives, a decision. Prefer ' +
+  'updating an existing note to adding a near-duplicate. Never put secrets in a note: passwords, tokens or keys.';
 
 /** Answered to a subagent's call: notes are the main session's. */
 export const SUBAGENT_REFUSAL =
@@ -40,6 +43,13 @@ const RETRY = 'Nothing was written; fix it and call again.';
 export interface NoteInput {
   title?: string;
   body?: string;
+}
+
+/** `notes_add`'s input: a note, and whether the user asked for it. */
+export interface NewNote {
+  title: string;
+  body: string;
+  asked: boolean;
 }
 
 /** Why a title cannot be kept, or null when it can. */
@@ -83,11 +93,11 @@ function newNoteId(): string {
   return randomBytes(6).toString('base64url');
 }
 
-/** `notes_list`'s answer: every note with its id, in the order they were made. */
+/** `notes_list`'s answer: every note with its id, newest first. */
 export function listText(notes: readonly SessionNote[]): string {
   if (notes.length === 0) return 'This session has no notes.';
   return notes
-    .map((note) => `## ${note.title}\nid: ${note.id}\n\n${note.body}`)
+    .map((note) => `## ${note.title}\nid: ${note.id} · ${note.asked ? 'the user asked for it' : 'saved on your own'}\n\n${note.body}`)
     .join('\n\n---\n\n');
 }
 
@@ -102,6 +112,11 @@ export interface NotesDeps {
 
 type Answer = { ok: boolean; text: string };
 
+const NOTE_COLUMNS = {
+  id: sessionNotes.id, title: sessionNotes.title, body: sessionNotes.body, asked: sessionNotes.asked,
+  createdAt: sessionNotes.createdAt, updatedAt: sessionNotes.updatedAt, deletedAt: sessionNotes.deletedAt,
+};
+
 export class NotesService {
   constructor(private readonly deps: NotesDeps) {}
 
@@ -113,24 +128,26 @@ export class NotesService {
     return this.deps.isEnabled();
   }
 
-  /** The session's notes, in the order they were made. */
-  list(sessionId: string): SessionNote[] {
+  /**
+   * The session's notes, newest first; an update does not move one. Only
+   * the standing ones — what the agent sees — unless `withDeleted`, which
+   * the route uses so a transcript row can offer Undo.
+   */
+  list(sessionId: string, { withDeleted = false }: { withDeleted?: boolean } = {}): SessionNote[] {
     return this.deps.db
-      .select({
-        id: sessionNotes.id, title: sessionNotes.title, body: sessionNotes.body,
-        createdAt: sessionNotes.createdAt, updatedAt: sessionNotes.updatedAt,
-      })
+      .select(NOTE_COLUMNS)
       .from(sessionNotes)
-      .where(eq(sessionNotes.sessionId, sessionId))
-      .orderBy(asc(sessionNotes.createdAt), sql`rowid`)
+      .where(withDeleted ? eq(sessionNotes.sessionId, sessionId) : and(eq(sessionNotes.sessionId, sessionId), isNull(sessionNotes.deletedAt)))
+      .orderBy(desc(sessionNotes.createdAt), sql`rowid DESC`)
       .all();
   }
 
+  /** How many notes the session holds; deleted ones do not count. */
   count(sessionId: string): number {
     return this.deps.db
       .select({ n: sql<number>`COUNT(*)` })
       .from(sessionNotes)
-      .where(eq(sessionNotes.sessionId, sessionId))
+      .where(and(eq(sessionNotes.sessionId, sessionId), isNull(sessionNotes.deletedAt)))
       .get()?.n ?? 0;
   }
 
@@ -145,20 +162,21 @@ export class NotesService {
     return n > 0 ? n : null;
   }
 
+  /** A standing note of the session: a deleted one is gone for the agent. */
   private find(sessionId: string, noteId: string) {
     return this.deps.db
       .select({ id: sessionNotes.id, title: sessionNotes.title })
       .from(sessionNotes)
-      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId)))
+      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId), isNull(sessionNotes.deletedAt)))
       .get();
   }
 
-  add(sessionId: string, input: NoteInput): Answer {
+  add(sessionId: string, input: NewNote): Answer {
     const refusal = addRefusal(input, this.count(sessionId));
     if (refusal) return { ok: false, text: refusal };
     const at = this.now();
-    const note = { id: newNoteId(), title: input.title!.trim(), body: input.body! };
-    this.deps.db.insert(sessionNotes).values({ ...note, sessionId, createdAt: at, updatedAt: at }).run();
+    const note = { id: newNoteId(), title: input.title.trim(), body: input.body };
+    this.deps.db.insert(sessionNotes).values({ ...note, asked: input.asked, sessionId, createdAt: at, updatedAt: at }).run();
     this.deps.onChange(sessionId);
     return { ok: true, text: noteResultText('saved', note) };
   }
@@ -177,7 +195,10 @@ export class NotesService {
     return { ok: true, text: noteResultText('updated', { id: noteId, title }) };
   }
 
-  /** Removes one note of the session, answering it; null when the session has none of that id. */
+  /**
+   * The agent's `notes_remove`: the row goes, there is nothing to restore.
+   * Answers the note, or null when the session has no standing note of that id.
+   */
   remove(sessionId: string, noteId: string): { id: string; title: string } | null {
     const found = this.find(sessionId, noteId);
     if (!found) return null;
@@ -187,43 +208,81 @@ export class NotesService {
   }
 
   /**
+   * The user's deletion: the note is marked, hidden from the agent, and
+   * restorable for ever. False when the session has no note of that id;
+   * deleting one already deleted changes nothing and answers true.
+   */
+  deleteByUser(sessionId: string, noteId: string): boolean {
+    const changed = this.deps.db.update(sessionNotes)
+      .set({ deletedAt: this.now() })
+      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId), isNull(sessionNotes.deletedAt)))
+      .run().changes;
+    if (changed > 0) this.deps.onChange(sessionId);
+    return changed > 0 || this.exists(sessionId, noteId);
+  }
+
+  /**
+   * Undoes the user's deletion. False when the session has no note of that
+   * id (the agent removed it since, say). A restore is the user's own act,
+   * so it is not held to `NOTES_PER_SESSION_MAX`: the limit is the agent's.
+   */
+  restore(sessionId: string, noteId: string): boolean {
+    const changed = this.deps.db.update(sessionNotes)
+      .set({ deletedAt: null })
+      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId), isNotNull(sessionNotes.deletedAt)))
+      .run().changes;
+    if (changed > 0) this.deps.onChange(sessionId);
+    return changed > 0 || this.exists(sessionId, noteId);
+  }
+
+  private exists(sessionId: string, noteId: string): boolean {
+    return this.deps.db
+      .select({ id: sessionNotes.id })
+      .from(sessionNotes)
+      .where(and(eq(sessionNotes.id, noteId), eq(sessionNotes.sessionId, sessionId)))
+      .get() !== undefined;
+  }
+
+  /**
    * The new session of a fork, a handoff or a Clear on this device gets a
-   * copy of the notes, under new ids (spec § Lifecycle). From then on each
-   * session's notes change on their own.
+   * copy of the standing notes, under new ids (spec § Lifecycle), at most
+   * `NOTES_PER_SESSION_MAX` of them, the newest. From then on each
+   * session's notes change on their own. Called before the new session
+   * starts, under the id it will start with, so its first turn already has
+   * them; the caller publishes the session once it exists.
    */
   copy(fromId: string, toId: string): void {
-    const notes = this.list(fromId);
+    const notes = this.list(fromId).slice(0, NOTES_PER_SESSION_MAX);
     if (notes.length === 0) return;
     this.deps.db.insert(sessionNotes)
       .values(notes.map((note) => ({ ...note, id: newNoteId(), sessionId: toId })))
       .run();
-    this.deps.onChange(toId);
   }
 
-  /** Whether the session's appendix carries `SESSION_NOTES_INSTRUCTION`: when it gets the tools. */
-  instructs(): boolean {
-    return this.deps.isEnabled();
+  /** Takes back a `copy` made for a session that then failed to start. */
+  drop(sessionId: string): void {
+    this.deps.db.delete(sessionNotes).where(eq(sessionNotes.sessionId, sessionId)).run();
   }
 
   /**
    * What a starting session gets while the Labs switch is on: the four tools,
    * their cards skipped, and the hook that refuses them to subagents.
    * Nothing while it is off; a call made after it was turned off since is
-   * refused by the handlers.
+   * refused by the handlers. The session's appendix carries
+   * `SESSION_NOTES_INSTRUCTION` on the same condition (`isEnabled`).
    */
   sessionTools(sessionId: string): SessionTools | undefined {
     if (!this.deps.isEnabled()) return undefined;
     return {
       tools: this.tools(sessionId),
       allowedTools: [...NOTES_TOOLS],
-      preToolUse: [{ matcher: NOTES_TOOLS.join('|'), hooks: [refuseSubagents] }],
+      preToolUse: [{ matcher: NOTES_TOOLS.join('|'), hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
     };
   }
 
   /** A handler's answer as the MCP result, refused while the switch is off. */
   private answer(run: () => Answer) {
-    const { ok, text } = this.deps.isEnabled() ? run() : { ok: false, text: DISABLED_REFUSAL };
-    return Promise.resolve({ content: [{ type: 'text' as const, text }], ...(ok ? {} : { isError: true }) });
+    return Promise.resolve(textAnswer(this.deps.isEnabled() ? run() : { ok: false, text: DISABLED_REFUSAL }));
   }
 
   private tools(sessionId: string) {
@@ -239,6 +298,7 @@ export class NotesService {
         {
           title: z.string().describe(`One line, at most ${NOTE_TITLE_MAX} characters.`),
           body: z.string().describe(`Markdown, at most ${NOTE_BODY_MAX} characters.`),
+          asked: z.boolean().describe('True when the user asked for this note; false when you save it on your own. The user sees which.'),
         },
         (args) => this.answer(() => this.add(sessionId, args)),
         always,
@@ -269,24 +329,12 @@ export class NotesService {
       ),
       tool(
         NOTES_LIST_TOOL_NAME,
-        'List this session\'s notes with their ids, titles and bodies, in the order they were saved. The user may have ' +
-          'deleted some since you saved them.',
+        'List this session\'s notes with their ids, titles and bodies, newest first. The user may have deleted some ' +
+          'since you saved them.',
         {},
         () => this.answer(() => ({ ok: true, text: listText(this.list(sessionId)) })),
         always,
       ),
     ];
   }
-}
-
-/**
- * The tools are the main session's: a subagent sees them on the shared
- * server, so its calls are refused here, before a tool runs. A pass is `{}`,
- * as in the progress list's hook.
- */
-function refuseSubagents(input: HookInput): Promise<HookJSONOutput> {
-  if (input.hook_event_name !== 'PreToolUse' || !input.agent_id) return Promise.resolve({});
-  return Promise.resolve({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REFUSAL },
-  });
 }

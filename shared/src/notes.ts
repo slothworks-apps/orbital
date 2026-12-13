@@ -42,10 +42,18 @@ export interface SessionNote {
   id: string;
   title: string;
   body: string;
+  /** The user asked for it; false, the agent saved it on its own. */
+  asked: boolean;
   /** Epoch ms. */
   createdAt: number;
   /** Epoch ms. */
   updatedAt: number;
+  /**
+   * Epoch ms of the user's deletion, null while the note stands. A deleted
+   * note is restorable for ever: the route still lists it so a transcript
+   * row can offer Undo, and the agent no longer sees it.
+   */
+  deletedAt: number | null;
 }
 
 /** What a change did to a note, as its tool's result says it. */
@@ -63,12 +71,17 @@ export function noteResultText(change: NoteChange, note: { id: string; title: st
 
 const RESULT_LINE = /^Note (saved|updated|removed) \(id ([A-Za-z0-9_-]+)\): (.+)$/;
 
-/** A result written by `noteResultText`, read back; null for anything else (a refusal among them). */
+/**
+ * A result written by `noteResultText`, read back; null for anything else (a
+ * refusal among them). Tolerant of what a later Mac may add: blank lines or
+ * whitespace before it, anything after its first line, a CRLF.
+ */
 export function readNoteResult(text: string): { change: NoteChange; id: string; title: string } | null {
-  const line = text.split('\n', 1)[0] ?? '';
+  const line = text.trimStart().split(/\r?\n/, 1)[0] ?? '';
   const match = RESULT_LINE.exec(line.trim());
   if (!match) return null;
-  return { change: match[1] as NoteChange, id: match[2], title: match[3] };
+  const title = match[3].trim();
+  return title ? { change: match[1] as NoteChange, id: match[2], title } : null;
 }
 
 /** A note as the user copies it: the title as a heading, then the body, as markdown. */

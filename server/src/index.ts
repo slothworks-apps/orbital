@@ -930,7 +930,7 @@ export async function buildServer(overrides: {
       const row = rowOf(sessionId);
       return composeAppendix({
         progressList: progress.instructs(sessionId, progressList),
-        sessionNotes: notes.instructs(),
+        sessionNotes: notes.isEnabled(),
         tipsOn: settingsStore.get('session_instructions_tips') !== 'false',
         commentary: settingsStore.get('narrate_commentary') === 'true',
         customOn: settingsStore.get('session_instructions_custom') !== 'false',

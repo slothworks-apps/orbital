@@ -2089,6 +2089,26 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * claimed, the optional manual tag, the `upsert` the map draws the planet
    * from. Shared by the new-session dialog's route and `spawn_session`.
    */
+  /**
+   * Starts a session that inherits `from`'s notes — a fork, a handoff or a
+   * Clear on this device — with the notes copied under the id it is pinned
+   * to before it starts, so its first turn can already list them. Without
+   * the notes service, the start picks its own id. A start that throws
+   * takes the copy back.
+   */
+  async function withNotesOf(from: string, start: (sessionId: string | undefined) => Promise<string>): Promise<string> {
+    const notes = ctx.notes;
+    if (!notes) return start(undefined);
+    const pinned = randomUUID();
+    notes.copy(from, pinned);
+    try {
+      return await start(pinned);
+    } catch (err) {
+      notes.drop(pinned);
+      throw err;
+    }
+  }
+
   async function launchSession(opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode;
     tagId?: number; model?: string; resume?: string;
@@ -3124,10 +3144,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // 2026-11-09-progress-list-design § Turning it on).
     const progressList = row.progress_list && ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) === 'true'
       && !(carryHarness === true && ctx.harness.get(id));
-    const newId = await ctx.runner.start({
-      cwd: row.cwd, prompt: '',
+    // Its notes go first, under the id it will start with, as a fork's and a
+    // handoff's do (spec 2026-12-12-session-notes-design § Lifecycle).
+    const newId = await withNotesOf(id, (sessionId) => ctx.runner.start({
+      cwd: row.cwd, prompt: '', sessionId,
       permissionMode, model, claudeDirId, progressList,
-    });
+    }));
     db.insert(sessions)
       .values({
         id: newId, projectDir: '', cwd: row.cwd, source: 'web', claudeDirId,
@@ -3138,9 +3160,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // The manual picks and the rule tags taken off by hand; the rule tags
     // themselves follow from the folder once the rules are applied below.
     copyManualTags(id, newId);
-    // And its notes, as a fork and a handoff on this device copy them (spec
-    // 2026-12-12-session-notes-design § Lifecycle).
-    ctx.notes?.copy(id, newId);
     const newRow = db.select(sessionColumns).from(sessions).where(eq(sessions.id, newId)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, newRow) });
     if (carryHarness !== true) return { ok: true, sessionId: newId };
@@ -3178,12 +3197,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       },
       inSetup: (id) => !!setupStore.pending(id),
       launch: async ({ from, ...opts }) => {
-        const sessionId = await launchSession(opts);
+        // A fork or a handoff on this device takes the notes along, there
+        // before its first turn runs (spec 2026-12-12-session-notes-design § Lifecycle).
+        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
-        // A fork or a handoff on this device takes the notes along (spec
-        // 2026-12-12-session-notes-design § Lifecycle).
-        ctx.notes?.copy(from, sessionId);
         publishSession(sessionId);
         return sessionId;
       },

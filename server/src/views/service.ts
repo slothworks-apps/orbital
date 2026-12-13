@@ -23,6 +23,7 @@ import {
   viewResultText, type ShowViewCheck, type ShowViewInput, type ViewCall, type ViewPayload, type ViewResult,
 } from '@orbital/shared/views';
 import type { PendingDecision, Runner, SessionTools } from '../runner/runner.js';
+import { subagentDenial } from '../runner/mainSessionTools.js';
 import { expandHome } from '../paths.js';
 import type { ChatMessage } from '../types.js';
 
@@ -360,11 +361,8 @@ export class ViewsService {
    */
   private preToolUse(sessionId: string, input: HookInput): Promise<HookJSONOutput> {
     if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
-    if (input.agent_id) {
-      return Promise.resolve({
-        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REFUSAL },
-      });
-    }
+    const denial = subagentDenial(input, SUBAGENT_REFUSAL);
+    if (denial) return Promise.resolve(denial);
     const list = this.freshNotes(sessionId);
     list.push({ key: canonicalInput(input.tool_input), toolUseId: input.tool_use_id, at: Date.now() });
     if (list.length > MEMORY_CALLS) list.shift();

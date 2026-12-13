@@ -43,9 +43,12 @@ describe('remote allowlist', () => {
     expect(isAllowed('GET', '/api/sessions/abc/views/..%2Fx')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/view-domains')).toBe(false);
   });
-  it("allows reading a session's notes and deleting one, nothing else on them", () => {
+  it("allows reading a session's notes, deleting one and restoring it, nothing else on them", () => {
     expect(isAllowed('GET', '/api/sessions/abc/notes')).toBe(true);
     expect(isAllowed('DELETE', '/api/sessions/abc/notes/Ab3_x-9')).toBe(true);
+    expect(isAllowed('POST', '/api/sessions/abc/notes/Ab3_x-9/restore')).toBe(true);
+    expect(isAllowed('GET', '/api/sessions/abc/notes/Ab3_x-9/restore')).toBe(false);
+    expect(isAllowed('POST', '/api/sessions/abc/notes/Ab3_x-9')).toBe(false);
     expect(isAllowed('POST', '/api/sessions/abc/notes')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/notes')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/notes/..%2Fx')).toBe(false);

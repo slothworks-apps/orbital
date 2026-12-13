@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NOTES_ADD_TOOL, NOTES_PER_SESSION_MAX, NOTES_TOOLS, NOTE_BODY_MAX, NOTE_TITLE_MAX, readNoteResult,
+  NOTES_ADD_TOOL, NOTES_PER_SESSION_MAX, NOTES_TOOLS, NOTE_BODY_MAX, NOTE_TITLE_MAX, noteResultText, readNoteResult,
 } from '@orbital/shared/notes';
 import { sessionNotes, sessions } from '../src/db/schema.js';
 import { DISABLED_REFUSAL, NotesService, SUBAGENT_REFUSAL, addRefusal, updateRefusal } from '../src/notes/service.js';
@@ -53,15 +53,15 @@ describe('note refusals', () => {
 });
 
 describe('NotesService', () => {
-  it('adds, lists in creation order, updates in place and removes, publishing each change', () => {
+  it('adds, lists newest first, updates in place and removes, publishing each change', () => {
     const { service, state } = makeService();
-    const a = idOf(service.add('s', { title: ' First ', body: 'one' }));
-    const b = idOf(service.add('s', { title: 'Second', body: 'two' }));
-    expect(service.list('s').map((n) => n.title)).toEqual(['First', 'Second']);
+    const a = idOf(service.add('s', { title: ' First ', body: 'one', asked: true }));
+    const b = idOf(service.add('s', { title: 'Second', body: 'two', asked: false }));
+    expect(service.list('s').map((n) => [n.title, n.asked])).toEqual([['Second', false], ['First', true]]);
     const updated = service.update('s', a, { body: 'one, again' });
     expect(readNoteResult(updated.text)).toEqual({ change: 'updated', id: a, title: 'First' });
     // An update does not move the note.
-    expect(service.list('s').map((n) => [n.title, n.body])).toEqual([['First', 'one, again'], ['Second', 'two']]);
+    expect(service.list('s').map((n) => [n.title, n.body])).toEqual([['Second', 'two'], ['First', 'one, again']]);
     expect(service.remove('s', b)).toEqual({ id: b, title: 'Second' });
     expect(service.list('s').map((n) => n.id)).toEqual([a]);
     expect(state.changes).toEqual(['s', 's', 's', 's']);
@@ -69,7 +69,7 @@ describe('NotesService', () => {
 
   it('keeps each session to its own notes: another session\'s id is not found', () => {
     const { service } = makeService();
-    const a = idOf(service.add('s', { title: 'Mine', body: 'b' }));
+    const a = idOf(service.add('s', { title: 'Mine', body: 'b', asked: true }));
     expect(service.update('t', a, { body: 'x' }).ok).toBe(false);
     expect(service.remove('t', a)).toBeNull();
     expect(service.list('s')).toHaveLength(1);
@@ -77,8 +77,8 @@ describe('NotesService', () => {
 
   it('refuses the add past the limit', () => {
     const { service } = makeService();
-    for (let i = 0; i < NOTES_PER_SESSION_MAX; i++) idOf(service.add('s', { title: `n${i}`, body: 'b' }));
-    const refused = service.add('s', { title: 'one more', body: 'b' });
+    for (let i = 0; i < NOTES_PER_SESSION_MAX; i++) idOf(service.add('s', { title: `n${i}`, body: 'b', asked: true }));
+    const refused = service.add('s', { title: 'one more', body: 'b', asked: true });
     expect(refused.ok).toBe(false);
     expect(service.count('s')).toBe(NOTES_PER_SESSION_MAX);
   });
@@ -86,7 +86,7 @@ describe('NotesService', () => {
   it('carries a count only with notes and while the switch is on', () => {
     const { service, state } = makeService();
     expect(service.countOf('s')).toBeNull();
-    idOf(service.add('s', { title: 't', body: 'b' }));
+    idOf(service.add('s', { title: 't', body: 'b', asked: true }));
     expect(service.countOf('s')).toBe(1);
     state.enabled = false;
     expect(service.countOf('s')).toBeNull();
@@ -96,11 +96,11 @@ describe('NotesService', () => {
 
   it('copies the notes to a new session under new ids; from then on each changes on its own', () => {
     const { service } = makeService();
-    const a = idOf(service.add('s', { title: 'A', body: 'a' }));
-    idOf(service.add('s', { title: 'B', body: 'b' }));
+    const a = idOf(service.add('s', { title: 'A', body: 'a', asked: true }));
+    idOf(service.add('s', { title: 'B', body: 'b', asked: true }));
     service.copy('s', 't');
     const copied = service.list('t');
-    expect(copied.map((n) => n.title)).toEqual(['A', 'B']);
+    expect(copied.map((n) => n.title)).toEqual(['B', 'A']);
     expect(copied.map((n) => n.id)).not.toContain(a);
     service.remove('s', a);
     expect(service.list('t')).toHaveLength(2);
@@ -111,14 +111,70 @@ describe('NotesService', () => {
     const tools = service.sessionTools('s')!;
     expect(tools.tools.map((t) => t.name)).toEqual(['notes_add', 'notes_update', 'notes_remove', 'notes_list']);
     expect(tools.allowedTools).toEqual([...NOTES_TOOLS]);
-    expect(service.instructs()).toBe(true);
     state.enabled = false;
     const add = tools.tools[0];
-    const result = await add.handler({ title: 't', body: 'b' }, {});
+    const result = await add.handler({ title: 't', body: 'b', asked: true }, {});
     expect(result).toMatchObject({ isError: true, content: [{ type: 'text', text: DISABLED_REFUSAL }] });
     expect(service.count('s')).toBe(0);
     expect(service.sessionTools('s')).toBeUndefined();
-    expect(service.instructs()).toBe(false);
+  });
+
+  it('hides a note the user deleted from the agent, the count, the limit and a copy, and restores it', () => {
+    const { service, state } = makeService();
+    const a = idOf(service.add('s', { title: 'A', body: 'a', asked: true }));
+    const b = idOf(service.add('s', { title: 'B', body: 'b', asked: false }));
+    state.changes.length = 0;
+    expect(service.deleteByUser('s', a)).toBe(true);
+    expect(state.changes).toEqual(['s']);
+    // Gone for the agent: not listed, not updatable, not removable.
+    expect(service.list('s').map((n) => n.id)).toEqual([b]);
+    expect(service.update('s', a, { body: 'x' }).ok).toBe(false);
+    expect(service.remove('s', a)).toBeNull();
+    // Still there for the user's Undo.
+    expect(service.list('s', { withDeleted: true }).map((n) => [n.id, n.deletedAt !== null])).toEqual([[b, false], [a, true]]);
+    expect(service.count('s')).toBe(1);
+    expect(service.countOf('s')).toBe(1);
+    service.copy('s', 't');
+    expect(service.list('t', { withDeleted: true }).map((n) => n.title)).toEqual(['B']);
+    // Deleting it again changes nothing; another session's id is not found.
+    expect(service.deleteByUser('s', a)).toBe(true);
+    expect(service.deleteByUser('t', a)).toBe(false);
+    expect(service.restore('t', a)).toBe(false);
+    expect(service.restore('s', a)).toBe(true);
+    expect(service.list('s').map((n) => n.id)).toEqual([b, a]);
+    expect(service.count('s')).toBe(2);
+  });
+
+  it('does not count deleted notes against the limit', () => {
+    const { service } = makeService();
+    const ids = Array.from({ length: NOTES_PER_SESSION_MAX }, (_, i) => idOf(service.add('s', { title: `n${i}`, body: 'b', asked: false })));
+    expect(service.add('s', { title: 'over', body: 'b', asked: false }).ok).toBe(false);
+    service.deleteByUser('s', ids[0]);
+    expect(service.add('s', { title: 'fits now', body: 'b', asked: false }).ok).toBe(true);
+  });
+
+  it('removes for good what the agent removes: nothing to restore', () => {
+    const { service } = makeService();
+    const a = idOf(service.add('s', { title: 'A', body: 'a', asked: true }));
+    service.remove('s', a);
+    expect(service.list('s', { withDeleted: true })).toEqual([]);
+    expect(service.restore('s', a)).toBe(false);
+  });
+
+  it('copies at most the session limit, the newest, and keeps asked and times', () => {
+    const { db, service } = makeService();
+    // More than the limit can only come from restores; written straight in here.
+    const rows = Array.from({ length: NOTES_PER_SESSION_MAX + 3 }, (_, i) => ({
+      id: `n${i}`, sessionId: 's', title: `n${i}`, body: 'b', asked: i % 2 === 0, createdAt: 100 + i, updatedAt: 100 + i,
+    }));
+    db.insert(sessionNotes).values(rows).run();
+    service.copy('s', 't');
+    const copied = service.list('t');
+    expect(copied).toHaveLength(NOTES_PER_SESSION_MAX);
+    expect(copied[0]).toMatchObject({ title: `n${NOTES_PER_SESSION_MAX + 2}`, asked: true, createdAt: 100 + NOTES_PER_SESSION_MAX + 2 });
+    expect(copied.map((n) => n.title)).not.toContain('n0');
+    service.drop('t');
+    expect(service.list('t', { withDeleted: true })).toEqual([]);
   });
 
   it('refuses the tools to a subagent, and lets the main session through', async () => {
@@ -126,7 +182,7 @@ describe('NotesService', () => {
     expect(new RegExp(`^(${hook.matcher})$`).test(NOTES_ADD_TOOL)).toBe(true);
     const base = {
       hook_event_name: 'PreToolUse' as const, session_id: 's', transcript_path: '', cwd: '/',
-      tool_name: NOTES_ADD_TOOL, tool_input: { title: 't', body: 'b' }, tool_use_id: 'x',
+      tool_name: NOTES_ADD_TOOL, tool_input: { title: 't', body: 'b', asked: true }, tool_use_id: 'x',
     };
     const signal = new AbortController().signal;
     expect(await hook.hooks[0]({ ...base }, 'x', { signal })).toEqual({});
@@ -137,11 +193,23 @@ describe('NotesService', () => {
 
   it('goes with its session when the session is deleted or swept', () => {
     const { db, service } = makeService();
-    idOf(service.add('s', { title: 'A', body: 'a' }));
-    idOf(service.add('t', { title: 'B', body: 'b' }));
+    idOf(service.add('s', { title: 'A', body: 'a', asked: true }));
+    idOf(service.add('t', { title: 'B', body: 'b', asked: true }));
     deleteSessions(db, ['s']);
     expect(db.select().from(sessionNotes).all().map((n) => n.sessionId)).toEqual(['t']);
     sweepSessions(db, 10, 100);
     expect(db.select().from(sessionNotes).all()).toEqual([]);
+  });
+});
+
+describe('readNoteResult', () => {
+  it('reads the line noteResultText writes, tolerant of what a later Mac may put around it', () => {
+    const line = noteResultText('saved', { id: 'Ab3_x-9', title: 'Deploy: staging' });
+    expect(readNoteResult(line)).toEqual({ change: 'saved', id: 'Ab3_x-9', title: 'Deploy: staging' });
+    expect(readNoteResult(`\n  ${line}\r\nasked: yes\nmore`)).toEqual({ change: 'saved', id: 'Ab3_x-9', title: 'Deploy: staging' });
+    expect(readNoteResult('A note needs a body. Nothing was written; fix it and call again.')).toBeNull();
+    expect(readNoteResult('Note saved (id a b): x')).toBeNull();
+    expect(readNoteResult('Note saved (id ab):  ')).toBeNull();
+    expect(readNoteResult('')).toBeNull();
   });
 });
