@@ -132,15 +132,17 @@ spawns what they return.
 **The server ships inside the installer.** The NSIS installer carries
 `orbital_<version>_amd64.deb` as a resource. At launch the shell compares the
 app version with `/usr/lib/orbital/VERSION` in WSL and, when they differ or
-the file is missing, installs the carried package as root:
-`wsl.exe -u root -- dpkg -i <the .deb under /mnt/…>`. No password is needed
+the file is missing, installs the carried package as root. The `.deb` goes
+into the distribution over the call's stdin — `wsl.exe -d <distro> -u root
+--exec sh -c '…'` writes it to a `mktemp` file, checks that it arrived whole
+(its size), runs `dpkg -i` on it and removes it. No password is needed
 (`wsl.exe -u root`), no apt repository is involved, and the server is always
 exactly the shell's version. This is how the server updates too: the shell
 updates itself, then installs the server it carries.
 
-The `.deb` path is translated to `/mnt/<drive>/…`. An install path that is not
-on a lettered drive (a network share) cannot be reached from WSL; the shell
-copies the file to the user's temp directory first.
+No Windows path crosses into WSL for this: the install does not depend on
+Windows drives being mounted in the distribution, on where they are mounted,
+or on the app being installed on a lettered drive.
 
 **Launch states.** The launch window shows from the first moment. Each
 state is a plain window with one sentence and, where one exists, one
@@ -150,17 +152,58 @@ action. They are decided by `decideWslStart` from what `wsl.exe` answered:
 |---|---|---|
 | `starting` | the step under way: Starting WSL, Installing Orbital's server, Starting the server | Quit |
 | WSL is not installed | Orbital runs its sessions in WSL, which is not installed. | copies `wsl --install` |
-| no usable distribution | Orbital needs an Ubuntu distribution. | copies `wsl --install -d Ubuntu` |
-| the default distribution is WSL 1 | Orbital needs WSL 2. | copies `wsl --set-version <name> 2` |
-| the server package fails to install | the last lines `dpkg` printed | Try again |
-| the server does not answer in time | the server's last output | Try again |
+| no usable distribution, or the chosen one has no `dpkg` | Orbital needs an Ubuntu distribution. | copies `wsl --install -d Ubuntu` |
+| the usable distributions are all WSL 1 | Orbital needs WSL 2. | copies `wsl --set-version <name> 2` |
+| the choice of distribution is not clear | Which Linux distribution should Orbital run in? | one button per distribution, with what was found there |
+| the server package fails to install | the last lines `dpkg` printed | Try again; Use another distribution, when there is one |
+| the server does not answer in time | the server's last output | Try again; Use another distribution, when there is one |
 | `claude` is missing in WSL | the designed `missing` state the web app already has | — |
 
-The shell uses the **default distribution** and names it in Settings → About.
-A distribution that cannot be Orbital's — `docker-desktop`,
-`rancher-desktop`, `podman-machine` — is skipped; with no usable one left,
-the state is "no usable distribution". Choosing another one is an idea for
-later.
+**Which distribution.** A distribution that cannot be Orbital's —
+`docker-desktop`, `rancher-desktop`, `podman-machine` — is never a
+candidate, nor is one on WSL 1, nor one without `dpkg` (the package could
+not go in). Among the rest the shell decides by evidence, never by the
+list's order (`wsl --list` puts the default first, so the order moves with
+it):
+
+1. the one used before, while it is still listed (kept in
+   `wsl-distribution.json` in the app's data). Only it is probed at launch;
+   the others are not started at all. If it is now on WSL 1, the launch
+   says so rather than moving to another distribution;
+2. the only one where `claude` resolves for the default user, looked for as
+   the server will: the login shell's `command -v claude`, its failure
+   tolerated, then the server's fallback directories (`~/.local/bin` and the
+   rest);
+3. the only one with Orbital's server already installed;
+4. the WSL default;
+5. the only candidate;
+6. otherwise the launch window asks.
+
+Whatever is used, chosen or picked by evidence, is remembered. Without a
+remembered one every candidate is probed once, in parallel, with a timeout
+a cold boot survives, under plain `sh` (no profile is read except the
+login shell asked about `claude`). A probe that does not answer is tried
+once more; one that still does not stops the evidence: the chooser shows
+it as "did not answer". The probe also reports the default user's home
+and where Windows drives are mounted, read from `/proc/mounts` (a drive's
+mount point, so a custom `[automount] root` translates and a distribution
+with drives off reads as having none). The case this guards against: a
+second distribution, set up for something else with Windows drives not
+mounted and no Claude Code, listed ahead of the user's own. The choice and
+its reason are logged in one line. That one distribution is then used for
+everything: the install, the server, the token, path translation and the
+`wslDistro` the web app sees, which Settings → About names. A distribution
+whose default user is root is not ruled out; the server and its sessions
+then run as root there, and the chooser says so.
+
+The tray's **Choose Linux distribution…** (Windows, with more than one
+candidate) moves Orbital: it asks first when sessions are working, stops
+the server, forgets the choice and shows the chooser. Every WSL 2
+distribution shares one network but has its own pid namespace, so a
+server is stopped by its pid in the distribution it was started in (kept
+in `wsl-server-distribution.json`), never in the one chosen now; a server
+on the port Orbital cannot place is not signalled anywhere, and the launch
+says it would not stop.
 
 Quit, and Try again, also stop the server inside WSL by its pid and wait for
 the port to be free, so a retry never meets the previous server.
@@ -190,9 +233,18 @@ Sessions live in WSL, so every path the server knows is a Linux path.
 
 - Windows drives are `/mnt/c/…` there. They work, and are slower than a
   repository inside WSL (git, installs, file watching). The runbook says so.
-- **Choosing a folder** uses the web app's own folder chooser (the one a
-  remote member gets, over `GET /api/dirs`), not the system dialog, which
-  would return a Windows path. `canChooseDirectory` is false under `wsl`.
+- **Choosing a folder** uses the system's folder dialog, as on the Mac, with
+  the paths translated in main (`desktop/src/lib/chooseDirectory.ts`). It
+  opens at the field's folder in its Windows form, or at the Windows home
+  when the field is empty or names nothing, since that is where a Windows
+  user's projects are. The folder chosen comes back as its Linux path. One
+  WSL cannot reach — a network share, another distribution, a drive when
+  the distribution does not mount drives at `/mnt` (the probe reports
+  whether `/mnt/c` exists) — is refused with a sentence and never reaches
+  the field as a Windows path. The bridge keeps `chooseDirectory` answering
+  a path or null, and adds `chooseDirectoryResult`, which says chosen,
+  cancelled or unreachable. Profiles → Browse… uses the same picker. The web
+  app's own chooser stays for another device's folders.
 - **Show in folder** translates the Linux path for Explorer:
   `/mnt/c/a/b` → `C:\a\b`, anything else → `\\wsl.localhost\<distro>\…`.
 - **A dropped or pasted file** arrives as a Windows path and is translated
@@ -241,7 +293,6 @@ A bridge without `platform` is an older Mac shell.
 
 - `hasWindowBand` is true only on `darwin`: no drag band, no room left for
   traffic lights elsewhere. The window-button calls become no-ops off the Mac.
-- `canChooseDirectory` is false under `wsl`.
 - Labels that name the Mac or Finder read from the platform: "Show in
   Finder", the "THIS MAC ONLY" settings scope, the update wording.
 - The keymap takes its platform from the bridge, then from the browser.

@@ -69,12 +69,11 @@ describe('serverLaunch', () => {
 });
 
 describe('hostBehaviour', () => {
-  it('under WSL: no pid check, no native dialogs that return Windows paths', () => {
+  it('under WSL: no pid check, no CLI file picker that returns a Windows path', () => {
     expect(hostBehaviour('wsl')).toMatchObject({
       ownerAlive: 'never',
       token: 'wsl',
       cliPrompt: false,
-      chooseDirectory: false,
       paths: 'wsl',
     });
   });

@@ -36,8 +36,9 @@ result is.
    and Electron gets Windows ones. Show in folder, a dropped or pasted
    file, a dialog result each cross through `wsl.ts`. `path.join`,
    `path.sep` or `path.resolve` in the shell on a server path puts
-   backslashes into a Linux path. The system folder dialog under `wsl` is
-   a finding (`canChooseDirectory`).
+   backslashes into a Linux path. The system folder dialog under `wsl`
+   answers Windows paths: they go back through `lib/chooseDirectory.ts`, and
+   one that has no Linux path is refused, never put in a field.
 3. **Keys through the keymap.** A chord or click gesture that reads
    `metaKey`, `ctrlKey` or `altKey` itself, instead of `matches`,
    `primaryHeld` or `elsewhereHeld` (`web/src/lib/keymap.ts`), works only
@@ -70,11 +71,23 @@ result is.
    signal, `SIGTERM`, process groups or `detached` children differ on
    Windows: there the stop is ending the `wsl.exe` child, and a server
    inside WSL is killed with `wsl.exe -- kill`.
-10. **Updates on Windows.** Every update path checks `latest.yml.sig`
+10. **More than one WSL distribution.** A WSL machine can hold several,
+    some not the user's own (another tool's, an isolated one with Windows
+    drives not mounted and no Claude Code). Code that assumes a single
+    distribution, takes one by `wsl --list` order (it moves with the
+    default), or uses one other than the shell's chosen `wslDistro` is a
+    finding. So is reaching a Windows file from Linux through
+    `/mnt/<letter>` where the data could be passed another way (stdin, as
+    the server package is): drives may be mounted elsewhere or not at all.
+    The distributions share one network but each has its own pid
+    namespace: a pid from one means nothing in another, so a `kill` sent to
+    a distribution other than the one the server was started in is a
+    finding.
+11. **Updates on Windows.** Every update path checks `latest.yml.sig`
     against the carried key and the version and sha512 about to download
     (ADR `the-windows-update-feed-is-signed-with-our-own-key`); one that
     downloads or installs around that check is must-fix.
-11. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
+12. **Release and CI.** A `release.yml` change that lets the `win` or `deb`
     jobs block `mac`, or one platform's publish wait on another's. The
     desktop's tests run on macOS, Windows and Ubuntu: one whose result
     depends on the runner (`path` instead of `path.posix`/`path.win32`, the

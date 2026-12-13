@@ -3,11 +3,11 @@ import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
 import { chordLabel, command, matches, pasteImageHint, shortcutLabel } from '../lib/keymap'
-import { reportError } from '../lib/errors'
+import { reportError, reportFailure } from '../lib/errors'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../lib/useDirectoryState'
 import { shortenPath } from '../lib/format'
-import { canChooseDirectory, chooseDirectory, hasDesktopBridge } from '../lib/desktop'
-import { ThisDevice, thisDevice, wslDistro } from '../lib/platform'
+import { canChooseDirectory, pickDirectory, UNREACHABLE_FOLDER } from '../lib/desktop'
+import { thisDevice } from '../lib/platform'
 import { Dialog } from '../ui/Dialog'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isDemo } from '../lib/demo'
@@ -361,10 +361,6 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   }, [open, remote, device])
 
   const canBrowse = canChooseDirectory()
-  // A desktop whose system dialog cannot answer with a path its server knows
-  // (under WSL) gets the chooser for itself (spec
-  // 2026-12-12-windows-and-linux-desktop-design § Files and folders).
-  const localChooser = !canBrowse && hasDesktopBridge()
   /** Only the last request's projects land: switching device twice quickly must not show the first's. */
   const projectsTicket = useRef(0)
   /**
@@ -416,9 +412,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     [loadProjects, settings],
   )
   const browse = useCallback(() => {
-    chooseDirectory(cwd)
-      .then((dir) => {
-        if (dir) setCwd(dir)
+    pickDirectory(cwd)
+      .then((pick) => {
+        if (pick.kind === 'chosen') setCwd(pick.path)
+        else if (pick.kind === 'unreachable') reportFailure(UNREACHABLE_FOLDER)
       })
       .catch((err: unknown) => reportError(err, 'Could not open the folder picker'))
   }, [cwd])
@@ -1198,18 +1195,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     >
                       Browse {deviceName}…
                     </Button>
-                  ) : canBrowse ? (
-                    <Button variant="ghost" size="field" onClick={browse}>
-                      Browse…
-                    </Button>
                   ) : (
-                    localChooser && (
-                      <Button
-                        variant="ghost"
-                        size="field"
-                        aria-expanded={chooserOpen}
-                        onClick={() => setChooserOpen((o) => !o)}
-                      >
+                    canBrowse && (
+                      <Button variant="ghost" size="field" onClick={browse}>
                         Browse…
                       </Button>
                     )
@@ -1247,12 +1235,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     ))}
                   </div>
                 )}
-                {chooserOpen && (remote || localChooser) && (
+                {chooserOpen && remote && (
                   <FolderChooser
                     // A fresh chooser per device: it opens where that device's field points.
                     key={device}
-                    machine={remote ? device : undefined}
-                    name={remote ? deviceName : deviceName || wslDistro() || ThisDevice()}
+                    machine={device}
+                    name={deviceName}
                     kind={options.find((o) => o.id === device)?.kind ?? 'headless'}
                     start={cwd}
                     recents={projects}

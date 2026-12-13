@@ -4,6 +4,12 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.54.1] — 2026-12-13
+### Fixed
+- Windows: with more than one Linux distribution in WSL, Orbital runs in the one where Claude Code is installed, or asks which one to use and remembers it. Before, it took the first one it found, and could fail to start by trying to install its server into the wrong one.
+- Windows: Orbital's server installs into WSL even when that distribution does not mount the Windows drives.
+- Windows: Browse… opens the Windows folder dialog, as it opens Finder on the Mac, starting in your Windows home folder; before, it showed Orbital's own folder list opened in the Linux home.
+
 ## [0.54.0] — 2026-12-12
 ### Added
 - Orbital for Windows, as a preview: the same window and map as on the Mac. Sessions run inside WSL, and the app installs and updates its own server there. The installer is not signed, so Windows warns before the first run. Its updates are: the app installs one only when it carries Orbital's own signature.
