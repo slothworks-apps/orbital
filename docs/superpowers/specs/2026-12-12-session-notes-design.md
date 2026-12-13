@@ -35,13 +35,14 @@ a different thing: one-off instructions for the new session.
 
 - **Who it is for:** anyone who works through long sessions and gets
   instructions, procedures or decisions from the agent that they want to come
-  back to without scrolling.
+  back to without scrolling. It serves following several sessions at once:
+  coming back to one of them, the procedure or decision it produced is one
+  click away instead of somewhere up the transcript.
 - **Where it lives:** Labs, off by default (`session_notes_enabled`). We do
   not know yet how it will be received, and the agent adds notes on its own.
 - **What someone already using Orbital notices after updating:** nothing,
   until they turn the Labs switch on. After that, Orbital sessions get the
-  note tools, and a session's notes show in the session panel once it has
-  any.
+  note tools, and a session with notes shows a notes chip in its header.
 - **What can be set:** only the Labs switch.
 
 ## Behaviour
@@ -51,10 +52,15 @@ a different thing: one-off instructions for the new session.
 - Only the agent creates and changes notes, through tools on Orbital's
   `orbital` MCP server. The user asks for a note in words, or the agent
   decides one is worth keeping.
-- The tools are `notes_add` (title, body), `notes_update` (id, title and/or
+- The tools are `notes_add` (title, body, asked), `notes_update` (id, title and/or
   body), `notes_remove` (id) and `notes_list`. The agent reads its notes only
   through `notes_list`. Notes are never injected into its context: a note is
-  for the user, not an instruction to the agent.
+  for the user, not an instruction to the agent. A deletion or a restore by
+  the user is not reported to the agent either; it sees the result only in
+  `notes_list`.
+- `asked` is required: whether the user asked for this note or the agent
+  saved it on its own. The note shows it ("you asked" / "on its own"), so the
+  user sees how often the agent saves unasked.
 - Turning the feature on adds a short paragraph to the session's system
   prompt:
   - Save a note when the user asks for one.
@@ -74,45 +80,60 @@ a different thing: one-off instructions for the new session.
   are, code blocks with their copy button included.
 - Text only. A note keeps no link to the message it came from: it is the
   information that matters, not where it was said.
-- A session holds at most `NOTES_PER_SESSION_MAX` notes. Past that limit
+- A session holds at most `NOTES_PER_SESSION_MAX` notes (deleted ones do not
+  count). Past that limit
   `notes_add` is refused, and the error tells the agent to update or remove
   a note first.
-- Notes are listed in the order they were created. Updating a note does not
-  move it.
+- Notes are listed newest first. Updating a note does not move it.
 
 ### What the user does
 
-- Read the notes, copy one (title and body as markdown), delete one. Deleting
-  takes one click, with no confirmation, because the agent may add notes
-  nobody asked for.
+- Read the notes, fold one, copy one (title and body as markdown), delete
+  one. Deleting takes one click, with no confirmation, because the agent may
+  add notes nobody asked for.
+- **Undo has no limit.** Deleting hides the note; it can be restored from the
+  panel while it stays open, and from the note's transcript row at any time
+  after. A deleted note is gone for the agent (`notes_list`,
+  `notes_update`) until it is restored.
 - No editing in the UI. To change a note, the user asks the agent.
 
 ### Showing it
 
-- **The notes:** the session's notes are shown with the session panel,
-  wherever Claude Design places them. A session with no notes shows nothing
-  extra.
-- **In the transcript:** a `notes_add` or `notes_update` call renders as a
-  quiet row: "Note saved: <title>" or "Note updated: <title>". The row has a
-  way to open the notes and to delete that note while it still exists. A
-  `notes_remove` call renders as "Note removed: <title>". `notes_list` renders
-  as a plain, collapsed tool call.
-- No notification, no sound, no badge or counter on the map, the sidebar or
-  the card. Saving a note does not change the session's state.
+- **The way in (77d):** a chip in the session header's state row, beside the
+  subagent and task chips: the note glyph and the number of notes. It exists
+  only while the session has notes. The number is a stock count, like the
+  subagent chip's, not an unread badge: reading changes nothing.
+- **The notes (77a, 77c):** the third panel at the right edge, the subagent
+  panel's slot; one slot, so opening a moon's panel swaps the notes out.
+  Nothing in it accepts text; its footer says the agent keeps the notes.
+- **In the transcript (77b):** the note tool calls render as quiet rows
+  instead of generic tool rows: "Saved to notes", "Updated note", "Removed
+  note" (struck through, no actions), and "Deleted from notes" with Undo once
+  the user deleted it. A save row also says "you asked" or "on its own".
+  Open › opens the panel at that note and outlines it; ✕ deletes it.
+  `notes_list` and refused calls stay ordinary tool rows.
+- No notification, no sound, nothing on the map, the sidebar or the card.
+  Saving a note does not change the session's state.
 
-The look and the exact placement come from Claude Design ("Feature – Session
-notes").
+The look comes from Claude Design, "Feature - Session notes", artboards
+77a–77f.
 
 ### Lifecycle
 
 - Notes belong to one session and live in Orbital's database
   (`session_notes`), not in the transcript. The transcript cannot represent a
   deletion made from the UI, and notes must outlive a rewind.
+- This is not a format of Orbital's own that locks anyone in: every note's
+  content is also in the CLI transcript, as the input of its `notes_add` or
+  `notes_update` call, and Copy gives any note as markdown. The table adds
+  only the user's deletions and the copies made on fork and Clear. The design
+  proposed one markdown file per session; a table keeps delete, restore and
+  copy atomic, and nothing is written into the CLI's `~/.claude`.
 - **Rewind:** notes stay. A note is information, not a message, and anything
   the user does not want is one click away. Nothing disappears behind the
   user's back.
 - **Fork, handoff and Clear on the same device:** the new session gets a copy
-  of the notes. From then on each session's notes change independently.
+  of the notes that are not deleted. From then on each session's notes change independently.
 - **A session that is deleted** takes its notes with it. Archiving keeps
   them.
 - **Turning the Labs switch off:** the sessions lose the tools and the system
@@ -122,13 +143,17 @@ notes").
 
 ### How the Mac keeps it
 
-- Table `session_notes`: `id`, `session_id`, `title`, `body`, `created_at`,
-  `updated_at`. Ids are short and opaque, and the agent sees them through
+- Table `session_notes`: `id`, `session_id`, `title`, `body`, `asked`,
+  `created_at`, `updated_at`, `deleted_at`. A user's deletion sets
+  `deleted_at`; a restore clears it. The agent's `notes_remove` deletes the
+  row: there is nothing to restore. Ids are short and opaque, and the agent sees them through
   `notes_list` and the results of `notes_add`.
-- `ApiSession` carries a note count only when there are notes and the switch
-  is on, so the panel knows whether to show the notes without an extra read.
-- Routes: `GET /api/sessions/:id/notes` and
-  `DELETE /api/sessions/:id/notes/:noteId`. Changes reach open clients over
+- `ApiSession` carries a note count (notes not deleted) only when there are
+  any and the switch is on, so the header knows whether to show the chip
+  without an extra read.
+- Routes: `GET /api/sessions/:id/notes` (deleted notes included, marked, so
+  a transcript row can offer Undo), `DELETE /api/sessions/:id/notes/:noteId`
+  and `POST /api/sessions/:id/notes/:noteId/restore`. Changes reach open clients over
   the existing session WS topic, so a note the agent adds or a deletion on
   the phone shows up everywhere.
 - The settings key `session_notes_enabled` gates the tools, the routes
@@ -138,10 +163,12 @@ notes").
 
 Built for the phone too:
 
-- A way to open the session's notes from the session screen, and a sheet that
-  lists them with copy and delete.
+- "3 notes ›" at the right end of the session's status row, only while the
+  session has notes, opens a sheet (77e) with fold, copy, delete and Undo.
+  Tapping a save row in the transcript opens the sheet at that note. No
+  swipe to delete.
 - The transcript rows come with the shared `TranscriptView`.
-- Both routes go on `server/src/remote/allowlist.ts` in the `sessions` grant
+- The routes go on `server/src/remote/allowlist.ts` in the `sessions` grant
   group. The phone gates the feature in `MAC_FEATURES`, because the phone
   updates before the Mac.
 
