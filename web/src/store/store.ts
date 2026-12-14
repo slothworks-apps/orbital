@@ -629,6 +629,13 @@ export interface OrbitalState {
    */
   progressPanel: { sessionId: string } | null
   /**
+   * The session's notes in the side slot, which it shares with the panels
+   * above (spec 2026-12-12-session-notes-design, canvas 77a). `focus` is the
+   * note a transcript row's Open › asked for: scrolled to and outlined until
+   * something else is opened (77c).
+   */
+  notesPanel: { sessionId: string; focus: string | null } | null
+  /**
    * Where Settings → Harness templates should start, set by the harness
    * panel's links (canvas 30c "both open Settings → Harness templates · scope
    * pre-set to <project>", 30f "Open template in Settings"). Settings reads
@@ -958,6 +965,11 @@ export interface OrbitalActions {
   /** Opens the progress list in the side slot, or closes it when it is already open on this session. */
   openProgress(sessionId: string): void
   closeProgress(): void
+  /** The header chip: opens the session's notes in the side slot, or closes them when they are already open on this session. */
+  openNotes(sessionId: string): void
+  /** A transcript row's Open ›: opens the notes at one note, outlined, or moves the open panel to it. */
+  showNote(sessionId: string, noteId: string): void
+  closeNotes(): void
   /** Opens Settings on Harness with `focus` for it to read. */
   openHarnessTemplates(focus: HarnessTemplatesFocus): void
   /** Applies one event off the open view's `task-output:` topic. */
@@ -1588,6 +1600,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   harnessRemoved: {},
   harnessPanel: null,
   progressPanel: null,
+  notesPanel: null,
   harnessTemplatesFocus: null,
 
   async loadInitial() {
@@ -3266,6 +3279,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeHarness()
     get().closeProgress()
+    get().closeNotes()
     // Release first, not last: the old subscription must be gone before the
     // new one is even requested, or the two topics could both be live for a
     // beat and the outgoing agent's messages would land in the incoming
@@ -3469,6 +3483,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeSubagent()
     get().closeHarness()
     get().closeProgress()
+    get().closeNotes()
     releaseTaskOutputSubscription()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
 
@@ -3555,6 +3570,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeSubagent()
     get().closeTaskOutput()
     get().closeProgress()
+    get().closeNotes()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ harnessPanel: opts?.full ? { sessionId, full: true } : { sessionId } })
     void get().loadHarness(sessionId)
@@ -3573,12 +3589,42 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeSubagent()
     get().closeTaskOutput()
     get().closeHarness()
+    get().closeNotes()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ progressPanel: { sessionId } })
   },
 
   closeProgress() {
     if (get().progressPanel) set({ progressPanel: null })
+  },
+
+  openNotes(sessionId) {
+    // The header chip toggles it (canvas 77d: "Click again to close").
+    if (get().notesPanel?.sessionId === sessionId) {
+      get().closeNotes()
+      return
+    }
+    get().closeSubagent()
+    get().closeTaskOutput()
+    get().closeHarness()
+    get().closeProgress()
+    if (get().ui.selectedId !== sessionId) void get().select(sessionId)
+    set({ notesPanel: { sessionId, focus: null } })
+  },
+
+  showNote(sessionId, noteId) {
+    if (get().notesPanel?.sessionId !== sessionId) {
+      get().closeSubagent()
+      get().closeTaskOutput()
+      get().closeHarness()
+      get().closeProgress()
+      if (get().ui.selectedId !== sessionId) void get().select(sessionId)
+    }
+    set({ notesPanel: { sessionId, focus: noteId } })
+  },
+
+  closeNotes() {
+    if (get().notesPanel) set({ notesPanel: null })
   },
 
   openHarnessTemplates(focus) {
@@ -3687,6 +3733,8 @@ useOrbital.subscribe((state, prevState) => {
   if (harness && harness.sessionId !== state.ui.selectedId) useOrbital.getState().closeHarness()
   const progress = state.progressPanel
   if (progress && progress.sessionId !== state.ui.selectedId) useOrbital.getState().closeProgress()
+  const notes = state.notesPanel
+  if (notes && notes.sessionId !== state.ui.selectedId) useOrbital.getState().closeNotes()
   const left = prevState.ui.selectedId
   if (left) dropTranscript(left)
 })
@@ -3795,6 +3843,7 @@ function sessionsEventPatch(
       if (store.taskOutput?.sessionId === msg.sessionId) store.closeTaskOutput()
       if (store.harnessPanel?.sessionId === msg.sessionId) store.closeHarness()
       if (store.progressPanel?.sessionId === msg.sessionId) store.closeProgress()
+      if (store.notesPanel?.sessionId === msg.sessionId) store.closeNotes()
     })
     return {
       sessions,

@@ -7,6 +7,7 @@
  */
 
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
+import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
 
 /**
  * The hello capability of a device that takes part: it answers
@@ -44,6 +45,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'views_enabled',
   // Labs (spec 2026-11-29-fork-and-handoff-design).
   FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY,
+  // Labs (spec 2026-12-12-session-notes-design).
+  SESSION_NOTES_ENABLED_KEY,
 ];
 
 /**

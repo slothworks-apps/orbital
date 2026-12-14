@@ -370,7 +370,9 @@ export type ErrorKind =
   /** A handoff started its new session but could not end the original (spec 2026-11-29-fork-and-handoff-design). */
   | 'handoff_failed'
   /** A session could not be moved to another folder: its process would not stop (spec 2026-12-08-move-a-session-to-another-folder-design). */
-  | 'move_failed';
+  | 'move_failed'
+  /** A note was written but publishing the change to the clients threw; the write stands (spec 2026-12-12-session-notes-design). */
+  | 'notes_publish_failed';
 
 export interface ErrorRecord {
   id: number;

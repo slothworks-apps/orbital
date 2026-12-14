@@ -134,6 +134,7 @@ export function useSceneModel(): SceneModel {
           harnessRemoved: {},
           harnessPanel: null,
           progressPanel: null,
+          notesPanel: null,
           harnessTemplatesFocus: null,
           ui: {
             selectedId,

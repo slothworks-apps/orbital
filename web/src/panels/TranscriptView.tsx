@@ -31,9 +31,10 @@ import { limitResetLabel } from '../lib/limits'
 import { loginNoticePlaces } from '../lib/profileLogin'
 import { LoginLostRow, LoginRestoredRow } from './LoginNotice'
 import { VIEW_TOOL, foldViews, readShowView, type ViewFold } from '@orbital/shared/views'
-import { viewsEnabled } from '../lib/experimental'
+import { sessionNotesShown, viewsEnabled } from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { ViewRow, type ViewMaximise } from './ViewRow'
+import { NOTE_ROW_TOOLS, NoteTranscriptRow, noteRowReading, type NoteRowReading } from './NoteTranscriptRow'
 import { ViewJumpContext, ViewUpdatedRow } from './ViewParts'
 
 /** The accent hue (`oklch(85% .12 205)`'s angle), for a mark drawn without a session tag. */
@@ -128,6 +129,8 @@ export type TranscriptGroup =
   | { kind: 'model-divider'; key: string; from: string; to: string; timestamp?: string }
   /** A generated view, drawn from this call: its view's newest (spec 2026-11-18-generated-views-design). */
   | { kind: 'view'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; viewId: string }
+  /** A note saved, updated or removed: a quiet row of its own (spec 2026-12-12-session-notes-design). */
+  | { kind: 'note'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; reading: NoteRowReading }
   /**
    * Where a view was before a later call updated it: one line, "<title> ·
    * updated below", that jumps to `targetToolUseId`, the call drawn now.
@@ -187,6 +190,12 @@ export function groupToolRuns(
    * permission card. Absent, a view call is an ordinary tool row.
    */
   views?: ViewFold,
+  /**
+   * Labs → Session notes is on: a note saved, updated or removed is its own
+   * quiet row. Off — or still running, refused, or answered in a way that
+   * does not read — it is an ordinary tool row.
+   */
+  notes = false,
 ): TranscriptGroup[] {
   const groups: TranscriptGroup[] = []
   for (const item of items) {
@@ -206,6 +215,11 @@ export function groupToolRuns(
       } else {
         groups.push({ kind: 'view', key: item.key, item, viewId })
       }
+      continue
+    }
+    const reading = notes && NOTE_ROW_TOOLS.includes(item.toolUse.toolName ?? '') ? noteRowReading(item.toolUse, item.toolResult) : null
+    if (reading) {
+      groups.push({ kind: 'note', key: item.key, item, reading })
       continue
     }
     if (item.toolUse.toolName === QUESTION_TOOL_NAME) {
@@ -549,6 +563,7 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'decision':
     case 'view':
     case 'view-updated':
+    case 'note':
       return [group.item.toolUse.id, group.item.toolResult?.id].filter(Boolean).join(' ')
     case 'model-divider':
       return ''
@@ -836,9 +851,10 @@ export function TranscriptView({
   // same: as a tool row it would become a permission card that cannot answer it.
   const viewsOn = useOrbital((s) => viewsEnabled(s.settings) || s.pendingDecisions[sessionId]?.kind === 'view')
   const views = useMemo(() => (viewsOn ? foldTranscriptViews(pairedAll) : undefined), [viewsOn, pairedAll])
+  const notesOn = useOrbital((s) => sessionNotesShown(s.settings, s.sessions[sessionId]?.noteCount))
   const groups = useMemo(
-    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views)),
-    [items, pendingDecisionId, views],
+    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn)),
+    [items, pendingDecisionId, views, notesOn],
   )
 
   // Over the FULL array: `N OF M` counts every compaction held, not only the
@@ -1321,6 +1337,8 @@ export function TranscriptView({
             offline={offline || readOnly}
             onMaximise={onMaximiseView}
           />
+        ) : group.kind === 'note' ? (
+          <NoteTranscriptRow sessionId={sessionId} reading={group.reading} readOnly={readOnly || offline} />
         ) : group.kind === 'view-updated' ? (
           <ViewUpdatedRow title={group.title} onJump={() => jumpToView(group.viewId)} />
         ) : group.kind === 'decision' ? (

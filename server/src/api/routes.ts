@@ -31,6 +31,8 @@ import { SubagentMedia, sessionMedia, type SessionMediaContext } from '../media/
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, readCdnHosts, viewValueBytes } from '@orbital/shared/views';
 import { viewMediaItems, type ViewsService } from '../views/service.js';
 import { registerViewRoutes } from '../views/routes.js';
+import { registerNoteRoutes } from '../notes/routes.js';
+import type { NotesService } from '../notes/service.js';
 import { OpenTabsReader } from '../files/openTabs.js';
 import { collectCommands, findCommandFile, type CatalogCommand } from '../commands/catalog.js';
 import type { OrbitalDb } from '../db/database.js';
@@ -265,6 +267,11 @@ export interface RouteContext {
    * routes are not registered and the media list carries none.
    */
   views?: ViewsService;
+  /**
+   * Session notes (spec 2026-12-12-session-notes-design). Absent, their
+   * routes are not registered and no session carries a note count.
+   */
+  notes?: NotesService;
   /**
    * The settings the group shares (spec 2026-10-24-group-shared-settings-design):
    * a local change of one is stamped and pushed, and members read and push
@@ -2078,6 +2085,26 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   }
 
   /**
+   * Starts a session that inherits `from`'s notes — a fork, a handoff or a
+   * Clear on this device — with the notes copied under the id it is pinned
+   * to before it starts, so its first turn can already list them. Without
+   * the notes service, the start picks its own id. A start that throws
+   * takes the copy back.
+   */
+  async function withNotesOf(from: string, start: (sessionId: string | undefined) => Promise<string>): Promise<string> {
+    const notes = ctx.notes;
+    if (!notes) return start(undefined);
+    const pinned = randomUUID();
+    notes.copy(from, pinned);
+    try {
+      return await start(pinned);
+    } catch (err) {
+      notes.drop(pinned);
+      throw err;
+    }
+  }
+
+  /**
    * Starts a web session and announces it: the run, the row born already
    * claimed, the optional manual tag, the `upsert` the map draws the planet
    * from. Shared by the new-session dialog's route and `spawn_session`.
@@ -3117,10 +3144,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // 2026-11-09-progress-list-design § Turning it on).
     const progressList = row.progress_list && ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) === 'true'
       && !(carryHarness === true && ctx.harness.get(id));
-    const newId = await ctx.runner.start({
-      cwd: row.cwd, prompt: '',
+    // Its notes go first, under the id it will start with, as a fork's and a
+    // handoff's do (spec 2026-12-12-session-notes-design § Lifecycle).
+    const newId = await withNotesOf(id, (sessionId) => ctx.runner.start({
+      cwd: row.cwd, prompt: '', sessionId,
       permissionMode, model, claudeDirId, progressList,
-    });
+    }));
     db.insert(sessions)
       .values({
         id: newId, projectDir: '', cwd: row.cwd, source: 'web', claudeDirId,
@@ -3168,7 +3197,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       },
       inSetup: (id) => !!setupStore.pending(id),
       launch: async ({ from, ...opts }) => {
-        const sessionId = await launchSession(opts);
+        // A fork or a handoff on this device takes the notes along, there
+        // before its first turn runs (spec 2026-12-12-session-notes-design § Lifecycle).
+        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
         publishSession(sessionId);
@@ -3854,6 +3885,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   });
 
   if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings });
+  if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
   registerStatsRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);

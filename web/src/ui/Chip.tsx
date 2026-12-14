@@ -3,6 +3,23 @@ import type { ModifierEventLike } from '../lib/keymap'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { tagColor } from '../lib/types'
 
+/**
+ * The session header's state-row chip (canvas 25a/25c, 77d): the subagent,
+ * task and notes chips — a button as tall as the state badge beside it, so
+ * the row does not grow, with a glyph and a mono figure; `active` (its
+ * popover or panel open) is the standard active chip. Not a `Chip`: these
+ * are popover triggers that take the trigger's props.
+ */
+export function headerChipClass(active: boolean): string {
+  return [
+    'orbital-no-drag flex h-fit min-h-[22px] shrink-0 items-center gap-[7px] rounded-md border px-2 font-mono fs-10.5',
+    'transition-[background-color,border-color,color] duration-[180ms] ease-[ease] focus-visible:outline-none',
+    active
+      ? 'border-line/30 bg-line/14 text-ink-100'
+      : 'border-line/14 text-ink-900/75 hover:border-line/30 hover:text-ink-100 focus-visible:border-accent/70 focus-visible:text-ink-100',
+  ].join(' ')
+}
+
 export interface ChipProps {
   label: string
   active?: boolean

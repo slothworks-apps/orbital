@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-13
+### Added
+- Session notes: "3 notes ›" in a session's status row opens the notes the agent kept there, to read, copy and delete; a deleted note can always be brought back. Needs Labs → Session notes turned on, on a Mac that has it.
+
 ## [0.30.2] — 2026-12-12
 ### Changed
 - Carries the same composer and question card as Orbital desktop 0.54.0; nothing changes on the phone.

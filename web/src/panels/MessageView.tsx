@@ -18,7 +18,7 @@ import { parseSentFiles } from '../lib/attachedFiles'
 import { FileGlyph } from './AttachmentChip'
 import { useOrbital } from '../store/store'
 import { Button } from '../ui/Button'
-import { copyToClipboard } from '../lib/clipboard'
+import { useCopied } from '../lib/useCopied'
 import { RewindGlyph } from '../ui/UtilityButton'
 import { parseViewMessage } from '@orbital/shared/views'
 import { ViewMessageBubble } from './ViewMessage'
@@ -63,9 +63,6 @@ export const LANGUAGE_CLASS = /language-(\S+)/
  * trusted-safe HTML, so `dangerouslySetInnerHTML` here never carries
  * unescaped user input directly.
  */
-/** How long the copy button says "Copied" before it goes back to "Copy". */
-const COPIED_FEEDBACK_MS = 1500
-
 /**
  * The surface every plain (unhighlighted) fenced block shares. Long lines
  * wrap instead of scrolling sideways — a clipped line gave no hint that it
@@ -96,13 +93,7 @@ const PLAIN_BLOCK =
  * block backgrounds, so the button sits on the block's own surface.
  */
 function CodeFrame({ code, children }: { code: string; children: ReactNode }) {
-  const [copied, setCopied] = useState(false)
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
+  const { copied, copy } = useCopied()
 
   return (
     <div className="group/code flow-root">
@@ -111,7 +102,7 @@ function CodeFrame({ code, children }: { code: string; children: ReactNode }) {
           variant="pill-muted"
           size="pill"
           aria-label="Copy code"
-          onClick={() => void copyToClipboard(code).then((ok) => setCopied(ok))}
+          onClick={() => copy(code)}
         >
           {copied ? 'Copied' : 'Copy'}
         </Button>

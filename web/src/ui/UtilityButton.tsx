@@ -568,6 +568,26 @@ export function PageGlyph({ size = 'menu' }: { size?: keyof typeof PAGE_GLYPH })
 }
 
 /**
+ * A session note: a page with two lines of writing, the second shorter
+ * (canvas `Feature - Session notes`): 10×12 on a transcript row and the
+ * phone's way in (77b, 77e), 9×11 in the header's chip (77d); 1.3 px, r2.
+ */
+const NOTE_GLYPH = {
+  row: { width: '10px', height: '12px' },
+  chip: { width: '9px', height: '11px' },
+} as const
+
+export function NoteGlyph({ size = 'row' }: { size?: keyof typeof NOTE_GLYPH }) {
+  const line = 'absolute block bg-current'
+  return (
+    <span aria-hidden className="relative box-border block shrink-0 rounded-[2px] border-[1.3px] border-current" style={NOTE_GLYPH[size]}>
+      <span className={line} style={{ left: '1.5px', right: '1.5px', top: '2.5px', height: '1.2px' }} />
+      <span className={line} style={{ left: '1.5px', right: '3px', top: '5.5px', height: '1.2px' }} />
+    </span>
+  )
+}
+
+/**
  * Cut: scissors — two rings in the bottom corners, each blade meeting its
  * ring on the outer side (canvas `Feature - Path menu glyphs` 1h).
  */
@@ -623,10 +643,20 @@ export function SelectAllGlyph() {
   )
 }
 
-/** Close: two 1.4 px strokes in a 9 px box (canvas 30b; the tip card's ×, 68c). */
-export function CloseGlyph() {
+/**
+ * Close: two 1.4 px strokes in a 9 px box (canvas 30b; the tip card's ×,
+ * 68c); 8 px on a note's transcript row (`Feature - Session notes` 77b),
+ * 11 px in the head of the phone's notes sheet (77e).
+ */
+const CLOSE_GLYPH = {
+  panel: 'size-[9px]',
+  row: 'size-2',
+  sheet: 'size-[11px]',
+} as const
+
+export function CloseGlyph({ size = 'panel' }: { size?: keyof typeof CLOSE_GLYPH }) {
   return (
-    <span aria-hidden className="relative block size-[9px]">
+    <span aria-hidden className={['relative block', CLOSE_GLYPH[size]].join(' ')}>
       <span className="absolute left-1/2 top-0 -ml-[0.7px] block h-full w-[1.4px] rotate-45 rounded-[1px] bg-current" />
       <span className="absolute left-1/2 top-0 -ml-[0.7px] block h-full w-[1.4px] -rotate-45 rounded-[1px] bg-current" />
     </span>

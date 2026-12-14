@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { fn } from 'storybook/test'
-import { Chip, type ChipProps } from './Chip'
+import { Chip, headerChipClass, type ChipProps } from './Chip'
 import { Input } from './Input'
 import { KindGlyph } from './KindGlyph'
 
@@ -122,6 +122,19 @@ export const Hues: Story = {
             <Chip key={label} label={String(label)} hue={Number(hue)} active={active} />
           ))}
         </div>
+      ))}
+    </div>
+  ),
+}
+
+/** `headerChipClass`: the session header's subagent, task and notes chips (25a/25c, 77d), resting and open. */
+export const HeaderChip: Story = {
+  render: () => (
+    <div className="flex gap-2">
+      {[false, true].map((active) => (
+        <button key={String(active)} type="button" className={headerChipClass(active)}>
+          {active ? 'open · 3' : 'resting · 3'}
+        </button>
       ))}
     </div>
   ),

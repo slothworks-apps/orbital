@@ -33,7 +33,7 @@
 import { and, inArray, isNull, lt, ne, notExists, sql } from 'drizzle-orm';
 import type { OrbitalDb } from './db/database.js';
 import {
-  backgroundTasks, compactionFailures, contextReports, narrations, pendingRewinds, permissionWaits, rewinds, sessions, sessionSetups, viewDomainApprovals,
+  backgroundTasks, compactionFailures, contextReports, narrations, pendingRewinds, permissionWaits, rewinds, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
   sessionTags, sweptSessions,
 } from './db/schema.js';
 
@@ -124,6 +124,7 @@ function deleteSessionRows(tx: Tx, ids: string[], keepSetup = false): void {
   tx.delete(permissionWaits).where(inArray(permissionWaits.sessionId, ids)).run();
   tx.delete(contextReports).where(inArray(contextReports.sessionId, ids)).run();
   tx.delete(viewDomainApprovals).where(inArray(viewDomainApprovals.sessionId, ids)).run();
+  tx.delete(sessionNotes).where(inArray(sessionNotes.sessionId, ids)).run();
   if (!keepSetup) tx.delete(sessionSetups).where(inArray(sessionSetups.sessionId, ids)).run();
   tx.delete(sessions).where(inArray(sessions.id, ids)).run();
 }

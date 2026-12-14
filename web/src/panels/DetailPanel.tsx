@@ -84,6 +84,7 @@ import {
 } from '../lib/devices'
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
+import { NotesChip } from './NotesPanel'
 import { PIN_TOOLTIP_DELAY_MS, UtilityStrip } from './UtilityStrip'
 import { endedFootnote, formatContextWindow, formatTokens } from '../lib/format'
 import { contextWindowFor } from '../lib/models'
@@ -1153,6 +1154,9 @@ export function DetailPanel({
                 waiting={waiting}
                 withinRef={stateRowRef}
               />
+              {/* The session's notes (canvas `Feature - Session notes` 77d):
+                  subagents, tasks, notes; only while it has some. */}
+              <NotesChip session={session} />
               {/* The user's own shells (canvas `Feature - Terminal` 48e),
                   after ▣ and never counted in it. Terminal sessions get it
                   too: it is the one thing they can type into. */}

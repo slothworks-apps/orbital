@@ -9,12 +9,13 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { tool, type HookInput, type HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   PROGRESS_TOOL, applyProgressCall, progressFigure, readProgressCall, type ProgressCall, type ProgressItem,
 } from '@orbital/shared/progress';
 import type { SessionTools } from '../runner/runner.js';
+import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { liveBranch } from '../transcript/liveBranch.js';
 import { parseTranscript, type TranscriptEntry } from '../transcript/parser.js';
 import type { SessionRow } from '../types.js';
@@ -262,7 +263,7 @@ export class ProgressService {
       tools: [this.writeTool(sessionId)],
       allowedTools: [PROGRESS_TOOL],
       disallowedTools,
-      preToolUse: [{ matcher: PROGRESS_TOOL, hooks: [refuseSubagents] }],
+      preToolUse: [{ matcher: PROGRESS_TOOL, hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
     };
   }
 
@@ -301,24 +302,10 @@ export class ProgressService {
         new_list: z.boolean().optional().describe('Start a new list for a new task in this session; `reason` says why the previous list ends.'),
       },
       (args) => {
-        const { ok, text } = this.write(sessionId, args);
-        return Promise.resolve({ content: [{ type: 'text' as const, text }], ...(ok ? {} : { isError: true }) });
+        return Promise.resolve(textAnswer(this.write(sessionId, args)));
       },
       // Deferred behind ToolSearch, the agent would have to go looking for it first.
       { alwaysLoad: true },
     );
   }
 }
-
-/**
- * The tool is the main session's: a subagent sees it on the shared server,
- * so its calls are refused here, before the tool runs. A pass is `{}`, as in
- * `shellIntentHooks`.
- */
-function refuseSubagents(input: HookInput): Promise<HookJSONOutput> {
-  if (input.hook_event_name !== 'PreToolUse' || !input.agent_id) return Promise.resolve({});
-  return Promise.resolve({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REFUSAL },
-  });
-}
-

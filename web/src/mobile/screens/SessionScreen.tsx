@@ -20,6 +20,7 @@
  *     ✓ after End / Clear      menu/MenuOutcome.tsx              T4.1
  *   harness rows               session/harnessRows.ts            F2 (T1.3 adds the cached copy)
  *   progress list rows         progress/progressRows.ts          67g, the desktop's rows (67d)
+ *   header row 2, right end    notes/NotesSheet.tsx              77e: "3 notes ›", its sheet, and a save row opening it
  *   tool rows: chips, images   session/TranscriptChip.tsx        Z1, through `PhoneToolRowContext`
  *   path and image presses     files/open.ts (`installFileOpen`) T2.1
  *   composer focus + hint      `focusComposer` (state)           T1.1 calls it on Reopen
@@ -54,6 +55,8 @@ import { ModeSwitch } from '../session/ModeSwitch'
 import { MoonsChip } from '../session/MoonsChip'
 import { ProgressReadout } from '../progress/ProgressReadout'
 import { ProgressSheetHost } from '../progress/ProgressSheet'
+import { NotesReadout, NotesSheetHost, openNotesSheet } from '../notes/NotesSheet'
+import { NoteRowPhoneContext } from '../../panels/NoteTranscriptRow'
 import { useProgressRows } from '../progress/progressRows'
 import { SessionMenuButton } from '../session/SessionMenuButton'
 import { StateLine } from '../session/StateLine'
@@ -227,6 +230,7 @@ function SessionView({ id }: { id: string }) {
           <span aria-hidden className="flex-1" />
           <ModelSwitch session={session} offline={offline} />
           <ModeSwitch session={session} offline={offline} />
+          <NotesReadout session={session} offline={offline} />
         </div>
       )}
     </div>
@@ -243,6 +247,8 @@ function SessionView({ id }: { id: string }) {
       <PhoneToolRowContext.Provider value={phoneRows}>
       {/* Question cards in their phone form (canvas 9i). */}
       <QuestionCardPhoneContext.Provider value>
+      {/* Note rows in their phone form (77e): a tap opens the notes sheet at the note. */}
+      <NoteRowPhoneContext.Provider value={openNotesSheet}>
       {/* Reply thumbnails read named files through this session (canvas 24f A, 24g). */}
       <ReplyMediaSession.Provider value={id}>
       <TranscriptView
@@ -291,11 +297,13 @@ function SessionView({ id }: { id: string }) {
         waitCaption={waitCaption}
       />
       </ReplyMediaSession.Provider>
+      </NoteRowPhoneContext.Provider>
       </QuestionCardPhoneContext.Provider>
       </PhoneToolRowContext.Provider>
       </LoginNoticeContext.Provider>
       <SheetPresence>{cleanup.sheet && <WorktreeCleanupSheet cleanup={cleanup} />}</SheetPresence>
       {session && <ProgressSheetHost session={session} />}
+      {session && <NotesSheetHost session={session} />}
       <ContextReportSheetHost sessionId={id} />
     </MobileScreen>
   )

@@ -89,6 +89,13 @@ export const MAC_FEATURES = {
    * a session whose folder is gone gets only a sentence, and the sheet offers no move.
    */
   relocate: '0.53.0',
+  /**
+   * Session notes: `noteCount` on the session, `GET …/notes`, `DELETE …/notes/:noteId` and
+   * `POST …/notes/:noteId/restore` (spec 2026-12-12-session-notes-design § Phone). Against an
+   * older Mac the status row offers no "notes ›" and no sheet opens (an older Mac has no note
+   * tools, so no note rows are written).
+   */
+  sessionNotes: '0.55.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

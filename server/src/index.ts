@@ -70,6 +70,8 @@ import { HarnessService } from './harness/service.js';
 import { PROGRESS_LIST_ENABLED_KEY, ProgressService } from './progress/service.js';
 import { ViewsService, removeViewFiles } from './views/service.js';
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views';
+import { NOTES_EVENT, SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes';
+import { NotesService } from './notes/service.js';
 import { RewindStore } from './rewind/store.js';
 import { askWatcher } from './harness/watcher.js';
 import { askOnce } from './harness/ask.js';
@@ -558,7 +560,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, setups, contextWindows });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, setups, contextWindows });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -928,6 +930,7 @@ export async function buildServer(overrides: {
       const row = rowOf(sessionId);
       return composeAppendix({
         progressList: progress.instructs(sessionId, progressList),
+        sessionNotes: notes.isEnabled(),
         tipsOn: settingsStore.get('session_instructions_tips') !== 'false',
         commentary: settingsStore.get('narrate_commentary') === 'true',
         customOn: settingsStore.get('session_instructions_custom') !== 'false',
@@ -1023,10 +1026,11 @@ export async function buildServer(overrides: {
     // (fix: `a-turn-that-launched-an-agent-reads-as-needs-input`; spec
     // 2026-09-28-background-tasks-design § 2 "Working while a task runs").
     // The harness's checklist tools, `browser_screenshot`, and a progress
-    // list's `progress_write`, each for as long as its feature is on.
+    // list's `progress_write`, `show_view` and the note tools, each for as
+    // long as its feature is on.
     sessionTools: (sessionId, { progressList }) => mergeSessionTools(
       harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
-      views.sessionTools(sessionId),
+      views.sessionTools(sessionId), notes.sessionTools(sessionId),
     ),
     // The step commits the harness asks for, while commit-per-step is on.
     autoAllow: (sessionId, toolName, input) => harness.allowsWithoutAsking(sessionId, toolName, input),
@@ -1197,6 +1201,26 @@ export async function buildServer(overrides: {
     transcriptPathOf,
     rewindCut: (sessionId) => progressRewinds.cutTarget(sessionId),
     onChange: (sessionId) => republish(sessionId),
+  });
+
+  // Session notes (spec 2026-12-12-session-notes-design): the note tools
+  // while Labs has them on, and their rows. A change reaches every client:
+  // the session's shape carries the count, and `session:<id>` tells an open
+  // panel to read the notes again.
+  const notes = new NotesService({
+    db,
+    isEnabled: () => settingsStore.get(SESSION_NOTES_ENABLED_KEY) === 'true',
+    onChange: (sessionId) => {
+      republish(sessionId);
+      hub.publish(`session:${sessionId}`, { event: NOTES_EVENT });
+    },
+    recordError: (sessionId, err) => errors.record({
+      source: 'server',
+      kind: 'notes_publish_failed',
+      sessionId,
+      message: `A note was saved, but telling the clients failed: ${err instanceof Error ? err.message : String(err)}`,
+      detail: err instanceof Error ? (err.stack ?? null) : null,
+    }),
   });
 
   // Generated views (spec 2026-11-18-generated-views-design): the `show_view`
@@ -1818,7 +1842,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, foreign, browser, contextWindows,
+    views, notes, foreign, browser, contextWindows,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.

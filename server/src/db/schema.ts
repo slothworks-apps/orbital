@@ -223,6 +223,45 @@ export const viewDomainApprovals = sqliteTable(
 );
 
 /**
+ * The notes the agent keeps for the user in a session (spec
+ * 2026-12-12-session-notes-design): a one-line title and a markdown body,
+ * listed newest first. Not in the transcript, so a rewind
+ * keeps them. A fork, a handoff or a Clear on the same device copies them to
+ * the new session under the same ids; deleting the session deletes them
+ * (`deleteSessionRows`), archiving keeps them. The user's deletion only
+ * marks a note (`deleted_at`), so it can be restored.
+ */
+export const sessionNotes = sqliteTable(
+  'session_notes',
+  {
+    /**
+     * Short and opaque; the agent sees it through `notes_list` and its tools'
+     * results. Unique within its session only: a fork's copy keeps the ids
+     * the forked conversation remembers.
+     */
+    id: text('id').notNull(),
+    sessionId: text('session_id').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    /** The user asked for the note (`notes_add`'s `asked`); false, the agent saved it on its own. */
+    asked: integer('asked', { mode: 'boolean' }).notNull().default(false),
+    /** Epoch ms. */
+    createdAt: integer('created_at').notNull(),
+    /** Epoch ms. */
+    updatedAt: integer('updated_at').notNull(),
+    /**
+     * Epoch ms of the user's deletion; null while the note stands. Restorable
+     * for ever; the agent's `notes_remove` deletes the row instead.
+     */
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.id] }),
+    index('idx_session_notes_session').on(table.sessionId, table.createdAt),
+  ],
+);
+
+/**
  * Orbital's fingerprint of each `.mcp.json` server the user allowed through
  * it (spec 2026-10-08-mcpjson-approval-design § Behaviour 4). The CLI keys an
  * approval by name alone; a server whose entry no longer hashes to its row

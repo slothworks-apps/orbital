@@ -18,6 +18,7 @@ import { ELAPSED_TICK_MS } from '../lib/subagentPanel'
 import { formatToolDuration } from '../lib/format'
 import { STATE_DOT_RING_PX } from '../lib/stateStyle'
 import { TASK_TONE } from '../ui/Badge'
+import { headerChipClass } from '../ui/Chip'
 import { MENU_SEPARATOR, MenuButton } from '../ui/Menu'
 import type { MenuEntry } from '../ui/Menu'
 
@@ -153,17 +154,7 @@ export function TaskChip({ sessionId, tasks, compact = false, waiting = false, w
             type="button"
             title={title}
             {...props}
-            className={[
-              'orbital-no-drag flex h-fit min-h-[22px] shrink-0 items-center gap-[7px] rounded-md border px-2 font-mono fs-10.5',
-              'transition-[background-color,border-color,color] duration-[180ms] ease-[ease] focus-visible:outline-none',
-              active
-                ? 'border-line/30 bg-line/14 text-ink-100'
-                : [
-                    'border-line/14 text-ink-900/75',
-                    'hover:border-line/30 hover:text-ink-100',
-                    'focus-visible:border-accent/70 focus-visible:text-ink-100',
-                  ].join(' '),
-            ].join(' ')}
+            className={headerChipClass(active)}
           >
             <ProcessGlyph running={model.running > 0} blink={!isOpen} />
             {segments.map((segment, i) => (
