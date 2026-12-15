@@ -62,8 +62,9 @@ transcripts and repositories live.
   the server could differ in version, the release would have to publish the
   package before the installer, and the first run would need the network.
 - **Publishing the Windows installer on the GitHub release.** A published
-  release takes no more files, and the installer is built after it: it
-  carries the `.deb`, which is built from the release's tag.
+  release takes no more files, and the installer, which waits for the
+  `.deb` it carries, is not sure to be ready when the Mac job publishes
+  the release.
 - **`localhost` for the server in WSL**, which older Windows builds forward
   where they do not forward `127.0.0.1`. On Windows `localhost` resolves to
   `::1` first, and the server in WSL binds IPv4 only: another local process
