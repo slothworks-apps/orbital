@@ -139,10 +139,10 @@ describe('what a launch not started offers', () => {
   it('gives the desktop menu the same set, Discard in the deliberate group and no name to regenerate', () => {
     const actions = (s: ApiSession) =>
       contextMenuGroups(s, { offline: false, detachable: false }).map((group) => group.map((row) => row.action))
-    expect(actions(inPhase('naming'))).toEqual([['open'], ['rename', 'tag', 'pin', 'copy-path'], ['discard']])
+    expect(actions(inPhase('naming'))).toEqual([['open'], ['rename', 'tag', 'pin', 'copy-path', 'copy-id'], ['discard']])
     expect(actions(inPhase('failed'))).toEqual([
       ['open'],
-      ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'copy-path'],
+      ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'copy-path', 'copy-id'],
       ['discard'],
     ])
     // Started, the menu is the ordinary one again.

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { detachSession, hasDesktopBridge } from '../lib/desktop'
 import { machineOffline } from '../lib/devices'
-import { copyPathOrReport } from '../lib/errors'
+import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
 import { forkEnabled } from '../lib/experimental'
@@ -192,6 +192,8 @@ function SessionMenu({
         }
       case 'copy-path':
         return { key: action, label: 'Copy path', icon: <CopyGlyph />, disabled, onSelect: () => void copyPathOrReport(path) }
+      case 'copy-id':
+        return { key: action, label: 'Copy session ID', icon: <CopyGlyph />, disabled, onSelect: () => void copySessionIdOrReport(id) }
       case 'takeover':
         return { key: action, label: 'Take over', disabled, onSelect: () => askToTakeOver(id) }
       case 'clear':

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { reportError } from '../../lib/errors'
+import { copyToClipboard } from '../../lib/clipboard'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
@@ -186,6 +187,10 @@ export function SessionMenuSheet({
   // 2026-11-09-worktree-setup-in-background-design; canvas 66d).
   const [copied, setCopied] = useState(false)
   const copyPrompt = () => void copySetupPrompt(id).then(setCopied)
+  // The id is the session's own: it is copied here, with nothing asked of the Mac
+  // (spec 2026-12-16-orbital-mentions-in-the-composer-design § Copy session ID).
+  const [idCopied, setIdCopied] = useState(false)
+  const copyId = () => void copyToClipboard(id).then(setIdCopied)
   const discard = async () => {
     if (busy) return
     setBusy(true)
@@ -461,6 +466,11 @@ export function SessionMenuSheet({
           </>
         )}
         {quick.map((item) => rows[item])}
+        <Row
+          glyph={<span className="text-ink-500/70">⧉</span>}
+          label={idCopied ? 'Copied' : 'Copy session ID'}
+          onPress={copyId}
+        />
         {moves && (
           <>
             <div className="mx-2.5 my-1.5 h-px bg-line/10" />
