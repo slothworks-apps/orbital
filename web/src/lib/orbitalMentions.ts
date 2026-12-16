@@ -24,6 +24,27 @@ export const ORBITAL_KINDS: readonly OrbitalKind[] = ['session', 'tag', 'device'
 /** What a device mention says in place of an id for the device the message is written on. */
 export const THIS_DEVICE = 'this device'
 
+/**
+ * An id as it is shown where it is only a label — a sent mention, the
+ * phone's Copy session ID row (canvas `Feature - Mention list` 79d, 79f):
+ * its first characters and an ellipsis. What is copied is always the whole id.
+ */
+const SHORT_ID_LENGTH = 8
+export function shortSessionId(id: string): string {
+  const { shown, cut } = cutId(id)
+  return cut ? `${shown}…` : id
+}
+
+/**
+ * Any id — a session's or a device's — split where `shortSessionId` cuts
+ * it: what is shown, and what the ellipsis stands for (empty when the id is
+ * short enough to show whole). A sent mention keeps both in the page, so a
+ * copy gives the whole id (`SentMention`).
+ */
+export function cutId(id: string): { shown: string; cut: string } {
+  return { shown: id.slice(0, SHORT_ID_LENGTH), cut: id.slice(SHORT_ID_LENGTH) }
+}
+
 export interface OrbitalMention {
   kind: OrbitalKind
   /** Offset of the `#` in the text. */
@@ -97,6 +118,9 @@ export function findOrbitalMentions(text: string): OrbitalMention[] {
   return out
 }
 
+/** The most of a session's title or a device's name a mention carries. */
+const MENTION_NAME_MAX = 60
+
 /** A name as a mention carries it: one line, and nothing that would end it early. */
 function oneLine(name: string): string {
   return name.replace(/\s+/g, ' ').trim()
@@ -111,7 +135,11 @@ export function orbitalMentionText(mention: Pick<OrbitalMention, 'kind' | 'name'
   const { kind } = mention
   if (kind === 'session' || kind === 'device') {
     // ` (` is where the name ends, so a name may not hold one.
-    const name = oneLine(mention.name).replace(/ \(/g, ' ') || (kind === 'session' ? 'Untitled' : 'Device')
+    const whole = oneLine(mention.name).replace(/ \(/g, ' ') || (kind === 'session' ? 'Untitled' : 'Device')
+    // A session without a title of its own is named by its first prompt,
+    // which can run to a paragraph: the mention carries a label, and the id
+    // beside it is what identifies the session.
+    const name = whole.length > MENTION_NAME_MAX ? `${whole.slice(0, MENTION_NAME_MAX).trimEnd()}…` : whole
     const id = mention.id ?? ''
     return kind === 'session' && mention.machine ? `#session:${name} (${id} on ${mention.machine})` : `#${kind}:${name} (${id})`
   }

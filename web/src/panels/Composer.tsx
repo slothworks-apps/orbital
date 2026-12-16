@@ -45,6 +45,7 @@ import { useIdeReadout } from '../lib/useIdeReadout'
 import type { CompletionKey, IdeContext, SlashCommand } from '../lib/types'
 import { completionKeyId } from '../lib/completionKey'
 import { takeComposerInsert, useComposerInsert } from '../store/composerInsert'
+import { useOrbitalCatalog } from '../lib/useOrbitalCatalog'
 
 /**
  * The prompt composer — one control, two homes (spec:
@@ -114,7 +115,7 @@ const popupHint = () => `${chordLabel('Enter')} accept · esc closes the list${p
 const FIELD_CLASS = `orbital-composer-field block min-h-[36px] w-full overflow-y-auto text-ink-100 caret-accent focus:outline-none ${FIELD_METRICS}`
 
 /**
- * The `/` or `@` token the caret is in, read off the text of the block it
+ * The `/`, `@` or `#` token the caret is in, read off the text of the block it
  * sits in (spec § 3). `completionContext` stays the one rule for what counts;
  * this only maps its offsets onto the document. Code — a block or an inline
  * mark — completes nothing.
@@ -134,7 +135,8 @@ function readCompletion(editor: Editor): CompletionContext | null {
 }
 
 const sameCompletion = (a: CompletionContext | null, b: CompletionContext | null) =>
-  a === b || (a !== null && b !== null && a.kind === b.kind && a.start === b.start && a.prefix === b.prefix)
+  a === b ||
+  (a !== null && b !== null && a.kind === b.kind && a.start === b.start && a.prefix === b.prefix && (a.of ?? null) === (b.of ?? null))
 
 /** The caret at the end of the document, the way a textarea's lands after its value is set. */
 function caretToEnd(editor: Editor) {
@@ -531,6 +533,14 @@ export function Composer({
 
   const knownCommands = useMemo(() => commandNameSet(commands ?? []), [commands])
 
+  /**
+   * What Orbital knows, for the `#` list and the tint of the mentions in the
+   * text (spec 2026-12-16-orbital-mentions-in-the-composer-design). Asked
+   * for only once a `#` is in the text or the list is open.
+   */
+  const wantsMentions = value.includes('#') || context?.kind === 'mention'
+  const orbital = useOrbitalCatalog(sessionKey, wantsMentions)
+
   // A tinted command explains itself on hover and opens on click (spec:
   // 2026-09-30-skill-preview-design). The tokens are editor decorations, not
   // React elements, so the well listens and reads the name back off
@@ -593,9 +603,9 @@ export function Composer({
       if (c.argumentHint) hints.set(name, c.argumentHint)
       if (c.source !== 'built-in') openable.add(name)
     }
-    tokenSource.current = { known: knownCommands, resolved, hints, openable }
+    tokenSource.current = { known: knownCommands, resolved, hints, openable, orbital: orbital.known }
     if (editor && !editor.isDestroyed) refreshDecorations(editor.view)
-  }, [editor, commands, knownCommands, resolved])
+  }, [editor, commands, knownCommands, resolved, orbital.known])
 
   // A new placeholder has to be drawn; the plugin only looks on a transaction.
   useEffect(() => {
@@ -1064,6 +1074,7 @@ export function Composer({
           context={context}
           sessionKey={sessionKey}
           commands={commands}
+          catalog={orbital.catalog}
           placement={placement}
           // The slot belongs to the well, so the popup clears both (canvas
           // `Feature - IDE bridge` 20c). Only above: the slot sits on the top

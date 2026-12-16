@@ -4,7 +4,9 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Added
-- Copy session ID in a session's right-click menu, next to Copy path.
+- Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list. The mention stays ordinary text the agent can act on, so a session asked to start others can be handed the exact tag, device, profile and model.
+- A mention of a session in a sent message opens that session when clicked.
+- Copy session ID in a session's right-click menu, above Copy path.
 - A session asked to start another one can now give it tags and a profile by name, not only a folder, a model and a device. Without them the new session takes its tag and profile from the one that started it, as before.
 
 ## [0.55.0] — 2026-12-13

@@ -4,6 +4,7 @@ import { fn } from 'storybook/test'
 import { BILLING } from '../../../site/demo/fake/fixtures'
 import { api } from '../lib/api'
 import type { CompletionContext } from '../lib/composerTokens'
+import { EMPTY_CATALOG, type OrbitalCatalog } from '../lib/orbitalCatalog'
 import type { FileCompletionEntry, SlashCommand } from '../lib/types'
 import { CompletionPopup } from './CompletionPopup'
 
@@ -37,6 +38,39 @@ function stubFiles(): () => void {
   }
 }
 
+/** What the `#` list can name (canvas `Feature - Mention list` 79b), as `useOrbitalCatalog` gathers it. */
+const CATALOG: OrbitalCatalog = {
+  ...EMPTY_CATALOG,
+  sessions: [
+    { id: '3f2a9c1e-4b5d-4e6f-8a7b-0c1d2e3f4a5b', title: 'Fix the login', lastAt: 5, state: 'working', word: 'WORKING', elsewhere: null },
+    { id: 'a91c07d2-5e3f-4b8a-9c61-2f7e0d4b8a13', title: 'auth-service token rotation', lastAt: 4, state: 'needs_input', word: 'NEEDS INPUT', elsewhere: { id: 'S'.repeat(43), name: 'Mac Studio' } },
+    { id: 'b81c07d2-5e3f-4b8a-9c61-2f7e0d4b8a13', title: 'Client A invoice export', lastAt: 3, state: 'idle', word: 'IDLE', elsewhere: null },
+    { id: 'c71c07d2-5e3f-4b8a-9c61-2f7e0d4b8a13', title: 'Release checklist for 0.9', lastAt: 2, state: 'done', word: 'DONE', elsewhere: null },
+  ],
+  tags: [
+    { name: 'Work', hue: 210, sessions: 6 },
+    { name: 'Oncall', hue: 60, sessions: 2 },
+    { name: 'Client A', hue: 290, sessions: 2 },
+  ],
+  devices: [
+    { id: 'B'.repeat(43), name: 'MacBook Pro', here: true, online: true, seenAt: null },
+    { id: 'S'.repeat(43), name: 'Mac Studio', here: false, online: true, seenAt: null },
+    { id: 'M'.repeat(43), name: 'Mac mini', here: false, online: false, seenAt: Date.now() - 3 * 86_400_000 },
+  ],
+  profiles: [
+    { name: 'Personal', isDefault: true },
+    { name: 'Work', isDefault: false },
+    { name: 'Client work', isDefault: false },
+  ],
+  models: [
+    { value: 'opus', blurb: 'Most capable, for long and hard work' },
+    { value: 'sonnet', blurb: 'Fast and capable, the everyday choice' },
+    { value: 'haiku', blurb: 'Fastest, for small quick tasks' },
+  ],
+}
+
+const TRIGGER: Record<CompletionContext['kind'], string> = { command: '/', file: '@', mention: '#' }
+
 interface DemoProps {
   context: CompletionContext
   placement: 'above' | 'below'
@@ -46,7 +80,7 @@ interface DemoProps {
 /** The composer's well the list hangs off, matching its width. */
 function CompletionDemo({ context, placement, commands }: DemoProps) {
   const wellRef = useRef<HTMLDivElement | null>(null)
-  const typed = `${context.kind === 'command' ? '/' : '@'}${context.prefix}`
+  const typed = `${TRIGGER[context.kind]}${context.of ? `${context.of}:` : ''}${context.prefix}`
   return (
     <div className={['flex', placement === 'above' ? 'items-end' : 'items-start'].join(' ')} style={{ height: 420, width: 450 }}>
       <div ref={wellRef} className="w-full rounded-[12px] border border-line/16 bg-space/50 px-3.5 py-3 fs-13 text-ink-100">
@@ -59,6 +93,7 @@ function CompletionDemo({ context, placement, commands }: DemoProps) {
         context={context}
         sessionKey={{ session: BILLING.id }}
         commands={commands}
+        catalog={CATALOG}
         placement={placement}
         listboxId="story-completions"
         onAccept={fn()}
@@ -90,3 +125,12 @@ export const Files: Story = { args: { context: { kind: 'file', start: 0, prefix:
 
 /** In the new-session dialog the list opens below the field. */
 export const Below: Story = { args: { placement: 'below' } }
+
+/** `#` typed: five sections, two rows each (79b). */
+export const Mentions: Story = { args: { context: { kind: 'mention', start: 0, prefix: '', of: null } } }
+
+/** `#device:` typed: that kind in full (79b "#tag:", 79c DEVICES). */
+export const MentionsOneKind: Story = { args: { context: { kind: 'mention', start: 0, prefix: '', of: 'device' } } }
+
+/** `#cli` typed: word-prefix matches across kinds (79b "#cli"). */
+export const MentionsFiltered: Story = { args: { context: { kind: 'mention', start: 0, prefix: 'cli', of: null } } }

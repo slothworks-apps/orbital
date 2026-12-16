@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { reportError } from '../../lib/errors'
 import { copyToClipboard } from '../../lib/clipboard'
+import { shortSessionId } from '../../lib/orbitalMentions'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
@@ -187,10 +188,15 @@ export function SessionMenuSheet({
   // 2026-11-09-worktree-setup-in-background-design; canvas 66d).
   const [copied, setCopied] = useState(false)
   const copyPrompt = () => void copySetupPrompt(id).then(setCopied)
-  // The id is the session's own: it is copied here, with nothing asked of the Mac
-  // (spec 2026-12-16-orbital-mentions-in-the-composer-design § Copy session ID).
-  const [idCopied, setIdCopied] = useState(false)
-  const copyId = () => void copyToClipboard(id).then(setIdCopied)
+  // The id is the session's own: it is copied here, with nothing asked of the
+  // Mac. 79f THE RECEIPT: the sheet closes and the ✓ row says what was copied.
+  const copyId = () => {
+    onClose()
+    void copyToClipboard(id).then((landed) => {
+      if (landed) noteOutcome({ sessionId: id, kind: 'copied-id' })
+      else reportError(new Error('clipboard'), 'Could not copy the session ID to the clipboard')
+    })
+  }
   const discard = async () => {
     if (busy) return
     setBusy(true)
@@ -466,9 +472,12 @@ export function SessionMenuSheet({
           </>
         )}
         {quick.map((item) => rows[item])}
+        {/* 79f ITS PLACE: a group of its own between Pin and Clear, so a copy never sits between two actions that change the session. */}
+        <div className="mx-2.5 my-1.5 h-px bg-line/10" />
         <Row
-          glyph={<span className="text-ink-500/70">⧉</span>}
-          label={idCopied ? 'Copied' : 'Copy session ID'}
+          glyph={<IdCardGlyph />}
+          label="Copy session ID"
+          hint={<span className="text-ink-900/50">{shortSessionId(id)}</span>}
           onPress={copyId}
         />
         {moves && (
@@ -544,6 +553,17 @@ function Row({ glyph, label, hint, onPress }: { glyph: ReactNode; label: string;
 
 function AsksFirst() {
   return <span className="text-ink-900/50">asks first</span>
+}
+
+/** canvas `Feature - Mention list` 79f: the ID card at the sheet's size — an outline, a dot and two lines. */
+function IdCardGlyph() {
+  return (
+    <span className="relative box-border block h-3 w-4 rounded-[2px] border-[1.2px] border-ink-500/75">
+      <span className="absolute left-[1.6px] top-[3px] block h-1 w-1 rounded-full bg-ink-500/75" />
+      <span className="absolute left-[7.5px] right-[2px] top-[3px] block h-[1.2px] bg-ink-500/75" />
+      <span className="absolute left-[7.5px] right-[4px] top-[6.2px] block h-[1.2px] bg-ink-500/75" />
+    </span>
+  )
 }
 
 /** canvas 10i: the pin — a ring on a short stem. */

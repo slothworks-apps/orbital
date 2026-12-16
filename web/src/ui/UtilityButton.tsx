@@ -479,6 +479,27 @@ export function CopyGlyph() {
   )
 }
 
+/**
+ * Copy session ID: an ID card — an outline with a dot and two lines (canvas
+ * `Feature - Mention list` 79f). It says "the session's identity" where
+ * `CopyGlyph` says "a path": two of the same glyph in one group read as one
+ * thing twice.
+ */
+export function IdCardGlyph() {
+  const mark = 'absolute block bg-current'
+  return (
+    <span
+      aria-hidden
+      className="relative box-border block rounded-[2px]"
+      style={{ width: '13px', height: '10px', border: `${STROKE} solid currentColor` }}
+    >
+      <span className={`${mark} rounded-full`} style={{ left: '1.6px', top: '2.3px', width: '3.2px', height: '3.2px' }} />
+      <span className={mark} style={{ left: '6px', right: '1.6px', top: '2.2px', height: STROKE }} />
+      <span className={mark} style={{ left: '6px', right: '3px', top: '4.8px', height: STROKE }} />
+    </span>
+  )
+}
+
 /** Show in Finder: a folder — a body with a tab on its top-left edge. */
 export function FolderGlyph() {
   return (

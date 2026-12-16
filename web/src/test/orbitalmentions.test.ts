@@ -94,6 +94,12 @@ describe('orbitalMentionText', () => {
     expect(found(text)).toEqual([{ kind: 'session', text, name: 'Fix the old) login', id: SID }])
   })
 
+  it('cuts a title that runs to a paragraph, and still reads back', () => {
+    const text = orbitalMentionText({ kind: 'session', name: 'word '.repeat(40), id: SID })
+    expect(text.length).toBeLessThan(120)
+    expect(found(text)[0].id).toBe(SID)
+  })
+
   it('names a session that has no title', () => {
     expect(orbitalMentionText({ kind: 'session', name: '  ', id: SID })).toBe(`#session:Untitled (${SID})`)
   })

@@ -59,7 +59,7 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  * front: the openings, the reversible actions, the deliberate ones. Which of
  * rename, tag, pin, take over, clear and end a session gets is `menuFor`'s —
  * the phone's rule, not a second one; the desktop adds Regenerate name after
- * Rename, and Copy path and Copy session ID at the end of its group. Take over is offered under
+ * Rename, and Copy session ID and Copy path at the end of its group. Take over is offered under
  * the header's own condition, which asks nothing of the Mac's version.
  * An empty group is left out.
  */
@@ -77,8 +77,9 @@ export function contextMenuGroups(
     if (item === 'rename') labels.push(...(regenerates ? (['rename', 'regenerate'] as const) : (['rename'] as const)))
     else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)
   }
-  // The id is on the row already (spec 2026-12-16-orbital-mentions-in-the-composer-design § Copy session ID).
-  labels.push('copy-path', 'copy-id')
+  // 79f: the id leads the copy items — the menu is about the session, the
+  // path belongs to its folder. It is on the row already, so it needs no machine.
+  labels.push('copy-id', 'copy-path')
   // 75d: under Copy path, with the repository named on the right.
   if (items.includes(MOVE_ITEM)) labels.push(MOVE_ITEM)
   const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item))

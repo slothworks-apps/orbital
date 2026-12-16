@@ -68,13 +68,20 @@ export interface PopupPositionOptions {
   minWidth?: number
   /** Pin the popup to the anchor's width exactly (canvas 9e: popup width = the well's). */
   matchAnchorWidth?: boolean
+  /** A ceiling on the popup's height, over and above the room the viewport leaves. */
+  maxHeight?: number
+  /**
+   * The highest the popup may reach, as a viewport y — what it must leave
+   * uncovered above it (the phone screen's header). Null: the viewport's top.
+   */
+  topBound?: () => number | null
 }
 
 export function usePopupPosition(
   open: boolean,
   anchorRef: RefObject<PopupAnchor | null>,
   popupRef: RefObject<HTMLElement | null>,
-  { gap, prefer = 'below', align = 'left', withinRef, minWidth = 0, matchAnchorWidth = false }: PopupPositionOptions,
+  { gap, prefer = 'below', align = 'left', withinRef, minWidth = 0, matchAnchorWidth = false, maxHeight: cap, topBound }: PopupPositionOptions,
 ): void {
   const reposition = useCallback(() => {
     const anchor = anchorRef.current
@@ -88,7 +95,7 @@ export function usePopupPosition(
     const natural = popup.offsetHeight
 
     const below = window.innerHeight - rect.bottom - gap - VIEWPORT_MARGIN
-    const above = rect.top - gap - VIEWPORT_MARGIN
+    const above = rect.top - gap - Math.max(VIEWPORT_MARGIN, topBound?.() ?? 0)
     const wantAbove = prefer === 'above'
     const preferred = wantAbove ? above : below
     const other = wantAbove ? below : above
@@ -97,7 +104,8 @@ export function usePopupPosition(
     const flip = natural > preferred && other > preferred
     const placeAbove = wantAbove !== flip
 
-    const maxHeight = Math.max(MIN_POPUP_HEIGHT, placeAbove ? above : below)
+    const room = Math.max(MIN_POPUP_HEIGHT, placeAbove ? above : below)
+    const maxHeight = cap === undefined ? room : Math.min(cap, room)
     popup.style.maxHeight = `${maxHeight}px`
 
     const height = Math.min(natural, maxHeight)
@@ -112,7 +120,7 @@ export function usePopupPosition(
     const bound = withinRef?.current?.getBoundingClientRect()
     if (bound) wanted = Math.max(bound.left, Math.min(wanted, bound.right - width))
     popup.style.left = `${Math.max(VIEWPORT_MARGIN, Math.min(wanted, maxLeft))}px`
-  }, [anchorRef, popupRef, gap, prefer, align, withinRef, minWidth, matchAnchorWidth])
+  }, [anchorRef, popupRef, gap, prefer, align, withinRef, minWidth, matchAnchorWidth, cap, topBound])
 
   // Every commit while open, so a list whose rows changed is re-measured
   // without the caller having to declare its own content as a dependency.

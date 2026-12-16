@@ -293,6 +293,39 @@ const FLOATING_EDGE_PX = 8
 const FLOATING_MAX_WIDTH_PX = 340
 
 /**
+ * `Feature - Mention list` 79d HOVER: one nowrap row in mono 10.5 — a sent
+ * session mention's state, device and what a press does. The 1h panel's
+ * shell (8px radius, line .2 border, panel .96, the same drop) at the
+ * padding of a single line, 6px 10px; its own border strength, so it does
+ * not share `BUBBLE_SHELL_CLASS`.
+ */
+const ROW_CLASS =
+  'flex w-max items-center gap-2 whitespace-nowrap rounded-lg border border-line/20 bg-panel/96 px-[10px] py-[6px] font-mono fs-10.5 text-ink-500/85 shadow-[0_10px_26px_color-mix(in_oklab,_var(--color-shadow)_50%,_transparent)]'
+
+export type FloatingTooltipProps =
+  | {
+      variant?: 'card'
+      title: string
+      /** Muted after the title, where `Tooltip` prints its shortcut. */
+      aside?: string
+      description?: string
+      rect: DOMRect
+      /**
+       * A speech-bubble tail off the card's bottom-left corner, pointing down at
+       * the rect — for a card that is something speaking rather than a note
+       * about it (the map's sloth, spec 2026-10-26-sloth-quotes-design). It has
+       * no artboard of its own; it takes the card's own fill and border.
+       */
+      tail?: boolean
+    }
+  | {
+      /** One row the caller lays out (`ROW_CLASS`). */
+      variant: 'row'
+      content: ReactNode
+      rect: DOMRect
+    }
+
+/**
  * The 2d card hung above a rectangle rather than wrapped around a React
  * trigger — for a run of text some other renderer owns, like a token the
  * composer's editor paints as a decoration (spec:
@@ -300,33 +333,30 @@ const FLOATING_MAX_WIDTH_PX = 340
  * composer's field scrolls and clips; the caller owns the hover timing and
  * passes the run's rect.
  *
+ * `row` is the single line a sent session mention hangs above it (79d).
+ *
  * Pointer-transparent: it describes the run under it and is never itself a
  * target, so moving onto it cannot flicker the hover it answers.
  */
-export function FloatingTooltip({
-  title,
-  aside,
-  description,
-  rect,
-  tail = false,
-}: {
-  title: string
-  /** Muted after the title, where `Tooltip` prints its shortcut. */
-  aside?: string
-  description?: string
-  rect: DOMRect
-  /**
-   * A speech-bubble tail off the card's bottom-left corner, pointing down at
-   * the rect — for a card that is something speaking rather than a note
-   * about it (the map's sloth, spec 2026-10-26-sloth-quotes-design). It has
-   * no artboard of its own; it takes the card's own fill and border.
-   */
-  tail?: boolean
-}) {
+export function FloatingTooltip(props: FloatingTooltipProps) {
+  const { rect } = props
   const left = Math.max(
     FLOATING_EDGE_PX,
     Math.min(rect.left, window.innerWidth - FLOATING_MAX_WIDTH_PX - FLOATING_EDGE_PX),
   )
+  if (props.variant === 'row') {
+    return createPortal(
+      <span
+        role="tooltip"
+        style={{ left, bottom: window.innerHeight - rect.top + FLOATING_GAP_PX }}
+        className={['orbital-tooltip-up pointer-events-none fixed z-50', ROW_CLASS].join(' ')}
+      >
+        {props.content}
+      </span>,
+      document.body,
+    )
+  }
+  const { title, aside, description, tail = false } = props
   return createPortal(
     <span
       role="tooltip"

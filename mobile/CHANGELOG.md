@@ -4,6 +4,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 ### Added
+- Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list above the keyboard. A session mention in a sent message opens that session on a tap.
 - Copy session ID in a session's ⋯ menu.
 
 ## [0.31.0] — 2026-12-13

@@ -2,7 +2,7 @@
 id: 2026-12-16-orbital-mentions-in-the-composer-design
 title: Mention a session, a tag, a device, a profile or a model in the composer, and copy a session's id
 type: spec
-status: active
+status: done
 domain: web
 related:
   - 2026-09-20-composer-design
@@ -31,18 +31,27 @@ Three changes that belong together.
    a session for this on `#device:Mac Studio (…)` with `#tag:Work` and
    `#model:opus`" has somewhere to land.
 
+The design is `Feature - Mention list.dc.html`: 79a in situ, 79b the list's
+states, 79c the five row kinds, 79d the tint and the session mention's hover
+and press, 79e the phone, 79f Copy session ID. Where this spec and the canvas
+disagree on what is drawn, the canvas wins; where they disagree on behaviour,
+ask.
+
 The reason for all three: when a session is asked to start one or more other
 sessions, the user can hand it the exact parameters instead of describing
 them and hoping the agent finds the right ones.
 
 ## Copy session ID
 
-- A new item, **Copy session ID**, in the session menu next to Copy path. It
-  copies the bare id (`sessions.id`) and reports like Copy path does.
+- A new item, **Copy session ID**, in the session menu. It leads the copy
+  items, above Copy path, with a glyph of its own (79f). It copies the bare
+  id (`sessions.id`); the menu closes, as after Copy path.
 - It needs no machine: the id is already on the row, so the item is offered
   for a session whose device is offline too (`NEEDS_NO_MACHINE`).
-- The phone's session sheet gets the same item, through the shared
-  `menuFor` rule.
+- The phone's session sheet gets the item in a group of its own between Pin
+  and Clear, with the id's first characters on the right. A tap closes the
+  sheet and the ✓ confirmation row says what was copied. The whole id goes
+  to the clipboard.
 
 ## Mentions
 
@@ -58,19 +67,32 @@ them and hoping the agent finds the right ones.
 ### The list
 
 - One list in sections, in this order: Sessions, Tags, Devices, Profiles,
-  Models. With nothing typed, each section shows its few nearest rows.
-- Typing filters across all sections by name. Typing a kind and a colon
-  (`#tag:`, `#session:` …) narrows the list to that kind and shows all of
-  it.
-- **Sessions**: the whole group, ordered by last activity. Running and
-  recently ended sessions are offered at once; archived ones only once
-  something is typed. The session the composer belongs to is not offered.
+  Models. With nothing typed, each section shows its two likeliest rows:
+  sessions by last activity, tags by how many sessions carry them, this
+  device first, the default profile first, the session's own model first.
+  An empty section is absent, heading and all.
+- A section's heading says how many there are and names the kind
+  (`2 of 14 · #session:`); pressing the kind narrows the list to it.
+- Typing filters across all sections by word prefix, as the other popups
+  filter by prefix: `cli` finds "Client A invoice export" and "Clean up the
+  client fixtures". Typing a kind and a colon (`#tag:`, `#session:` …)
+  narrows the list to that kind, in full and without a section heading; what
+  follows the colon filters inside it. A long kind scrolls inside the list.
+- When nothing matches, the list closes and the text stays plain.
+- Opening the list moves nothing: it lies over the transcript, which keeps
+  its height and its scroll.
+- **Sessions**: the whole group, ordered by last activity. Every
+  session the app holds is offered: the running ones and the page of ended
+  ones the history has loaded. An older ended session that was never loaded
+  is not offered, even when its title is typed; its mention can still be
+  written by hand or from Copy session ID. The session the composer belongs to is not offered.
   A row shows the title the map shows and, for a session on another device,
   that device's name.
-- **Tags**: all tags, in their own order.
+- **Tags**: all tags, those carried by the most sessions first.
 - **Devices**: this device and the group's members that can run sessions
-  (the `sessions` capability, so no phones). On a device outside a group
-  the section holds this device alone.
+  (the `sessions` capability, so no phones). A member that is offline is
+  still offered: the mention is as true as before. On a device outside a
+  group the section holds this device alone.
 - **Profiles**: the profiles of this device. With one profile the section
   is still shown.
 - **Models**: the model catalog of the session's profile; in the new-session
@@ -104,19 +126,33 @@ sent is exactly what the composer shows.
 - The device the message is written on has no id to give when it is in no
   group, so it is always written `#device:MacBook Pro (this device)`: it
   means "here", and no `machine` is passed for it.
+- "This device" is the device the session runs on, which is where the agent
+  that reads the message is. In a composer for a session on another member,
+  that member is `(this device)` and a session here carries this device's id.
+- A title that runs long (a session named by its first prompt) is cut in the
+  mention; the id beside it is what identifies the session.
 - The title in a session mention is a snapshot. The id is what counts; a
   later rename does not rewrite old messages.
 - A trailing space follows the accepted mention, as with `@path`.
 
 ### Colouring and pressing
 
-- In the composer a mention is tinted once it resolves: a session or device
-  whose id is known, a tag, profile or model whose name is known. One that
-  does not resolve stays plain text. Hand-typed mentions are valid; the list
-  is a convenience, not the only way in.
+- A mention that resolves is tinted: a session or device whose id is known,
+  a tag, profile or model whose name is known. One tint for all five kinds,
+  with the id in brackets at half its strength, and nothing else: no fill, no
+  ring, no padding, so nothing shifts when a mention resolves (79d). One that
+  does not resolve, or whose target is gone, stays plain text, in the
+  composer and in the transcript. Hand-typed mentions are valid; the list is
+  a convenience, not the only way in.
+- The tint never changes the text. In the composer the id is whole, because
+  that is the text being edited.
+- In the transcript a sent message shows an id cut to its first characters
+  and an ellipsis, with the whole id in the tooltip. Selecting and copying
+  the message gives the whole id. `(this device)` is never cut.
 - In the transcript a session mention in a user turn is pressable and opens
-  that session, the way a path opens a file. The other kinds are tinted
-  only.
+  that session, in history if it has ended. Hovering it underlines it and
+  shows the session's state and device. The other kinds are tinted and
+  inert.
 
 ### How the agent knows what a mention means
 
@@ -167,8 +203,13 @@ Tag rules still tag the child on their own, as today.
 
 Built for the phone too, in the same change.
 
-- The composer is the same component on the phone, so the trigger, the list
-  and the text come with it. The session sheet gets Copy session ID.
+- The composer is the same component on the phone, so the trigger and the
+  text come with it. The list lies over the transcript just above the
+  composer, in taller rows, and scrolls inside the space between the header
+  and the composer; a tap inserts the mention and closes it (79e). The
+  session sheet gets Copy session ID.
+- A tap on a session mention in a sent message opens that session; a long
+  press copies the whole mention.
 - Sessions, tags and devices come from what the phone already holds (its
   session list, `GET /api/tags`, its roster). Models come from
   `GET /api/models` and profiles from `GET /api/claude-dirs`, both on the
@@ -180,37 +221,14 @@ Built for the phone too, in the same change.
   model but not the tags or the profile.
 - Profiles on the phone are those of the Mac the session runs on.
 
-## Design brief for Claude Design
+## Open in the design
 
-The mention list needs a design before the UI is built. The brief:
+The canvas leaves two questions open, and neither is built:
 
-> Design the composer's mention list in Orbital: the popup that opens when
-> `#` is typed, beside the existing `/` command and `@` file popups, and in
-> the same family as them. Constraints:
->
-> - One list with five sections in a fixed order: Sessions, Tags, Devices,
->   Profiles, Models. Any section may be empty and is then absent.
-> - With nothing typed, a section shows only a few rows; with a kind typed
->   (`#tag:`) the list is that one section in full. Show both states, and a
->   filtered state with matches in several sections.
-> - A session row needs its title, its state as the map shows it, and the
->   name of its device when it is not this one. A tag row carries the tag's
->   hue. A device row tells online from offline. A model row may carry its
->   blurb.
-> - The mention in the composer and in a sent message is plain text that is
->   tinted, not a chip: `#session:Fix the login (3f2a9c1e-…)`. Show how the
->   id part reads next to the name, in the composer and in the transcript,
->   and the hover or pressed state of a session mention in the transcript.
-> - The phone: the same list above the keyboard, in the phone composer.
-> - Planets and Desk themes both.
-> - Calm rules of `docs/why-orbital.md`: no motion beyond what the existing
->   popups have.
->
-> Also the Copy session ID item in the session menu and in the phone's
-> session sheet: its glyph and its place among the copy items.
-
-Until the canvas exists, only what does not depend on it is built: the copy
-item's behaviour, the tokenizer, and `spawn_session`.
+- `@` file mentions keep their own look, so `#` and `@` differ in one
+  prompt. Whether `@` moves to the same tint is undecided.
+- A "Copy as mention" row beside Copy session ID, which would copy
+  `#session:Title (id)`.
 
 ## Tests
 

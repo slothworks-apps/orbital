@@ -1727,7 +1727,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (rawProfile !== undefined && typeof rawProfile !== 'string') {
       return reply.code(400).send({ error: 'invalid_profile' });
     }
-    const named = rawTags === undefined ? undefined : tagsByName(rawTags as string[]);
+    const named = rawTags === undefined ? undefined : tagsByName(rawTags);
     if (named && !named.ok) return reply.code(400).send({ error: 'unknown_tag', tag: named.unknown });
     if (rawProgressList !== undefined && rawProgressList !== null && typeof rawProgressList !== 'boolean') {
       return reply.code(400).send({ error: 'invalid_progress_list' });

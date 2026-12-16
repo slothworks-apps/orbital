@@ -3,9 +3,14 @@ import { create } from 'zustand'
 import type { SlotKeyProps, SlotProps } from '../session/slot'
 import { FEEDBACK_NOTICE_MS } from '../../ui/FeedbackNotice'
 import { AckLine } from '../ui'
+import { shortSessionId } from '../../lib/orbitalMentions'
 
 /** End or Clear, said in canvas 10i's words, or a move, in the line `moveOutcome` wrote. */
-type Outcome = { sessionId: string; kind: 'ended' | 'cleared' } | { sessionId: string; kind: 'moved'; line: string }
+type Outcome =
+  | { sessionId: string; kind: 'ended' | 'cleared' }
+  | { sessionId: string; kind: 'moved'; line: string }
+  /** The session's id went to the clipboard (canvas `Feature - Mention list` 79f, PHONE · AFTER THE TAP). */
+  | { sessionId: string; kind: 'copied-id' }
 
 /**
  * What the ⋯ sheet's End or Clear just did, for the session it left on
@@ -51,7 +56,11 @@ export function MenuOutcome({ session }: SlotProps) {
   // canvas 10i: the cyan-tinted confirmation row.
   return (
     <AckLine mark="✓" className="my-3">
-      {outcome.kind === 'moved' ? outcome.line : LINE[outcome.kind]}
+      {outcome.kind === 'moved' ? outcome.line : outcome.kind === 'copied-id' ? (
+        <>
+          Copied session ID · <span className="font-mono fs-12">{shortSessionId(outcome.sessionId)}</span>
+        </>
+      ) : LINE[outcome.kind]}
     </AckLine>
   )
 }

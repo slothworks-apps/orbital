@@ -17,6 +17,7 @@ import { JumpToBottom, type JumpSurface } from './JumpToBottom'
 import { isOwnPendingTurn } from '../store/store'
 import { useCommand } from '../lib/commands'
 import { MessageView } from './MessageView'
+import { SentMentionsProvider, transcriptHasMentions } from './SentMention'
 import { NoticeRow } from './NoticeRow'
 import { HarnessTranscriptRow } from './HarnessTranscriptRow'
 import { ProgressTranscriptRow } from './ProgressTranscriptRow'
@@ -844,6 +845,7 @@ export function TranscriptView({
   // Pair on the FULL array first (see pairMessages' doc comment), then
   // window the paired rows — never the other way around.
   const pairedAll = useMemo(() => pairMessages(messages), [messages])
+  const hasMentions = useMemo(() => transcriptHasMentions(messages), [messages])
   const items = useMemo(() => pairedAll.slice(-visibleCount), [pairedAll, visibleCount])
   // Generated views, while Labs → Views is on: folded over everything held,
   // so an update cut off by the window still marks the call it replaced.
@@ -1218,6 +1220,9 @@ export function TranscriptView({
     // The indicator sits over the scroll container, not inside it, so it does
     // not scroll away with the rows.
     <ViewJumpContext.Provider value={viewJump}>
+    {/* What the sent turns' `#` mentions resolve against, asked once for the
+        whole transcript and only while one of its user turns carries one. */}
+    <SentMentionsProvider sessionId={sessionId} wanted={hasMentions}>
     <div className="relative h-full" data-text-scope="transcript">
     {/* Canvas 1b: the transcript owns the panel's 18px/22px inset and stacks
         its rows 14px apart. */}
@@ -1466,6 +1471,7 @@ export function TranscriptView({
       }}
     />
     </div>
+    </SentMentionsProvider>
     </ViewJumpContext.Provider>
   )
 }

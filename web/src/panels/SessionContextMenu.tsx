@@ -33,7 +33,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { MENU_SEPARATOR } from '../ui/Menu'
 import type { MenuEntry, MenuItem } from '../ui/Menu'
 import { PinGlyph } from '../ui/PinButton'
-import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, RefreshGlyph } from '../ui/UtilityButton'
+import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, IdCardGlyph, RefreshGlyph } from '../ui/UtilityButton'
 import { MORE_MENU_PX } from './UtilityStrip'
 
 /** The session menu's width when it offers Move to the main checkout (75d). */
@@ -193,7 +193,7 @@ function SessionMenu({
       case 'copy-path':
         return { key: action, label: 'Copy path', icon: <CopyGlyph />, disabled, onSelect: () => void copyPathOrReport(path) }
       case 'copy-id':
-        return { key: action, label: 'Copy session ID', icon: <CopyGlyph />, disabled, onSelect: () => void copySessionIdOrReport(id) }
+        return { key: action, label: 'Copy session ID', icon: <IdCardGlyph />, disabled, onSelect: () => void copySessionIdOrReport(id) }
       case 'takeover':
         return { key: action, label: 'Take over', disabled, onSelect: () => askToTakeOver(id) }
       case 'clear':

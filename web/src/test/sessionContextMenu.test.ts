@@ -12,7 +12,7 @@ describe('contextMenuGroups', () => {
   it('gives an Orbital session every group, the openings first and the deliberate ones last', () => {
     expect(actions(contextMenuGroups(session(), online))).toEqual([
       ['open', 'detach'],
-      ['rename', 'regenerate', 'tag', 'pin', 'copy-path', 'copy-id'],
+      ['rename', 'regenerate', 'tag', 'pin', 'copy-id', 'copy-path'],
       ['clear', 'end'],
     ])
   })
@@ -20,7 +20,7 @@ describe('contextMenuGroups', () => {
   it('puts Fork with the labels and Hand off with the deliberate ones, with Labs on', () => {
     expect(actions(contextMenuGroups(session(), { ...online, forks: true }))).toEqual([
       ['open', 'detach'],
-      ['rename', 'regenerate', 'tag', 'pin', 'fork', 'copy-path', 'copy-id'],
+      ['rename', 'regenerate', 'tag', 'pin', 'fork', 'copy-id', 'copy-path'],
       ['handoff', 'clear', 'end'],
     ])
   })
@@ -32,7 +32,7 @@ describe('contextMenuGroups', () => {
   it('never gives a terminal session Clear or End; a live one with a conversation gets Take over', () => {
     expect(actions(contextMenuGroups(session({ source: 'terminal', status: 'working' }), online))).toEqual([
       ['open', 'detach'],
-      ['rename', 'regenerate', 'tag', 'pin', 'copy-path', 'copy-id'],
+      ['rename', 'regenerate', 'tag', 'pin', 'copy-id', 'copy-path'],
       ['takeover'],
     ])
   })
@@ -53,7 +53,7 @@ describe('contextMenuGroups', () => {
     const groups = contextMenuGroups(session(), { offline: true, detachable: true })
     expect(actions(groups).flat()).toEqual(actions(contextMenuGroups(session(), online)).flat())
     const active = groups.flat().filter((row) => !row.disabled).map((row) => row.action)
-    expect(active).toEqual(['open', 'copy-path', 'copy-id'])
+    expect(active).toEqual(['open', 'copy-id', 'copy-path'])
   })
 
   it('closes the deliberate group with Remove worktree for a worktree session, a terminal one included', () => {
@@ -64,7 +64,7 @@ describe('contextMenuGroups', () => {
 
   it('offers Move to the main checkout to an Orbital session in a worktree, never to a terminal one', () => {
     expect(actions(contextMenuGroups(session(), { ...online, worktree: true })).slice(1))
-      .toEqual([['rename', 'regenerate', 'tag', 'pin', 'copy-path', 'copy-id', 'move-to-repo'], ['clear', 'end', 'remove-worktree']])
+      .toEqual([['rename', 'regenerate', 'tag', 'pin', 'copy-id', 'copy-path', 'move-to-repo'], ['clear', 'end', 'remove-worktree']])
     expect(actions(contextMenuGroups(session(), online)).flat()).not.toContain('move-to-repo')
     const terminal = actions(contextMenuGroups(session({ source: 'terminal', status: 'working' }), { ...online, worktree: true }))
     expect(terminal.flat()).not.toContain('move-to-repo')
