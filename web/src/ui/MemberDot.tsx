@@ -19,16 +19,28 @@ const MEMBER_DOT: Record<MemberDotState, CSSProperties> = {
 }
 
 /**
- * The one dot every device surface draws a member with — Settings → Devices
- * on the desktop and the phone, and the device pill's RUNS ON card. Only the
- * size differs per surface; each passes its canvas's own.
+ * `ink`: the dot beside a word in the same ink, which carries the state
+ * itself (canvas `Feature - Mention list` 79c, a device row's ONLINE and
+ * OFFLINE): online a solid ink dot, offline a hollow one; no accent. Only
+ * the two states a mention row shows.
  */
-export function MemberDot({ state, sizePx }: { state: MemberDotState; sizePx: number }) {
+const INK_DOT: Partial<Record<MemberDotState, CSSProperties>> = {
+  online: { background: swatch('ink-500', 0.85) },
+  offline: { border: `1.2px solid ${swatch('ink-900', 0.5)}` },
+}
+
+/**
+ * The one dot every device surface draws a member with — Settings → Devices
+ * on the desktop and the phone, the device pill's RUNS ON card, and the
+ * composer's `#` list (`tone="ink"`). Only the size and the tone differ per
+ * surface; each passes its canvas's own.
+ */
+export function MemberDot({ state, sizePx, tone = 'accent' }: { state: MemberDotState; sizePx: number; tone?: 'accent' | 'ink' }) {
   return (
     <span
       aria-hidden
       className="box-border block shrink-0 rounded-full"
-      style={{ width: sizePx, height: sizePx, ...MEMBER_DOT[state] }}
+      style={{ width: sizePx, height: sizePx, ...((tone === 'ink' && INK_DOT[state]) || MEMBER_DOT[state]) }}
     />
   )
 }

@@ -79,6 +79,11 @@ them and hoping the agent finds the right ones.
   narrows the list to that kind, in full and without a section heading; what
   follows the colon filters inside it. A long kind scrolls inside the list.
 - When nothing matches, the list closes and the text stays plain.
+- `#` is also a character of ordinary prose (`#refactor`, `#123`). So on a
+  bare filter — no kind typed, something after the `#` — ⏎ sends the message
+  as if no list were open, until the selection has been moved by an arrow
+  key or the pointer; Tab accepts either way. On `#` alone, on a typed kind,
+  or once the selection was moved, ⏎ accepts as in the other popups.
 - Opening the list moves nothing: it lies over the transcript, which keeps
   its height and its scroll.
 - **Sessions**: the whole group, ordered by last activity. Every
@@ -179,6 +184,10 @@ Two new optional parameters.
     device's default profile and the tool's answer says so, in words the
     model can pass on.
 
+On `POST /api/sessions` a `resume` keeps the profile its session was started
+with; a profile named beside it is not used, and the answer says so the same
+way as for a profile the device does not have.
+
 `model` and `machine` exist already and take the mention's `value` and
 device id as they are.
 
@@ -193,8 +202,9 @@ Tag rules still tag the child on their own, as today.
 - **Who it is for:** anyone who asks one session to start others, or who
   points one session at another. That is the multitasking Orbital exists for.
 - **Where it lives:** on by default, no switch.
-- **What an existing user notices:** a new item in the session menu. Nothing
-  else changes until they type `#` at the start of a word. A message that
+- **What an existing user notices:** a new item in the session menu, and
+  `# mention` in the composer's hint line. Nothing else changes until they
+  type `#` at the start of a word. A message that
   begins a line with `# ` as a markdown heading gets a list that closes on
   the next keystroke.
 - **What can be set:** nothing.
@@ -211,14 +221,15 @@ Built for the phone too, in the same change.
 - A tap on a session mention in a sent message opens that session; a long
   press copies the whole mention.
 - Sessions, tags and devices come from what the phone already holds (its
-  session list, `GET /api/tags`, its roster). Models come from
-  `GET /api/models` and profiles from `GET /api/claude-dirs`, both on the
-  allowlist under their own capabilities; a phone without the capability
-  gets no such section rather than an error.
-- No new route, and so no `MAC_FEATURES` gate: a mention is text, and an
-  older Mac delivers it unchanged. What an older Mac lacks is the new
-  `spawn_session` parameters, so its agent can honour the device and the
-  model but not the tags or the profile.
+  session list, `GET /api/tags`, its devices). Models come from
+  `GET /api/models` and profiles from `GET /api/sessions/defaults`, both on
+  the allowlist; a section the phone cannot get is absent rather than an
+  error.
+- No new route. A mention is text, and an older Mac would deliver it
+  unchanged, but it would neither explain it to the agent nor pass tags and
+  a profile on to a new session, and nothing would say so. So the phone's
+  list and tint are gated in `MAC_FEATURES`: a session on a Mac older than
+  the release that carries this gets neither.
 - Profiles on the phone are those of the Mac the session runs on.
 
 ## Open in the design

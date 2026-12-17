@@ -70,9 +70,11 @@ export async function copyPathOrReport(path: string): Promise<void> {
   if (!(await copyToClipboard(path))) reportFailure('Could not copy the path to the clipboard')
 }
 
-/** A session's id to the clipboard from a menu row, and `reportFailure` when it did not land. */
-export async function copySessionIdOrReport(id: string): Promise<void> {
-  if (!(await copyToClipboard(id))) reportFailure('Could not copy the session ID to the clipboard')
+/** A session's id to the clipboard from a menu row, and `reportFailure` when it did not land; whether it landed. */
+export async function copySessionIdOrReport(id: string): Promise<boolean> {
+  const landed = await copyToClipboard(id)
+  if (!landed) reportFailure('Could not copy the session ID to the clipboard')
+  return landed
 }
 
 /**

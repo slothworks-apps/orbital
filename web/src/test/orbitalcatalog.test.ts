@@ -68,7 +68,6 @@ function catalog(): OrbitalCatalog {
       2,
     ),
     models: catalogModels([model('opus', 'claude-opus-5'), model('sonnet', 'claude-sonnet-5'), model('haiku', 'claude-haiku-5')], 'claude-sonnet-5'),
-    sessionIds: SESSIONS.map((s) => s.id),
   }
 }
 
@@ -185,7 +184,15 @@ describe('mentionList', () => {
 
 describe('knownOrbitalOf', () => {
   it('resolves every session held, the composer’s own included, and the members by id', () => {
-    const known = knownOrbitalOf(catalog())
+    const c = catalog()
+    const known = knownOrbitalOf({
+      sessionIds: SESSIONS.map((s) => s.id.toUpperCase()),
+      deviceIds: c.devices.map((d) => d.id).concat(null),
+      tagNames: c.tags.map((t) => t.name),
+      profileNames: c.profiles.map((p) => p.name),
+      modelValues: c.models.map((m) => m.value),
+    })
+    // Ids resolve however they were cased; a device whose id is not known yet adds nothing.
     expect(known.sessions.has(SID(1))).toBe(true)
     expect([...known.devices]).toEqual([SELF, STUDIO, MINI])
     expect(known.tags.has('Client A')).toBe(true)

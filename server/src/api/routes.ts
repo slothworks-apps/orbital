@@ -1719,7 +1719,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const {
       mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
-      tags: rawTags, profile: rawProfile, ...launch
+      tags: rawTags, profile: rawProfile, tagId: pickedTag, ...launch
     } = body;
     if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
       return reply.code(400).send({ error: 'invalid_tags' });
@@ -1760,13 +1760,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       ? launchDirOf(resumed.claudeDirId)
       : profile ? profile.id ?? ctx.claudeDirs.defaultId() : ctx.claudeDirs.resolveId(body.claudeDirId);
     if (claudeDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
-    const tagIds = named?.ids;
+    // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
+    const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];
     // What the caller asked by name, confirmed: an older Orbital answers without it.
     const applied: SpawnApplied | undefined = named || rawProfile !== undefined
       ? {
         tags: named?.names ?? [],
         profile: ctx.claudeDirs.get(claudeDirId)?.name ?? '',
-        profileFallback: profile !== undefined && profile.id === undefined,
+        // Also when a resume kept its own profile: the one named was not used.
+        profileFallback: rawProfile !== undefined && ctx.claudeDirs.get(claudeDirId)?.name !== rawProfile,
       }
       : undefined;
     // The one door an unexpanded path comes through: every other cwd in this
@@ -2025,7 +2027,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .get();
     const sessionId = await launchSession({
       cwd, prompt: input.prompt, permissionMode, model, spawnedBy: parentId,
-      ...(named ? { tagIds: named.ids } : { tagId: parentTag?.tagId }),
+      tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
       // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
@@ -2110,11 +2112,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * `launchSession` once the worktree is ready.
    */
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
-    cwd: string; prompt: string; permissionMode: PermissionMode; tagId?: number; tagIds?: number[]; model?: string;
+    cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string;
     sessionId: string; attachments?: string[]; claudeDirId: number; mcpjson: McpjsonDecisions | null;
     progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
   }): string {
-    const { sessionId: id, tagId } = opts;
+    const { sessionId: id, tagIds = [] } = opts;
+    // The setup remembers one tag, as the launch that follows it re-applies it.
+    const tagId = tagIds[0];
     const now = Date.now();
     const launch: SetupLaunchSettings = {
       cwd: opts.cwd, base: check.base, ...(check.branch ? { branch: check.branch } : {}),
@@ -2133,7 +2137,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           permissionMode: opts.permissionMode, model: opts.model ?? null, lastAt: now,
         })
         .run();
-      for (const one of [...(tagId != null ? [tagId] : []), ...(opts.tagIds ?? [])]) {
+      for (const one of tagIds) {
         tx.insert(sessionTags).values({ sessionId: id, tagId: one, origin: 'manual' }).onConflictDoNothing().run();
       }
       setupStore.insert({
@@ -2176,8 +2180,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   async function launchSession(opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode;
-    tagId?: number; model?: string; resume?: string;
-    /** More hand-picked tags, beside `tagId`: a spawn's named ones. */
+    model?: string; resume?: string;
+    /** The session's hand-picked tags: the dialog's one, a spawn's named ones, the parent's. */
     tagIds?: number[];
     sessionId?: string; attachments?: string[]; spawnedBy?: string; purpose?: SessionPurpose;
     /**
@@ -2199,7 +2203,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
   }): Promise<string> {
-    const { cwd, spawnedBy, tagId, tagIds, purpose, title, launched, progressListChoice, harness, ...start } = opts;
+    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
     // The uuid the kickoff's entry is written under, which the harness records it by.
     const promptUuid = harness ? randomUUID() : undefined;
@@ -2254,7 +2258,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .onConflictDoNothing()
       .run();
-    for (const id of [...(tagId != null ? [tagId] : []), ...(tagIds ?? [])]) {
+    for (const id of tagIds) {
       db.insert(sessionTags)
         .values({ sessionId, tagId: id, origin: 'manual' })
         .onConflictDoNothing()

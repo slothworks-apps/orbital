@@ -2,8 +2,11 @@ import type { CSSProperties, ReactNode } from 'react'
 import { spacedAgo } from '../lib/devices'
 import type { MentionEntry, MentionList, MentionSection } from '../lib/orbitalCatalog'
 import type { OrbitalKind } from '../lib/orbitalMentions'
-import { STATE_TONE, stateColor } from '../lib/stateStyle'
+import { STATE_TONE, stateColor, stateDot } from '../lib/stateStyle'
 import { tagColor, type SessionStateKey } from '../lib/types'
+import { KindGlyph } from '../ui/KindGlyph'
+import { MemberDot } from '../ui/MemberDot'
+import { StateDot } from '../ui/StateDot'
 
 /**
  * What the `#` list draws inside the completion popup's shell (canvas
@@ -86,7 +89,8 @@ export function MentionHeading({
           <button
             type="button"
             tabIndex={-1}
-            className="cursor-pointer text-ink-500/70 hover:text-ink-300"
+            // 79b draws no hover for it: the cursor says it narrows.
+            className="cursor-pointer text-ink-500/70"
             // The list never takes focus off the field.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onNarrow(section.kind)}
@@ -111,15 +115,8 @@ function Emphasised({ text, at, length }: { text: string; at: number | null; len
   )
 }
 
-/** 79c's laptop: an 11×7 screen over a 13 px base, in `currentColor`. */
-function DeviceGlyph() {
-  return (
-    <span aria-hidden className="relative block h-[10px] w-[13px] flex-none">
-      <span className="absolute left-px top-0 block h-[7px] w-[11px] rounded-[1.5px] border-[1.3px] border-current" />
-      <span className="absolute bottom-0 left-0 block h-[1.4px] w-[13px] rounded-[1px] bg-current" />
-    </span>
-  )
-}
+/** 79c's laptop, drawn for every device the list names. */
+const DeviceGlyph = () => <KindGlyph kind="laptop" untitled />
 
 /** 79c PROFILES: a head over shoulders, 11 px square. */
 function ProfileGlyph() {
@@ -133,8 +130,10 @@ function ProfileGlyph() {
 
 /**
  * 79c SESSIONS: the map's state, as the theme draws a session. Planets: the
- * planet's state ring — hollow, filled once DONE, glowing while it works.
- * Desk: the small card with the state bar on its left edge.
+ * planet's state ring (`stateDot(…, 'ring')`) — 9 px, a 1.6 px ring, filled
+ * once DONE, a 6 px glow while it works. Desk: the small card with the state
+ * bar on its left edge, drawn here because no primitive draws a Desk card
+ * at this size.
  */
 function SessionGlyph({ state, desk }: { state: SessionStateKey; desk: boolean }) {
   const color = stateColor(state)
@@ -145,14 +144,15 @@ function SessionGlyph({ state, desk }: { state: SessionStateKey; desk: boolean }
       </span>
     )
   }
-  const style: CSSProperties = { borderColor: color }
-  if (state === 'done') style.background = color
-  if (STATE_TONE[state] === 'active') style.boxShadow = `0 0 6px ${color}`
   return (
-    <span
-      aria-hidden
-      className="block h-[9px] w-[9px] flex-none rounded-full border-[1.6px] bg-panel"
-      style={style}
+    <StateDot
+      dot={stateDot(state, 'ring')}
+      color={color}
+      solidPx={9}
+      hollowPx={9}
+      ringPx={1.6}
+      glow={STATE_TONE[state] === 'active'}
+      glowPx={6}
     />
   )
 }
@@ -212,13 +212,13 @@ export function MentionRowContent({
         <Aside className="text-ink-900/60">THIS DEVICE</Aside>
       ) : entry.item.online ? (
         <Aside className="inline-flex items-center gap-[5px] text-ink-500/80">
-          <span aria-hidden className="block h-1.5 w-1.5 rounded-full bg-ink-500/85" />
+          <MemberDot state="online" sizePx={6} tone="ink" />
           ONLINE
         </Aside>
       ) : (
         // 79c: offline is a hollow dot and the time since it was seen.
         <Aside className="inline-flex items-center gap-[5px]">
-          <span aria-hidden className="block h-1.5 w-1.5 rounded-full border-[1.2px] border-ink-900/50" />
+          <MemberDot state="offline" sizePx={6} tone="ink" />
           OFFLINE{entry.item.seenAt !== null ? ` · ${spacedAgo(entry.item.seenAt, now).toUpperCase()}` : ''}
         </Aside>
       )
@@ -243,8 +243,9 @@ export function MentionRowContent({
         <span
           data-mention-name
           className={[
-            'min-w-0 truncate',
-            mono ? 'font-mono fs-12' : 'fs-12.5 font-medium',
+            // 79c MODELS: the alias is what is typed, so it is never the part
+            // that gives way; its blurb is cut instead.
+            mono ? 'flex-none font-mono fs-12' : 'min-w-0 truncate fs-12.5 font-medium',
             nameInk,
           ].join(' ')}
         >

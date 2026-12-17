@@ -18,8 +18,8 @@ export const Playground: Story = {
   ),
 }
 
-/** `headless` and `phone` are told by name; anything else reads as `desktop`. */
-const KINDS = ['desktop', 'headless', 'phone', 'unknown']
+/** `headless` and `phone` are told by name, `laptop` is the `#` list's device (79c); anything else reads as `desktop`. */
+const KINDS = ['desktop', 'headless', 'phone', 'laptop', 'unknown']
 
 export const Kinds: Story = {
   render: (args) => (

@@ -64,12 +64,23 @@ const SESSION_ID = String.raw`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a
 const DEVICE_ID = String.raw`[A-Za-z0-9_-]{43}`
 
 /**
- * A session's title and a device's name end at the parenthesised id, so
- * they may hold spaces and need no quotes; neither may hold a line break.
- * The title is matched lazily, so the first id that follows closes it.
+ * The longest session title or device name a mention is read with. Well
+ * above `MENTION_NAME_MAX`, what the composer writes, because a hand-typed
+ * mention may carry a whole title; bounded, so that a long line with many
+ * `#session:` in it is read in linear time rather than each one scanning to
+ * the end of the line.
  */
-const SESSION = new RegExp(String.raw`#session:([^\n]+?) \((${SESSION_ID})(?: on (${DEVICE_ID}))?\)`, 'g')
-const DEVICE = new RegExp(String.raw`#device:([^\n]+?) \((${DEVICE_ID}|${THIS_DEVICE})\)`, 'g')
+export const MENTION_NAME_READ_MAX = 240
+
+/**
+ * A session's title and a device's name end at the parenthesised id, so
+ * they may hold spaces and need no quotes; neither may hold a line break,
+ * nor run past `MENTION_NAME_READ_MAX`. The title is matched lazily, so the
+ * first id that follows closes it.
+ */
+const NAME = String.raw`[^\n]{1,${MENTION_NAME_READ_MAX}}?`
+const SESSION = new RegExp(String.raw`#session:(${NAME}) \((${SESSION_ID})(?: on (${DEVICE_ID}))?\)`, 'g')
+const DEVICE = new RegExp(String.raw`#device:(${NAME}) \((${DEVICE_ID}|${THIS_DEVICE})\)`, 'g')
 /** A name with whitespace is quoted; a bare one runs to the next whitespace. */
 const NAMED = /#(tag|profile|model):(?:"([^"\n]+)"|([^\s"]+))/g
 
@@ -77,6 +88,16 @@ const NAMED = /#(tag|profile|model):(?:"([^"\n]+)"|([^\s"]+))/g
 const TRAILING = /[.,;:!?)\]]+$/
 
 const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch)
+
+/**
+ * Whether `text` may hold a mention: a kind and its colon after `#` at the
+ * start of a word. Cheap, for deciding whether what mentions resolve against
+ * is wanted at all; `findOrbitalMentions` says what is really there.
+ */
+const MENTION_SHAPE = /(?:^|\s)#(?:session|device|tag|profile|model):/
+export function mayHoldOrbitalMention(text: string): boolean {
+  return MENTION_SHAPE.test(text)
+}
 
 /** Every mention in `text`, in reading order. A `#` inside a word is not one. */
 export function findOrbitalMentions(text: string): OrbitalMention[] {
@@ -118,7 +139,7 @@ export function findOrbitalMentions(text: string): OrbitalMention[] {
   return out
 }
 
-/** The most of a session's title or a device's name a mention carries. */
+/** The most of a session's title or a device's name a mention carries (below `MENTION_NAME_READ_MAX`, so it reads back). */
 const MENTION_NAME_MAX = 60
 
 /** A name as a mention carries it: one line, and nothing that would end it early. */

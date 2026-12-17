@@ -12,7 +12,10 @@ import { EXITING } from '../ui/motion'
 import type { CompletionContext } from '../lib/composerTokens'
 import type { CommandSource, CompletionKey, FileCompletionEntry, SlashCommand } from '../lib/types'
 import { scaledPx } from '../lib/textScale'
-import { mentionList, type MentionEntry, type OrbitalCatalog } from '../lib/orbitalCatalog'
+import { mentionList, type MentionEntry, type MentionList, type OrbitalCatalog } from '../lib/orbitalCatalog'
+import type { OrbitalKind } from '../lib/orbitalMentions'
+import { completionFilter, enterAccepts, keepShownOrder, selectionAfter } from '../lib/completionSelection'
+import { useOrbitalCatalog, type OrbitalAsk } from '../lib/useOrbitalCatalog'
 import { isPhone } from '../lib/platform'
 import { mapTheme, useOrbital } from '../store/store'
 import { MentionHeading, MentionRowContent, kindTrigger, mentionHeader } from './MentionRows'
@@ -123,7 +126,13 @@ export interface CompletionPopupProps {
   sessionKey: CompletionKey
   /** The catalog, fetched and cached by the composer (it needs it for the tint too). */
   commands: readonly SlashCommand[] | null
-  /** What a `#` mention can name (`useOrbitalCatalog`), gathered by the composer, which tints with it too. */
+  /**
+   * The profiles and models of the device the message runs on, asked by the
+   * composer (`useOrbitalAsk`); the rest of the `#` list's catalog is read
+   * here, and only while the list is open.
+   */
+  mentionAsk?: OrbitalAsk | null
+  /** A fixed catalog in place of the stores' (the catalogue's stories). */
   catalog?: OrbitalCatalog
   /** Above on the panel floor, below in the dialog (canvas 9b / 9d). */
   placement: 'above' | 'below'
@@ -151,7 +160,8 @@ export function CompletionPopup({
   context,
   sessionKey,
   commands,
-  catalog,
+  mentionAsk = null,
+  catalog: fixedCatalog,
   placement,
   anchorInsetPx = 0,
   listboxId,
@@ -207,10 +217,27 @@ export function CompletionPopup({
   }, [open, kind])
 
   const of = context.of ?? null
-  const mentions = useMemo(
-    () => (kind === 'mention' && catalog ? mentionList(catalog, { kind: of, prefix }) : null),
-    [kind, catalog, of, prefix],
-  )
+  const filter = completionFilter(context)
+  const ownCatalog = useOrbitalCatalog(sessionKey, open && kind === 'mention' && !fixedCatalog, mentionAsk)
+  const catalog = fixedCatalog ?? ownCatalog
+  /**
+   * Each section's rows in the order first shown under this filter, while
+   * the list stays open: another session's activity reorders the catalog,
+   * and rows must not jump under the pointer (`keepShownOrder`).
+   */
+  const shownOrder = useRef<{ filter: string; order: Map<OrbitalKind, string[]> } | null>(null)
+  const mentions = useMemo<MentionList | null>(() => {
+    if (kind !== 'mention') return null
+    const list = mentionList(catalog, { kind: of, prefix })
+    const before = shownOrder.current?.filter === filter ? shownOrder.current.order : null
+    return {
+      ...list,
+      sections: list.sections.map((section) => ({
+        ...section,
+        entries: keepShownOrder(section.entries, mentionEntryId, before?.get(section.kind) ?? null),
+      })),
+    }
+  }, [kind, catalog, of, prefix, filter])
   // 79c: Desk draws a session as its small card, Planets as its state ring.
   const desk = useOrbital((s) => mapTheme(s.settings) === 'desk')
 
@@ -258,15 +285,33 @@ export function CompletionPopup({
   }, [kind, prefix, commands, files, mentions])
 
   const [selected, setSelected] = useState(0)
-  // Rows swapping is a new list, so the selection returns to the top (9e:
-  // "rows swap instantly, and selection resets to row 0").
-  const rowsKey = rows.map((r) => r.insert).join('\u0000')
+  /** The user moved through the list — an arrow key, the pointer over a row — since the filter last changed. */
+  const [moved, setMoved] = useState(false)
+  // A new filter is a new list, so the selection returns to the top (9e:
+  // "rows swap instantly, and selection resets to row 0"). The same filter
+  // with its rows reordered or grown keeps the selection on its row.
+  const rowIds = rows.map(rowId)
+  const rowsKey = rowIds.join('\u0000')
+  const seenRows = useRef<{ filter: string; ids: string[] }>({ filter, ids: [] })
   useEffect(() => {
-    setSelected(0)
-  }, [rowsKey])
+    const before = seenRows.current
+    seenRows.current = { filter, ids: rowIds }
+    setSelected((i) => selectionAfter({ ...before, selected: i }, { filter, ids: rowIds }))
+    if (before.filter !== filter) setMoved(false)
+    // `rowIds` is in `rowsKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsKey, filter])
 
   const hasRows = rows.length > 0
   const shown = open && hasRows
+
+  // What `mentions` keeps its order by, from what was drawn; forgotten when the list closes.
+  useEffect(() => {
+    shownOrder.current =
+      shown && mentions
+        ? { filter, order: new Map(mentions.sections.map((s) => [s.kind, s.entries.map(mentionEntryId)])) }
+        : null
+  }, [shown, mentions, filter])
   const { mounted, state } = usePresence(shown, OPEN_MS, CLOSE_MS)
 
   // Innermost escape layer, and only while the list is actually on screen: a
@@ -326,14 +371,18 @@ export function CompletionPopup({
         switch (e.key) {
           case 'ArrowDown':
             e.preventDefault()
+            setMoved(true)
             setSelected((i) => (i >= last ? 0 : i + 1))
             return true
           case 'ArrowUp':
             e.preventDefault()
+            setMoved(true)
             setSelected((i) => (i <= 0 ? last : i - 1))
             return true
           case 'Enter':
             if (e.shiftKey) return false
+            // A bare `#word` nobody moved through is prose: ⏎ is the composer's.
+            if (!enterAccepts(context, moved)) return false
             e.preventDefault()
             accept(selected)
             return true
@@ -349,7 +398,7 @@ export function CompletionPopup({
         }
       },
     }),
-    [shown, rows.length, selected, accept],
+    [shown, rows.length, selected, accept, context, moved],
   )
 
   if (!mounted) return null
@@ -393,6 +442,10 @@ export function CompletionPopup({
           .join(' ')}
         // The list must never take focus off the field.
         onMouseDown={(e) => e.preventDefault()}
+        // A pointer over the list is the user in it: ⏎ accepts from then on
+        // (`enterAccepts`). A move, not an enter, so a list opening under a
+        // resting pointer does not count.
+        onPointerMove={moved ? undefined : () => setMoved(true)}
         // No hover preselect — it is out of scope (spec SCOPE), and the
         // click accepts the row it landed on rather than the selection,
         // so the pointer never needs to move the keyboard's place.
@@ -615,4 +668,21 @@ export function CompletionPopup({
     </div>,
     document.body,
   )
+}
+
+/** A mention row's identity across reorders and renames: a session or a device by its id, the rest by name. */
+function mentionEntryId(entry: MentionEntry): string {
+  switch (entry.kind) {
+    case 'session':
+      return `session:${entry.item.id}`
+    case 'device':
+      return `device:${entry.item.here ? '' : (entry.item.id ?? entry.item.name)}`
+    default:
+      return `${entry.kind}:${entry.label}`
+  }
+}
+
+/** A row's identity, which the selection follows while the filter stays the same. */
+function rowId(row: Row): string {
+  return row.kind === 'mention' ? mentionEntryId(row.entry) : row.insert
 }

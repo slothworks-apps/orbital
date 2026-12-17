@@ -7,7 +7,12 @@
  * still reserves its own scaled space.
  */
 export interface KindGlyphProps {
-  /** An unrecognised kind reads as `desktop` — the group's own default. */
+  /**
+   * An unrecognised kind reads as `desktop` — the group's own default.
+   * `laptop` is no member kind: it is the composer's `#` list's device
+   * (canvas `Feature - Mention list` 79c), a screen over a base, 13 × 10 px,
+   * drawn for every device the list names.
+   */
   kind: string
   /** 2 and 2.6 are the phone's device sheet and join request tile (canvas 50i). */
   scale?: 1 | 2 | 2.6 | 3
@@ -21,7 +26,8 @@ export interface KindGlyphProps {
 export function KindGlyph({ kind, scale = 1, untitled = false }: KindGlyphProps) {
   const isHeadless = kind === 'headless'
   const isPhone = kind === 'phone'
-  const isDesktop = !isHeadless && !isPhone
+  const isLaptop = kind === 'laptop'
+  const isDesktop = !isHeadless && !isPhone && !isLaptop
 
   return (
     <span
@@ -29,8 +35,8 @@ export function KindGlyph({ kind, scale = 1, untitled = false }: KindGlyphProps)
       style={{
         display: 'grid',
         placeItems: 'center',
-        width: 12,
-        height: 11,
+        width: isLaptop ? 13 : 12,
+        height: isLaptop ? 10 : 11,
         flex: 'none',
         color: 'inherit',
         lineHeight: 0,
@@ -49,6 +55,22 @@ export function KindGlyph({ kind, scale = 1, untitled = false }: KindGlyphProps)
           <span
             style={{
               position: 'absolute', left: 3.5, bottom: 0, width: 5, height: 1.2,
+              borderRadius: 1, background: 'currentColor',
+            }}
+          />
+        </span>
+      )}
+      {isLaptop && (
+        <span style={{ position: 'relative', display: 'block', width: 13, height: 10 }}>
+          <span
+            style={{
+              position: 'absolute', left: 1, top: 0, width: 11, height: 7,
+              boxSizing: 'border-box', border: '1.3px solid currentColor', borderRadius: 1.5,
+            }}
+          />
+          <span
+            style={{
+              position: 'absolute', left: 0, bottom: 0, width: 13, height: 1.4,
               borderRadius: 1, background: 'currentColor',
             }}
           />

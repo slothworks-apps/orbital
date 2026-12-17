@@ -73,11 +73,6 @@ export interface OrbitalCatalog {
   devices: CatalogDevice[]
   profiles: CatalogProfile[]
   models: CatalogModel[]
-  /**
-   * Every session id the stores hold, the composer's own included: what a
-   * session mention resolves against, which is more than the list offers.
-   */
-  sessionIds: readonly string[]
 }
 
 export const EMPTY_CATALOG: OrbitalCatalog = {
@@ -86,7 +81,6 @@ export const EMPTY_CATALOG: OrbitalCatalog = {
   devices: [],
   profiles: [],
   models: [],
-  sessionIds: [],
 }
 
 // ---------------------------------------------------------------------------
@@ -102,6 +96,11 @@ export interface SessionsInput {
   self: { id: string | null; name: string }
 }
 
+/** The state word the map shows for `session` — a row's and a sent mention's hover alike. */
+export function sessionStateWord(session: ApiSession): string {
+  return statePill(session)?.label ?? stateWord(sessionStateKey(session), 0)
+}
+
 /** Sessions by last activity, newest first; the composer's own is left out. */
 export function catalogSessions({ sessions, exclude, home, self }: SessionsInput): CatalogSession[] {
   const out: CatalogSession[] = []
@@ -114,7 +113,7 @@ export function catalogSessions({ sessions, exclude, home, self }: SessionsInput
       title: s.title,
       lastAt: s.lastAt,
       state: key,
-      word: statePill(s)?.label ?? stateWord(key, 0),
+      word: sessionStateWord(s),
       elsewhere:
         lives === home
           ? null
@@ -154,14 +153,27 @@ export function catalogModels(models: readonly OrbitalModel[], current: string |
   return [...rows.filter((m) => m.value === first.value), ...rows.filter((m) => m.value !== first.value)]
 }
 
-/** What a mention resolves against: every name and id the catalog holds. */
-export function knownOrbitalOf(catalog: OrbitalCatalog): KnownOrbital {
+/**
+ * The names and ids a mention resolves against. `sessionIds` is every
+ * session the stores hold, the composer's own included — more than the list
+ * offers; `deviceIds` the roster's members, this device among them.
+ */
+export interface KnownParts {
+  sessionIds: readonly string[]
+  deviceIds: readonly (string | null)[]
+  tagNames: readonly string[]
+  profileNames: readonly string[]
+  modelValues: readonly string[]
+}
+
+/** What a mention resolves against, as sets. */
+export function knownOrbitalOf(parts: KnownParts): KnownOrbital {
   return {
-    sessions: new Set(catalog.sessionIds.map((id) => id.toLowerCase())),
-    devices: new Set(catalog.devices.flatMap((d) => (d.id ? [d.id] : []))),
-    tags: new Set(catalog.tags.map((t) => t.name)),
-    profiles: new Set(catalog.profiles.map((p) => p.name)),
-    models: new Set(catalog.models.map((m) => m.value)),
+    sessions: new Set(parts.sessionIds.map((id) => id.toLowerCase())),
+    devices: new Set(parts.deviceIds.flatMap((id) => (id ? [id] : []))),
+    tags: new Set(parts.tagNames),
+    profiles: new Set(parts.profileNames),
+    models: new Set(parts.modelValues),
   }
 }
 

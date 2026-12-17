@@ -22,8 +22,8 @@ export const Playground: Story = {}
 /** The seven states a session can be in (`sessionStateKey`), most specific first. */
 const STATES: SessionStateKey[] = ['needs_input', 'waiting', 'interrupted', 'done', 'working', 'idle', 'ended']
 
-/** Where a state's dot is drawn (`StateSurface`): the map pill in label mode, in dot mode, and the detail chip. */
-const SURFACES: StateSurface[] = ['label', 'dot', 'chip']
+/** Where a state's dot is drawn (`StateSurface`): the map pill in label mode, in dot mode, the detail chip, and the `#` list's ring. */
+const SURFACES: StateSurface[] = ['label', 'dot', 'chip', 'ring']
 
 export const States: Story = {
   render: () => (
@@ -57,5 +57,18 @@ export const WithGlow: Story = {
     dot: { shape: 'solid', motion: 'pulse' },
     color: 'var(--state-active)',
     glow: true,
+  },
+}
+
+/** The `#` list's ring of a working session (canvas `Feature - Mention list` 79c): 9 px, a 1.6 px ring, a 6 px glow. */
+export const RingWithGlow: Story = {
+  args: {
+    dot: stateDot('working', 'ring'),
+    color: stateColor('working'),
+    solidPx: 9,
+    hollowPx: 9,
+    ringPx: 1.6,
+    glow: true,
+    glowPx: 6,
   },
 }

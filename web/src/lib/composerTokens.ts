@@ -25,12 +25,12 @@
 import { findOrbitalMentions, orbitalCompletion, type OrbitalKind, type OrbitalMention } from './orbitalMentions'
 import type { SlashCommand } from './types'
 
-/** A `#` mention, read by `findOrbitalMentions`. Tokenized only when asked for (`{ orbital: true }`). */
+/** A `#` mention, read by `findOrbitalMentions`. Tokenized only when asked for (`{ orbital: true }`): the composer's paint and the sent message's tint (`sentTokens`) both ask. */
 export type OrbitalToken = { kind: 'orbital'; text: string; mention: OrbitalMention }
 
 export type ComposerToken = PlainComposerToken | OrbitalToken
 
-/** The tokens every reader knows: what the sent message's tint reads (`sentTokens`) too. */
+/** The tokens every reader knows, without `#` mentions: what a reader that does not ask for them gets. */
 export type PlainComposerToken =
   | { kind: 'text'; text: string }
   /** `name` is the slug without its leading slash — the catalog's own key. */
@@ -89,8 +89,8 @@ function positionZeroSlug(text: string): string | null {
 
 /**
  * Splits `text` into prose / command / mention runs that re-join to `text`;
- * with `orbital`, `#` mentions too — the composer's paint asks for them, the
- * sent message's tint does not yet.
+ * with `orbital`, `#` mentions too — the composer's paint and the sent
+ * message's tint both ask for them.
  */
 export function tokenizeComposer(text: string, knownCommands: ReadonlySet<string>): PlainComposerToken[]
 export function tokenizeComposer(

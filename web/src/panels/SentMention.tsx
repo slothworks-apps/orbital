@@ -1,12 +1,14 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { fileOpenHandlers, useLongPress } from '../lib/fileOpen'
-import { findOrbitalMentions, type KnownOrbital } from '../lib/orbitalMentions'
+import { sessionStateWord } from '../lib/orbitalCatalog'
+import { findOrbitalMentions, mayHoldOrbitalMention, type KnownOrbital } from '../lib/orbitalMentions'
 import { swatch } from '../lib/palette'
+import { isPhone } from '../lib/platform'
 import { sentMentionView, type SentMentionView, type SentMentionTip } from '../lib/sentMentions'
-import { stateColor, stateWord } from '../lib/stateStyle'
-import { sessionStateKey, statePill, type ChatMessage } from '../lib/types'
-import { useOrbitalCatalog } from '../lib/useOrbitalCatalog'
+import { stateColor } from '../lib/stateStyle'
+import { sessionStateKey, type ChatMessage } from '../lib/types'
+import { useKnownOrbital, useMentionsServed, useOrbitalAsk } from '../lib/useOrbitalCatalog'
 import { useOrbital } from '../store/store'
 import { StateDot } from '../ui/StateDot'
 import { FloatingTooltip } from '../ui/Tooltip'
@@ -21,10 +23,11 @@ import { FloatingTooltip } from '../ui/Tooltip'
  * ## What it resolves against
  *
  * `SentMentionsProvider`, once per transcript: the same sets the composer
- * resolves against (`useOrbitalCatalog`), asked for only while a user turn
+ * resolves against (`useKnownOrbital`), asked for only while a user turn
  * in the transcript carries a mention, so a transcript without one reads no
  * sessions and fetches no profiles or models. Outside a provider nothing
- * resolves and every mention is plain ink.
+ * resolves and every mention is plain ink; so too on the phone for a
+ * session whose Mac does not serve mentions (`useMentionsServed`).
  *
  * ## The cut id and the copy
  *
@@ -40,12 +43,9 @@ import { FloatingTooltip } from '../ui/Tooltip'
 /** 79d HOVER · 300 MS: how long the pointer rests before the underline and the tooltip. */
 export const MENTION_HOVER_MS = 300
 
-/** What a user turn's text must hold for the transcript to ask what its mentions resolve against. */
-const MENTION_SHAPE = /(?:^|\s)#(?:session|device|tag|profile|model):/
-
 /** Whether any user turn in `messages` may carry a `#` mention. */
 export function transcriptHasMentions(messages: readonly ChatMessage[]): boolean {
-  return messages.some((m) => m.role === 'user' && typeof m.text === 'string' && MENTION_SHAPE.test(m.text))
+  return messages.some((m) => m.role === 'user' && typeof m.text === 'string' && mayHoldOrbitalMention(m.text))
 }
 
 const SentMentionsContext = createContext<KnownOrbital | null>(null)
@@ -66,8 +66,10 @@ export function SentMentionsProvider({
   children: ReactNode
 }) {
   const key = useMemo(() => ({ session: sessionId }), [sessionId])
-  const { known } = useOrbitalCatalog(key, wanted)
-  return <SentMentionsContext.Provider value={wanted ? known : null}>{children}</SentMentionsContext.Provider>
+  const served = useMentionsServed(key)
+  const on = wanted && served
+  const known = useKnownOrbital(on, useOrbitalAsk(key, on))
+  return <SentMentionsContext.Provider value={on ? known : null}>{children}</SentMentionsContext.Provider>
 }
 
 /** Opens the session a mention names: the phone's own navigation, else selection as from the sidebar (an ended one opens in history). */
@@ -88,7 +90,7 @@ export function SentMention({ text }: { text: string }) {
   })
   const word = useOrbital((s) => {
     const session = sessionId ? s.sessions[sessionId] : undefined
-    return session ? (statePill(session)?.label ?? stateWord(sessionStateKey(session), 0)) : null
+    return session ? sessionStateWord(session) : null
   })
   const device = useOrbital((s) => (sessionId ? (s.sessions[sessionId]?.machine?.name ?? null) : null))
   const view = useMemo(
@@ -101,19 +103,21 @@ export function SentMention({ text }: { text: string }) {
   return (
     <span className={view.tinted ? 'text-accent' : undefined}>
       {view.head}
-      {view.id && <IdRuns id={view.id} tinted={view.tinted} />}
+      {view.id && <IdRuns id={view.id} tinted={view.tinted} titled />}
     </span>
   )
 }
 
 /**
- * The bracketed id, cut (79d THE ID IN THE TRANSCRIPT): half the tint, the
- * whole id as its tooltip, and never broken across lines — the cut part
- * would otherwise be a place to break.
+ * The bracketed id, cut (79d THE ID IN THE TRANSCRIPT): half the tint, and
+ * never broken across lines — the cut part would otherwise be a place to
+ * break. `titled`: the whole id as its native tooltip, where nothing else
+ * hovers over it; a pressable mention has its own row tooltip, and two at
+ * once would stack.
  */
-function IdRuns({ id, tinted }: { id: NonNullable<SentMentionView['id']>; tinted: boolean }) {
+function IdRuns({ id, tinted, titled = false }: { id: NonNullable<SentMentionView['id']>; tinted: boolean; titled?: boolean }) {
   return (
-    <span title={id.whole} className={tinted ? 'whitespace-nowrap text-accent/50' : 'whitespace-nowrap'}>
+    <span title={titled ? id.whole : undefined} className={tinted ? 'whitespace-nowrap text-accent/50' : 'whitespace-nowrap'}>
       {id.parts.map((part, i) =>
         'text' in part ? (
           <Fragment key={i}>{part.text}</Fragment>
@@ -139,9 +143,9 @@ function PressableMention({ view, text, opens }: { view: SentMentionView; text: 
   const [pressed, setPressed] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // The phone: a long press copies the mention as written (79e), through the
-  // same seam a path's long-press copies through. Empty on the desktop.
-  const phone = fileOpenHandlers() !== null
-  const longPress = useLongPress(phone ? text : null)
+  // same seam a path's long-press copies through, which is empty on the desktop.
+  const phone = isPhone()
+  const longPress = useLongPress(text)
 
   const stopHover = () => {
     if (timer.current) clearTimeout(timer.current)
@@ -151,6 +155,23 @@ function PressableMention({ view, text, opens }: { view: SentMentionView; text: 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current)
   }, [])
+  // The tooltip is placed where the mention was when it opened; once the
+  // transcript (or anything) scrolls or the window resizes, the mention has
+  // left that place, so the tooltip closes rather than float over the wrong line.
+  useEffect(() => {
+    if (!hovered) return
+    const close = () => {
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      setHovered(false)
+    }
+    window.addEventListener('scroll', close, { capture: true, passive: true })
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', close, { capture: true })
+      window.removeEventListener('resize', close)
+    }
+  }, [hovered])
 
   const open = (event: ReactMouseEvent | ReactKeyboardEvent) => {
     // A pickable turn takes a click on its row (pick mode, canvas 27a).

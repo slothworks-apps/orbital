@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   findOrbitalMentions,
+  MENTION_NAME_READ_MAX,
   orbitalCompletion,
   orbitalMentionText,
   resolvesOrbital,
@@ -23,6 +24,15 @@ describe('findOrbitalMentions', () => {
     expect(found(`#session:Fix (${SID} on ${DID})`)).toEqual([
       { kind: 'session', text: `#session:Fix (${SID} on ${DID})`, name: 'Fix', id: SID, machine: DID },
     ])
+  })
+
+  it('reads a hand-typed title up to MENTION_NAME_READ_MAX and no longer', () => {
+    const at = 'x'.repeat(MENTION_NAME_READ_MAX)
+    expect(found(`#session:${at} (${SID})`)[0].name).toBe(at)
+    expect(found(`#session:${at}y (${SID})`)).toEqual([])
+    expect(found(`#device:${at}y (${DID})`)).toEqual([])
+    // A long run that is no mention does not hide one after it.
+    expect(found(`#session:${at}y #session:Fix (${SID})`)[0].name).toBe('Fix')
   })
 
   it('keeps parentheses inside a title and closes at the id', () => {

@@ -485,17 +485,27 @@ export function CopyGlyph() {
  * `CopyGlyph` says "a path": two of the same glyph in one group read as one
  * thing twice.
  */
-export function IdCardGlyph() {
+export type IdCardGlyphSize = 'menu' | 'sheet'
+
+/** The menu's geometry and the phone's session sheet's (79f), verbatim. */
+const ID_CARD = {
+  menu: { w: 13, h: 10, stroke: STROKE, dot: { left: 1.6, top: 2.3, size: 3.2 }, lineLeft: 6, lines: [{ top: 2.2, right: 1.6 }, { top: 4.8, right: 3 }] },
+  sheet: { w: 16, h: 12, stroke: '1.2px', dot: { left: 1.6, top: 3, size: 4 }, lineLeft: 7.5, lines: [{ top: 3, right: 2 }, { top: 6.2, right: 4 }] },
+} as const satisfies Record<IdCardGlyphSize, unknown>
+
+export function IdCardGlyph({ size = 'menu' }: { size?: IdCardGlyphSize }) {
+  const g = ID_CARD[size]
   const mark = 'absolute block bg-current'
   return (
     <span
       aria-hidden
       className="relative box-border block rounded-[2px]"
-      style={{ width: '13px', height: '10px', border: `${STROKE} solid currentColor` }}
+      style={{ width: `${g.w}px`, height: `${g.h}px`, border: `${g.stroke} solid currentColor` }}
     >
-      <span className={`${mark} rounded-full`} style={{ left: '1.6px', top: '2.3px', width: '3.2px', height: '3.2px' }} />
-      <span className={mark} style={{ left: '6px', right: '1.6px', top: '2.2px', height: STROKE }} />
-      <span className={mark} style={{ left: '6px', right: '3px', top: '4.8px', height: STROKE }} />
+      <span className={`${mark} rounded-full`} style={{ left: `${g.dot.left}px`, top: `${g.dot.top}px`, width: `${g.dot.size}px`, height: `${g.dot.size}px` }} />
+      {g.lines.map((line) => (
+        <span key={line.top} className={mark} style={{ left: `${g.lineLeft}px`, right: `${line.right}px`, top: `${line.top}px`, height: g.stroke }} />
+      ))}
     </span>
   )
 }
