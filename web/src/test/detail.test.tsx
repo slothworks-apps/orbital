@@ -833,7 +833,7 @@ describe('DetailPanel footer', () => {
 
     render(<DetailPanel />)
 
-    expect(screen.getByText('⏎ send · ⇧⏎ newline · ⌘V paste image')).toBeInTheDocument()
+    expect(screen.getByText('⏎ send · ⇧⏎ newline · # mention · ⌘V paste image')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /send/i })).toHaveTextContent('Send ↑')
   })
 

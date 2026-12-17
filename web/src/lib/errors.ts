@@ -70,6 +70,13 @@ export async function copyPathOrReport(path: string): Promise<void> {
   if (!(await copyToClipboard(path))) reportFailure('Could not copy the path to the clipboard')
 }
 
+/** A session's id to the clipboard from a menu row, and `reportFailure` when it did not land; whether it landed. */
+export async function copySessionIdOrReport(id: string): Promise<boolean> {
+  const landed = await copyToClipboard(id)
+  if (!landed) reportFailure('Could not copy the session ID to the clipboard')
+  return landed
+}
+
 /**
  * Records a failure in the shared error log without the toast: for a read
  * nobody asked for by hand (a background refresh), whose view already says

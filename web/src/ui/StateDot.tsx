@@ -14,6 +14,7 @@ export function StateDot({
   hollowPx,
   ringPx = STATE_DOT_RING_PX,
   glow = false,
+  glowPx = 8,
 }: {
   dot: Dot
   color: string
@@ -21,8 +22,14 @@ export function StateDot({
   hollowPx: number
   /** The hollow ring's width, where a surface's canvas draws it finer than a state's (31b's limit pill). */
   ringPx?: number
-  /** The detail chip's WORKING dot keeps its `0 0 8px` glow (24c). */
+  /**
+   * A glow in the dot's colour, solid or hollow: the detail chip's WORKING
+   * dot (`0 0 8px`, 24c), and the `#` list's ring of a working session
+   * (`0 0 6px`, canvas `Feature - Mention list` 79c).
+   */
   glow?: boolean
+  /** The glow's blur, CSS px. */
+  glowPx?: number
 }) {
   if (dot.shape === 'none') return null
   const size = dot.shape === 'solid' ? solidPx : hollowPx
@@ -37,8 +44,9 @@ export function StateDot({
         height: size,
         boxSizing: 'border-box',
         borderRadius: '50%',
+        boxShadow: glow ? `0 0 ${glowPx}px ${color}` : undefined,
         ...(dot.shape === 'solid'
-          ? { background: color, boxShadow: glow ? `0 0 8px ${color}` : undefined }
+          ? { background: color }
           : {
               border: `${ringPx}px solid ${color}`,
               // Canvas 66c: SETTING UP's ring, its left half filled.

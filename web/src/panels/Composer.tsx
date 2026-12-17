@@ -9,7 +9,6 @@ import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { api } from '../lib/api'
 import { chordLabel, command, matches, pasteImageHint } from '../lib/keymap'
-import { isMac } from '../lib/platform'
 import {
   commandNameSet,
   completionContext,
@@ -45,6 +44,8 @@ import { useIdeReadout } from '../lib/useIdeReadout'
 import type { CompletionKey, IdeContext, SlashCommand } from '../lib/types'
 import { completionKeyId } from '../lib/completionKey'
 import { takeComposerInsert, useComposerInsert } from '../store/composerInsert'
+import { useKnownOrbital, useMentionsServed, useOrbitalAsk } from '../lib/useOrbitalCatalog'
+import { mayHoldOrbitalMention } from '../lib/orbitalMentions'
 
 /**
  * The prompt composer — one control, two homes (spec:
@@ -114,7 +115,7 @@ const popupHint = () => `${chordLabel('Enter')} accept · esc closes the list${p
 const FIELD_CLASS = `orbital-composer-field block min-h-[36px] w-full overflow-y-auto text-ink-100 caret-accent focus:outline-none ${FIELD_METRICS}`
 
 /**
- * The `/` or `@` token the caret is in, read off the text of the block it
+ * The `/`, `@` or `#` token the caret is in, read off the text of the block it
  * sits in (spec § 3). `completionContext` stays the one rule for what counts;
  * this only maps its offsets onto the document. Code — a block or an inline
  * mark — completes nothing.
@@ -134,7 +135,8 @@ function readCompletion(editor: Editor): CompletionContext | null {
 }
 
 const sameCompletion = (a: CompletionContext | null, b: CompletionContext | null) =>
-  a === b || (a !== null && b !== null && a.kind === b.kind && a.start === b.start && a.prefix === b.prefix)
+  a === b ||
+  (a !== null && b !== null && a.kind === b.kind && a.start === b.start && a.prefix === b.prefix && (a.of ?? null) === (b.of ?? null))
 
 /** The caret at the end of the document, the way a textarea's lands after its value is set. */
 function caretToEnd(editor: Editor) {
@@ -492,13 +494,12 @@ export function Composer({
    * field's `aria-activedescendant`.
    */
   const popupShown = activeDescendant !== null
-  // The hint keeps to one line and truncates beside an aside, and always off
-  // the Mac, whose word labels run longer than the glyphs.
-  const oneLine = hintAside !== undefined || !isMac()
-
   /** The command whose file the skill viewer shows; the list stays shut under it. */
   const [viewingSkill, setViewingSkill] = useState<string | null>(null)
-  const popupOpen = context !== null && !dismissed && viewingSkill === null
+  /** Whether the device the message runs on understands `#` mentions; only an older Mac seen from the phone does not. */
+  const mentionsServed = useMentionsServed(sessionKey)
+  const popupOpen =
+    context !== null && !dismissed && viewingSkill === null && (context.kind !== 'mention' || mentionsServed)
   useEffect(() => {
     if (context === null && dismissed) setDismissed(false)
   }, [context, dismissed])
@@ -530,6 +531,21 @@ export function Composer({
   }, [wantsCommands, commands, keyId])
 
   const knownCommands = useMemo(() => commandNameSet(commands ?? []), [commands])
+
+  /**
+   * What Orbital knows, for the tint of the mentions in the text and for the
+   * `#` list (spec 2026-12-16-orbital-mentions-in-the-composer-design). The
+   * tint reads only the sets of ids and names, and only while the text holds
+   * something mention-shaped (`#tag:` …, not every `#`); the list builds its
+   * own catalog while it is open (`CompletionPopup`). Neither makes this
+   * composer follow every session update. The device's profiles and models
+   * are asked for either, once, and again when the list opens after a
+   * failed read.
+   */
+  const mentionListOpen = popupOpen && context?.kind === 'mention'
+  const mentionShaped = mentionsServed && mayHoldOrbitalMention(value)
+  const orbitalAsk = useOrbitalAsk(sessionKey, mentionShaped || mentionListOpen, mentionListOpen)
+  const orbitalKnown = useKnownOrbital(mentionShaped, orbitalAsk)
 
   // A tinted command explains itself on hover and opens on click (spec:
   // 2026-09-30-skill-preview-design). The tokens are editor decorations, not
@@ -593,9 +609,9 @@ export function Composer({
       if (c.argumentHint) hints.set(name, c.argumentHint)
       if (c.source !== 'built-in') openable.add(name)
     }
-    tokenSource.current = { known: knownCommands, resolved, hints, openable }
+    tokenSource.current = { known: knownCommands, resolved, hints, openable, orbital: orbitalKnown }
     if (editor && !editor.isDestroyed) refreshDecorations(editor.view)
-  }, [editor, commands, knownCommands, resolved])
+  }, [editor, commands, knownCommands, resolved, orbitalKnown])
 
   // A new placeholder has to be drawn; the plugin only looks on a transaction.
   useEffect(() => {
@@ -952,7 +968,7 @@ export function Composer({
           className="@container flex items-center gap-2"
         >
           {popupShown ? (
-            <span className={!isMac() ? 'min-w-0 truncate font-mono fs-10 tracking-[0.06em] text-ink-900/50' : 'font-mono fs-10 tracking-[0.06em] text-ink-900/50'}>
+            <span className="min-w-0 truncate font-mono fs-10 tracking-[0.06em] text-ink-900/50">
               {popupHint()}
             </span>
           ) : refusal ? (
@@ -988,22 +1004,20 @@ export function Composer({
             // Canvas 9c: the accent hint with the blinking dot in front of
             // it — the one line that says ⏎ no longer starts a new turn.
             <span
-              className={[
-                'flex items-center gap-1.5 font-mono fs-10 tracking-[0.06em] text-accent/90',
-                oneLine ? 'min-w-0' : '',
-              ].join(' ')}
+              className="flex min-w-0 items-center gap-1.5 font-mono fs-10 tracking-[0.06em] text-accent/90"
             >
               <span
                 aria-hidden
                 className="orbital-pulse block h-[5px] w-[5px] shrink-0 rounded-full bg-accent"
               />
-              {oneLine ? <span className="truncate">{hint}</span> : hint}
+              <span className="truncate">{hint}</span>
             </span>
           ) : (
             <span
               className={[
-                'font-mono fs-10 tracking-[0.06em]',
-                oneLine ? 'min-w-0 truncate' : '',
+                // One line on every platform, truncated: the actions share the
+                // row, and a second line would take height from the transcript.
+                'min-w-0 truncate font-mono fs-10 tracking-[0.06em]',
                 locked
                   ? 'text-ink-900/25'
                   : hintBright
@@ -1064,6 +1078,7 @@ export function Composer({
           context={context}
           sessionKey={sessionKey}
           commands={commands}
+          mentionAsk={orbitalAsk}
           placement={placement}
           // The slot belongs to the well, so the popup clears both (canvas
           // `Feature - IDE bridge` 20c). Only above: the slot sits on the top

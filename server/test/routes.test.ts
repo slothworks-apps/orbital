@@ -2181,7 +2181,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
   // 400 case is that no CLI was spawned, and a fake whose `active()` is a
   // hardcoded `[]` could never show that.
   /** `seed` writes rows before the routes load what is stored. */
-  function makeLaunchApp(seed?: (db: OrbitalDb) => void) {
+  function makeLaunchApp(seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember']) {
     const db = openTmpDb('mint');
     seed?.(db);
     const hub = new Hub();
@@ -2222,6 +2222,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
       settings: { get: () => '', set: () => {} },
       mcpFor: () => noMcp,
       retention: retentionFor(db),
+      ...(spawnOnMember ? { spawnOnMember } : {}),
     });
     return { app, db, runner, hub, claudeDirs, envs, close: () => { runner.dispose(); db.$client.close(); } };
   }
@@ -2386,6 +2387,107 @@ describe('POST /api/sessions with a browser-minted session id', () => {
       const { runner, close } = await withParent();
       await expect(runner.spawner!('not-running', { prompt: 'go' })).rejects.toThrow(/no longer running/);
       close();
+    });
+
+    const childTagsOf = (db: OrbitalDb) => db.select({ tagId: sessionTags.tagId, origin: sessionTags.origin })
+      .from(sessionTags).where(eq(sessionTags.sessionId, SERVER_MINTED)).orderBy(sessionTags.tagId).all();
+
+    it('puts the child under the tags named, in place of the parent\'s', async () => {
+      const { db, runner, close } = await withParent();
+      db.insert(tags).values([{ id: 42, name: 'work', hue: 10 }, { id: 43, name: 'deep work', hue: 20 }, { id: 44, name: 'home', hue: 30 }]).run();
+      db.insert(sessionTags).values({ sessionId: CLIENT_ID, tagId: 42, origin: 'manual' }).run();
+      await runner.spawner!(CLIENT_ID, { prompt: 'go', tags: ['deep work', 'home'] });
+      expect(childTagsOf(db)).toEqual([{ tagId: 43, origin: 'manual' }, { tagId: 44, origin: 'manual' }]);
+      close();
+    });
+
+    it('refuses a tag name no tag has, naming it, and starts and creates nothing', async () => {
+      const { db, runner, close } = await withParent();
+      db.insert(tags).values({ id: 42, name: 'work', hue: 10 }).run();
+      const before = db.select().from(tags).all();
+      await expect(runner.spawner!(CLIENT_ID, { prompt: 'go', tags: ['work', 'Work'] })).rejects.toThrow(/"Work"/);
+      expect(rowOf(db, SERVER_MINTED)).toBeUndefined();
+      expect(db.select().from(tags).all()).toEqual(before);
+      close();
+    });
+
+    it('runs the child under the profile named, and refuses one this device does not have', async () => {
+      const launched = makeLaunchApp();
+      const work = launched.claudeDirs.add({ name: 'Work', path: makeTmpDir('work') });
+      if (!work.ok) throw new Error('not added');
+      await launch(launched.app, { sessionId: CLIENT_ID, cwd: makeTmpDir('spawn') });
+      await expect(launched.runner.spawner!(CLIENT_ID, { prompt: 'go', profile: 'Play' })).rejects.toThrow(/"Play"/);
+      expect(rowOf(launched.db, SERVER_MINTED)).toBeUndefined();
+      await launched.runner.spawner!(CLIENT_ID, { prompt: 'go', profile: 'Work' });
+      expect(rowOf(launched.db, SERVER_MINTED)?.claude_dir_id).toBe(work.dir.id);
+      launched.close();
+    });
+
+    describe('on another device', () => {
+      const MEMBER = 'member-1';
+      async function withMember(answer: unknown) {
+        const sent: Record<string, unknown>[] = [];
+        const launched = makeLaunchApp(undefined, async (_machine, body) => {
+          sent.push(body);
+          return { status: 201, body: answer };
+        });
+        await launch(launched.app, { sessionId: CLIENT_ID, cwd: makeTmpDir('spawn') });
+        return { ...launched, sent };
+      }
+
+      it('sends the names along and says nothing more when the member applied them', async () => {
+        const { runner, sent, close } = await withMember({
+          sessionId: 'there-1', applied: { tags: ['work'], profile: 'Work', profileFallback: false },
+        });
+        const result = await runner.spawner!(CLIENT_ID, { prompt: 'go', cwd: '/there', machine: MEMBER, tags: ['work'], profile: 'Work' });
+        expect(sent[0]).toMatchObject({ tags: ['work'], profile: 'Work' });
+        expect(result).toEqual({ sessionId: 'there-1', cwd: '/there' });
+        close();
+      });
+
+      it('notes the member\'s default profile used in place of one it does not have', async () => {
+        const { runner, close } = await withMember({
+          sessionId: 'there-1', applied: { tags: [], profile: 'Personal', profileFallback: true },
+        });
+        const result = await runner.spawner!(CLIENT_ID, { prompt: 'go', cwd: '/there', machine: MEMBER, profile: 'Work' });
+        expect(result.note).toMatch(/default profile/);
+        close();
+      });
+
+      it('notes an older member that did not confirm, only when something was asked', async () => {
+        const { runner, sent, close } = await withMember({ sessionId: 'there-1' });
+        const asked = await runner.spawner!(CLIENT_ID, { prompt: 'go', cwd: '/there', machine: MEMBER, tags: ['work'] });
+        expect(asked.note).toMatch(/older version/);
+        const plain = await runner.spawner!(CLIENT_ID, { prompt: 'go', cwd: '/there', machine: MEMBER });
+        expect(plain.note).toBeUndefined();
+        expect(sent[1]).not.toHaveProperty('tags');
+        expect(sent[1]).not.toHaveProperty('profile');
+        close();
+      });
+    });
+
+    describe('received from another device', () => {
+      it('resolves the names, falls back to the default profile, and says what it applied', async () => {
+        const { app, db, claudeDirs, close } = makeLaunchApp();
+        db.insert(tags).values({ id: 42, name: 'work', hue: 10 }).run();
+        const res = await launch(app, { cwd: makeTmpDir('member'), tags: ['work'], profile: 'Nope' });
+        expect(res.statusCode).toBe(201);
+        const defaultName = claudeDirs.get(claudeDirs.defaultId())!.name;
+        expect(res.json().applied).toEqual({ tags: ['work'], profile: defaultName, profileFallback: true });
+        expect(childTagsOf(db)).toEqual([{ tagId: 42, origin: 'manual' }]);
+        close();
+      });
+
+      it('refuses an unknown tag, naming it, and answers no `applied` when nothing was asked', async () => {
+        const { app, runner, close } = makeLaunchApp();
+        const refused = await launch(app, { cwd: makeTmpDir('member'), tags: ['nope'] });
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json()).toEqual({ error: 'unknown_tag', tag: 'nope' });
+        expect(runner.active()).toEqual([]);
+        const plain = await launch(app, { cwd: makeTmpDir('member') });
+        expect(plain.json()).not.toHaveProperty('applied');
+        close();
+      });
     });
   });
 

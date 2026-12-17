@@ -23,9 +23,12 @@ export function installFileOpen(): void {
       const sessionId = useMobile.getState().sessionId
       if (sessionId) useMobile.getState().openFile(fileItem(sessionId, target))
     },
+    // A path as written, or a session mention's whole text (`SentMention`).
     longPress: (path) => {
       void copyToClipboard(path)
     },
+    // A tap on a session mention in a sent turn (canvas `Feature - Mention list` 79e SENT).
+    openSession: (id) => useMobile.getState().openSession(id),
     // The session's device's version, else the default member's — what `sessionSupports` reads, selected as one boolean.
     useFindsByName: (bare) =>
       useMobile((s) => bare && sessionServes('findByName', s.sessionId, undefined, s.devices, s.macVersion) === true),

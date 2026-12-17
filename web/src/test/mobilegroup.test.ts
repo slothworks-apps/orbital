@@ -6,6 +6,7 @@ import { migratePairing, pairingFromGroup, parseGroupRecord, reconcileGroup, sto
 import { PersistQueue } from '../mobile/platform/persistQueue'
 import { useMobile, type DeviceView } from '../mobile/state'
 import { MAC_FEATURES, anySupports, deviceSupports, sessionSupports } from '../mobile/version'
+import { mentionsServedFor } from '../mobile/mentionRoster'
 
 const phone = generateIdentity()
 const macKey = generateIdentity().publicKey
@@ -193,6 +194,17 @@ describe('per-device features', () => {
     expect(sessionSupports('media', null, ownerOf)).toBe(true)
     useMobile.setState({ macVersion: '0.25.0' })
     expect(sessionSupports('media', 'c', ownerOf)).toBe(false)
+  })
+
+  it('offers # mentions only for the Mac the message runs on when it serves them', () => {
+    const old = device('old', '0.55.0')
+    useMobile.setState({ devices: [device('new', MAC_FEATURES.orbitalMentions), old], macVersion: old.version })
+    expect(mentionsServedFor({ cwd: '/w', machine: 'new' })).toBe(true)
+    expect(mentionsServedFor({ cwd: '/w', machine: 'old' })).toBe(false)
+    // No device chosen: the default member decides.
+    expect(mentionsServedFor({ cwd: '/w' })).toBe(false)
+    useMobile.setState({ macVersion: MAC_FEATURES.orbitalMentions })
+    expect(mentionsServedFor({ cwd: '/w' })).toBe(true)
   })
 
   it('shows a group-wide feature while any device, or the default member, serves it', () => {
