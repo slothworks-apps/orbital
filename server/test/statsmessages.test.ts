@@ -229,6 +229,96 @@ describe('buildTimeline — cost', () => {
   });
 });
 
+describe('buildTimeline — what opens a message', () => {
+  it('opens a message for one sent mid-turn, which the CLI writes as an attachment', () => {
+    const queued = {
+      type: 'attachment', uuid: 'q1', parentUuid: 'a1', timestamp: at(1_500),
+      attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'and add a test' },
+    } as unknown as TranscriptEntry;
+    const { messages } = timeline([
+      prompt(0, 'p1', 'first', null),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1', parentUuid: 'p1' }),
+      queued,
+      turn({ at: 2_000, uuid: 'a2', requestId: 'r2', parentUuid: 'q1' }),
+    ]);
+    expect(messages.map((m) => [m.text, m.uuid, m.turns.length])).toEqual([
+      ['first', 'p1', 1],
+      ['and add a test', 'q1', 1],
+    ]);
+  });
+
+  it('opens a message, with no text, for a prompt that is only what the composer attached', () => {
+    const { messages } = timeline([
+      prompt(0, 'p1', 'first'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1' }),
+      prompt(2_000, 'p2', 'Attached files:\n- /Users/x/a.png'),
+      turn({ at: 3_000, uuid: 'a2', requestId: 'r2' }),
+    ]);
+    expect(messages.map((m) => [m.text, m.turns.length])).toEqual([['first', 1], ['', 1]]);
+  });
+});
+
+describe('buildTimeline — a subagent run', () => {
+  const meta = new Map<string, SubagentMeta>([
+    ['bg', { toolUseId: 'tu-agent', parentAgentId: '', description: 'Review', agentType: 'reviewer' }],
+  ]);
+  const side = (ms: number, uuid: string): TranscriptEntry =>
+    turn({ at: ms, uuid, requestId: `s-${uuid}`, sidechain: true, agentId: 'bg', usage: { input: 10 } });
+  const sidePrompt = (ms: number, uuid: string): TranscriptEntry =>
+    ({ ...prompt(ms, uuid, 'go on'), isSidechain: true, agentId: 'bg' });
+
+  it('times a background agent by its own sidechain, not by the call answered at launch', () => {
+    const { subagents } = timeline([
+      prompt(0, 'p1'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1', content: [use('tu-agent', 'Agent', {})] }),
+      result(1_050, 'res', 'tu-agent'),
+      sidePrompt(1_100, 's0'),
+      side(31_100, 's1'),
+      side(61_100, 's2'),
+    ], meta);
+    expect(subagents[0].ms).toBe(60_000);
+  });
+
+  it('leaves out the idle time before an agent is resumed', () => {
+    const { subagents } = timeline([
+      prompt(0, 'p1'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1', content: [use('tu-agent', 'Agent', {})] }),
+      result(1_050, 'res', 'tu-agent'),
+      sidePrompt(1_100, 's0'),
+      side(61_100, 's1'),
+      sidePrompt(3_661_100, 's2'),
+      side(3_691_100, 's3'),
+    ], meta);
+    expect(subagents[0].ms).toBe(90_000);
+  });
+
+  it("keeps a foreground agent's permission wait out of its time", () => {
+    const entries: TranscriptEntry[] = [
+      prompt(0, 'p1'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1', content: [use('tu-agent', 'Agent', {})] }),
+      sidePrompt(1_100, 's0'),
+      side(700_000, 's1'),
+      result(721_000, 'res', 'tu-agent'),
+    ];
+    const stats = computeStats(entries, [{
+      toolUseId: 'tu-inner', agentToolUseId: 'tu-agent', toolName: 'Bash',
+      shownAt: T0 + 10_000, answeredAt: T0 + 610_000, outcome: 'allowed',
+    }]);
+    const { subagents } = buildTimeline(stats, MODEL, meta);
+    expect(subagents[0].ms).toBe(120_000);
+  });
+
+  it('says how much of the off-message amount is subagents without a call', () => {
+    const { offMessageCost, unmatchedSubagentCost } = timeline([
+      prompt(0, 'p1'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1' }),
+      turn({ at: 1_500, uuid: 's1', requestId: 'sr1', sidechain: true, agentId: 'orphan', usage: { input: 1_000 } }),
+    ]);
+    expect(unmatchedSubagentCost).toBeGreaterThan(0);
+    expect(unmatchedSubagentCost).toBe(offMessageCost);
+  });
+});
+
 describe('promptExcerpt', () => {
   const entry = (content: unknown): TranscriptEntry =>
     ({ type: 'user', uuid: 'u', message: { role: 'user', content } }) as TranscriptEntry;

@@ -34,9 +34,14 @@ export function busyOf(times: CategoryTimes): number {
   return times.apiMs + times.localToolMs + times.mcpMs + times.subagentMs
 }
 
-/** A message's own time, as its row and "longest first" read it: busy time only. */
-export function messageBusyMs(message: StatsMessage): number {
-  return busyOf(message)
+/**
+ * What a message is called in the list and in the dialog: its first line, or
+ * — muted — what stands in when it has none (80c).
+ */
+export function messageLabel(message: StatsMessage): { text: string; muted: boolean } {
+  if (message.kind === 'leading') return { text: 'before your first message', muted: true }
+  if (message.text === '') return { text: '(image)', muted: true }
+  return { text: message.text, muted: false }
 }
 
 /**
@@ -45,7 +50,7 @@ export function messageBusyMs(message: StatsMessage): number {
  * long build does not shrink every other row to a sliver (80c).
  */
 export function barScaleMs(messages: readonly StatsMessage[]): number {
-  const times = messages.map(messageBusyMs).sort((a, b) => a - b)
+  const times = messages.map(busyOf).sort((a, b) => a - b)
   if (times.length === 0) return MINUTE_MS
   const rank = Math.max(1, Math.ceil(BAR_SCALE_PERCENTILE * times.length))
   const p = times[rank - 1]
@@ -182,6 +187,17 @@ export function nameStep(turn: StatsTurnSegment): NamedStep {
  * steps and replies never merge (80c).
  */
 export function stepRows(turns: readonly StatsTurnSegment[]): StepRow[] {
+  const kept = stepRowsOf.get(turns)
+  if (kept) return kept
+  const built = buildStepRows(turns)
+  stepRowsOf.set(turns, built)
+  return built
+}
+
+/** A message's step rows, kept per `turns` array: opening another message does not rebuild them. */
+const stepRowsOf = new WeakMap<readonly StatsTurnSegment[], StepRow[]>()
+
+function buildStepRows(turns: readonly StatsTurnSegment[]): StepRow[] {
   const rows: Array<StepRow & { mergeKey: string | null; count: number; baseName: string }> = []
   turns.forEach((turn, i) => {
     const named = nameStep(turn)
@@ -218,7 +234,7 @@ export interface IndexedMessage {
 }
 
 export function indexMessages(messages: readonly StatsMessage[]): IndexedMessage[] {
-  return messages.map((message, index) => ({ index, message, busyMs: messageBusyMs(message) }))
+  return messages.map((message, index) => ({ index, message, busyMs: busyOf(message) }))
 }
 
 /** The list's three orders; ties keep the order the session ran them in. */
@@ -236,7 +252,7 @@ export function orderMessages(
 export type ListRow =
   | { kind: 'message'; key: string; item: IndexedMessage; open: boolean; live: boolean }
   | { kind: 'step'; key: string; step: StepRow }
-  | { kind: 'outside'; key: string; cost: number }
+  | { kind: 'outside'; key: string; cost: number; label: string }
 
 /**
  * Every row of the list, in order: each message, its steps under it when it
@@ -252,12 +268,14 @@ export function listRows({
   open,
   live,
   offMessageCost,
+  unmatchedSubagentCost = 0,
 }: {
   messages: readonly StatsMessage[]
   order: MessageOrder
   open: ReadonlySet<number>
   live: boolean
   offMessageCost: number
+  unmatchedSubagentCost?: number
 }): ListRow[] {
   const rows: ListRow[] = []
   const lastIndex = messages.length - 1
@@ -276,8 +294,27 @@ export function listRows({
       }
     }
   }
-  if (offMessageCost >= COST_SHOWN_FROM) rows.push({ kind: 'outside', key: 'outside', cost: offMessageCost })
+  if (offMessageCost >= COST_SHOWN_FROM) {
+    rows.push({
+      kind: 'outside',
+      key: 'outside',
+      cost: offMessageCost,
+      label: outsideLabel(offMessageCost - unmatchedSubagentCost, unmatchedSubagentCost),
+    })
+  }
   return rows
+}
+
+/**
+ * What the closing row holds, said by what is in it: turns that were rewound,
+ * subagent runs no call could be found for, or both.
+ */
+export function outsideLabel(rewoundCost: number, unmatchedSubagentCost: number): string {
+  const parts = [
+    ...(rewoundCost >= COST_SHOWN_FROM || unmatchedSubagentCost < COST_SHOWN_FROM ? ['rewound turns'] : []),
+    ...(unmatchedSubagentCost >= COST_SHOWN_FROM ? ['subagents without a call'] : []),
+  ]
+  return `outside messages · ${parts.join(', ')}`
 }
 
 /** "N messages · M steps": the leading group is not a message, its turns are steps. */
@@ -367,11 +404,13 @@ export function contextSeries(messages: readonly StatsMessage[]): {
   now: number
 } {
   const n = messages.length
-  const points = messages.map((m, i) => ({
-    x: n < 2 ? 0 : i / (n - 1),
-    tokens: m.contextTokens,
-    compacted: m.compactions > 0,
-  }))
+  // A message that measured no context (interrupted before its first reply)
+  // keeps the size before it: a fall to zero would read as a compaction.
+  let carried = 0
+  const points = messages.map((m, i) => {
+    if (m.contextTokens > 0) carried = m.contextTokens
+    return { x: n < 2 ? 0 : i / (n - 1), tokens: carried, compacted: m.compactions > 0 }
+  })
   return {
     points,
     peak: points.reduce((max, p) => Math.max(max, p.tokens), 0),

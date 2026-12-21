@@ -1341,9 +1341,10 @@ export const api = {
    * the index never saw. */
   async sessionStats(
     id: string,
-    opts: { timeline?: boolean } = {}
+    opts: { timeline?: boolean | 'summary' } = {}
   ): Promise<SessionStatsDetail> {
-    const query = opts.timeline ? '?timeline=1' : ''
+    // `summary`: the messages without the steps under them — the quick dialog's read.
+    const query = opts.timeline === 'summary' ? '?timeline=summary' : opts.timeline ? '?timeline=1' : ''
     return request<SessionStatsDetail>('GET', apiPath`/api/stats/sessions/${id}` + query)
   },
 

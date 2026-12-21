@@ -7,6 +7,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - A session's stats page now lists the messages you sent, each with its time, its split and its cost, and opens into the steps the agent took for it. The list runs the full height of the page, and a panel beside it shows the session's tools and subagents. A small chart shows how the context grew message by message.
 - The quick stats dialog names its slowest messages by their text instead of numbered turns.
 - On Stats, the tool leaderboard shows ten tools across the full width.
+- A plugin's MCP tools are named without the `plugin_` prefix in Stats: `playwright.browser_click`.
 ### Removed
 - Findings, from Stats, the session's stats page and the quick stats dialog.
 

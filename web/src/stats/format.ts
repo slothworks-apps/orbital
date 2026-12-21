@@ -1,3 +1,5 @@
+import { mcpServerLastWord } from '../lib/media'
+
 /**
  * The number formats every stats surface prints, from canvas 10e's "number
  * formats" row. One module because the dashboard, the drilldown (task 6) and
@@ -125,18 +127,11 @@ const PLUGIN_SERVER_PREFIX = 'plugin_'
 
 /**
  * A plugin's server is named `plugin_<plugin>_<server>` by the CLI. In a name
- * cell that prefix is all a truncated row would show, so it is dropped, and a
- * plugin whose server carries its own name (`playwright_playwright`) is said
- * once.
+ * cell that prefix is all a truncated row would show, so the server reads as
+ * its last word, the way the media viewer names it.
  */
 function mcpServerName(server: string): string {
-  if (!server.startsWith(PLUGIN_SERVER_PREFIX)) return server
-  const rest = server.slice(PLUGIN_SERVER_PREFIX.length)
-  if (!rest) return server
-  const half = rest.length >> 1
-  return rest.length % 2 === 1 && rest[half] === '_' && rest.slice(0, half) === rest.slice(half + 1)
-    ? rest.slice(0, half)
-    : rest
+  return server.startsWith(PLUGIN_SERVER_PREFIX) ? mcpServerLastWord(server) : server
 }
 
 const HOUR_MINUTE = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })

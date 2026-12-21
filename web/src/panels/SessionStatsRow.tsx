@@ -87,7 +87,8 @@ function useSessionStats(
       // The row itself never draws the timeline, so it reads without it; only
       // while the dialog is open does the read pay for the messages it
       // needs (ADR `the-stats-row-reads-when-the-stats-are-written`).
-      .sessionStats(id, { timeline })
+      // …and then only the messages: it draws three bars, not the step tree.
+      .sessionStats(id, { timeline: timeline ? 'summary' : false })
       .then((next) => {
         // A body without a rollup is not a session's stats. The row is the one
         // stats surface on a screen that is not about stats, so it shows its

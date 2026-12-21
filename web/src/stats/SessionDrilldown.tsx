@@ -27,13 +27,22 @@ import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { useShowHumanWait, WaitTile } from './WaitParts'
 
 /**
+ * A session whose last message has not finished: at work, or stopped on a
+ * question or a prompt part-way through it.
+ */
+const IN_FLIGHT_STATUSES: ReadonlySet<string> = new Set(['working', 'needs_input'])
+
+/** How often the page re-reads while the last message is in flight. */
+const LIVE_REFRESH_MS = 15_000
+
+/**
  * `/stats/session/<id>` — canvas 80b. One session: which of the user's
  * messages took the time and the money, what the tools and subagents did,
  * and what it cost.
  *
- * One request feeds the page, the same way the dashboard is fed by one: the
- * endpoint groups the turns into messages from the transcript on demand, so
- * a second read could answer from a transcript that has grown in between.
+ * One request feeds the numbers, the same way the dashboard is fed by one:
+ * the endpoint groups the turns into messages from the transcript on demand,
+ * so a second read could answer from a transcript that has grown in between.
  */
 export function SessionDrilldown({ id }: { id: string }) {
   const [detail, setDetail] = useState<SessionStatsDetail | null>(null)
@@ -43,42 +52,56 @@ export function SessionDrilldown({ id }: { id: string }) {
   // Read here, switched on the dashboard: the drilldown follows the preference.
   const [showWaits] = useShowHumanWait()
 
+  // The session's own row: its tag, path and status for the bar (25c), and
+  // whether its last message is still in flight. The stats endpoint carries
+  // none of them. A session Orbital does not know leaves the bar with its
+  // crumbs and esc.
+  const [session, setSession] = useState<ApiSession | null>(null)
+  const inFlight = session !== null && IN_FLIGHT_STATUSES.has(session.status)
+
   useEffect(() => {
     setDetail(null)
-    api
-      // The page draws the message list, so it is one of the two callers
-      // that pays for the on-demand timeline.
-      .sessionStats(id, { timeline: true })
-      .then((data) => {
-        setDetail(data)
-        setError(null)
-      })
-      .catch((err: unknown) => {
-        setError(err instanceof ApiError ? err.message || 'request failed' : String(err))
-      })
+    setSession(null)
   }, [id])
+
+  // Both reads together, and again on a slow beat while the last message is
+  // in flight — the page has no socket of its own, and a row that says
+  // "running" over numbers that stopped moving, or after the session ended,
+  // is wrong either way. A settled session is read once.
+  useEffect(() => {
+    let current = true
+    const read = () => {
+      api
+        // The page draws the message list, so it is one of the two callers
+        // that pays for the on-demand timeline.
+        .sessionStats(id, { timeline: true })
+        .then((data) => {
+          if (!current) return
+          setDetail(data)
+          setError(null)
+        })
+        .catch((err: unknown) => {
+          if (current) setError(err instanceof ApiError ? err.message || 'request failed' : String(err))
+        })
+      api.getSession(id).then(
+        (data) => {
+          if (current) setSession(data?.session ?? null)
+        },
+        () => {},
+      )
+    }
+    read()
+    const timer = inFlight ? window.setInterval(read, LIVE_REFRESH_MS) : null
+    return () => {
+      current = false
+      if (timer !== null) window.clearInterval(timer)
+    }
+  }, [id, inFlight])
 
   useEffect(() => {
     void api.listProjects().then(setProjects).catch(() => setProjects([]))
     void api.listModels().then((r) => setModels(r.models)).catch(() => setModels([]))
   }, [])
-
-  // The session's own row, for the bar only: its tag, path and status (25c).
-  // The stats endpoint carries none of the three. A session Orbital does not
-  // know leaves the bar with its crumbs and esc.
-  const [session, setSession] = useState<ApiSession | null>(null)
-  useEffect(() => {
-    let live = true
-    api.getSession(id).then(
-      (data) => {
-        if (live) setSession(data?.session ?? null)
-      },
-      () => {},
-    )
-    return () => {
-      live = false
-    }
-  }, [id])
 
   // ORBITAL / STATS / <session>; right, path · status chip · esc (canvas
   // `Feature - Page headers` 25c). Until the stats answer, the crumb reads
@@ -128,7 +151,8 @@ export function SessionDrilldown({ id }: { id: string }) {
               <MessageList
                 messages={detail.messages}
                 offMessageCost={detail.offMessageCost}
-                live={session?.status === 'working'}
+                unmatchedSubagentCost={detail.unmatchedSubagentCost}
+                live={inFlight}
               />
             </div>
             <div className="flex min-h-0 min-w-0 flex-col gap-4" style={{ flex: '448 1 0' }}>

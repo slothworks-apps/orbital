@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { swatch } from '../lib/palette'
 import type { StatsMessage } from '../lib/types'
 import { Segmented } from '../ui/Segmented'
@@ -10,6 +10,7 @@ import {
   barScaleMs,
   listCounts,
   listRows,
+  messageLabel,
   scaleTicks,
   type Bar,
   type ListRow,
@@ -50,10 +51,13 @@ const GLYPH_COLOR: Record<StepGlyph, string> = {
 export function MessageList({
   messages,
   offMessageCost,
+  unmatchedSubagentCost,
   live,
 }: {
   messages: StatsMessage[]
   offMessageCost: number
+  /** The part of it that is subagent runs no call was found for: it words the closing row. */
+  unmatchedSubagentCost: number
   /** The session is running: its last message is still in flight (80c). */
   live: boolean
 }) {
@@ -65,17 +69,21 @@ export function MessageList({
   const ticks = useMemo(() => scaleTicks(scaleMs), [scaleMs])
   const counts = listCounts(messages)
   const rows = useMemo(
-    () => listRows({ messages, order, open, live, offMessageCost }),
-    [messages, order, open, live, offMessageCost]
+    () => listRows({ messages, order, open, live, offMessageCost, unmatchedSubagentCost }),
+    [messages, order, open, live, offMessageCost, unmatchedSubagentCost]
   )
 
-  const toggle = (index: number) =>
-    setOpen((current) => {
-      const next = new Set(current)
-      if (next.has(index)) next.delete(index)
-      else next.add(index)
-      return next
-    })
+  // Stable, so a row that did not change is not drawn again when another opens.
+  const toggle = useCallback(
+    (index: number) =>
+      setOpen((current) => {
+        const next = new Set(current)
+        if (next.has(index)) next.delete(index)
+        else next.add(index)
+        return next
+      }),
+    []
+  )
 
   return (
     <section
@@ -149,7 +157,7 @@ export function MessageList({
   )
 }
 
-function Row({
+const Row = memo(function Row({
   row,
   scaleMs,
   onToggle,
@@ -159,12 +167,12 @@ function Row({
   onToggle: (index: number) => void
 }) {
   if (row.kind === 'outside') {
-    // Rewound turns: billed, not timed — no caret, no bar, a dash for time (80c).
+    // What belongs to no message: billed, not timed — no caret, no bar, a dash for time (80c).
     return (
       <RowShell>
         <span />
         <span />
-        <RowText muted>outside messages · rewound turns</RowText>
+        <RowText muted>{row.label}</RowText>
         <span />
         <span className="text-right text-ink-900/60">—</span>
         <span className="text-right text-ink-300/75">{formatCost(row.cost)}</span>
@@ -203,11 +211,12 @@ function Row({
   const { item, open, live } = row
   const { message } = item
   const ellipsis = live ? '…' : ''
+  const label = messageLabel(message)
   return (
     <RowShell tinted={open} onClick={() => onToggle(item.index)} expanded={open}>
       <span className="cursor-pointer text-center fs-9 text-ink-900/55">
         <span
-          className="inline-block transition-transform duration-[180ms] ease-in-out"
+          className="inline-block transition-transform duration-[180ms] ease-[ease]"
           style={{ transform: open ? 'rotate(90deg)' : 'none' }}
         >
           ▸
@@ -215,13 +224,7 @@ function Row({
       </span>
       <span className="text-ink-900/60">{message.at === null ? '' : formatClock(message.at)}</span>
       <span className="flex min-w-0 items-center overflow-hidden whitespace-nowrap">
-        {message.kind === 'leading' ? (
-          <RowText muted>before your first message</RowText>
-        ) : message.text === '' ? (
-          <RowText muted>(image)</RowText>
-        ) : (
-          <RowText>{message.text}</RowText>
-        )}
+        <RowText muted={label.muted}>{label.text}</RowText>
       </span>
       <RowBar bar={barOf(message, scaleMs)} live={live} />
       <span className={`whitespace-nowrap text-right ${live ? 'text-ink-900/70' : 'text-ink-100'}`}>
@@ -234,6 +237,31 @@ function Row({
       </span>
     </RowShell>
   )
+}, sameRow)
+
+/**
+ * Whether a row would draw the same again. `listRows` builds its rows anew on
+ * every open, close and re-sort; what they are made of — the message, the
+ * step — keeps its identity, and that is what is compared.
+ */
+function sameRow(
+  a: { row: ListRow; scaleMs: number; onToggle: (index: number) => void },
+  b: { row: ListRow; scaleMs: number; onToggle: (index: number) => void }
+): boolean {
+  if (a.scaleMs !== b.scaleMs || a.onToggle !== b.onToggle || a.row.kind !== b.row.kind) return false
+  if (a.row.kind === 'message' && b.row.kind === 'message') {
+    return (
+      a.row.item.message === b.row.item.message &&
+      a.row.item.index === b.row.item.index &&
+      a.row.open === b.row.open &&
+      a.row.live === b.row.live
+    )
+  }
+  if (a.row.kind === 'step' && b.row.kind === 'step') return a.row.step === b.row.step
+  if (a.row.kind === 'outside' && b.row.kind === 'outside') {
+    return a.row.cost === b.row.cost && a.row.label === b.row.label
+  }
+  return false
 }
 
 /** 80c: 28px rows on a hairline; an open message and its steps sit on a faint tint. */

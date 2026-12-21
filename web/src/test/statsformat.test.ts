@@ -112,9 +112,10 @@ describe('formatToolName', () => {
   it('reads an MCP tool as server and tool', () => {
     expect(formatToolName('mcp__sentry__search_issues')).toBe('sentry.search_issues')
     expect(formatToolName('mcp__playwright__navigate')).toBe('playwright.navigate')
-    // A plugin's server: the CLI's prefix goes, a doubled name is said once.
+    // A plugin's server reads as its last word; any other server keeps its name.
+    expect(formatToolName('mcp__claude_ai_Drive__search')).toBe('claude_ai_Drive.search')
     expect(formatToolName('mcp__plugin_playwright_playwright__browser_click')).toBe('playwright.browser_click')
-    expect(formatToolName('mcp__plugin_cloudflare_cloudflare-docs__search')).toBe('cloudflare_cloudflare-docs.search')
+    expect(formatToolName('mcp__plugin_cloudflare_cloudflare-docs__search')).toBe('cloudflare-docs.search')
   })
 
   it('leaves a built-in tool alone', () => {

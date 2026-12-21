@@ -99,6 +99,7 @@ const STATS: SessionStatsDetail = {
   ],
   subagents: [],
   offMessageCost: 0.25,
+  unmatchedSubagentCost: 0,
 }
 
 /** `sessionStats` answers `detail` for the story; the catalogue's fake server has none. */

@@ -157,6 +157,9 @@ function rollupFromStoredRow(row: typeof sessionStats.$inferSelect): StatsRollup
   };
 }
 
+/** `?timeline=summary`: the messages without their turns (see the session route). */
+const TIMELINE_SUMMARY = 'summary';
+
 export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db } = ctx;
 
@@ -217,7 +220,11 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // on every `stats` event and shows only the rollup and cost, so it asks
     // without the flag and pays nothing for the timeline it does not use (ADR
     // `the-stats-row-reads-when-the-stats-are-written`, "What remains").
-    const wantTimeline = (req.query as Record<string, string>).timeline === '1';
+    // `summary` is the same pass without the step tree: every message with
+    // its times and cost, no turns under it and no subagent rows — what the
+    // quick dialog draws, and all it should be sent while it polls.
+    const timelineParam = (req.query as Record<string, string>).timeline;
+    const wantTimeline = timelineParam === '1' || timelineParam === TIMELINE_SUMMARY;
     const sessionRow = db
       .select({
         id: sessions.id,
@@ -254,7 +261,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // subagent files through Task 3's helper and recompute — never the
     // stored rollup, which is what `rollup` above already is. A session with
     // no `project_dir` yet (just launched) has no file to read at all.
-    let timeline: SessionTimeline = { messages: [], subagents: [], offMessageCost: 0 };
+    let timeline: SessionTimeline = { messages: [], subagents: [], offMessageCost: 0, unmatchedSubagentCost: 0 };
     if (wantTimeline && sessionRow.projectDir) {
       try {
         const path = ctx.transcriptPath(id, sessionRow.projectDir, sessionRow.claudeDirId);
@@ -263,6 +270,9 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         // `offMessageCost` add up to this pass's total (spec
         // 2026-12-21-session-stats-by-message-design § Rulings).
         timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path));
+        if (timelineParam === TIMELINE_SUMMARY) {
+          timeline = { ...timeline, messages: timeline.messages.map((m) => ({ ...m, turns: [] })), subagents: [] };
+        }
       } catch (err) {
         // Transcript missing or unreadable: the list is empty, the rest of
         // the page (stored rollup, cost) still answers. Name
@@ -295,6 +305,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
       messages: timeline.messages,
       subagents: timeline.subagents,
       offMessageCost: timeline.offMessageCost,
+      unmatchedSubagentCost: timeline.unmatchedSubagentCost,
     };
   });
 }

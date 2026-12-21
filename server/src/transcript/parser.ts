@@ -276,14 +276,22 @@ export function withoutComposerContext(text: string): string {
     .replace(BROWSER_SCREENSHOT_LINES, '');
 }
 
+/**
+ * A slash command as the user typed it — `/name args` — read off the CLI's
+ * `<command-name>` and `<command-args>` tags; '' when the text holds none.
+ * What a prompt that is only a command is called, as a title and in stats.
+ */
+export function commandInvocation(text: string): string {
+  const name = /<command-name>([^<\n]+)<\/command-name>/.exec(text)?.[1]?.trim();
+  if (!name) return '';
+  const args = /<command-args>([^<\n]*)/.exec(text)?.[1]?.trim();
+  return args ? `${name} ${args}` : name;
+}
+
 export function cleanTitle(text: string): string {
   text = withoutComposerContext(text);
-  const commandName = /<command-name>([^<\n]+)<\/command-name>/.exec(text)?.[1]?.trim();
-  const commandArgs = /<command-args>([^<\n]*)/.exec(text)?.[1]?.trim();
   const stripped = text.replace(NOISE_BLOCK, ' ').replace(/\s+/g, ' ').trim();
-  if (stripped) return stripped;
-  if (commandName) return commandArgs ? `${commandName} ${commandArgs}` : commandName;
-  return '';
+  return stripped || commandInvocation(text);
 }
 
 /** The title the indexer derives from a user message: cleaned, then cut. */

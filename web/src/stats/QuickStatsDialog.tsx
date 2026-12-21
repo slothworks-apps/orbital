@@ -23,7 +23,7 @@ import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { WaitSwatch } from './WaitParts'
 import { HarnessStatsSection } from './HarnessStatsSection'
 import { sessionStatsPath } from './route'
-import { MIN_SEGMENT_PX, slowestMessages } from './messages'
+import { MIN_SEGMENT_PX, messageLabel, slowestMessages } from './messages'
 
 /**
  * The quick-stats dialog (canvas 10f, re-laid as 80e), opened from the detail panel's readout
@@ -49,8 +49,6 @@ import { MIN_SEGMENT_PX, slowestMessages } from './messages'
  * ran edge to edge would read as a bar that had been capped. */
 const SLOWEST_TRACK_FILL_PCT = 94
 const SLOWEST_SEGMENT_GAP_PCT = 1
-/** The most of the track the gaps of one row may take, so a message of many runs keeps its bar. */
-const MAX_GAP_BUDGET_PCT = 10
 
 /** The category whose time the † caveat is about: in a terminal session,
  * local tool time still includes the wait on a permission prompt (10k). */
@@ -372,11 +370,10 @@ function TimeSplit({
 /**
  * SLOWEST MESSAGES (80e): the three messages that took the most busy time, on
  * one shared scale, each named by its first line. A live session's current
- * message blinks while it runs (10e), the same pulse every live thing in the
- * app carries — and only when it is one of the three.
- *
- * The current message is the last one the transcript has recorded. It is a
- * sign of life, not a measurement; the session page is where a message is read.
+ * message — the last one the transcript has recorded — reads its time so far
+ * with "…", as its row on the session page does. It does not pulse: a message
+ * runs for minutes and is nearly always one of the three, and a bar that
+ * blinks for as long as the dialog is open is not a quiet readout.
  */
 function SlowestMessages({ detail, live }: { detail: SessionStatsDetail; live: boolean }) {
   const rows = slowestMessages(detail.messages)
@@ -393,26 +390,20 @@ function SlowestMessages({ detail, live }: { detail: SessionStatsDetail; live: b
         {rows.map((row) => {
           // The phases share the track LESS the hairline gaps between them, so
           // a message's segments plus its gaps still land inside the track and
-          // its last phase is not clipped by `overflow-hidden`. A message of
-          // many runs gets thinner gaps rather than a track it overruns.
-          const gaps = Math.max(0, row.phases.length - 1)
-          const gap = gaps === 0 ? 0 : Math.min(SLOWEST_SEGMENT_GAP_PCT, MAX_GAP_BUDGET_PCT / gaps)
-          const fill = SLOWEST_TRACK_FILL_PCT - gaps * gap
+          // its last phase is not clipped by `overflow-hidden`.
+          const gap = row.phases.length > 1 ? SLOWEST_SEGMENT_GAP_PCT : 0
+          const fill = SLOWEST_TRACK_FILL_PCT - (row.phases.length - 1) * gap
           let left = 0
-          const { message } = row
-          const muted = message.kind === 'leading' || message.text === ''
+          const label = messageLabel(row.message)
+          const running = row.index === currentIndex
           return (
             <div key={row.index} data-testid="slowest-message" className="flex items-center gap-2.5">
               <span
                 className={`w-[170px] flex-none truncate font-sans fs-12 ${
-                  muted ? 'italic text-ink-900/55' : 'text-ink-100/92'
+                  label.muted ? 'italic text-ink-900/55' : 'text-ink-100/92'
                 }`}
               >
-                {message.kind === 'leading'
-                  ? 'before your first message'
-                  : message.text === ''
-                    ? '(image)'
-                    : message.text}
+                {label.text}
               </span>
               {/* The track is its own hue here, a step darker than the bars'
                   elsewhere in the dialog (10f). */}
@@ -428,15 +419,14 @@ function SlowestMessages({ detail, live }: { detail: SessionStatsDetail; live: b
                       // the floor, or a 40ms tool call would be invisible on a
                       // track this short.
                       style={{ ...style, minWidth: MIN_SEGMENT_PX, background: phase.color }}
-                      className={`absolute top-0 block h-2.5 rounded-[3px] ${
-                        row.index === currentIndex ? 'orbital-pulse' : ''
-                      }`}
+                      className="absolute top-0 block h-2.5 rounded-[3px]"
                     />
                   )
                 })}
               </span>
-              <span className="w-[58px] shrink-0 text-right">
+              <span className={`w-[58px] shrink-0 text-right ${running ? 'text-ink-900/70' : ''}`}>
                 {formatStatsDuration(row.busyMs)}
+                {running ? '…' : ''}
               </span>
             </div>
           )

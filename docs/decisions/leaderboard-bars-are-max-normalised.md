@@ -62,9 +62,9 @@ instead and delete this paragraph.
 
 ## Display cap (controller Ruling 16)
 
-The endpoint ranks ten tools per tab; the canvas panel is four rows tall.
-Showing all ten made the panel about two and a half times its drawn height and
-pushed the rest of the left column off a 900px screen. The panel now caps its
-height at four rows and scrolls, under the same measured fade the findings
-feed uses — the rows are capped visually, never sliced, so every ranked tool
-is still reachable.
+The endpoint ranks ten tools per tab. The panel was first four rows tall, in
+the left column beside a findings feed, and capped its height there. Since
+`2026-12-21-session-stats-by-message-design` (canvas 80a) the feed is gone and
+the panel runs the full width under the charts, tall enough for all ten: the
+cap is still a height, not a slice, and equals the rows the endpoint ranks, so
+nothing scrolls unless the endpoint one day ranks more.

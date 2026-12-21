@@ -120,6 +120,7 @@ function detail(patch: Partial<SessionStatsDetail> = {}): SessionStatsDetail {
     ],
     subagents: [],
     offMessageCost: 0,
+    unmatchedSubagentCost: 0,
     ...patch,
   }
 }
@@ -154,13 +155,13 @@ describe('SessionStatsRow', () => {
     render(<SessionStatsRow session={makeSession()} />)
     const row = await screen.findByRole('button', { name: /session stats/ })
     expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: false })
-    expect(api.sessionStats).not.toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+    expect(api.sessionStats).not.toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
 
     // Opening the dialog — the one surface here that draws messages — is what
     // pays for the timeline.
     fireEvent.click(row)
     await waitFor(() =>
-      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
     )
   })
 
@@ -250,7 +251,7 @@ describe('SessionStatsRow — button variant', () => {
     // needs no more than the strip did.
     expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: false })
     await waitFor(() =>
-      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
     )
   })
 

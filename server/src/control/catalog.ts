@@ -240,7 +240,7 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   // stats, limits, git
   { name: 'stats_overview', area: 'stats', method: 'GET', path: '/api/stats/overview',
     does: 'Usage and cost over sessions.', params: ['window?: 24h | 7d | 30d | all', 'project?: string', 'model?: string'] },
-  { name: 'session_stats', area: 'stats', method: 'GET', path: '/api/stats/sessions/:id', does: 'One session\'s usage and cost; with timeline=1 also its messages and subagent runs.', params: [ID, 'timeline?: 1'] },
+  { name: 'session_stats', area: 'stats', method: 'GET', path: '/api/stats/sessions/:id', does: 'One session\'s usage and cost; with timeline=1 also its messages and subagent runs.', params: [ID, 'timeline?: 1 | summary'] },
   { name: 'get_limits', area: 'limits', method: 'GET', path: '/api/limits', does: 'The plan\'s usage limits per Claude directory.' },
   { name: 'refresh_limits', area: 'limits', method: 'POST', path: '/api/limits/refresh', does: 'Reads the usage limits again.' },
   { name: 'cancel_limit_wait', area: 'limits', method: 'POST', path: '/api/sessions/:id/limit-wait/cancel', does: 'Cancels a session\'s automatic continue at the limit reset.', params: [ID] },

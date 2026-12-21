@@ -1939,6 +1939,8 @@ export interface SessionStatsDetail {
    * runs matching no call — so messages plus this equal the session total.
    */
   offMessageCost: number
+  /** The part of `offMessageCost` that is subagent runs matching no call. */
+  unmatchedSubagentCost: number
 }
 
 /** Harness types (spec: 2026-09-30-session-harness-design). Mirrors server/src/harness/types.ts. */

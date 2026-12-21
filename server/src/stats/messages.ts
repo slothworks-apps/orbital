@@ -1,4 +1,4 @@
-import { isInterruptMarker, splitUserText, withoutComposerContext, type TranscriptEntry } from '../transcript/parser.js';
+import { commandInvocation, isInterruptMarker, splitUserText, withoutComposerContext, type TranscriptEntry } from '../transcript/parser.js';
 import { cutLine, type SessionStats, type TurnSegment } from './compute.js';
 import { costOfSubagentUsage, costOfUsage } from './pricing.js';
 import { MESSAGE_EXCERPT_MAX_CHARS } from './constants.js';
@@ -50,6 +50,8 @@ export interface SessionTimeline {
    * to the pass's total.
    */
   offMessageCost: number;
+  /** The part of `offMessageCost` that is subagent runs matching no call. */
+  unmatchedSubagentCost: number;
 }
 
 /**
@@ -75,14 +77,24 @@ export function promptExcerpt(entry: TranscriptEntry): string | null {
   }
   const trimmed = text.trim();
   if (trimmed.startsWith('<task-notification>') || isInterruptMarker(trimmed)) return null;
-  const { text: typed, command } = splitUserText(withoutComposerContext(text));
-  let line = typed;
-  if (!line && command?.name) {
-    const args = /<command-args>([^<]*)/.exec(text)?.[1]?.trim();
-    line = args ? `${command.name} ${args}` : command.name;
-  }
+  const own = withoutComposerContext(text);
+  // Only what the composer put around the words (files, a selection): still a
+  // message the user sent, with nothing to read as its text.
+  if (own.trim() === '' && trimmed !== '') attachment = true;
+  const line = splitUserText(own).text || commandInvocation(own);
   if (!line && !attachment) return null;
   return cutLine(line, MESSAGE_EXCERPT_MAX_CHARS);
+}
+
+/**
+ * How long a subagent ran. A foreground agent's call spans its whole run, with
+ * the permission waits already cut out. A background agent's call is answered
+ * at launch, so its run is read off its own sidechain, less the same waits:
+ * for a foreground agent that is never more than the call, so the longer of
+ * the two is right for both.
+ */
+function runMs(call: TurnSegment['tools'][number] | undefined, sidechainMs: number): number {
+  return Math.max(call?.ms ?? 0, sidechainMs - (call?.waitMs ?? 0));
 }
 
 function timestampOf(entry: TranscriptEntry): number | null {
@@ -132,12 +144,13 @@ export function buildTimeline(
   const dispatched = new Set(trace.dispatches.map((d) => d.useId));
 
   const runCost = new Map<string, number>();
-  let offMessageCost = costOfUsage(trace.offBranchUsage, model);
+  const rewoundCost = costOfUsage(trace.offBranchUsage, model);
+  let unmatchedSubagentCost = 0;
   for (const [agentId, usage] of trace.sidechainUsage) {
     const cost = costOfSubagentUsage(usage);
     const call = topLevelCall(agentId, metas, trace.sidechainToolOwner, dispatched);
     if (call) runCost.set(call, (runCost.get(call) ?? 0) + cost);
-    else offMessageCost += cost;
+    else unmatchedSubagentCost += cost;
   }
 
   const dispatchedCost = new Map<number, number>();
@@ -198,8 +211,8 @@ export function buildTimeline(
   for (const [agentId, meta] of metas) {
     if (!meta.toolUseId) continue;
     metaByCall.set(meta.toolUseId, meta);
-    const span = trace.sidechainSpan.get(agentId);
-    if (span) spanByCall.set(meta.toolUseId, span.last - span.first);
+    const active = trace.sidechainActiveMs.get(agentId);
+    if (active) spanByCall.set(meta.toolUseId, active);
   }
   const subagents: StatsSubagentRun[] = trace.dispatches.map((d) => {
     const meta = metaByCall.get(d.useId);
@@ -207,15 +220,10 @@ export function buildTimeline(
       useId: d.useId,
       description: d.description || meta?.description || '',
       agentType: d.agentType || meta?.agentType || '',
-      // A background agent's call is answered at launch, so its run is read
-      // off its own sidechain; a foreground one's call already spans it.
-      ms: Math.max(
-        turns[d.turnIndex]?.tools.find((t) => t.useId === d.useId)?.ms ?? 0,
-        spanByCall.get(d.useId) ?? 0,
-      ),
+      ms: runMs(turns[d.turnIndex]?.tools.find((t) => t.useId === d.useId), spanByCall.get(d.useId) ?? 0),
       cost: runCost.get(d.useId) ?? 0,
     };
   });
 
-  return { messages, subagents, offMessageCost };
+  return { messages, subagents, offMessageCost: rewoundCost + unmatchedSubagentCost, unmatchedSubagentCost };
 }

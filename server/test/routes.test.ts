@@ -4524,6 +4524,16 @@ describe('GET /api/stats/sessions/:id', () => {
     expect(body.messages[0].cost).toBeCloseTo(body.messages[0].turns[0].cost, 12);
   });
 
+  it('sends the messages without their turns when ?timeline=summary', async () => {
+    const { app, sessionId } = makeTranscriptApp();
+
+    const body = (await app.inject({ method: 'GET', url: `/api/stats/sessions/${sessionId}?timeline=summary` })).json();
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0]).toMatchObject({ uuid: 'h1', text: 'go', turns: [] });
+    // Priced by the same pass: the step tree is left off the wire, not out of the sum.
+    expect(body.messages[0].cost).toBeGreaterThan(0);
+  });
+
   it('matches a sidechain to its Agent call through the meta file, nested agents rolled up, the rest off-message', async () => {
     const dir = makeTmpDir('stats-subagents');
     const pdir = join(dir, 'proj');

@@ -59,6 +59,7 @@ function detail(patch: Partial<SessionStatsDetail> = {}): SessionStatsDetail {
     messages: [],
     subagents: [],
     offMessageCost: 0,
+    unmatchedSubagentCost: 0,
     ...patch,
   }
 }

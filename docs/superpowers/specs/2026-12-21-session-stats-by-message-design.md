@@ -231,8 +231,22 @@ Settled while building:
   `/name args`. What Orbital's composer puts around the typed words (the
   editor's and the browser's context, the attached files) is taken off the
   excerpt.
-- **A subagent's time** is the longer of its dispatching call and the span of
-  its own sidechain: a background agent's call is answered at launch.
+- **What opens a message, continued.** A message sent mid-turn, which the CLI
+  writes as a `queued_command` attachment and no `user` entry, opens one. So
+  does a prompt that is only what the composer attached (files, a selection),
+  with no text.
+- **A subagent's time** is the longer of its dispatching call and the time its
+  own sidechain was at work, less the permission waits: a background agent's
+  call is answered at launch. The time in front of a later prompt in the
+  sidechain (an agent resumed with `SendMessage`) is not work.
+- **The closing row says what is in it**: rewound turns, subagent runs no call
+  was found for, or both (`unmatchedSubagentCost` on the wire, a part of
+  `offMessageCost`).
+- **`?timeline=summary`** is the same pass without the steps and the subagent
+  rows — the dialog's read, so a poll over a long session stays small.
+- **The session page re-reads on a slow beat** while the last message is in
+  flight (the session working, or stopped on a question), and once otherwise.
+- **The dialog does not pulse** a running message; it reads its time with "…".
 - **The dialog's bar** for a slowest message is its four category totals, as
   in the list, not its phases in the order they ran.
 - **The session page fills the window** under the bar, so the list and the
@@ -283,6 +297,7 @@ interface StatsSubagentRun {
 //   messages: StatsMessage[]
 //   subagents: StatsSubagentRun[]
 //   offMessageCost: number   rewound usage + subagent runs that match no call
+//   unmatchedSubagentCost: number   the second part of it
 ```
 
 ## Scope
@@ -298,9 +313,15 @@ interface StatsSubagentRun {
 ## Phone
 
 Left out on purpose. The phone has no stats screen. `GET
-/api/stats/sessions/:id` is on the remote allowlist but nothing under
-`web/src/mobile` calls it, so the changed response reaches no phone and needs
-no `MAC_FEATURES` gate.
+/api/stats/sessions/:id` is on the remote allowlist but nothing the phone
+renders calls it, so the changed response reaches no phone and needs no
+`MAC_FEATURES` gate.
+
+The phone's bundle does carry the stats modules, unused: `NewSessionScreen` →
+`panels/Composer` → `panels/UtilityStrip` → `panels/SessionStatsRow` (and a
+second path through `SubagentPanel`) import them for a constant. Whoever one
+day renders the stats row or the dialog on the phone meets an older Mac that
+still answers `turns` and `findings`, and has to gate it in `MAC_FEATURES`.
 
 ## Platforms
 

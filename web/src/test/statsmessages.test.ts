@@ -220,6 +220,17 @@ describe('listRows', () => {
     expect(none.some((r) => r.kind === 'outside')).toBe(false)
   })
 
+  it('says what the outside row holds: rewound turns, subagents without a call, or both', () => {
+    const label = (offMessageCost: number, unmatchedSubagentCost: number) => {
+      const rows = listRows({ messages, order: 'chronological', open: new Set(), live: false, offMessageCost, unmatchedSubagentCost })
+      const last = rows[rows.length - 1]
+      return last.kind === 'outside' ? last.label : null
+    }
+    expect(label(1, 0)).toBe('outside messages · rewound turns')
+    expect(label(1, 1)).toBe('outside messages · subagents without a call')
+    expect(label(2, 1)).toBe('outside messages · rewound turns, subagents without a call')
+  })
+
   it('marks the session’s last message as live, wherever the order puts it', () => {
     const rows = listRows({ messages, order: 'longest', open: new Set(), live: true, offMessageCost: 0 })
     const live = rows.filter((r) => r.kind === 'message' && r.live)
@@ -264,5 +275,14 @@ describe('contextSeries', () => {
     expect(series.points.map((p) => p.x)).toEqual([0, 0.5, 1])
     expect(series).toMatchObject({ peak: 138_000, now: 69_000 })
     expect(series.points.map((p) => p.compacted)).toEqual([false, false, true])
+  })
+
+  it('keeps the size before a message that measured no context, instead of falling to zero', () => {
+    const series = contextSeries([
+      message('a', [], { contextTokens: 50_000 }),
+      message('interrupted', [], { contextTokens: 0 }),
+      message('c', [], { contextTokens: 60_000 }),
+    ])
+    expect(series.points.map((p) => p.tokens)).toEqual([50_000, 50_000, 60_000])
   })
 })

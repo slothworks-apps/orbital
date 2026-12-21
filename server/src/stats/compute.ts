@@ -1,4 +1,4 @@
-import type { TranscriptEntry, TranscriptUsage } from '../transcript/parser.js';
+import { foldedUserEntry, type TranscriptEntry, type TranscriptUsage } from '../transcript/parser.js';
 import { SUBAGENT_TOOLS } from '../transcript/subagents.js';
 import { isHumanPrompt, liveBranch } from '../transcript/liveBranch.js';
 import type { RawUsage } from './pricing.js';
@@ -45,11 +45,12 @@ export interface TimelineTrace {
   /** The agent whose sidechain holds each sidechain `tool_use` id — how a nested call finds its parent. */
   sidechainToolOwner: Map<string, string>;
   /**
-   * First and last timestamp of each agent's sidechain, by `agentId`: how long
-   * a background agent really ran, which its dispatching call (answered at
-   * launch) does not say.
+   * How long each agent's sidechain was at work, by `agentId`: what a
+   * background agent's dispatching call (answered at launch) does not say.
+   * The time between its entries, less the gap in front of every prompt after
+   * the first — an agent resumed an hour later did not run for that hour.
    */
-  sidechainSpan: Map<string, { first: number; last: number }>;
+  sidechainActiveMs: Map<string, number>;
 }
 
 export interface StatsRollup {
@@ -332,12 +333,14 @@ export function computeStats(
     dispatches: [],
     sidechainUsage: new Map(),
     sidechainToolOwner: new Map(),
-    sidechainSpan: new Map(),
+    sidechainActiveMs: new Map(),
   };
   const pending = new Map<string, PendingUse>();
   const countedRequests = new Set<string>();
   const countedSidechainRequests = new Set<string>();
   const live = new Set(liveBranch(entries));
+  /** The last timestamp seen in each agent's sidechain, for `sidechainActiveMs`. */
+  const sidechainLastTs = new Map<string, number>();
   /** Permission wait to cut out of each main-chain tool run, by its tool_use id. */
   const waitByUse = bankPermissionWaits(entries, permissionWaits, rollup);
 
@@ -443,12 +446,13 @@ export function computeStats(
       const agentId = typeof entry.agentId === 'string' ? entry.agentId : '';
       const at = timestampOf(entry);
       if (at !== null) {
-        const span = trace.sidechainSpan.get(agentId);
-        if (!span) trace.sidechainSpan.set(agentId, { first: at, last: at });
-        else {
-          span.first = Math.min(span.first, at);
-          span.last = Math.max(span.last, at);
+        const last = sidechainLastTs.get(agentId);
+        // A prompt opens a stretch of work; the wait in front of it is not one.
+        const resumed = entry.type === 'user' && !blocksOf(entry).some((b) => b.type === 'tool_result');
+        if (last !== undefined && !resumed && at > last) {
+          trace.sidechainActiveMs.set(agentId, (trace.sidechainActiveMs.get(agentId) ?? 0) + (at - last));
         }
+        sidechainLastTs.set(agentId, at);
       }
       if (entry.type !== 'assistant') return;
       for (const block of blocksOf(entry)) {
@@ -502,6 +506,14 @@ export function computeStats(
         if (block.type !== 'tool_result') continue;
         closeToolRun(entry, block, ts);
       }
+      return;
+    }
+
+    // A message sent mid-turn, which the CLI writes as an attachment and no
+    // `user` entry: a prompt as the transcript shows it, so a message here too.
+    const folded = foldedUserEntry(entry);
+    if (folded) {
+      if (isHumanPrompt(folded.entry)) trace.prompts.push({ index, turnStart: turns.length, entry: folded.entry });
       return;
     }
 
