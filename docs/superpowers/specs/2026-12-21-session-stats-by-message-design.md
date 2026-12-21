@@ -103,7 +103,7 @@ For each message the server returns:
 - an excerpt of its text: the first non-empty line, cut to a named constant
   length; empty when the prompt carried no text (an image only);
 - its turns, as today's `TurnSegment`s;
-- time in the four busy categories, and the human wait inside it;
+- time in the four busy categories;
 - cost, priced with the same table and the same rules as the session total.
   A subagent's cost belongs to the message whose turn dispatched it;
 - context size: what the last turn of the message put in front of the model
@@ -120,9 +120,8 @@ dialog and the context chart; there is no second endpoint.
 
 Rulings *(author's calls)*:
 
-- **Time of a message** is busy time: the sum of the four categories. Human
-  wait is beside it and shown only with "Show time spent waiting on you" on,
-  as on the tiles. "Longest first" orders by busy time.
+- **Time of a message** is busy time: the sum of the four categories.
+  "Longest first" orders by busy time.
 - **Exact sums.** A turn has to carry what pricing needs: the 5m/1h split of
   its cache creation, and a subagent run its usage per model. Message costs
   and the off-message amount come from the same reparse, so they add up to
@@ -179,14 +178,96 @@ Loses the findings feed. What the freed space does is the design's call.
 
 ## Design
 
-Layout and visual values come from Claude Design and do not exist yet; nothing
-in Part 2 is built before they do. The constraints the design has to hold:
+Canvas: `Feature - Stats messages.dc.html`, artboards 80a (`/stats`), 80b (the
+session page), 80c (the list's states) and 80e (the quick dialog). It carries
+the layout and every visual value; where this spec and the canvas disagree on
+how something looks, the canvas wins. Where the canvas draws something the
+data cannot give, the rulings below win.
 
-- the five tiles on top and "where the money went" stay as they are;
-- the message list is the main thing on the page and runs its full height;
-- message rows must stay readable at 70+ messages and 300+ turns;
-- the excerpt is one line and truncates;
-- no severity colours, badges or alerts (`docs/why-orbital.md`).
+What the canvas adds to this spec, all taken:
+
+- **A step shows its own cost.** A step is one turn. Its cost is its model
+  call plus the subagents it dispatched, so the steps of a message add up to
+  the message. A cost that rounds to nothing shows a dash.
+- **Runs merge.** Consecutive steps that ran the same single tool, with no
+  label, fold into one row ("Read ×4") with summed bar, time and cost.
+  Subagent steps, labelled steps and replies never merge.
+- **One bar scale per session**, ending at the 95th percentile of message
+  time rounded up to a whole minute. A longer bar fills the track and is cut;
+  its total is read on the right.
+- **Messages are counted, not turns**, in the page's and the dialog's
+  subtitle; the list header reads "N messages · M steps".
+- **`/stats`:** the cache ratio chart moves up into the findings column and the
+  tool leaderboard runs the full width with ten rows.
+- **Context by message** sits in the title row with "peak" and "now"; a
+  compaction is a drop marked "compact".
+
+Rulings where the canvas and the data differ:
+
+- **A step's label.** The canvas names a step "Bash · pnpm build". The server
+  adds a short label to each tool call: for `Bash` its `description`, else the
+  start of the command; for a file tool the file's base name; for a subagent
+  its description. Cut to a named constant length. No label when the input has
+  none of these.
+- **A step with several tools** (parallel calls in one turn) is named by all
+  of them, counted ("Read ×3, Grep"); its label is dropped.
+- **† stays where it is today**: the footnote under the list and `local tools`
+  in the split. No step is marked — a terminal session does not say which
+  step waited on a prompt.
+- **Human wait is not in the rows.** A row shows busy time and cost only;
+  "Show time spent waiting on you" keeps acting on the tiles.
+- **"Outside messages"** shows its cost and a dash for time: rewound turns are
+  billed but not timed.
+- **A prompt without text** reads "(image)" in the muted italic of "before
+  your first message".
+- The canvas's open question — keep the heuristics for the error log — is
+  answered by Part 1: they are removed.
+
+### The wire
+
+`GET /api/stats/sessions/:id?timeline=1` (without `timeline`, `messages` and
+`subagents` are empty, as `turns` is today):
+
+```ts
+interface StatsMessage {
+  /** The prompt's entry uuid; '' for the leading group. */
+  uuid: string
+  /** 'leading' = turns before the first human prompt. */
+  kind: 'prompt' | 'leading'
+  /** When the prompt was sent; the first turn's start for the leading group. */
+  at: number | null
+  /** First non-empty line, cut; '' when the prompt had no text. */
+  text: string
+  apiMs: number
+  localToolMs: number
+  mcpMs: number
+  subagentMs: number
+  /** Sum of its turns' costs. */
+  cost: number
+  /** What its last turn put in front of the model. */
+  contextTokens: number
+  /** Compactions that happened during this message. */
+  compactions: number
+  turns: StatsTurnSegment[]
+}
+
+// StatsTurnSegment gains:
+//   cost: number            its model call + the subagents it dispatched
+//   tools[].label?: string  see "A step's label"
+
+interface StatsSubagentRun {
+  useId: string
+  description: string
+  agentType: string
+  ms: number
+  cost: number
+}
+
+// SessionStatsDetail: `findings` and `turns` go; it gains
+//   messages: StatsMessage[]
+//   subagents: StatsSubagentRun[]
+//   offMessageCost: number   rewound usage + subagent runs that match no call
+```
 
 ## Scope
 
@@ -196,8 +277,7 @@ in Part 2 is built before they do. The constraints the design has to hold:
 - **What an existing user notices:** findings are gone from the dialog, the
   session page and `/stats`; the session page lists their messages instead of
   numbered turns.
-- **What can be set:** nothing new. "Show time spent waiting on you" applies
-  to the message rows as it does to the tiles.
+- **What can be set:** nothing new.
 
 ## Phone
 
