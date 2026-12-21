@@ -6,6 +6,7 @@ import { resyncRules, resyncSessions } from '../store/sharedTags'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { tagColor } from '../lib/types'
+import { pathPatternSource } from '@orbital/shared/tagRules'
 import type { Tag, TagRule } from '../lib/types'
 import { EscapeBoundary, useEscapeLayer } from '../ui/escapeLayer'
 import { Select } from '../ui/Select'
@@ -102,13 +103,13 @@ function conditionLabel(condition: TagRule['condition']): string {
  * it doesn't compile, so this is the only place the user learns why a rule
  * never fires. Empty is fine (a fresh rule); the leading `~` the server
  * expands is an ordinary character to the regex engine, so validity of the
- * raw text is validity of what the server runs.
+ * text the delimiters leave is validity of what the server runs.
  */
 function patternError(pattern: string): string | null {
-  const trimmed = pattern.trim()
-  if (!trimmed) return null
+  const source = pathPatternSource(pattern)
+  if (!source) return null
   try {
-    new RegExp(trimmed)
+    new RegExp(source)
     return null
   } catch (err) {
     return err instanceof Error ? err.message : String(err)

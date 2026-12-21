@@ -53,6 +53,17 @@ describe('matchRule', () => {
     expect(matchRule([pathRule('^~/work')], s)?.tag_id).toBe(20);
     expect(matchRule([pathRule('^/work')], s)).toBeNull();
   });
+  it('slashes around the whole pattern are regex delimiters, not part of the path', () => {
+    const root = { cwd: '/Users/x/Projects/orbital', title: '', permissionMode: null };
+    const inside = { cwd: '/Users/x/Projects/orbital/web', title: '', permissionMode: null };
+    const other = { cwd: '/Users/x/Projects/orbitalish', title: '', permissionMode: null };
+    expect(matchRule([pathRule('/orbital/')], root)?.tag_id).toBe(20);
+    expect(matchRule([pathRule('/orbital/')], inside)?.tag_id).toBe(20);
+    expect(matchRule([pathRule('/orbital$/')], other)).toBeNull();
+    expect(matchRule([pathRule('/^~/work/')], { cwd: join(homedir(), 'work/a'), title: '', permissionMode: null })?.tag_id).toBe(20);
+    // A path is not mistaken for a literal with flags.
+    expect(matchRule([pathRule('/Projects/vim')], root)).toBeNull();
+  });
   it('an invalid regex matches nothing instead of throwing', () => {
     const s = { cwd: join(homedir(), 'work/platform'), title: '', permissionMode: null };
     expect(matchRule([pathRule('~/work/**')], s)).toBeNull();

@@ -2,6 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { homedir } from 'node:os';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions, sessionTags, tagRuleColumns, tagRules, tags } from '../db/schema.js';
+import { pathPatternSource } from '@orbital/shared/tagRules';
 import type { TagRule } from '../types.js';
 
 /**
@@ -10,14 +11,15 @@ import type { TagRule } from '../types.js';
  * anchoring is opted into with `^`/`$` like any regex. A leading `~/` (also
  * directly after `^`) expands to the home directory, same convenience as
  * everywhere else a path is typed; the expansion is regex-escaped so a home
- * directory containing a metacharacter stays literal.
+ * directory containing a metacharacter stays literal. Slashes around the
+ * whole pattern are a regex literal's delimiters (`pathPatternSource`).
  *
  * Returns null — "matches nothing" — for an empty pattern (a freshly added
  * rule must not grab every session) and for a regex that does not compile
  * (old glob patterns like `**`; the UI flags these inline).
  */
 function compilePattern(pattern: string): RegExp | null {
-  let source = pattern.trim();
+  let source = pathPatternSource(pattern);
   if (!source) return null;
   const anchored = source.startsWith('^');
   const body = anchored ? source.slice(1) : source;
