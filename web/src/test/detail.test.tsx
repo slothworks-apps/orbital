@@ -1514,13 +1514,13 @@ describe('DetailPanel session stats placement', () => {
     // collapse (no detach outside the desktop app). The pin
     // and Clear come wrapped in their tooltips, so the buttons are read out
     // of the strip rather than off its direct children.
-    // Buttons only: the row's first element is the path and its git reading,
-    // which carries an `aria-label` of its own and is not part of the strip.
+    // The row's first element is the where-button — path and git reading —
+    // which is a button of its own and not part of the strip.
     // The folded form's ⋯ keeps a hidden seat in the expanded strip, so
     // only buttons outside an `aria-hidden` seat count.
     const strip = icon?.closest('div')
     const names = [...(strip?.querySelectorAll('button[aria-label]') ?? [])]
-      .filter((el) => !el.closest('[aria-hidden="true"]'))
+      .filter((el) => !el.closest('[aria-hidden="true"]') && !el.matches('[data-testid="where-button"]'))
       .map((el) => el.getAttribute('aria-label'))
     expect(names).toEqual(['Session stats', 'Pin session', 'Clear', 'End session', 'Collapse panel'])
   })

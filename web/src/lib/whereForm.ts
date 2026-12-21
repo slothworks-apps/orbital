@@ -124,3 +124,35 @@ export function treesAriaLabel(form: WhereForm, otherTrees: readonly OtherTree[]
   const trees = (otherTrees ?? []).map((tree) => `${tree.git?.ref ?? leafOf(tree.root)} (${tree.agents.join('; ')})`)
   return `Running subagents in ${treesHeadText(form)}: ${trees.join(', ')}`
 }
+
+/**
+ * What the where-row's popup leads with (canvas `Feature - Where row` 76b):
+ * the checkout's kind in words next to the row's own mark, what kind of it in
+ * muted ink, and for a stand-in the sentence that explains it. The row keeps
+ * only the mark; this is where the word is.
+ */
+export interface CheckoutKind {
+  kind: string
+  sub: string
+  sentence: string | null
+}
+
+/** The stand-ins `setup.ts` puts in the branch's place while a worktree launch has not started. */
+export const STAND_IN_NAMING = 'naming…'
+export const STAND_IN_FAILED = 'no worktree'
+
+export function checkoutKindOf(git: GitLocation | null, standIn: boolean): CheckoutKind | null {
+  if (!git) return null
+  if (standIn) {
+    return git.ref === STAND_IN_FAILED
+      ? {
+          kind: 'No worktree',
+          sub: 'not started',
+          sentence: 'Git couldn’t create the worktree, so the session never started. The path is where it was launched from.',
+        }
+      : { kind: 'Worktree', sub: 'being set up', sentence: 'The branch is being named. The folder doesn’t exist yet.' }
+  }
+  if (git.worktree) return { kind: 'Worktree', sub: git.detached ? 'detached HEAD' : '', sentence: null }
+  const sub = git.detached ? 'detached HEAD' : git.defaultBranch ? 'default branch' : 'feature branch'
+  return { kind: 'Main checkout', sub, sentence: null }
+}
