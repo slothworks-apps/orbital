@@ -3,7 +3,7 @@
  * a browser). A notification click selects the session it was about — the
  * URL mirror in sessionUrl.ts then records it like any other selection.
  */
-import { platform, serverHost, type Platform, type ServerHost } from './platform'
+import { platform, type Platform, type ServerHost } from './platform'
 import type { ShortcutModifier } from './keymap'
 
 type DesktopBridge = {
@@ -31,6 +31,8 @@ type DesktopBridge = {
   onCommand?: (cb: (id: string) => void) => void
   pathForFile?: (file: File) => string
   chooseDirectory?: (startPath: string) => Promise<unknown>
+  /** The same picker, saying what it came to (`DirectoryPick`); absent in a shell older than WSL's dialog. */
+  chooseDirectoryResult?: (startPath: string) => Promise<unknown>
   onUpdateState?: (cb: (state: UpdateState) => void) => void
   getUpdateState?: () => Promise<UpdateState>
   updateAction?: (action: UpdateAction) => void
@@ -230,12 +232,12 @@ export function desktopPathUnreachable(file: File): boolean {
 }
 
 /**
- * Whether Browse… can open the native folder picker: the desktop app only,
- * and not under WSL, whose system dialog answers with a Windows path the
- * server does not know — the web's own chooser stands in there.
+ * Whether Browse… can open the native folder picker: the desktop app only.
+ * Under WSL too: main translates the paths at the boundary (spec
+ * 2026-12-12-windows-and-linux-desktop-design § Files and folders on Windows).
  */
 export function canChooseDirectory(): boolean {
-  return typeof bridge()?.chooseDirectory === 'function' && serverHost() !== 'wsl'
+  return typeof bridge()?.chooseDirectory === 'function'
 }
 
 /**
@@ -250,13 +252,35 @@ export function setDesktopShortcutModifier(mode: ShortcutModifier): void {
 }
 
 /**
- * The native folder picker, opened at `startPath` (what the field holds).
- * Resolves to the chosen directory, or null when the user cancels.
+ * What Browse… came to: a folder, a cancel, or — under WSL — a folder the
+ * server cannot reach (a network share, another distribution), which never
+ * reaches the field as a Windows path.
  */
-export async function chooseDirectory(startPath: string): Promise<string | null> {
-  const picked = await bridge()?.chooseDirectory?.(startPath)
-  return typeof picked === 'string' && picked ? picked : null
+export type DirectoryPick = { kind: 'chosen'; path: string } | { kind: 'cancelled' } | { kind: 'unreachable' }
+
+/** A shell's `chooseDirectoryResult` answer, read defensively; exported for its test. */
+export function parseDirectoryPick(raw: unknown): DirectoryPick {
+  if (typeof raw !== 'object' || raw === null) return { kind: 'cancelled' }
+  const { kind, path } = raw as { kind?: unknown; path?: unknown }
+  if (kind === 'chosen' && typeof path === 'string' && path) return { kind: 'chosen', path }
+  if (kind === 'unreachable') return { kind: 'unreachable' }
+  return { kind: 'cancelled' }
 }
+
+/**
+ * The native folder picker, opened at `startPath` (what the field holds).
+ * A shell older than `chooseDirectoryResult` answers a path or null, which
+ * reads as chosen or cancelled.
+ */
+export async function pickDirectory(startPath: string): Promise<DirectoryPick> {
+  const desktop = bridge()
+  if (desktop?.chooseDirectoryResult) return parseDirectoryPick(await desktop.chooseDirectoryResult(startPath))
+  const picked = await desktop?.chooseDirectory?.(startPath)
+  return typeof picked === 'string' && picked ? { kind: 'chosen', path: picked } : { kind: 'cancelled' }
+}
+
+/** What Browse… says of a folder WSL cannot reach — the dropped file's refusal, for a folder. */
+export const UNREACHABLE_FOLDER = "Sessions run in WSL, which can't reach this location. Choose a folder on a drive or in WSL."
 
 /**
  * The main window's half of the bridge: notification clicks select, and the
