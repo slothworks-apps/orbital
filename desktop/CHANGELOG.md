@@ -8,6 +8,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - A mention of a session in a sent message opens that session when clicked.
 - Copy session ID in a session's right-click menu, above Copy path.
 - A session asked to start another one can now give it tags and a profile by name, not only a folder, a model and a device. Without them the new session takes its tag and profile from the one that started it, as before.
+- A tag rule's path pattern is coloured as a regex while you edit it — anchors, groups, quantifiers, character sets and escapes stand apart from the path itself.
 ### Fixed
 - A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
 - Windows: with more than one Linux distribution in WSL, Orbital runs in the one where Claude Code is installed, or asks which one to use and remembers it. Before, it took the first one it found, and could fail to start by trying to install its server into the wrong one.
