@@ -1769,8 +1769,8 @@ function ringArmedAlert(frame: unknown): void {
   if (!shouldRing(alert.sessionId, focusedView())) return;
   // Where Orbital plays the sound itself, the notification stays silent so
   // it is not heard twice; elsewhere the notification's own sound is it.
-  const ownSound = traits.alertSound.kind === 'system-sounds';
-  if (ownSound) playAlertSound(alertSoundSetting);
+  // A Mac with no system sound to play leaves the sound to the notification.
+  const ownSound = playAlertSound(alertSoundSetting) !== null;
   const n = new Notification({ title: alert.title, body: alert.body, silent: ownSound });
   n.on('click', () => openSessionFromNotification(alert.sessionId));
   n.show();

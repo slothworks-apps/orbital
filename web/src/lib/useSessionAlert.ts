@@ -70,6 +70,19 @@ export function ringStepsOf(template: Pick<HarnessTemplate, 'steps' | 'ringSteps
   return template.steps.map((s) => s.id).filter((id) => marked.has(id))
 }
 
+/** The last write queued for each session; a new one runs after it, whether it held or failed. */
+const turns = new Map<string, Promise<unknown>>()
+
+/** Runs `change` once every earlier change to this session's armed set has been answered. */
+function inTurn<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
+  const next = (turns.get(sessionId) ?? Promise.resolve()).then(change, change)
+  turns.set(sessionId, next)
+  void next.finally(() => {
+    if (turns.get(sessionId) === next) turns.delete(sessionId)
+  })
+  return next
+}
+
 const NO_MOMENTS: AlertMoment[] = []
 const NO_PROPOSALS: AlertProposal[] = []
 
@@ -80,7 +93,7 @@ export interface SessionAlertHook {
   armed: AlertMoment[]
   /** Every proposal of the session, oldest first. */
   proposals: AlertProposal[]
-  /** The session's checklist steps numbered, when it follows one: for `describeArmed` and `momentPhrase`. */
+  /** The session's checklist steps numbered, when it follows one. */
   steps: StepNumbers | undefined
   /** A change is out to the Mac. */
   busy: boolean
@@ -125,11 +138,18 @@ export function useSessionAlert(sessionId: string | undefined, checklist?: reado
 
   const isArmed = useCallback((moment: AlertMoment) => armed.some((m) => momentKey(m) === momentKey(moment)), [armed])
 
+  // Every write carries the whole set, so two toggles in a row must not both
+  // start from the set as it was before the first: each waits for the one
+  // before it and reads what the Mac answered (`inTurn`).
   const toggle = useCallback(async (moment: AlertMoment) => {
+    if (!sessionId) return
     const key = momentKey(moment)
-    const next = armed.some((m) => momentKey(m) === key) ? armed.filter((m) => momentKey(m) !== key) : [...armed, moment]
-    await set(next)
-  }, [armed, set])
+    await run(() => inTurn(sessionId, () => {
+      const held = useOrbital.getState().sessions[sessionId]?.alert?.armed.map((a) => a.moment) ?? []
+      const next = held.some((m) => momentKey(m) === key) ? held.filter((m) => momentKey(m) !== key) : [...held, moment]
+      return setArmedMoments(sessionId, next)
+    }))
+  }, [sessionId, run])
 
   const clear = useCallback(() => set([]), [set])
 

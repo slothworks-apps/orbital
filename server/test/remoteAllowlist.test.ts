@@ -53,12 +53,13 @@ describe('remote allowlist', () => {
     expect(isAllowed('DELETE', '/api/sessions/abc/notes')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/notes/..%2Fx')).toBe(false);
   });
-  it("allows a session's armed alert, its proposals' answers and a template's ring marks, nothing else on them", () => {
-    expect(isAllowed('GET', '/api/sessions/abc/alert')).toBe(true);
+  it("allows arming a session's alert and answering its proposals, nothing else on them", () => {
+    // The phone reads the armed set off the session and has no template editor.
+    expect(isAllowed('GET', '/api/sessions/abc/alert')).toBe(false);
     expect(isAllowed('PUT', '/api/sessions/abc/alert')).toBe(true);
     expect(isAllowed('POST', '/api/sessions/abc/alert/proposals/Ab3_x-9/allow')).toBe(true);
     expect(isAllowed('POST', '/api/sessions/abc/alert/proposals/Ab3_x-9/decline')).toBe(true);
-    expect(isAllowed('PUT', '/api/harness/templates/3/ring-steps')).toBe(true);
+    expect(isAllowed('PUT', '/api/harness/templates/3/ring-steps')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/alert')).toBe(false);
     expect(isAllowed('POST', '/api/sessions/abc/alert')).toBe(false);
     expect(isAllowed('GET', '/api/sessions/abc/alert/proposals/Ab3_x-9/allow')).toBe(false);

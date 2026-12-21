@@ -121,6 +121,9 @@ import {
 import { createFileStore } from './files/store.js';
 import type { SessionRow } from './types.js';
 
+/** How long a server with no window of its own waits before it rings what came while it was down. */
+const ALERT_RECOVERY_WAIT_MS = 30_000;
+
 /**
  * Publishes a REST-shaped `ApiSession` on the `sessions` topic for a live
  * terminal-registry session, so WS consumers get the same shape for both
@@ -722,7 +725,12 @@ export async function buildServer(overrides: {
     publish: (sessionId, h) => {
       hub.publish(`session:${sessionId}`, { event: 'harness', harness: h });
       // A step ticked, the checklist done or gone: the armed alerts decide.
-      alerts.harnessChanged(sessionId, h);
+      // Their failure must not fail the tick or keep the session's republish back.
+      try {
+        alerts.harnessChanged(sessionId, h);
+      } catch (err) {
+        console.warn(`orbital: armed alerts could not follow the harness of ${sessionId}:`, err);
+      }
       // A gate waiting or being reviewed is the session's state (spec
       // 2026-10-02-harness-redesign-design § 2): republish the session when it flips.
       // So is a harness attached or removed: it freezes the session's progress
@@ -1253,6 +1261,7 @@ export async function buildServer(overrides: {
     publishFired: (alert) => hub.publish('sessions', { event: ALERT_EVENT, sessionId: alert.sessionId, alert }),
     publishRow: (sessionId, message) => hub.publish(`session:${sessionId}`, { event: 'message', message }),
   });
+  alerts.holdUntilRecovered();
   hub.onPublish((topic, payload) => {
     if (topic === 'sessions' || topic === 'errors') alerts.feed({ topic, ...payload });
   });
@@ -1649,9 +1658,6 @@ export async function buildServer(overrides: {
   // The same for a harness review the previous server was running: it died
   // with it, and its gate waits for the user (spec 2026-10-02-harness-redesign-design § 4).
   harness.recover();
-  // A moment that came while the server was down rings now; after the
-  // harness's own recovery, which publishes the checklists it touched.
-  alerts.recover();
 
   const app = Fastify();
   // Every plugin has loaded: the queued index passes may start (see
@@ -1827,6 +1833,22 @@ export async function buildServer(overrides: {
   // not connected is woken by the relay, with the armed-alert flag.
   alerts.onFired((alert) => {
     remote.wakeForAlert(alert.sessionId);
+  });
+  // A moment that came while the server was down, or while it was starting,
+  // rings once someone can hear it: when this device's first window listens,
+  // or after `ALERT_RECOVERY_WAIT_MS` for a server with no window of its own,
+  // whose phones are then woken through the relay.
+  let alertsRecovered = false;
+  const recoverAlerts = (): void => {
+    if (alertsRecovered) return;
+    alertsRecovered = true;
+    clearTimeout(alertRecoveryTimer);
+    alerts.recover();
+  };
+  const alertRecoveryTimer = setTimeout(recoverAlerts, ALERT_RECOVERY_WAIT_MS);
+  alertRecoveryTimer.unref();
+  hub.onFirstLocalSubscriber((topic) => {
+    if (topic === 'sessions') recoverAlerts();
   });
   overrides.exposeRemote?.(remote);
   // Every other member's sessions in this hub (spec 2026-10-16-device-group-design § 7).
@@ -2009,6 +2031,7 @@ export async function buildServer(overrides: {
     backgroundTasks.dispose();
     terminals.dispose();
     harness.dispose();
+    clearTimeout(alertRecoveryTimer);
     alerts.dispose();
     titler.dispose();
     db.$client.close();

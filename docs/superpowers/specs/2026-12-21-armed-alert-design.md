@@ -249,9 +249,29 @@ As specified, with these details and deviations:
 - **Android's sound row** opens the app's notification settings, not the
   channel's own page: opening that page needs native code, and this ships
   over the air.
-- **A moment that came while the server was down** rings from
-  `alerts.recover()` at start, before the relay link is up: the Mac and the
-  transcript get it, a phone that is not connected does not.
+- **A moment that came while the server was down**, or while it was
+  starting, rings once someone can hear it: when this device's first window
+  listens, or after `ALERT_RECOVERY_WAIT_MS` on a server with no window,
+  whose phones are woken through the relay. A session found stopped then is
+  reported as "Stopped while Orbital was not running": nothing says whether
+  its turn finished or was cut off.
+- **Armed just after a turn ended**, while that turn's report is still
+  settling, "stops working" waits for the next turn. An ended session can be
+  armed for when it is continued.
+- **A session taken on in a terminal** drops what was armed, with a row:
+  it has no bell there to show or cancel it.
+- **A session of another device in the group**: its bell arms on that
+  device, which decides and rings; the ring is passed on, so the device it
+  was armed from rings too. Only the deciding device wakes phones that are
+  not connected.
+- **An agent's launch** cannot carry `ringSteps`: `start_session` refuses
+  the key, because a launch forwarded to another device no longer says it
+  came from a session.
+- **The phone's allowlist** has arming and the proposal answers only; the
+  phone reads the armed set off the session and has no template editor.
+- **Linux**: whether the notification makes a sound depends on the desktop
+  environment and was not run; if it does not, Linux needs a player of its
+  own in `platformTraits`.
 - **The phone's status row** shows the bell alone when the row has no room
   for the words; the header bell and the sheet say the rest.
 - **Canvas deviations**: a long checklist scrolls the whole menu, not the

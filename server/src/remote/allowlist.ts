@@ -67,7 +67,6 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['DELETE', '/api/sessions/:id/notes/:noteId', 'sessions'],
   ['POST', '/api/sessions/:id/notes/:noteId/restore', 'sessions'],
   // Armed alerts: the bell's set, and Allow / No on the agent's proposal (spec 2026-12-21-armed-alert-design § Phone).
-  ['GET', '/api/sessions/:id/alert', 'sessions'],
   ['PUT', '/api/sessions/:id/alert', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/allow', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/decline', 'sessions'],
@@ -196,7 +195,6 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/harness/templates', 'settings'],
   ['POST', '/api/harness/templates/draft', 'settings'],
   ['PUT', '/api/harness/templates/:id', 'settings'],
-  ['PUT', '/api/harness/templates/:id/ring-steps', 'settings'],
   ['DELETE', '/api/harness/templates/:id', 'settings'],
   ['POST', '/api/harness/templates/:id/duplicate', 'settings'],
   ['GET', '/api/harness/projects', 'settings'],

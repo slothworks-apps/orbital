@@ -9,6 +9,7 @@
  * device is never taken in, and nothing here is passed on to another member
  * (no chaining: `ServingHalf` withholds what this holds).
  */
+import { ALERT_EVENT } from '@orbital/shared/alerts';
 import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence';
@@ -815,6 +816,12 @@ export class FederationService implements LimitsMembers {
       if (!session) return;
       if (typeof frame.status === 'string') session.status = frame.status;
       // A status alone schedules no write (`SNAPSHOT_WRITE_MS`).
+      this.opts.hub.publish('sessions', rest);
+    } else if (frame.event === ALERT_EVENT) {
+      // An armed alert of the member's session rings here too: its bell is
+      // shown and armed from this device (spec 2026-12-21-armed-alert-design § 6).
+      const id = frame.sessionId;
+      if (typeof id !== 'string' || !link.sessions.has(id)) return;
       this.opts.hub.publish('sessions', rest);
     }
   }

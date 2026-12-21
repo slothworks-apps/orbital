@@ -63,7 +63,11 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     does: 'How many sessions a retention of this many days would delete. Deletes nothing.', params: ['days: string — a positive integer or never'] },
   { name: 'start_session', area: 'sessions', method: 'POST', path: '/api/sessions',
     does: 'Starts a new session (a new planet) with its first message, or resumes one by id.',
-    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'] },
+    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'],
+    // The steps a launch arms to ring are the user's to pick (ADR
+    // an-armed-alert-may-be-loud): refused here, because a launch forwarded
+    // to another device of the group no longer says it came from a session.
+    deniedKeys: (key) => key === 'ringSteps' },
   { name: 'create_directory', area: 'sessions', method: 'POST', path: '/api/directory',
     does: 'Creates a project directory and its parents.', params: ['path: string — absolute'] },
   { name: 'rename_session', area: 'sessions', method: 'PATCH', path: '/api/sessions/:id',

@@ -9,7 +9,7 @@ import {
 import { alertLog, armedAlerts, sessions } from '../src/db/schema.js';
 import { AlertsService, alertRowMessage, mergeAlertRows, type AlertSessionFacts } from '../src/alerts/service.js';
 import { registerAlertRoutes } from '../src/alerts/routes.js';
-import { HarnessService, type HarnessDeps } from '../src/harness/service.js';
+import { HarnessService } from '../src/harness/service.js';
 import type { HarnessStep } from '../src/harness/types.js';
 import { CONTROL_OPERATIONS } from '../src/control/catalog.js';
 import { controlRequest } from '../src/runner/controlTools.js';
@@ -42,12 +42,14 @@ function makeAlerts() {
     fired: [] as FiredAlert[], rows: [] as ChatMessage[], changes: [] as string[],
     timers: [] as { fn: () => void; cancelled: boolean }[],
   };
+  // Assigned below: the harness's publish needs it before it exists.
+  // eslint-disable-next-line prefer-const
   let alerts!: AlertsService;
   const harness = new HarnessService({
     db, isEnabled: () => true, cwdOf: () => undefined, decisionPending: () => false, backgroundWork: () => false,
     isWaiting: () => false, send: () => null, askWatcher: async () => 'STOP', askDrafter: async () => '',
     askReviewer: async () => '', publish: (id, h) => alerts.harnessChanged(id, h), defer: (fn) => fn(),
-  } as HarnessDeps);
+  });
   alerts = new AlertsService({
     db,
     isEnabled: () => state.enabled,
@@ -241,6 +243,52 @@ describe('steps and the checklist', () => {
 });
 
 describe('the armed set', () => {
+  it('"stops working" armed while a finished turn is still settling waits for the next turn', () => {
+    const t = makeAlerts();
+    t.status('working');
+    t.status('needs_input');
+    t.arm(STOP);
+    t.settle();
+    expect(t.state.fired).toEqual([]);
+    expect(t.alerts.armed('s1').map((a) => a.moment)).toEqual([STOP]);
+    t.status('working');
+    t.status('needs_input');
+    t.settle();
+    expect(t.state.fired.map((f) => f.reason)).toEqual([{ kind: 'stop', stop: 'done' }]);
+  });
+
+  it('an ended session can be armed for when it is continued', () => {
+    const t = makeAlerts();
+    t.status('ended');
+    t.arm(STOP);
+    t.upsert({ id: 's1', status: 'ended', title: 'Button from Figma', cwd: '/w/button', lastAt: 1 });
+    expect(t.alerts.armed('s1').map((a) => a.moment)).toEqual([STOP]);
+  });
+
+  it('nothing rings between the start and recover, and recover finds what came meanwhile', async () => {
+    const t = makeAlerts();
+    t.harness.attach('s1', t.templateId, {});
+    t.arm(step('build'));
+    t.alerts.holdUntilRecovered();
+    await t.harness.completeStep('s1', 'build', rec);
+    expect(t.state.fired).toEqual([]);
+    t.alerts.recover();
+    expect(t.state.fired.map((f) => f.reason.kind)).toEqual(['step']);
+  });
+
+  it('a session taken on in a terminal drops what was armed instead of ringing', () => {
+    const t = makeAlerts();
+    t.harness.attach('s1', t.templateId, {});
+    t.arm(STOP, step('build'));
+    t.state.facts.get('s1')!.source = 'terminal';
+    t.status('working');
+    t.status('needs_input');
+    t.settle();
+    expect(t.state.fired).toEqual([]);
+    expect(t.alerts.armed('s1')).toEqual([]);
+    expect(t.state.rows.at(-1)?.text).toContain('continued in a terminal');
+  });
+
   it('editing keeps when a moment was armed, and an empty set clears it', () => {
     const t = makeAlerts();
     t.arm(STOP);
@@ -405,6 +453,13 @@ describe('the agent cannot arm', () => {
     for (const key of [ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY]) {
       expect(controlRequest('caller', 'update_settings', { [key]: 'true' }, 'act').ok, key).toBe(false);
     }
+  });
+
+  it('start_session refuses the steps a launch would arm, whichever device it is sent to', () => {
+    const launch = { cwd: '/p', prompt: 'x', permissionMode: 'acceptEdits', harness: { templateId: 1, inputs: {} } };
+    expect(controlRequest('caller', 'start_session', { ...launch, ringSteps: ['build'] }, 'act').ok).toBe(false);
+    expect(controlRequest('caller', 'start_session', { ...launch, machine: 'other-mac', ringSteps: ['build'] }, 'act').ok).toBe(false);
+    expect(controlRequest('caller', 'start_session', launch, 'act').ok).toBe(true);
   });
 
   it('the routes refuse a request that came through the control tools', async () => {

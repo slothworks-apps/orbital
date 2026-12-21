@@ -138,8 +138,12 @@ export interface SessionAlert {
   proposals: AlertProposal[];
 }
 
-/** How a turn handed back to the user, as `shared/notifications` tells them apart. */
-export type AlertStopKind = 'done' | 'needs_input' | 'ended' | 'failed';
+/**
+ * How a turn handed back to the user, as `shared/notifications` tells them
+ * apart; `away` is a session found stopped when Orbital started, where
+ * nothing says whether its turn finished or was cut off.
+ */
+export type AlertStopKind = 'done' | 'needs_input' | 'ended' | 'failed' | 'away';
 
 /** What rang. Step numbers are 1-based, as the checklist shows them. */
 export type AlertReason =
@@ -182,7 +186,7 @@ export interface FiredAlert {
 }
 
 /** Why moments left the set without ringing. */
-export type AlertDropCause = 'checklist_removed' | 'step_removed' | 'session_ended';
+export type AlertDropCause = 'checklist_removed' | 'step_removed' | 'session_ended' | 'left_orbital';
 
 /**
  * One ORBITAL row in the transcript (spec § 10): a ring, or moments dropped
@@ -222,14 +226,6 @@ export function stepNumbersOf(steps: readonly { id: string }[]): StepNumbers {
   };
 }
 
-/** A moment as the bell's list and the proposal card say it: "when it stops working", "when step 3 is done". */
-export function momentPhrase(moment: AlertMoment, steps?: StepNumbers): string {
-  if (moment.kind === 'stop') return 'when it stops working';
-  if (moment.kind === 'checklist') return 'when the checklist is done';
-  const n = steps?.numberOf(moment.stepId) ?? null;
-  return n === null ? 'when a step is done' : `when step ${n} is done`;
-}
-
 /** A moment as a short noun: "stopping", "step 3", "the checklist". */
 function momentNoun(moment: AlertMoment, steps?: StepNumbers): string {
   if (moment.kind === 'stop') return 'stopping';
@@ -243,22 +239,12 @@ function joinWords(words: readonly string[]): string {
   return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
-/**
- * The armed set in words, for the bell's chip and its tooltip: "when it
- * stops working", "step 2, step 5 and the checklist". Empty for an empty set.
- */
-export function describeArmed(moments: readonly AlertMoment[], steps?: StepNumbers): string {
-  const sorted = sortMoments(moments);
-  if (sorted.length === 0) return '';
-  if (sorted.length === 1) return momentPhrase(sorted[0], steps);
-  return joinWords(sorted.map((m) => momentNoun(m, steps)));
-}
-
 const STOP_BODY: Record<AlertStopKind, string> = {
   done: 'Done',
   needs_input: 'Needs your input',
   ended: 'Session ended',
   failed: 'Session failed',
+  away: 'Stopped while Orbital was not running',
 };
 
 /**
@@ -289,6 +275,7 @@ const DROP_CAUSE: Record<AlertDropCause, string> = {
   checklist_removed: 'the checklist was removed',
   step_removed: 'the step left the checklist',
   session_ended: 'the session ended',
+  left_orbital: 'the session continued in a terminal',
 };
 
 /** The row for moments dropped without ringing: "Dropped without ringing · step 3 and the checklist · the checklist was removed". */

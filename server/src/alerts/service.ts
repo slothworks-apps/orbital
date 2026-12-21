@@ -126,6 +126,15 @@ export function mergeAlertRows(messages: readonly ChatMessage[], entries: readon
 export class AlertsService {
   private readonly notifier: SessionNotifier;
   private readonly listeners = new Set<(alert: FiredAlert) => void>();
+  /**
+   * False from `holdUntilRecovered` to `recover`: nothing rings while no
+   * client can hear it. What came in between stays armed and is found by
+   * `recover`, which reads the state rather than the events.
+   */
+  private live = true;
+  /** Each session's last status off the feed, and when it last left `working`. */
+  private readonly lastStatus = new Map<string, string>();
+  private readonly stoppedAt = new Map<string, number>();
 
   constructor(private readonly deps: AlertsDeps) {
     this.notifier = new SessionNotifier({
@@ -293,6 +302,15 @@ export class AlertsService {
       .values([...keys].map((key) => ({ sessionId, momentKey: key, armedAt: at })))
       .onConflictDoNothing()
       .run();
+  }
+
+  /**
+   * Until `recover` is called nothing rings: the server calls this at start
+   * and `recover` once a window is listening, so a moment that came while
+   * it was down, or while it was starting, is heard and not only logged.
+   */
+  holdUntilRecovered(): void {
+    this.live = false;
   }
 
   /** A launch that never became a session: what it armed goes, without a row. */
@@ -469,11 +487,21 @@ export class AlertsService {
     if (frame.topic !== 'sessions' && frame.topic !== 'errors') return;
     this.notifier.onEvent(frame);
     if (frame.topic !== 'sessions') return;
-    const ended = frame.event === 'status' ? (frame.status === 'ended' ? frame.sessionId : null)
-      : frame.event === 'upsert' ? (((frame.session as Record<string, unknown> | undefined)?.status === 'ended')
-        ? (frame.session as Record<string, unknown>).id : null)
-      : null;
-    if (typeof ended === 'string') this.endedQuietly(ended);
+    if (frame.event === 'remove' && typeof frame.sessionId === 'string') {
+      this.lastStatus.delete(frame.sessionId);
+      this.stoppedAt.delete(frame.sessionId);
+      return;
+    }
+    const session = frame.event === 'upsert' ? (frame.session as Record<string, unknown> | undefined) : undefined;
+    const id = frame.event === 'status' ? frame.sessionId : session?.id;
+    const status = frame.event === 'status' ? frame.status : session?.status;
+    if (typeof id !== 'string' || typeof status !== 'string') return;
+    const before = this.lastStatus.get(id);
+    this.lastStatus.set(id, status);
+    if (before === 'working' && status !== 'working') this.stoppedAt.set(id, this.now());
+    // Only a session seen ending: one that already was ended when it was
+    // armed (to be continued) keeps what the user just armed.
+    if (status === 'ended' && before !== undefined && before !== 'ended') this.endedQuietly(id);
   }
 
   private endedQuietly(sessionId: string): void {
@@ -482,12 +510,27 @@ export class AlertsService {
     this.drop(sessionId, keys, 'session_ended');
   }
 
+  /**
+   * A session the user took on in a terminal has no bell (spec § 9), so
+   * nothing could show or cancel what was armed while Orbital ran it: it is
+   * dropped with a row instead of ringing. A launch that is not a session
+   * yet (no facts) is Orbital's own.
+   */
+  private leftOrbital(sessionId: string, keys: readonly string[]): boolean {
+    const facts = this.deps.session(sessionId);
+    if (!facts || facts.source === 'web') return false;
+    this.drop(sessionId, keys, 'left_orbital');
+    return true;
+  }
+
   /** A turn handed back (the notifier's report, settled): stopping rings; ended or failed gives up the rest. */
   private stopped(n: SessionNotification): void {
     const sessionId = n.sessionId;
     if (!sessionId || !this.deps.isEnabled()) return;
     const keys = this.armedRows(sessionId).map((r) => r.momentKey);
     if (keys.length === 0) return;
+    if (!this.live) return;
+    if (this.leftOrbital(sessionId, keys)) return;
     const stop: AlertStopKind = n.kind;
     if (stop === 'ended' || stop === 'failed') {
       const waiting = keys.filter((k) => k !== 'stop');
@@ -496,6 +539,11 @@ export class AlertsService {
         return;
       }
     }
+    // Armed after this turn had already handed back, while its report was
+    // still settling: "stops working" then means the next turn (spec § 2).
+    const armedAt = this.armedRows(sessionId).find((r) => r.momentKey === 'stop')?.armedAt;
+    const handedBack = this.stoppedAt.get(sessionId);
+    if (armedAt !== undefined && handedBack !== undefined && armedAt > handedBack) return;
     if (keys.includes('stop')) this.fire(sessionId, ['stop'], { kind: 'stop', stop });
   }
 
@@ -520,7 +568,8 @@ export class AlertsService {
     if (!this.deps.isEnabled()) return;
     const keys = this.armedRows(sessionId).map((r) => r.momentKey);
     const waiting = keys.filter((k) => k !== 'stop');
-    if (waiting.length === 0) return;
+    if (waiting.length === 0 || !this.live) return;
+    if (this.leftOrbital(sessionId, keys)) return;
     if (!h) {
       this.drop(sessionId, waiting, 'checklist_removed', this.deps.harness.removed(sessionId) ?? undefined);
       return;
@@ -559,10 +608,12 @@ export class AlertsService {
    * transcript moved after it was armed. A checklist gone drops its moments.
    */
   recover(): void {
+    this.live = true;
     if (!this.deps.isEnabled()) return;
     const sessions = [...new Set(this.deps.db.select({ id: armedAlerts.sessionId }).from(armedAlerts).all().map((r) => r.id))];
     for (const sessionId of sessions) {
       const rows = this.armedRows(sessionId);
+      if (this.leftOrbital(sessionId, rows.map((r) => r.momentKey))) continue;
       const waiting = rows.map((r) => r.momentKey).filter((k) => k !== 'stop');
       if (waiting.length > 0) {
         const h = this.deps.harness.get(sessionId);
@@ -572,7 +623,8 @@ export class AlertsService {
       const stop = rows.find((r) => r.momentKey === 'stop');
       const facts = this.deps.session(sessionId);
       if (stop && facts && facts.status !== 'working' && facts.lastAt !== null && facts.lastAt > stop.armedAt) {
-        this.fire(sessionId, ['stop'], { kind: 'stop', stop: facts.status === 'ended' ? 'ended' : 'done' });
+        // Stopped while the server was down: done or cut off by the shutdown, nothing here can tell.
+        this.fire(sessionId, ['stop'], { kind: 'stop', stop: facts.status === 'ended' ? 'ended' : 'away' });
       }
     }
   }
@@ -589,7 +641,7 @@ export class AlertsService {
     const name = this.deps.session(sessionId)?.name ?? 'Session';
     const { body, row } = alertTexts(reason);
     const moments = removed.map(parseMomentKey).filter((m): m is AlertMoment => m !== null);
-    const entry = this.writeLog(sessionId, { at, kind: 'rang', text: row, moments: removed, detail: reason as unknown as Record<string, unknown> });
+    const entry = this.writeLog(sessionId, { at, kind: 'rang', text: row, moments: removed, detail: reason });
     this.settleProposals(sessionId, removed, 'rang', at);
     const alert: FiredAlert = {
       id: `${sessionId}:${entry.id}`, sessionId, sessionName: name, reason, title: name, body, row, at, moments,

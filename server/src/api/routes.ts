@@ -1731,7 +1731,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // An agent launching a session arms nothing (ADR an-armed-alert-may-be-loud).
     const ringSteps = Array.isArray(rawRingSteps) && !isControlRequest(req.headers, ctx.controlKey)
-      ? rawRingSteps as string[]
+      ? rawRingSteps
       : [];
     if (rawProgressList !== undefined && rawProgressList !== null && typeof rawProgressList !== 'boolean') {
       return reply.code(400).send({ error: 'invalid_progress_list' });
