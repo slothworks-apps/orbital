@@ -1,4 +1,4 @@
-import type { StatsToolRow, StatsTotals } from '../lib/types'
+import type { StatsToolRow, StatsToolStat, StatsTotals } from '../lib/types'
 
 /**
  * The leaderboard's two numbers per row, which are deliberately not the same
@@ -16,8 +16,8 @@ import type { StatsToolRow, StatsTotals } from '../lib/types'
 
 export type LeaderboardTab = 'slowest' | 'mostExpensive'
 
-/** Rows shown before the rest of the endpoint's ranking has to be scrolled to (Ruling 16, canvas 10a). */
-export const LEADERBOARD_VISIBLE_ROWS = 4
+/** Rows shown before the rest of the endpoint's ranking has to be scrolled to (Ruling 16; canvas 80a runs the panel full width with ten). */
+export const LEADERBOARD_VISIBLE_ROWS = 10
 
 export interface LeaderboardBar {
   row: StatsToolRow
@@ -58,4 +58,30 @@ export function leaderboardBars(
     // print as "340% of tool time".
     share: total > 0 ? Math.min(1, measure(row) / total) : 0,
   }))
+}
+
+/** One row of the session page's TOOLS panel (canvas 80b). */
+export interface SessionToolRow {
+  tool: string
+  isMcp: boolean
+  calls: number
+  errors: number
+  ms: number
+  /** 0–1 of the track, normalised to the longest row as the leaderboard's bars are. */
+  width: number
+}
+
+/** A session's `toolBreakdown` as 80b lists it: longest first, ties by name. */
+export function sessionToolRows(breakdown: Record<string, StatsToolStat>): SessionToolRow[] {
+  const rows = Object.entries(breakdown)
+    .map(([tool, stat]) => ({
+      tool,
+      isMcp: tool.startsWith('mcp__'),
+      calls: stat.calls,
+      errors: stat.errors,
+      ms: stat.ms,
+    }))
+    .sort((a, b) => b.ms - a.ms || a.tool.localeCompare(b.tool))
+  const peak = rows[0]?.ms ?? 0
+  return rows.map((row) => ({ ...row, width: peak > 0 ? row.ms / peak : 0 }))
 }

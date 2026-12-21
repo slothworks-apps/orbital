@@ -1334,9 +1334,9 @@ export const api = {
     return request<StatsOverview>('GET', url.pathname + url.search)
   },
 
-  /** The stored rollup, the cost split and the findings. The turn timeline is
-   * a full-transcript reparse on the server, so only the surfaces that draw the
-   * waterfall pass `{ timeline: true }`; without it `turns` comes back empty
+  /** The stored rollup and the cost split. The messages and their turns are
+   * a full-transcript reparse on the server, so only the surfaces that draw
+   * them pass `{ timeline: true }`; without it `messages` comes back empty
    * (ADR `the-stats-row-reads-when-the-stats-are-written`). 404s for a session
    * the index never saw. */
   async sessionStats(
@@ -2103,15 +2103,15 @@ export type {
   Subagent,
   SubagentTranscript,
   OrbitalModel,
-  FindingSeverity,
   SessionStatsDetail,
   StatsCacheRatioDay,
   StatsDayBusy,
-  StatsFinding,
   StatsOverview,
   StatsToolLeaderboard,
   StatsToolRow,
   StatsTotals,
+  StatsMessage,
+  StatsSubagentRun,
   StatsTurnSegment,
   StatsWindow,
   HarnessTemplate,

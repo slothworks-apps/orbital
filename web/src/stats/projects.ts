@@ -13,7 +13,7 @@ import { shortenPath } from '../lib/format'
  * dashboard reads as empty for that project — it never shows the wrong one.
  *
  * The encoding is lossy (a dash and a slash arrive identical), so nothing here
- * ever decodes: a directory is turned back into a path by finding the cwd that
+ * ever decodes: a directory is turned back into a path by looking for the cwd that
  * encodes to it.
  */
 export function projectDirFor(cwd: string): string {
@@ -38,8 +38,8 @@ export function projectOptions(projects: ReadonlyArray<{ cwd: string }>): Projec
 }
 
 /**
- * A finding names its session's project by transcript directory. Matching it
- * back to a cwd is what lets a card read `~/…/work/orbital` instead of the
+ * The stats name a session's project by transcript directory. Matching it
+ * back to a cwd is what lets the session page read `~/…/work/orbital` instead of the
  * encoded name; a directory no project claims (a session whose cwd the index
  * has since forgotten) keeps the raw name rather than a guess.
  */

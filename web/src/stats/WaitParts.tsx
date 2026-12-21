@@ -199,14 +199,3 @@ export function YouChip() {
     </span>
   )
 }
-
-/** Two slashes and a dashed hairline — the break a wait cuts into a lane, at legend size (10j). */
-export function BreakGlyph() {
-  return (
-    <span aria-hidden className="flex items-center gap-[3px]">
-      <span className="block h-[9px] w-px rotate-[20deg] bg-ink-900/60" />
-      <span className="block w-2 border-t border-dashed border-ink-900/60" />
-      <span className="block h-[9px] w-px rotate-[20deg] bg-ink-900/60" />
-    </span>
-  )
-}

@@ -50,7 +50,6 @@ function statsColumns(rollup: StatsRollup) {
     toolCalls: rollup.toolCalls,
     toolErrors: rollup.toolErrors,
     toolBreakdown: rollup.toolBreakdown,
-    findings: rollup.findings,
     humanWaitMs: rollup.humanWaitMs,
     humanBreakdown: rollup.humanBreakdown,
     permissionBreakdown: rollup.permissionBreakdown,

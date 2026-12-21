@@ -1,20 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, gte, lt, lte, type SQL } from 'drizzle-orm';
 import { sessions, sessionStats } from '../db/schema.js';
-import { computeStats, type StatsRollup, type TurnSegment } from '../stats/compute.js';
-import { costOf, costOfSubagentUsage, severityOf, type Severity } from '../stats/pricing.js';
+import { computeStats, type StatsRollup } from '../stats/compute.js';
+import { costOf, costOfSubagentUsage } from '../stats/pricing.js';
+import { buildTimeline, type SessionTimeline } from '../stats/messages.js';
 import {
   cacheRatioSeries,
   daySeries,
   deltaVsPrevious,
-  resolvedRules,
-  slowMcpFindings,
   toolLeaderboard,
   windowTotals,
   type WindowRow,
   type WindowTotals,
 } from '../stats/window.js';
-import { readSessionEntries } from '../stats/transcript.js';
+import { readSessionEntries, readSubagentMetas } from '../stats/transcript.js';
 import { readPermissionWaits } from '../stats/store.js';
 import type { RouteContext } from './routes.js';
 
@@ -63,7 +62,7 @@ function emptyStatsRollup(): StatsRollup {
     apiMs: 0, localToolMs: 0, mcpMs: 0, subagentMs: 0, turns: 0,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
     cacheCreation5mTokens: 0, cacheCreation1hTokens: 0, thinkingTokens: 0, subagentTokens: 0,
-    subagentUsage: {}, toolCalls: 0, toolErrors: 0, toolBreakdown: {}, findings: [],
+    subagentUsage: {}, toolCalls: 0, toolErrors: 0, toolBreakdown: {},
     humanWaitMs: 0, humanBreakdown: {}, permissionBreakdown: {},
   };
 }
@@ -100,7 +99,6 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
       toolCalls: sessionStats.toolCalls,
       toolErrors: sessionStats.toolErrors,
       toolBreakdown: sessionStats.toolBreakdown,
-      findings: sessionStats.findings,
       humanWaitMs: sessionStats.humanWaitMs,
       humanBreakdown: sessionStats.humanBreakdown,
       permissionBreakdown: sessionStats.permissionBreakdown,
@@ -126,7 +124,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
       cacheCreationTokens: r.cacheCreationTokens, cacheCreation5mTokens: r.cacheCreation5mTokens,
       cacheCreation1hTokens: r.cacheCreation1hTokens, thinkingTokens: r.thinkingTokens,
       subagentTokens: r.subagentTokens, subagentUsage: r.subagentUsage,
-      toolCalls: r.toolCalls, toolErrors: r.toolErrors, toolBreakdown: r.toolBreakdown, findings: r.findings,
+      toolCalls: r.toolCalls, toolErrors: r.toolErrors, toolBreakdown: r.toolBreakdown,
       humanWaitMs: r.humanWaitMs, humanBreakdown: r.humanBreakdown, permissionBreakdown: r.permissionBreakdown,
     },
     permissionTimed: isPermissionTimed(r.source),
@@ -147,84 +145,6 @@ function toWindowRow(r: JoinedRow): WindowRow {
   };
 }
 
-interface FindingFeedEntry {
-  rule: string;
-  /** The canvas's fourth finding-card treatment (10d) sits alongside the three real severities, not above or below them. */
-  severity: Severity | 'resolved';
-  sessionId: string | null;
-  title: string | null;
-  projectDir: string | null;
-  when: number;
-  evidence: Record<string, unknown>;
-}
-
-/**
- * Per-session findings (stored, priced at each session's own model) merged
- * with the window-level `slow-mcp` and RESOLVED entries, newest first. None
- * of the three sources carries a finding timestamp of its own: a per-session
- * finding is dated by its session's `lastAt`, `slow-mcp` by "now" (it is a
- * live aggregate, not tied to one moment), and RESOLVED by the evidence's
- * `firedAt` — the last session where the rule actually fired.
- */
-function findingsFeed(rows: JoinedRow[], windowRows: WindowRow[], now: number): FindingFeedEntry[] {
-  const bySession = new Map(rows.map((r) => [r.sessionId, r]));
-  const resolved = resolvedRules(windowRows, now);
-  // A resolved rule is a state its firing moves into, not a second card next
-  // to the first (10d treats RESOLVED as one of four card states, the same
-  // slot CRITICAL/WARNING/INFO occupy) — so the raw per-session finding for
-  // the *resolving* session is suppressed here and replaced by the RESOLVED
-  // entry below. `resolvedRules` only ever reports the LAST firing of a
-  // rule in the window, so the key must be rule+session, not rule alone: an
-  // earlier session where the same rule fired is a separate, still-real
-  // CRITICAL/WARNING/INFO card and must survive in the feed (controller
-  // ruling after a review finding — the rule-only key silently deleted
-  // every earlier firing of a rule with only its last one resolved).
-  const resolvedKeys = new Set(resolved.map((f) => `${f.rule}::${f.evidence.sessionId}`));
-  const out: FindingFeedEntry[] = [];
-
-  for (const r of rows) {
-    for (const finding of r.rollup.findings) {
-      if (resolvedKeys.has(`${finding.rule}::${r.sessionId}`)) continue;
-      out.push({
-        rule: finding.rule,
-        severity: severityOf(finding, r.model ?? ''),
-        sessionId: r.sessionId,
-        title: r.title,
-        projectDir: r.projectDir,
-        when: r.lastAt,
-        evidence: finding.evidence,
-      });
-    }
-  }
-
-  for (const f of slowMcpFindings(windowRows)) {
-    out.push({
-      rule: f.rule,
-      severity: f.severity,
-      sessionId: null,
-      title: null,
-      projectDir: null,
-      when: now,
-      evidence: f.evidence,
-    });
-  }
-
-  for (const f of resolved) {
-    const session = bySession.get(f.evidence.sessionId);
-    out.push({
-      rule: f.rule,
-      severity: 'resolved',
-      sessionId: f.evidence.sessionId,
-      title: session?.title ?? null,
-      projectDir: session?.projectDir ?? null,
-      when: f.evidence.firedAt,
-      evidence: f.evidence,
-    });
-  }
-
-  return out.sort((a, b) => b.when - a.when);
-}
-
 function rollupFromStoredRow(row: typeof sessionStats.$inferSelect): StatsRollup {
   return {
     apiMs: row.apiMs, localToolMs: row.localToolMs, mcpMs: row.mcpMs, subagentMs: row.subagentMs,
@@ -232,7 +152,7 @@ function rollupFromStoredRow(row: typeof sessionStats.$inferSelect): StatsRollup
     cacheReadTokens: row.cacheReadTokens, cacheCreationTokens: row.cacheCreationTokens,
     cacheCreation5mTokens: row.cacheCreation5mTokens, cacheCreation1hTokens: row.cacheCreation1hTokens,
     thinkingTokens: row.thinkingTokens, subagentTokens: row.subagentTokens, subagentUsage: row.subagentUsage,
-    toolCalls: row.toolCalls, toolErrors: row.toolErrors, toolBreakdown: row.toolBreakdown, findings: row.findings,
+    toolCalls: row.toolCalls, toolErrors: row.toolErrors, toolBreakdown: row.toolBreakdown,
     humanWaitMs: row.humanWaitMs, humanBreakdown: row.humanBreakdown, permissionBreakdown: row.permissionBreakdown,
   };
 }
@@ -286,7 +206,6 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
       daySeries: daySeries(windowRows),
       cacheRatioSeries: cacheRatioSeries(windowRows),
       toolLeaderboard: toolLeaderboard(windowRows),
-      findings: findingsFeed(rows, windowRows, now),
     };
   });
 
@@ -335,14 +254,18 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // subagent files through Task 3's helper and recompute — never the
     // stored rollup, which is what `rollup` above already is. A session with
     // no `project_dir` yet (just launched) has no file to read at all.
-    let turns: TurnSegment[] = [];
+    let timeline: SessionTimeline = { messages: [], subagents: [], offMessageCost: 0 };
     if (wantTimeline && sessionRow.projectDir) {
       try {
         const path = ctx.transcriptPath(id, sessionRow.projectDir, sessionRow.claudeDirId);
-        turns = computeStats(readSessionEntries(path), readPermissionWaits(db, id)).turns;
+        const stats = computeStats(readSessionEntries(path), readPermissionWaits(db, id));
+        // Priced at the model the total is priced at, so the messages and
+        // `offMessageCost` add up to this pass's total (spec
+        // 2026-12-21-session-stats-by-message-design § Rulings).
+        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path));
       } catch (err) {
-        // Transcript missing or unreadable: the waterfall is empty, the rest
-        // of the drilldown (stored rollup, cost, findings) still answers. Name
+        // Transcript missing or unreadable: the list is empty, the rest of
+        // the page (stored rollup, cost) still answers. Name
         // the session so a corrupt transcript is diagnosable rather than silent.
         console.warn(`stats: could not read timeline for session ${id}:`, err);
       }
@@ -369,12 +292,9 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         subagentTotal,
         total: mainCost.total + subagentTotal,
       },
-      findings: rollup.findings.map((f) => ({
-        rule: f.rule,
-        severity: severityOf(f, pricingModel),
-        evidence: f.evidence,
-      })),
-      turns,
+      messages: timeline.messages,
+      subagents: timeline.subagents,
+      offMessageCost: timeline.offMessageCost,
     };
   });
 }

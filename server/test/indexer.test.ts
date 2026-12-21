@@ -6,7 +6,7 @@ import { DEFAULT_MIGRATIONS_FOLDER, openDb } from '../src/db/database.js';
 import { harnessMessages, sessionHarnesses, sessions, sessionColumns, sessionTags, sweptSessions, sessionStats, tagRules, tags } from '../src/db/schema.js';
 import { indexPaths, indexProjects, indexProjectsSliced } from '../src/indexer/indexer.js';
 import { retentionCutoff, sweepSessions } from '../src/retention.js';
-import { STATS_VERSION, CHARS_PER_TOKEN, OBESE_RESULT_TOKENS } from '../src/stats/constants.js';
+import { STATS_VERSION } from '../src/stats/constants.js';
 import type { SessionRow } from '../src/types.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -402,9 +402,9 @@ describe('indexProjects and session_stats', () => {
     expect(row.inputTokens).toBe(100);
   });
 
-  it('round-trips toolBreakdown and findings through their JSON columns', () => {
+  it('round-trips toolBreakdown through its JSON column', () => {
     const { db, projects } = setupEmpty();
-    const fat = 'x'.repeat(OBESE_RESULT_TOKENS * CHARS_PER_TOKEN);
+    const fat = 'x'.repeat(5_000);
     writeTranscriptFile(projects, 'proj', 'sess-json', [
       { type: 'user', uuid: 'u1', timestamp: '2026-09-20T10:00:00.000Z', cwd: '/w/x', message: { role: 'user', content: 'go' } },
       {
@@ -428,18 +428,6 @@ describe('indexProjects and session_stats', () => {
       calls: 1, errors: 0, ms: 1000, resultChars: fat.length,
     });
     expect(row.toolBreakdown['mcp__docs__search'].buckets).toBeInstanceOf(Array);
-    expect(row.findings).toEqual([
-      {
-        rule: 'obese-tool-result',
-        evidence: {
-          tool: 'mcp__docs__search',
-          chars: fat.length,
-          estimatedTokens: OBESE_RESULT_TOKENS,
-          toolUseId: 't1',
-          turnUuid: 'a1',
-        },
-      },
-    ]);
   });
 
   it('recomputes an unchanged transcript when the stored statsVersion is stale', () => {

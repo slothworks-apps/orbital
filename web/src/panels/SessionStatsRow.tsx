@@ -85,7 +85,7 @@ function useSessionStats(
     const token = (request.current += 1)
     api
       // The row itself never draws the timeline, so it reads without it; only
-      // while the dialog is open does the read pay for the turn waterfall it
+      // while the dialog is open does the read pay for the messages it
       // needs (ADR `the-stats-row-reads-when-the-stats-are-written`).
       .sessionStats(id, { timeline })
       .then((next) => {
@@ -181,7 +181,7 @@ export function useStatsReadout(session: ApiSession | null): StatsReadout {
     revision,
     open && live ? QUICK_STATS_REFRESH_MS : null,
     // The timeline is the dialog's alone: opening it re-reads with the
-    // waterfall, closing it drops back to the rollup-only read.
+    // messages, closing it drops back to the rollup-only read.
     open
   )
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { StatsToolRow, StatsTotals } from '../lib/types'
-import { LEADERBOARD_VISIBLE_ROWS, leaderboardBars } from '../stats/leaderboard'
+import { leaderboardBars } from '../stats/leaderboard'
 
 const tool = (name: string, ms: number, resultChars = 0): StatsToolRow => ({
   tool: name,
@@ -55,9 +55,5 @@ describe('leaderboardBars', () => {
     // by an older stats version) must not paint a bar past the track.
     const [first] = leaderboardBars([tool('Bash', 9000)], 'slowest', totals(1000, 0))
     expect(first.share).toBe(1)
-  })
-
-  it("shows the canvas's four rows before the rest have to be scrolled to", () => {
-    expect(LEADERBOARD_VISIBLE_ROWS).toBe(4)
   })
 })

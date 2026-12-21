@@ -1,14 +1,12 @@
 import { swatch } from '../lib/palette'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { modelNameForId } from '../lib/models'
 import { SESSION_PARAM } from '../lib/sessionUrl'
 import type { ApiSession, OrbitalModel, SessionStatsDetail } from '../lib/types'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { PageBar } from '../ui/PageBar'
-import { FindingCard } from './FindingCard'
 import { PANEL_CLASS, PANEL_LABEL_CLASS, TIME_CATEGORIES, TRACK_COLOR } from './constants'
-import { findingTurnUuid, withSession } from './findingCopy'
 import {
   formatCostAmount,
   formatPercent,
@@ -19,20 +17,23 @@ import {
 } from './format'
 import { projectLabeller } from './projects'
 import { busyMsOf, spanOf } from './rollup'
-import { Scroller } from './Scroller'
-import { STATS_PATH, readTurnParam, sessionStatsPath } from './route'
+import { STATS_PATH } from './route'
 import { StatsShell } from './StatsShell'
-import { TurnWaterfall, type WaterfallFocus } from './TurnWaterfall'
+import { ContextByMessage } from './ContextByMessage'
+import { MessageList } from './MessageList'
+import { listCounts } from './messages'
+import { SessionToolsPanel } from './SessionToolsPanel'
 import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { useShowHumanWait, WaitTile } from './WaitParts'
 
 /**
- * `/stats/session/<id>` — canvas 10b. One session: where its time went, what
- * it cost, what the rules found and the turn it happened on.
+ * `/stats/session/<id>` — canvas 80b. One session: which of the user's
+ * messages took the time and the money, what the tools and subagents did,
+ * and what it cost.
  *
  * One request feeds the page, the same way the dashboard is fed by one: the
- * endpoint recomputes the turn timeline from the transcript on demand, so a
- * second read could answer from a transcript that has grown in between.
+ * endpoint groups the turns into messages from the transcript on demand, so
+ * a second read could answer from a transcript that has grown in between.
  */
 export function SessionDrilldown({ id }: { id: string }) {
   const [detail, setDetail] = useState<SessionStatsDetail | null>(null)
@@ -42,19 +43,11 @@ export function SessionDrilldown({ id }: { id: string }) {
   // Read here, switched on the dashboard: the drilldown follows the preference.
   const [showWaits] = useShowHumanWait()
 
-  // The turn to open on, from a finding the user clicked on the dashboard
-  // (10e "click finding"). `seq` makes a repeat of the same request a new
-  // request, so "jump to turn" scrolls again after the user has scrolled off.
-  const [focus, setFocus] = useState<WaterfallFocus | null>(() => {
-    const uuid = readTurnParam()
-    return uuid === null ? null : { uuid, seq: 0 }
-  })
-
   useEffect(() => {
     setDetail(null)
     api
-      // The drilldown is the page that draws the waterfall, so it is one of the
-      // two callers that pays for the on-demand timeline.
+      // The page draws the message list, so it is one of the two callers
+      // that pays for the on-demand timeline.
       .sessionStats(id, { timeline: true })
       .then((data) => {
         setDetail(data)
@@ -87,16 +80,6 @@ export function SessionDrilldown({ id }: { id: string }) {
     }
   }, [id])
 
-  const jumpToTurn = useCallback(
-    (uuid: string) => {
-      setFocus((current) => ({ uuid, seq: (current?.seq ?? 0) + 1 }))
-      // Replaced, not pushed: the highlight is where the page is, not a step
-      // the user took — Back belongs to the feed they came from.
-      window.history.replaceState(null, '', sessionStatsPath(id, uuid))
-    },
-    [id]
-  )
-
   // ORBITAL / STATS / <session>; right, path · status chip · esc (canvas
   // `Feature - Page headers` 25c). Until the stats answer, the crumb reads
   // the head of the uuid, as the meta line does.
@@ -105,7 +88,7 @@ export function SessionDrilldown({ id }: { id: string }) {
       route={{ page: 'drilldown', title: detail?.session.title ?? session?.title ?? id.slice(0, 8) }}
       surface="sky"
       session={session}
-      onCrumb={{ stats: backToFindings }}
+      onCrumb={{ stats: backToStats }}
     />
   )
 
@@ -138,12 +121,18 @@ export function SessionDrilldown({ id }: { id: string }) {
           />
           <SessionTiles detail={detail} showWaits={showWaits} />
 
+          {/* 80b's 880 / 448 columns over its 1360px content width; the list
+              takes the full height that is left and scrolls inside. */}
           <div className="flex min-h-0 flex-1 gap-8">
-            <div className="flex min-w-0 flex-col" style={{ flex: '880 1 0' }}>
-              <TurnWaterfall turns={detail.turns} focus={focus} showWaits={showWaits} />
+            <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: '880 1 0' }}>
+              <MessageList
+                messages={detail.messages}
+                offMessageCost={detail.offMessageCost}
+                live={session?.status === 'working'}
+              />
             </div>
-            <div className="flex min-w-0 flex-col gap-4" style={{ flex: '448 1 0' }}>
-              <SessionFindings detail={detail} onJump={jumpToTurn} />
+            <div className="flex min-h-0 min-w-0 flex-col gap-4" style={{ flex: '448 1 0' }}>
+              <SessionToolsPanel detail={detail} />
               <MoneyPanel cost={detail.cost} />
             </div>
           </div>
@@ -155,18 +144,18 @@ export function SessionDrilldown({ id }: { id: string }) {
 
 /**
  * The way up, by the STATS crumb or `global.up` (canvas `Feature - Page headers` 25c).
- * When the feed is the previous entry it goes back through history, which is
- * what restores the scroll position the user left it at (10e "click
- * finding"); otherwise it loads `/stats`. The crumb stays a real link, so a
- * ⌘-click still opens the feed in a tab of its own.
+ * When the dashboard is the previous entry it goes back through history,
+ * which restores the scroll position the user left it at; otherwise it loads
+ * `/stats`. The crumb stays a real link, so a ⌘-click still opens the
+ * dashboard in a tab of its own.
  */
-function backToFindings(): void {
+function backToStats(): void {
   const referrer = document.referrer
-  const fromFeed =
+  const fromDashboard =
     referrer !== '' &&
     new URL(referrer).origin === window.location.origin &&
     new URL(referrer).pathname === STATS_PATH
-  if (fromFeed) window.history.back()
+  if (fromDashboard) window.history.back()
   else window.location.assign(STATS_PATH)
 }
 
@@ -180,22 +169,16 @@ function SessionMeta({
   modelName: string
 }) {
   const { session } = detail
-  // The waterfall's footer counts the lanes it drew (`detail.turns.length`);
-  // the header must say the same number, not the stored rollup's `turns`, which
-  // the live recompute leaves up to ten turns stale. When the timeline came
-  // back empty (an unreadable transcript) there is nothing to count, so the
-  // stored figure stands in, marked as the rolled-up one it is.
-  const turnsLabel =
-    detail.turns.length > 0
-      ? `${detail.turns.length} turns`
-      : `${session.turns} turns (rolled up)`
+  // Messages are counted, not turns (80b) — the same number the list's
+  // header prints, from the same read.
+  const messagesLabel = `${listCounts(detail.messages).messages} messages`
   const meta = [
     projectLabel,
     // The head of the uuid, as every transcript filename and the canvas print it.
     session.id.slice(0, 8),
     modelName || null,
     formatSessionSpan(session.firstAt, session.lastAt),
-    turnsLabel,
+    messagesLabel,
   ].filter((part): part is string => part !== null && part !== '')
 
   return (
@@ -214,6 +197,7 @@ function SessionMeta({
         </div>
       </div>
       <span className="flex-1" />
+      <ContextByMessage messages={detail.messages} />
       {/* Leaves /stats for the map, which owns the transcript (ADR
           `selected-session-lives-in-the-url-query`). */}
       <a
@@ -353,79 +337,6 @@ function SubLine({ children, tone }: { children: ReactNode; tone?: string }) {
     >
       {children}
     </div>
-  )
-}
-
-/**
- * FINDINGS IN THIS SESSION (10b): the same cards as the feed, in their
- * drilldown form — the page is already inside the session, so a card offers
- * the turn it blames instead of a link to where the reader already is.
- */
-function SessionFindings({
-  detail,
-  onJump,
-}: {
-  detail: SessionStatsDetail
-  onJump: (uuid: string) => void
-}) {
-  const turnIndexOf = (uuid: string | null): number | null => {
-    if (uuid === null) return null
-    const index = detail.turns.findIndex((turn) => turn.uuid === uuid)
-    return index < 0 ? null : index
-  }
-
-  return (
-    <section
-      aria-label="Findings in this session"
-      className={`${PANEL_CLASS} flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden px-[18px] py-4`}
-    >
-      <div className="flex items-baseline">
-        <div className={PANEL_LABEL_CLASS}>FINDINGS IN THIS SESSION</div>
-        <span className="flex-1" />
-        <div className="font-mono fs-10 text-ink-900/60">
-          {detail.findings.length}
-        </div>
-      </div>
-
-      {detail.findings.length === 0 ? (
-        <>
-          <div className="font-mono fs-11 leading-[1.55] text-ink-900/60">
-            nothing to report in this session
-          </div>
-          <span className="flex-1" />
-        </>
-      ) : (
-        // A session fires at most one finding per rule, but three rules and a
-        // long headline already outgrow 10b's panel — the same measured fade
-        // the feed uses keeps the cadence line below in place.
-        <Scroller wrapperClassName="flex-1" className="flex h-full flex-col gap-2.5 pr-1">
-          {detail.findings.map((finding) => {
-            const uuid = findingTurnUuid(finding.evidence)
-            const turnIndex = turnIndexOf(uuid)
-            return (
-              <FindingCard
-                // One finding per rule per session (the server keeps the worst).
-                key={finding.rule}
-                finding={withSession(finding, detail.session)}
-                projectLabel={null}
-                // A rule that names no turn, or names one this transcript no
-                // longer holds, offers nothing to jump to rather than a guess.
-                jump={
-                  uuid !== null && turnIndex !== null
-                    ? { turnIndex, onJump: () => onJump(uuid) }
-                    : undefined
-                }
-              />
-            )
-          })}
-        </Scroller>
-      )}
-
-      <div className="font-mono fs-10.5 leading-[1.55] text-ink-900/50">
-        Rules run over the stored transcript when the session ends, and every 10 turns while it is
-        live.
-      </div>
-    </section>
   )
 }
 

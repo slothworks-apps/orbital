@@ -11,7 +11,6 @@
 
 const SECOND_MS = 1000
 const MINUTE_MS = 60 * SECOND_MS
-const HOUR_MS = 60 * MINUTE_MS
 
 /**
  * A measured span: `1.2s` under a minute, `4m 10s` under an hour, `2h 05m`
@@ -105,7 +104,7 @@ export function formatPoints(ratioDelta: number): string {
 }
 
 /**
- * A tool as the leaderboard and the findings print it: an MCP tool by server
+ * A tool as the leaderboard and the message list print it: an MCP tool by server
  * and tool (`sentry.search_issues`), everything else by its bare name. The
  * wire name is `mcp__<server>__<tool>`, which is unreadable at mono 11.5 and
  * says nothing the amber MCP badge next to it does not (10a).
@@ -144,19 +143,7 @@ export function formatSessionSpan(firstAt: number | null, lastAt: number | null)
   return `${start} → ${end}`
 }
 
-/**
- * When a finding was measured, as its card's right-hand stamp reads (10a):
- * `today 14:02`, `yest 21:36`, `17 Sep`. Calendar days, not elapsed hours —
- * a finding from 23:50 last night is "yest", not "today".
- */
-export function formatFindingTime(when: number, now: number = Date.now()): string {
-  const startOfDay = (ms: number) => {
-    const d = new Date(ms)
-    d.setHours(0, 0, 0, 0)
-    return d.getTime()
-  }
-  const days = Math.round((startOfDay(now) - startOfDay(when)) / (24 * HOUR_MS))
-  if (days === 0) return `today ${HOUR_MINUTE.format(when)}`
-  if (days === 1) return `yest ${HOUR_MINUTE.format(when)}`
-  return DAY_MONTH.format(when)
+/** When a message was sent, as the list's SENT column prints it (canvas 80b: `13:04`). */
+export function formatClock(when: number): string {
+  return HOUR_MINUTE.format(when)
 }

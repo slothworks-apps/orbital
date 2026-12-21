@@ -41,6 +41,8 @@ export interface TranscriptEntry {
   timestamp?: string;
   cwd?: string;
   isSidechain?: boolean;
+  /** Sidechain entries only: the subagent the line belongs to, as its `agent-<id>` files name it. */
+  agentId?: string;
   /**
    * The harness speaking in the user's role, not the human: a skill's body,
    * `<local-command-caveat>`, "Continue from where you left off.", a
