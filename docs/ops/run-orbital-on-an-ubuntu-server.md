@@ -81,20 +81,24 @@ Before the first release:
    names the missing secrets.
 
 What the job does on each new desktop version:
-- It runs after the desktop's GitHub Release is published.
-- It builds the `.deb`. It is not attached to the GitHub Release, because
-  releases are immutable once published; the apt repository is where it
-  lives.
+- It builds the `.deb` while the Mac app builds, from the same commit. It
+  is not attached to the GitHub Release, because releases are immutable
+  once published; the apt repository is where it lives.
+- It publishes only after the desktop's GitHub Release is published. When
+  the Mac build fails, nothing is published.
 - It adds the `.deb` to the repository, keeping every earlier version.
 - It signs the repository, uploads it, and checks it through
   `apt.slothworks.io`.
 - It publishes the public key as `https://apt.slothworks.io/orbital.gpg`.
 - A run that failed is retried on the next push to `main`, because the
-  plan checks whether the repository lists the version yet.
+  plan checks whether the repository lists the version yet. Once the
+  Release is out, the retry builds from the Release's tag, not from the
+  newer `main`.
 
 Only the `deb-publish` job holds the signing key and the bucket's key. It runs no npm
-and gets the `.deb` from the `deb` job, which builds it from the
-desktop's tag.
+and gets the `.deb` from the `deb` job, which builds it from the Mac
+app's commit: the run's own while the Mac builds in it, the desktop's tag
+once it has shipped.
 
 The signed index carries `Valid-Until`, `APT_VALID_DAYS` ahead.
 `apt-resign.yml` signs it again on the first of every month, using the

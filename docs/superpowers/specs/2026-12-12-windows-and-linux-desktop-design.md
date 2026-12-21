@@ -337,6 +337,12 @@ Added to `release.yml`, leaving the `mac` job as it is:
   wait for them (`docs/ops/set-up-the-windows-update-feed.md`).
 - `release-plan.mjs` gains `win`: shipped when the feed's `latest.yml` names
   the version.
+- **Order** (changed 2026-12-12, after the first release): the builds start
+  together — `mac`, `deb`, `deb-desktop`, and `win` once `deb` has the
+  `.deb` — from one commit, the run's own while the Mac ships in it and the
+  Release's tag once it has. Only `deb-publish` and `win-publish` wait for
+  the Mac's Release to be published; when `mac` fails, nothing is
+  published and the packages built in that run are dropped.
 - CI (`ci.yml`) runs the desktop's tests on `windows-latest` and
   `ubuntu-latest` too: the path and argv functions must pass on the system
   they are for.

@@ -171,8 +171,24 @@ export async function plan({ read, owner, lookups, held = HELD }) {
   return { versions, names: asked, ship, held, errors }
 }
 
-export function outputs(result) {
+// What the desktop's builds (the Mac's DMG, the Linux packages, the Windows
+// installer) are made from, so every one of them is the same commit. When the
+// Mac ships in this run, its Release does not exist yet: the commit the run
+// was started on, which the Release's tag will point to. When the Mac has
+// shipped, the tag `v<version>`: a later push to main that did not bump the
+// version retries a failed Linux or Windows build from the DMG's commit, not
+// from a newer one.
+export function desktopRef(result, sha) {
+  if (!result.ship.mac) return result.names.mac
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) {
+    throw new Error(`the Mac ships in this run, so the builds need its commit (GITHUB_SHA), not "${sha}"`)
+  }
+  return sha
+}
+
+export function outputs(result, sha) {
   return [
+    `desktop-ref=${desktopRef(result, sha)}`,
     `mac=${result.ship.mac}`,
     `deb=${result.ship.deb}`,
     `win=${result.ship.win}`,
@@ -370,7 +386,11 @@ async function main(argv) {
     lookups: realLookups,
   })
   console.log(summary(result))
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${outputs(result)}\n`)
+  if (process.env.GITHUB_OUTPUT) {
+    const sha = process.env.GITHUB_SHA
+    console.log(`desktop builds from ${desktopRef(result, sha)}`)
+    appendFileSync(process.env.GITHUB_OUTPUT, `${outputs(result, sha)}\n`)
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

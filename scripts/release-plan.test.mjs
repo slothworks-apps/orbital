@@ -9,6 +9,7 @@ import {
   MOBILE_PACKAGE,
   RELAY_PACKAGE,
   changelogSection,
+  desktopRef,
   feedInstaller,
   feedNames,
   matchInstaller,
@@ -20,6 +21,9 @@ import {
   readVersions,
   summary,
 } from './release-plan.mjs'
+
+// The commit a run was started on (GITHUB_SHA).
+const SHA = '0123456789abcdef0123456789abcdef01234567'
 
 const gradle = (line) =>
   `android {\n    defaultConfig {\n        versionCode 11\n${line}\n    }\n}\n`
@@ -132,8 +136,9 @@ test('ships what is missing and skips what is there', async () => {
     ['win', '0.25.0'],
   ])
   assert.equal(
-    outputs(result),
+    outputs(result, SHA),
     [
+      `desktop-ref=${SHA}`,
       'mac=true',
       'deb=true',
       'win=true',
@@ -254,7 +259,7 @@ test("Beam not answering stops only the phone app, as an error, never as not shi
   const { lookups: l } = lookups({ release: false, apt: false, win: false, bundle: new Error('Beam answered 503'), tag: false, image: false })
   const result = await plan({ read: files(), owner: 'o', lookups: l, held: {} })
   assert.deepEqual(result.ship, { mac: true, deb: true, win: true, ota: 'error', ios: true, android: true, relay: true })
-  assert.match(outputs(result), /^ota=error$/m)
+  assert.match(outputs(result, SHA), /^ota=error$/m)
   assert.match(summary(result), /phone app\s+0\.7\.2\s+error\s+\(Beam answered 503\)/)
 })
 
@@ -275,6 +280,27 @@ test('Windows ships apart from the Mac and the Linux package, until its feed nam
   assert.match(outputs(result), /^win=true$/m)
   assert.match(outputs(result), /^win-version=0\.25\.0$/m)
   assert.match(summary(result), /Windows\s+0\.25\.0\s+ship\s+\(https:\/\/apt\.slothworks\.io\/win\/latest\.yml\)/)
+})
+
+test("the desktop's builds come from this run's commit while the Mac ships, from its tag once it has", async () => {
+  // The Mac builds in this run: its Release and tag do not exist yet.
+  const fresh = await plan({ read: files(), owner: 'o', lookups: lookups({ release: false, apt: false, win: false, bundle: true, tag: true, image: true }).lookups })
+  assert.equal(desktopRef(fresh, SHA), SHA)
+  assert.throws(() => desktopRef(fresh, undefined), /need its commit \(GITHUB_SHA\)/)
+  assert.throws(() => outputs(fresh, 'main'), /not "main"/)
+
+  // The DMG shipped and the Linux build failed: a later run, from whatever
+  // main is now, builds the packages from the DMG's tag.
+  const retry = await plan({ read: files(), owner: 'o', lookups: lookups({ release: true, apt: false, win: false, bundle: true, tag: true, image: true }).lookups })
+  assert.equal(desktopRef(retry, SHA), 'v0.25.0')
+  assert.equal(desktopRef(retry, undefined), 'v0.25.0')
+  assert.match(outputs(retry), /^desktop-ref=v0\.25\.0$/m)
+  const pre = await plan({
+    read: files({ [DESKTOP_PACKAGE]: JSON.stringify({ version: '0.35.0-beta.1' }) }),
+    owner: 'o',
+    lookups: lookups({ release: true, apt: false, win: true, bundle: true, tag: true, image: true }).lookups,
+  })
+  assert.equal(desktopRef(pre, SHA), 'v0.35.0-beta.1')
 })
 
 test('a Windows feed that cannot be asked reads as not shipped, and stops nothing else', async () => {
