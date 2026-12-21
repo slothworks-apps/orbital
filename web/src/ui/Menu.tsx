@@ -353,6 +353,15 @@ export function MenuPopup({
     // disabled rows still takes focus, on its end row.
     const order = items.map((_, i) => i)
     if (initial === 'last') order.reverse()
+    // A menu of switches (`lit`) starts on its first switched-on row. With
+    // none on, the list takes focus and no row is highlighted: the focus
+    // fill reads like a row that is on (canvas `Feature - Armed alert` 81c).
+    if (items.some((item) => item.lit !== undefined)) {
+      const on = order.find((i) => items[i].lit && !items[i].disabled)
+      if (on === undefined) listRef.current?.focus({ preventScroll: true })
+      else focusRow(itemRefs.current[on])
+      return
+    }
     const start = order.find((i) => !items[i].disabled) ?? order[0]
     focusRow(itemRefs.current[start])
     // Only on opening: re-running on every render would yank focus back to

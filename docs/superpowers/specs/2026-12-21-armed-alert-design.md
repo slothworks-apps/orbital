@@ -1,7 +1,7 @@
 ---
 id: 2026-12-21-armed-alert-design
 title: Alert me when this session gets there — a one-shot, noticeable sound the user arms
-status: draft
+status: done
 type: spec
 domain: notifications
 related:
@@ -198,8 +198,74 @@ relay minor.
   nothing.
 - The relay: the flag picks the alert push; an absent flag changes nothing.
 
+## Built 2026-12-21
+
+As specified, with these details and deviations:
+
+- **One decider.** `server/src/alerts/service.ts` owns the armed sets
+  (`armed_alerts`), the proposals and the log of what rang (`alert_log`,
+  migration `0047_armed_alerts`). It folds the same `sessions` and `errors`
+  feed the clients get through `SessionNotifier`, so the settling rule lives
+  in one place, and it is told of every harness change. A ring is one
+  `alert` event on the `sessions` topic and one notice row in the transcript.
+- **The contract** is `shared/src/alerts.ts`: moments, the armed set,
+  proposals, the fired alert, and the words. A step is its harness step id;
+  a template's step ids are the started checklist's.
+- **Rule 3's wording** follows the canvas: "Finished step 2.", not "Step 2
+  of 5 done".
+- **Rule 5, ending quietly.** A session the user ends while it is not
+  working drops its armed moments with a row and without a ring: the user
+  did it and is looking at it.
+- **Rule 7.** The proposal is the `propose_alert` tool, for sessions Orbital
+  started, while the Labs switch is on. Its result carries an opaque proposal
+  id, which is how the card finds its proposal; the answer never reaches the
+  agent. The alert routes also refuse a request that carries the control
+  header (`not_for_agents`), a second guard behind the catalog.
+- **Template marks** are `harness_templates.ring_steps`, written only by
+  `PUT /api/harness/templates/:id/ring-steps`. The editor saves them with
+  its Save, after the template body. A duplicate of a template starts
+  without marks.
+- **Arming at the start.** New session sends the steps left lit with the
+  launch (`ringSteps`), and the server arms them when it attaches the
+  harness — a session in a new worktree does not exist yet when the launch
+  answers, so the client could not arm it afterwards. The field is ignored
+  on an agent's own launch. The start panel of a running session arms
+  through the user's route right after the harness is attached.
+- **New session on another device of the group** shows no RINGS WHEN DONE
+  block: arming there is not built.
+- **The ring on the desktop** is decided in the Electron main process
+  (`desktop/src/lib/armedAlert.ts`), so several windows ring once. The main
+  window reports which session its panel shows; a session open in the
+  focused window does not ring. macOS plays the chosen system sound with
+  `afplay` and shows a silent notification; Windows and Linux show the
+  notification with the system's sound. Not run on Windows or Linux.
+- **The ring on the phone**: a connected phone posts one local notification
+  on its own Android channel (`ARMED_ALERT_CHANNEL_ID`), with the system
+  sound on iOS; a phone that is not connected is woken with `FLAG_ALERT`
+  beside `FLAG_WAKE`, and the relay pushes on that channel with sound. A
+  relay that predates the flag ignores it and pushes its ordinary silent
+  notification. The phone asks for the notification permission when
+  something is armed on it, never earlier.
+- **Android's sound row** opens the app's notification settings, not the
+  channel's own page: opening that page needs native code, and this ships
+  over the air.
+- **A moment that came while the server was down** rings from
+  `alerts.recover()` at start, before the relay link is up: the Mac and the
+  transcript get it, a phone that is not connected does not.
+- **The phone's status row** shows the bell alone when the row has no room
+  for the words; the header bell and the sheet say the rest.
+- **Canvas deviations**: a long checklist scrolls the whole menu, not the
+  steps block; done steps in the menu are dimmed whole; the settings rows
+  use the app's control column width; 81d's footer legend is left out.
+- **Checked**: the bell, chip, menu, step bells, the Rang row, Settings and
+  the template editor in a browser against the canvas; the phone's session
+  screen and sheet in a phone-sized browser through a local relay; one live
+  session launched from a marked template rang for its step. **Not
+  checked**: the sound and the notification in the packaged desktop app, the
+  macOS sound picker (a browser shows the info row), anything on a real
+  phone, Windows and Linux.
+
 ## Open
 
-- The canvas (see Canvas).
 - Whether the system sounds are noticeable enough on iOS, where the app
   cannot pick one. If not, one bundled sound and a store build follow.

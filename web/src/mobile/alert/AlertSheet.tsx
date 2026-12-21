@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { create } from 'zustand'
 import { stepNumbersOf, type AlertMoment } from '@orbital/shared/alerts'
 import { armedAlertShown } from '../../lib/experimental'
@@ -88,6 +88,9 @@ export function AlertBell({ session }: SlotProps) {
   )
 }
 
+/** The narrowest the armed readout's words are still worth showing, in px. */
+const READOUT_WORDS_MIN = 56
+
 /**
  * 81f ARMED: what still waits, at the right end of the status row (where
  * "3 notes ›" sits), a 44 px target; only while something is armed.
@@ -96,7 +99,23 @@ export function ArmedReadout({ session }: SlotProps) {
   const offered = useOffersAlert(session)
   const harness = useChecklist(session.id)
   const { armed } = useSessionAlert(offered ? session.id : undefined)
-  if (!offered || armed.length === 0) return null
+  // A row that also holds the checklist, the model and the mode leaves the
+  // words a few pixels: two letters and an ellipsis say nothing, so below
+  // `READOUT_WORDS_MIN` the bell stands alone. Measured, because what else
+  // is in the row is not this component's to know.
+  const wordsRef = useRef<HTMLSpanElement | null>(null)
+  const [cramped, setCramped] = useState(false)
+  const shown = offered && armed.length > 0
+  useLayoutEffect(() => {
+    const el = wordsRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => setCramped(el.clientWidth < READOUT_WORDS_MIN && el.scrollWidth > el.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [shown])
+  if (!shown) return null
   const words = armedChipText(armed, harness ? stepNumbersOf(harness.steps) : undefined)
   return (
     <button
@@ -111,7 +130,10 @@ export function ArmedReadout({ session }: SlotProps) {
         <span className="flex shrink-0">
           <BellGlyph armed size={12} />
         </span>
-        <span className="min-w-0 truncate">{words}</span>
+        {/* Once cramped it stays so until the readout is shown afresh. */}
+        <span ref={wordsRef} className={`min-w-0 truncate ${cramped ? 'invisible w-0' : ''}`}>
+          {words}
+        </span>
         <span aria-hidden className="shrink-0 text-ink-900/60">
           ›
         </span>

@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- Armed alert: a bell in a session's header rings once at the moments you pick — when the session stops working, when chosen steps of its checklist are done, when the whole checklist is done. It rings on the phone and on the Mac, with sound, unless the phone is silenced or already showing that session. Starting a session on a harness template with marked steps shows which steps will ring. Needs Labs → Armed alert turned on, on a Mac that has it; a phone that is not connected rings with sound only through a relay that knows armed alerts.
 
 ## [0.31.0] — 2026-12-13
 ### Added

@@ -3,6 +3,11 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Labs → Armed alert: a bell on a session rings once, with a sound you can hear from the next room, at the moments you pick — when the session stops working, when chosen steps of its harness checklist are done, when the whole checklist is done. Each moment rings once and is gone. It rings on this computer and on your paired phones, except where you are already looking at that session.
+- With Armed alert on, the agent can suggest a moment to ring for; nothing is armed until you press Allow on its card. The agent cannot arm or ring anything itself.
+- With Armed alert on, a harness template can mark steps to ring. Starting a harness from it shows which steps will ring, and you can switch any of them off for that run.
+- Settings → Notifications → Armed alert picks the sound on a Mac, from the system's own sounds. On Windows and Linux the system's notification sound plays.
 
 ## [0.55.0] — 2026-12-13
 ### Added
