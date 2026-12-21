@@ -9,6 +9,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 - Armed alert: a bell in a session's header rings once at the moments you pick — when the session stops working, when chosen steps of its checklist are done, when the whole checklist is done. It rings on the phone and on the Mac, with sound, unless the phone is silenced or already showing that session. Starting a session on a harness template with marked steps shows which steps will ring. Needs Labs → Armed alert turned on, on a Mac that has it; a phone that is not connected rings with sound only through a relay that knows armed alerts.
 ### Changed
 - Carries the same attachment handling as Orbital desktop; nothing changes on the phone.
+- Carries the same tag rule matching as Orbital desktop; nothing changes on the phone.
 ### Fixed
 - A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
 

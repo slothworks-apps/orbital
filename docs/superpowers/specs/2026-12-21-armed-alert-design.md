@@ -204,7 +204,7 @@ As specified, with these details and deviations:
 
 - **One decider.** `server/src/alerts/service.ts` owns the armed sets
   (`armed_alerts`), the proposals and the log of what rang (`alert_log`,
-  migration `0047_armed_alerts`). It folds the same `sessions` and `errors`
+  migration `0048_armed_alerts`). It folds the same `sessions` and `errors`
   feed the clients get through `SessionNotifier`, so the settling rule lives
   in one place, and it is told of every harness change. A ring is one
   `alert` event on the `sessions` topic and one notice row in the transcript.

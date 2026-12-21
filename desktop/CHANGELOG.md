@@ -18,6 +18,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - The quick stats dialog names its slowest messages by their text instead of numbered turns.
 - On Stats, the tool leaderboard shows ten tools across the full width.
 - A plugin's MCP tools are named without the `plugin_` prefix in Stats: `playwright.browser_click`.
+- Updated dependencies, including the Claude Agent SDK.
 ### Removed
 - Findings, from Stats, the session's stats page and the quick stats dialog.
 ### Fixed
