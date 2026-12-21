@@ -165,3 +165,60 @@ export async function tokenizeCode(code: string, lang: string): Promise<CodeToke
 export function ansiToHtml(text: string): string {
   return Anser.ansiToHtml(Anser.escapeForHtml(text))
 }
+
+/**
+ * The regex grammar's scopes, coloured with the palette's tokens rather than
+ * a shiki theme's literals, so a tag rule's pattern reads the same in every
+ * colour theme. Literal path text keeps the field's own colour.
+ */
+const REGEX_THEME = {
+  name: 'orbital-regex',
+  type: 'dark' as const,
+  fg: 'var(--color-ink-100)',
+  bg: 'transparent',
+  settings: [
+    { settings: { foreground: 'var(--color-ink-100)' } },
+    { scope: ['support.other.match'], settings: { foreground: 'var(--color-warning)' } },
+    { scope: ['support.other.parenthesis'], settings: { foreground: 'var(--color-sky)' } },
+    {
+      scope: ['keyword.operator.quantifier', 'keyword.operator.disjunction', 'keyword.operator.negation'],
+      settings: { foreground: 'var(--color-accent)' },
+    },
+    { scope: ['meta.character.set'], settings: { foreground: 'var(--color-success)' } },
+    {
+      scope: ['constant.character.escape', 'support.other.escape'],
+      settings: { foreground: 'var(--color-warning-soft)' },
+    },
+  ],
+}
+
+/** A regex's tokens, made synchronously once the grammar has loaded. */
+export type RegexTokenizer = (source: string) => CodeToken[]
+
+let regexTokenizerPromise: Promise<RegexTokenizer | null> | null = null
+
+/**
+ * Loads shiki's regex grammar and the palette theme into the shared
+ * highlighter once, and resolves to a tokenizer that then runs synchronously
+ * — a field highlighted as it is typed cannot wait a tick per keystroke
+ * without its colours flickering. Resolves to null when shiki fails, and the
+ * field stays plain.
+ */
+export function loadRegexTokenizer(): Promise<RegexTokenizer | null> {
+  if (!regexTokenizerPromise) {
+    regexTokenizerPromise = getHighlighterInstance()
+      .then(async (highlighter) => {
+        await Promise.all([highlighter.loadLanguage('regexp'), highlighter.loadTheme(REGEX_THEME)])
+        return (source: string) =>
+          source
+            ? (highlighter.codeToTokensBase(source, { lang: 'regexp', theme: REGEX_THEME })[0] ?? [])
+                .map(({ content, color }) => ({ content, color }))
+            : []
+      })
+      .catch(() => {
+        regexTokenizerPromise = null
+        return null
+      })
+  }
+  return regexTokenizerPromise
+}

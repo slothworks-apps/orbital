@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, Ref, TextareaHTMLAttributes } from 'react'
+import { useRef, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from 'react'
 
 export type FieldSize = 'sm' | 'md' | 'lg'
 
@@ -133,6 +133,13 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   size?: FieldSize
   /** Marks the value as failing validation: red border + `aria-invalid`. Pair with `title` to say what's wrong. */
   invalid?: boolean
+  /**
+   * Colours for the value as typed, one token after another covering it whole
+   * (a regex pattern's syntax, say). They are drawn over the field, whose own
+   * text goes transparent and keeps the caret and the selection; null or unset
+   * shows the value plainly.
+   */
+  highlight?: ReadonlyArray<{ content: string; color?: string }> | null
   /** Layout-only passthrough (margin, grid-area). Never use to override the field styling. */
   className?: string
 }
@@ -145,8 +152,24 @@ export function Input({
   className,
   seam,
   lit,
+  highlight,
   ...rest
 }: InputProps) {
+  if (highlight) {
+    return (
+      <HighlightedInput
+        {...rest}
+        font={font}
+        variant={variant}
+        size={size}
+        invalid={invalid}
+        className={className}
+        seam={seam}
+        lit={lit}
+        highlight={highlight}
+      />
+    )
+  }
   return (
     <input
       data-font={font}
@@ -156,6 +179,85 @@ export function Input({
       className={fieldClass(font, variant, size, sizeClasses, invalid, className, seam, lit)}
       {...rest}
     />
+  )
+}
+
+/**
+ * The field with its value's colours laid over it: the same box drawn twice,
+ * the input below with transparent text (its caret, selection and
+ * placeholder stay), a copy above that only paints the tokens and lets the
+ * pointer through. The copy follows the input's horizontal scroll, so a
+ * value longer than the field stays under its caret.
+ */
+function HighlightedInput({
+  font = 'sans',
+  variant = 'field',
+  size = 'md',
+  invalid = false,
+  className,
+  seam,
+  lit,
+  highlight,
+  ref,
+  onScroll,
+  onKeyUp,
+  onSelect,
+  onInput,
+  ...rest
+}: InputProps & { highlight: NonNullable<InputProps['highlight']> }) {
+  const overlay = useRef<HTMLSpanElement>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const follow = () => {
+    if (overlay.current && inputRef.current) overlay.current.scrollLeft = inputRef.current.scrollLeft
+  }
+  const field = fieldClass(font, variant, size, sizeClasses, invalid, undefined, seam, lit)
+  return (
+    <span className={`relative block ${className ?? ''}`}>
+      <input
+        data-font={font}
+        data-variant={variant}
+        data-size={size}
+        aria-invalid={invalid || undefined}
+        className={`${field} text-transparent caret-ink-100`}
+        ref={(el) => {
+          inputRef.current = el
+          if (typeof ref === 'function') ref(el)
+          else if (ref) ref.current = el
+        }}
+        onScroll={(e) => {
+          follow()
+          onScroll?.(e)
+        }}
+        onKeyUp={(e) => {
+          follow()
+          onKeyUp?.(e)
+        }}
+        onSelect={(e) => {
+          follow()
+          onSelect?.(e)
+        }}
+        onInput={(e) => {
+          follow()
+          onInput?.(e)
+        }}
+        {...rest}
+      />
+      {/* The copy keeps the field's geometry and drops its fill, edge and
+          ring by inline style, which no utility in the class string can
+          outrank (web/CLAUDE.md: same-property utilities). */}
+      <span
+        ref={overlay}
+        aria-hidden
+        className={`${field} pointer-events-none absolute inset-0 overflow-hidden whitespace-pre`}
+        style={{ background: 'transparent', borderColor: 'transparent', boxShadow: 'none' }}
+      >
+        {highlight.map((t, i) => (
+          <span key={i} style={t.color ? { color: t.color } : undefined}>
+            {t.content}
+          </span>
+        ))}
+      </span>
+    </span>
   )
 }
 

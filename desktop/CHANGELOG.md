@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- A tag rule's path pattern is coloured as a regex while you edit it — anchors, groups, quantifiers, character sets and escapes stand apart from the path itself.
 ### Fixed
 - A tag rule's path pattern written between slashes, like `/orbital/`, now reads the slashes as regex delimiters, so it matches the project's own folder too and New session picks its tag.
 

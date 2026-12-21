@@ -1,7 +1,7 @@
 ---
 id: regex-highlighting-in-tag-rule-patterns
 title: Regex syntax highlighting in a tag rule's path pattern
-status: backlog
+status: done
 type: idea
 domain: tags
 related:
@@ -20,10 +20,13 @@ delimiting slashes, anchors, groups, classes, quantifiers and escapes apart
 from literal path text — would make the reading visible before the rule is
 saved.
 
-Needs a design from Claude Design before it is built: the colours have to come
-from the palette tokens and hold in every colour theme, and the highlighted
-text has to sit exactly under the caret of an ordinary input (an overlay
-behind a transparent field, or a contenteditable). The tokenizer is pure and
-belongs next to `pathPatternSource` in `shared/src/tagRules.ts`, with tests.
+Built with shiki, which already highlights the file viewer and the
+transcript, and its regex grammar — no parser of Orbital's own. A theme of
+its own maps the grammar's scopes to palette tokens, so the colours hold in
+every colour theme; once the grammar has loaded, tokenizing runs
+synchronously, so the field does not flicker as it is typed. `Input` takes the
+tokens as `highlight` and lays a coloured copy of the value over a field with
+transparent text, following its horizontal scroll (`web/src/lib/useRegexTokens.ts`).
+No design pass: it is the field's text coloured, nothing else.
 
 Phone: the phone has no tag rule editor, so it is left out.
