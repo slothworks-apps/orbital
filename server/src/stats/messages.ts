@@ -1,4 +1,4 @@
-import { isInterruptMarker, splitUserText, type TranscriptEntry } from '../transcript/parser.js';
+import { isInterruptMarker, splitUserText, withoutComposerContext, type TranscriptEntry } from '../transcript/parser.js';
 import { cutLine, type SessionStats, type TurnSegment } from './compute.js';
 import { costOfSubagentUsage, costOfUsage } from './pricing.js';
 import { MESSAGE_EXCERPT_MAX_CHARS } from './constants.js';
@@ -75,7 +75,7 @@ export function promptExcerpt(entry: TranscriptEntry): string | null {
   }
   const trimmed = text.trim();
   if (trimmed.startsWith('<task-notification>') || isInterruptMarker(trimmed)) return null;
-  const { text: typed, command } = splitUserText(text);
+  const { text: typed, command } = splitUserText(withoutComposerContext(text));
   let line = typed;
   if (!line && command?.name) {
     const args = /<command-args>([^<]*)/.exec(text)?.[1]?.trim();
@@ -193,14 +193,26 @@ export function buildTimeline(
   });
 
   const metaByCall = new Map<string, SubagentMeta>();
-  for (const meta of metas.values()) if (meta.toolUseId) metaByCall.set(meta.toolUseId, meta);
+  /** How long the agent a call started ran, by the call's `tool_use` id. */
+  const spanByCall = new Map<string, number>();
+  for (const [agentId, meta] of metas) {
+    if (!meta.toolUseId) continue;
+    metaByCall.set(meta.toolUseId, meta);
+    const span = trace.sidechainSpan.get(agentId);
+    if (span) spanByCall.set(meta.toolUseId, span.last - span.first);
+  }
   const subagents: StatsSubagentRun[] = trace.dispatches.map((d) => {
     const meta = metaByCall.get(d.useId);
     return {
       useId: d.useId,
       description: d.description || meta?.description || '',
       agentType: d.agentType || meta?.agentType || '',
-      ms: turns[d.turnIndex]?.tools.find((t) => t.useId === d.useId)?.ms ?? 0,
+      // A background agent's call is answered at launch, so its run is read
+      // off its own sidechain; a foreground one's call already spans it.
+      ms: Math.max(
+        turns[d.turnIndex]?.tools.find((t) => t.useId === d.useId)?.ms ?? 0,
+        spanByCall.get(d.useId) ?? 0,
+      ),
       cost: runCost.get(d.useId) ?? 0,
     };
   });

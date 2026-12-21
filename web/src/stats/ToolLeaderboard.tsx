@@ -3,6 +3,7 @@ import type { StatsHumanRow, StatsToolLeaderboard, StatsTotals } from '../lib/ty
 import {
   CHARS_PER_TOKEN,
   LEADERBOARD_ROW_PITCH,
+  LEADERBOARD_TOP_PAD_PX,
   LOCAL_TOOL_COLOR,
   MCP_COLOR,
   PANEL_CLASS,
@@ -97,7 +98,9 @@ export function ToolLeaderboard({
           // The cap is a height, not a slice: every row the endpoint ranked
           // stays reachable by scrolling, and the row peeking under the fade
           // is what says so.
-          style={{ maxHeight: LEADERBOARD_VISIBLE_ROWS * LEADERBOARD_ROW_PITCH }}
+          // The rows and the padding above the first one: without it the last
+          // visible row sits a few pixels under the fold and is faded out.
+          style={{ maxHeight: LEADERBOARD_VISIBLE_ROWS * LEADERBOARD_ROW_PITCH + LEADERBOARD_TOP_PAD_PX }}
           className={`grid ${COLUMNS} items-center gap-x-[14px] gap-y-[11px] pt-[11px] font-mono fs-11.5 text-ink-100`}
         >
           {bars.map((bar) => (
@@ -193,7 +196,9 @@ export function ToolNameCell({ tool, isMcp }: { tool: string; isMcp: boolean }) 
       ) : (
         <span className="block w-[26px] shrink-0" />
       )}
-      <span className="truncate">{formatToolName(tool)}</span>
+      <span className="truncate" title={tool}>
+        {formatToolName(tool)}
+      </span>
     </span>
   )
 }

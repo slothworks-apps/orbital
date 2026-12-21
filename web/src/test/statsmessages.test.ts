@@ -241,14 +241,14 @@ describe('slowestMessages', () => {
     expect(picked.map((m) => m.message.text)).toEqual(['c', 'a', 'd'])
   })
 
-  it('joins neighbouring phases of one category and scales them against the slowest message', () => {
+  it('draws a message as its category totals, scaled against the slowest message', () => {
     const slow = message('slow', [
       turn('1', 10_000, [tool('Read', 10_000), tool('Grep', 10_000)]),
       turn('2', 10_000),
       turn('3', 10_000),
     ])
     const [first, second] = slowestMessages([slow, timed('quick', 25_000)])
-    expect(first.phases.map((p) => p.ms)).toEqual([10_000, 20_000, 20_000])
+    expect(first.phases.map((p) => p.ms)).toEqual([30_000, 20_000])
     expect(first.phases.reduce((t, p) => t + p.share, 0)).toBeCloseTo(1)
     expect(second.phases.map((p) => p.share)).toEqual([0.5])
   })

@@ -118,7 +118,25 @@ export function formatToolName(name: string): string {
   const rest = name.slice('mcp__'.length)
   const separator = rest.indexOf('__')
   if (separator < 0) return rest || name
-  return `${rest.slice(0, separator)}.${rest.slice(separator + 2)}`
+  return `${mcpServerName(rest.slice(0, separator))}.${rest.slice(separator + 2)}`
+}
+
+const PLUGIN_SERVER_PREFIX = 'plugin_'
+
+/**
+ * A plugin's server is named `plugin_<plugin>_<server>` by the CLI. In a name
+ * cell that prefix is all a truncated row would show, so it is dropped, and a
+ * plugin whose server carries its own name (`playwright_playwright`) is said
+ * once.
+ */
+function mcpServerName(server: string): string {
+  if (!server.startsWith(PLUGIN_SERVER_PREFIX)) return server
+  const rest = server.slice(PLUGIN_SERVER_PREFIX.length)
+  if (!rest) return server
+  const half = rest.length >> 1
+  return rest.length % 2 === 1 && rest[half] === '_' && rest.slice(0, half) === rest.slice(half + 1)
+    ? rest.slice(0, half)
+    : rest
 }
 
 const HOUR_MINUTE = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })

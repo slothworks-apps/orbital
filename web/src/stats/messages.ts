@@ -311,30 +311,14 @@ export interface SlowestMessage {
 }
 
 /**
- * A message's phases in the order they ran — each turn's API wait, then its
- * tool calls — with neighbours of one category joined, so a message of forty
- * turns still reads as a handful of runs (80e draws api · subagents · api).
+ * A message's four categories as the segments of its bar, in the legend's
+ * order. Totals, not the order things ran in: a message is dozens of turns,
+ * and its phases drawn one after another are a stripe nobody can read.
  */
 function phasesOf(message: StatsMessage): Array<{ color: string; ms: number }> {
-  const colorOf = (field: TimeCategoryField) =>
-    TIME_CATEGORIES.find((c) => c.field === field)?.color ?? TIME_CATEGORIES[0].color
-  const fieldOf = (kind: 'local' | 'mcp' | 'subagent'): TimeCategoryField =>
-    kind === 'mcp' ? 'mcpMs' : kind === 'subagent' ? 'subagentMs' : 'localToolMs'
-
-  const phases: Array<{ color: string; ms: number }> = []
-  const push = (color: string, ms: number) => {
-    if (ms <= 0) return
-    const last = phases[phases.length - 1]
-    if (last && last.color === color) last.ms += ms
-    else phases.push({ color, ms })
-  }
-  for (const turn of message.turns) {
-    push(colorOf('apiMs'), turn.apiMs)
-    for (const tool of turn.tools) {
-      if (tool.kind !== 'human') push(colorOf(fieldOf(tool.kind)), tool.ms)
-    }
-  }
-  return phases
+  return TIME_CATEGORIES.map((category) => ({ color: category.color, ms: message[category.field] })).filter(
+    (phase) => phase.ms > 0
+  )
 }
 
 /**

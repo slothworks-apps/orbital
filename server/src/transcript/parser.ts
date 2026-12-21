@@ -260,8 +260,12 @@ const BROWSER_SCREENSHOT_LINES = /^\n*(?:Screenshot of [^\n]* — (?:(?:https?|f
  */
 const ATTACHED_FILES_BLOCK = /(?:^|\n\n)Attached files:\n(?:- \/[^\n]*(?:\n|$))+$/;
 
-export function cleanTitle(text: string): string {
-  text = text
+/**
+ * A prompt without what Orbital's composer put around the typed words: the
+ * editor's and the browser's context in front, the attached files behind.
+ */
+export function withoutComposerContext(text: string): string {
+  return text
     .trimEnd()
     // A message sent from a generated view (`viewMessageText`, `viewErrorText`).
     .replace(VIEW_MESSAGE_BLOCK, '')
@@ -270,6 +274,10 @@ export function cleanTitle(text: string): string {
     .replace(IDE_OPEN_FILE_LINE, '')
     .replace(BROWSER_SELECTION_BLOCK, '')
     .replace(BROWSER_SCREENSHOT_LINES, '');
+}
+
+export function cleanTitle(text: string): string {
+  text = withoutComposerContext(text);
   const commandName = /<command-name>([^<\n]+)<\/command-name>/.exec(text)?.[1]?.trim();
   const commandArgs = /<command-args>([^<\n]*)/.exec(text)?.[1]?.trim();
   const stripped = text.replace(NOISE_BLOCK, ' ').replace(/\s+/g, ' ').trim();

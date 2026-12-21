@@ -2,7 +2,7 @@
 id: 2026-12-21-session-stats-by-message-design
 title: Session stats by message — findings removed, the turn list read as the user's messages
 type: spec
-status: active
+status: done
 domain: stats
 related:
   - 2026-09-20-session-stats-design
@@ -222,6 +222,22 @@ Rulings where the canvas and the data differ:
   your first message".
 - The canvas's open question — keep the heuristics for the error log — is
   answered by Part 1: they are removed.
+
+Settled while building:
+
+- **What opens a message.** An interrupt marker, a task notification and a
+  local command's echoed output are not messages, though `isHumanPrompt`
+  accepts them; their turns join the message before. A slash command reads as
+  `/name args`. What Orbital's composer puts around the typed words (the
+  editor's and the browser's context, the attached files) is taken off the
+  excerpt.
+- **A subagent's time** is the longer of its dispatching call and the span of
+  its own sidechain: a background agent's call is answered at launch.
+- **The dialog's bar** for a slowest message is its four category totals, as
+  in the list, not its phases in the order they ran.
+- **The session page fills the window** under the bar, so the list and the
+  tools panel scroll in place; below a minimum height the page scrolls.
+- **A plugin's MCP server** loses the CLI's `plugin_` prefix in a tool's name.
 
 ### The wire
 

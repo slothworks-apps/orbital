@@ -93,7 +93,7 @@ export function SessionDrilldown({ id }: { id: string }) {
   )
 
   return (
-    <StatsShell sky="session" bar={bar}>
+    <StatsShell sky="session" bar={bar} fill>
       {error !== null && (
         <div className="rounded-[14px] border border-danger-soft/35 bg-space/45 px-[14px] py-3 font-mono fs-11.5 text-danger-soft">
           session stats unavailable — {error}

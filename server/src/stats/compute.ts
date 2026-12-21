@@ -44,6 +44,12 @@ export interface TimelineTrace {
   sidechainUsage: Map<string, Record<string, SubagentModelUsage>>;
   /** The agent whose sidechain holds each sidechain `tool_use` id — how a nested call finds its parent. */
   sidechainToolOwner: Map<string, string>;
+  /**
+   * First and last timestamp of each agent's sidechain, by `agentId`: how long
+   * a background agent really ran, which its dispatching call (answered at
+   * launch) does not say.
+   */
+  sidechainSpan: Map<string, { first: number; last: number }>;
 }
 
 export interface StatsRollup {
@@ -326,6 +332,7 @@ export function computeStats(
     dispatches: [],
     sidechainUsage: new Map(),
     sidechainToolOwner: new Map(),
+    sidechainSpan: new Map(),
   };
   const pending = new Map<string, PendingUse>();
   const countedRequests = new Set<string>();
@@ -433,8 +440,17 @@ export function computeStats(
 
   entries.forEach((entry, index) => {
     if (entry.isSidechain) {
-      if (entry.type !== 'assistant') return;
       const agentId = typeof entry.agentId === 'string' ? entry.agentId : '';
+      const at = timestampOf(entry);
+      if (at !== null) {
+        const span = trace.sidechainSpan.get(agentId);
+        if (!span) trace.sidechainSpan.set(agentId, { first: at, last: at });
+        else {
+          span.first = Math.min(span.first, at);
+          span.last = Math.max(span.last, at);
+        }
+      }
+      if (entry.type !== 'assistant') return;
       for (const block of blocksOf(entry)) {
         if (block.type === 'tool_use' && typeof block.id === 'string') trace.sidechainToolOwner.set(block.id, agentId);
       }

@@ -91,10 +91,6 @@ function message(text: string, turns: StatsTurnSegment[]): StatsMessage {
   }
 }
 
-function tool(name: string, ms: number): StatsTurnSegment['tools'][number] {
-  return { name, kind: 'local', ms, isError: false, resultChars: 0, useId: `use-${name}-${ms}` }
-}
-
 function detail(patch: Partial<SessionStatsDetail> = {}): SessionStatsDetail {
   return {
     session: {
@@ -336,26 +332,5 @@ describe('QuickStatsDialog', () => {
       'href',
       `/stats/session/${SESSION_ID}`
     )
-  })
-
-  it('keeps every phase of a many-phase message inside the track, tail and all', async () => {
-    // Twenty turns of API wait then a tool call: forty alternating phases on
-    // one row. The widest row's shares sum to the track fill, so gaps added on
-    // top would run the last segment past 100% and under overflow-hidden.
-    const busy = message(
-      'busy',
-      Array.from({ length: 20 }, (_, i) => turn(`b${i}`, 10_000, [tool(`t${i}`, 10_000)]))
-    )
-    await openDialog({ messages: [busy, message('b', [turn('b', 2_000)])] })
-
-    const row = screen.getAllByTestId('slowest-message')[0]
-    const segments = Array.from(row.querySelectorAll<HTMLElement>('span')).filter(
-      (s) => s.style.left.endsWith('%') && s.style.width.endsWith('%')
-    )
-    expect(segments).toHaveLength(40)
-    for (const seg of segments) {
-      const right = parseFloat(seg.style.left) + parseFloat(seg.style.width)
-      expect(right).toBeLessThanOrEqual(100)
-    }
   })
 })

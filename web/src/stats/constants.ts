@@ -68,6 +68,9 @@ export const CACHE_TARGET_RATIO = 0.8
  */
 export const LEADERBOARD_ROW_PITCH = 28
 
+/** The padding between the leaderboard's column heads and its first row. */
+export const LEADERBOARD_TOP_PAD_PX = 11
+
 /**
  * Mirror of `server/src/stats/constants.ts`, which the browser cannot
  * import: the estimator the leaderboard's "most expensive" column prints.
