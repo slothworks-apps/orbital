@@ -278,7 +278,7 @@ export function HarnessStep({
   const openSettings = remote ? undefined : () => openTemplates({ project: project ?? undefined })
 
   // 65b: the first required input left empty holds the focus, so a pasted link lands in it.
-  const firstMissing = selected?.inputs.find((input) => !isOptional(input.hint) && !inputs[input.key]?.trim())
+  const firstMissing = selected?.inputs.find((input) => !isOptional(input) && !inputs[input.key]?.trim())
   const firstMissingRef = useRef<HTMLInputElement | null>(null)
   useEffect(() => {
     firstMissingRef.current?.focus()
@@ -438,7 +438,7 @@ export function HarnessStep({
                 <div className="flex flex-col gap-3">
                   <Kicker>INPUTS</Kicker>
                   {selected.inputs.map((input) => {
-                    const optional = isOptional(input.hint)
+                    const optional = isOptional(input)
                     const waiting = input.key === firstMissing?.key
                     return (
                       // 65e: the label on one line with required or optional at its
