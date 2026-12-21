@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { AlertsService } from '../src/alerts/service.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import multipart from '@fastify/multipart';
 import { eq } from 'drizzle-orm';
@@ -2602,7 +2603,7 @@ describe('POST /api/sessions with a harness', () => {
    * what the session's first turn was, and that a refused launch spawned
    * nothing and wrote nothing.
    */
-  function makeHarnessLaunchApp(opts: { enabled?: boolean } = {}) {
+  function makeHarnessLaunchApp(opts: { enabled?: boolean; alerts?: boolean } = {}) {
     const db = openTmpDb('harness-launch');
     const hub = new Hub();
     const stored = new Map<string, string>([['harness_enabled', opts.enabled === false ? 'false' : 'true']]);
@@ -2632,8 +2633,13 @@ describe('POST /api/sessions with a harness', () => {
     });
     const published: { sessionId: string; message: unknown }[] = [];
     const nameFromHarness = vi.fn(async () => false);
+    const alerts = new AlertsService({
+      db, isEnabled: () => opts.alerts === true, session: () => null, harness,
+      onChange: () => {}, publishFired: () => {}, publishRow: () => {},
+    });
     const app = Fastify();
     registerRoutes(app, {
+      alerts, controlKey: 'session-key',
       harness, db, runner, hub, claudeDirs,
       registry: { get: () => undefined, all: () => [], rescan: () => {}, drop: () => {} },
       transcriptPath: (id, projectDir) => join('/nonexistent', projectDir, `${id}.jsonl`),
@@ -2663,12 +2669,12 @@ describe('POST /api/sessions with a harness', () => {
       steps: harnessSteps,
     });
     if (!made.ok) throw new Error(made.error);
-    const launch = (payload: Record<string, unknown>) => app.inject({
-      method: 'POST', url: '/api/sessions',
+    const launch = (payload: Record<string, unknown>, headers: Record<string, string> = {}) => app.inject({
+      method: 'POST', url: '/api/sessions', headers,
       payload: { cwd: '/p', prompt: '', permissionMode: 'acceptEdits', sessionId: CLIENT_ID, ...payload },
     });
     return {
-      app, db, runner, harness, turns, nameFromHarness, launch, published, templateId: made.value.id,
+      app, db, runner, harness, turns, nameFromHarness, launch, published, alerts, templateId: made.value.id,
       close: () => { runner.dispose(); db.$client.close(); },
     };
   }
@@ -2707,6 +2713,29 @@ describe('POST /api/sessions with a harness', () => {
     close();
   });
 
+
+  it('arms the steps the user left lit together with the harness, and nothing for an agent\'s launch', async () => {
+    const mine = makeHarnessLaunchApp({ alerts: true });
+    const lit = harnessSteps[0].id;
+    const res = await mine.launch({ harness: { templateId: mine.templateId, inputs: { task: 'T-1' }, lucky: false }, ringSteps: [lit, 'no-such-step'] });
+    expect(res.statusCode).toBe(201);
+    expect(mine.alerts.armed(CLIENT_ID).map((a) => a.moment)).toEqual([{ kind: 'step', stepId: lit }]);
+    mine.close();
+
+    const agents = makeHarnessLaunchApp({ alerts: true });
+    await agents.launch(
+      { harness: { templateId: agents.templateId, inputs: { task: 'T-1' }, lucky: false }, ringSteps: [lit] },
+      { 'x-orbital-control': 'session-key' },
+    );
+    expect(agents.alerts.armed(CLIENT_ID)).toEqual([]);
+    agents.close();
+
+    const off = makeHarnessLaunchApp();
+    await off.launch({ harness: { templateId: off.templateId, inputs: { task: 'T-1' }, lucky: false }, ringSteps: [lit] });
+    expect(off.alerts.armed(CLIENT_ID)).toEqual([]);
+    expect((await off.launch({ ringSteps: 'build' })).statusCode).toBe(400);
+    off.close();
+  });
   it('carries the launch\'s images on the kickoff\'s harness_message, and none without attachments', async () => {
     const ref = `${'a'.repeat(64)}.png`;
     const { published, launch, templateId, close } = makeHarnessLaunchApp();

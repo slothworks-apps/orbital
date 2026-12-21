@@ -73,6 +73,20 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   notifySettingsChanged() {
     ipcRenderer.send('settings-changed');
   },
+  // The armed alert (spec 2026-12-21-armed-alert-design): the main window
+  // says which session its panel shows, so a ring for it stays quiet while
+  // the window has focus; Settings lists the system sounds and plays one.
+  // Main validates every value; Play resolves once the sound has finished.
+  setOpenSession(id: string | null) {
+    ipcRenderer.send('open-session', id);
+  },
+  async alertSounds(): Promise<string[]> {
+    const answer: unknown = await ipcRenderer.invoke('alert-sounds');
+    return Array.isArray(answer) ? answer.filter((name): name is string => typeof name === 'string') : [];
+  },
+  async playAlertSound(name: string): Promise<boolean> {
+    return (await ipcRenderer.invoke('play-alert-sound', name)) === true;
+  },
   // The notifications tip's Turn on asks macOS here, and its refusal's one
   // way out opens System Settings (spec
   // 2026-10-08-notifications-off-by-default-design § 3). The answer is

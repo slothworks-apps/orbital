@@ -69,6 +69,8 @@ import { progressListEnabled } from '../lib/experimental'
 import type { NewSessionPrefill } from '../lib/setup'
 import { replacedByLaunch, useNewSessionPrefill } from '../store/setupActions'
 
+const NO_RING_STEPS: string[] = []
+
 export interface NewSessionDialogProps {
   open: boolean
   onClose: () => void
@@ -444,6 +446,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   })
   /** What a launch from step 2 adds to the body; step 1 never starts a checklist. */
   const harnessLaunch = step2 ? harness.launch : null
+  /** The template's steps still lit to ring (81h), armed once the session exists. */
+  const harnessRingSteps = harnessLaunch ? harness.ringSteps : NO_RING_STEPS
   const resetHarness = harness.reset
   /**
    * Seats a Without a worktree prefill over what the open reset to: the
@@ -726,6 +730,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         ...(worktreeLaunch ? { worktree: worktreeLaunch } : {}),
         // Its kickoff is the first turn, the prompt appended to it as a note.
         ...(harnessLaunch ? { harness: harnessLaunch } : {}),
+        // What is still lit of the template's marked steps (`Feature - Armed
+        // alert` 81h), armed by the Mac together with the harness.
+        ...(harnessLaunch && harnessRingSteps.length > 0 ? { ringSteps: [...harnessRingSteps] } : {}),
         // Sent on or off whenever the switch was offered: the server
         // remembers only a choice made here, per directory. A launch on a
         // harness has no list and leaves the remembered choice alone (spec
@@ -777,7 +784,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     } finally {
       setPending(false)
     }
-  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, prefill])
+  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, prefill])
 
   /**
    * Launch: asks about the project's undecided `.mcp.json` servers first,

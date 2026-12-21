@@ -66,6 +66,10 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions/:id/notes', 'sessions'],
   ['DELETE', '/api/sessions/:id/notes/:noteId', 'sessions'],
   ['POST', '/api/sessions/:id/notes/:noteId/restore', 'sessions'],
+  // Armed alerts: the bell's set, and Allow / No on the agent's proposal (spec 2026-12-21-armed-alert-design § Phone).
+  ['PUT', '/api/sessions/:id/alert', 'sessions'],
+  ['POST', '/api/sessions/:id/alert/proposals/:proposalId/allow', 'sessions'],
+  ['POST', '/api/sessions/:id/alert/proposals/:proposalId/decline', 'sessions'],
   ['GET', '/api/sessions/:id/context-report', 'sessions'],
   ['POST', '/api/sessions/:id/messages', 'sessions'],
   ['GET', '/api/sessions/:id/subagents/:toolUseId/messages', 'sessions'],

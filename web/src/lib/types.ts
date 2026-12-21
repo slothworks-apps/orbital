@@ -4,6 +4,7 @@ import type { MachineRef } from '@orbital/shared/remote/device'
 import { asksForHuman, gateWaits, loginLost } from '@orbital/shared/parked'
 import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
+import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
 import type { ProgressRow } from './progressList'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import type { VIEW_TOOL } from '@orbital/shared/views'
@@ -344,6 +345,13 @@ export interface ApiSession {
    * Mirrors `server/src/api/shape.ts` (spec 2026-12-12-session-notes-design).
    */
   noteCount?: number | null
+  /**
+   * The session's armed alert and the agent's proposals (spec
+   * 2026-12-21-armed-alert-design): null while the Mac's Labs switch is off
+   * and for a session Orbital does not run, which has no bell; absent from
+   * a Mac older than the feature. Mirrors `server/src/api/shape.ts`.
+   */
+  alert?: SessionAlert | null
   /**
    * The session ran out of a plan limit and waits for its window to reset,
    * or null (spec 2026-10-03-usage-limits-design § 1). While it waits the
@@ -918,7 +926,7 @@ export interface ChatMessage {
      * (canvas `Feature - Move session folder` 75e), drawn as 20c's printout
      * under ORBITAL and a `move` chip.
      */
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed'
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed' | 'alert'
     limitReset?: LimitResetNotice
     /**
      * `login_lost` and `login_restored` rows (spec 2026-10-21-log-in-from-orbital-design
@@ -926,6 +934,12 @@ export interface ChatMessage {
      * restored one folds into. The row's `text` is the CLI's sentence.
      */
     login?: LoginLostNotice | LoginRestoredNotice
+    /**
+     * `kind: 'alert'` rows: an armed alert rang, or its moments were dropped
+     * without ringing (spec 2026-12-21-armed-alert-design § 10). `text` is
+     * the row's line ("Rang · finished step 2"). Mirrors `server/src/types.ts`.
+     */
+    alert?: AlertLogEntry
     /**
      * The live row while hooks hold the session (`live_notice`; canvas
      * `Feature - Stop hook`), drawn from this. A Mac that predates it sends
@@ -2067,12 +2081,19 @@ export interface HarnessTemplate {
   scope: TemplateScope
   /** Written by a drafting conversation, not saved yet: listed, never offered to sessions. Save clears it. */
   draft: boolean
+  /**
+   * The steps the user marked to ring (spec 2026-12-21-armed-alert-design
+   * § 1): shown, and switchable for that run, when a harness starts from the
+   * template; they arm nothing by themselves. Written only through
+   * `api.setTemplateRingSteps`; absent from a Mac older than the feature.
+   */
+  ringSteps?: string[]
   createdAt: number
   updatedAt: number
 }
 
 /** What the template routes take: `scope` without its display name; absent on update keeps it. */
-export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options'> & {
+export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps'> & {
   options: Partial<HarnessOptions>
   scope?: { kind: 'global' } | { kind: 'project'; root: string }
   draft?: boolean

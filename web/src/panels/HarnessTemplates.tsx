@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { armedAlertsEnabled } from '../lib/experimental'
+import { ringStepsOf, setTemplateRingSteps } from '../lib/useSessionAlert'
 import type { HarnessTemplate, KnownHarnessProject, TemplateScope } from '../lib/types'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -24,7 +26,22 @@ interface Editing {
   scope: TemplateScope
   /** Bumped to remount the editor (another template, or a model's draft poured in). */
   revision: number
+  /**
+   * The steps marked to ring (spec 2026-12-21-armed-alert-design § 1), as
+   * saved and as edited. Written with Save, through their own route: the
+   * template's body never carries them.
+   */
+  originalRing: string[]
+  ring: string[]
 }
+
+/** The marked steps that are still in the draft, in step order. */
+function ringOf(ring: readonly string[], steps: readonly { id: string }[]): string[] {
+  const marked = new Set(ring)
+  return steps.map((s) => s.id).filter((id) => marked.has(id))
+}
+
+const sameRing = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i])
 
 const byName = (a: HarnessTemplate, b: HarnessTemplate) => a.name.localeCompare(b.name)
 
@@ -47,6 +64,7 @@ export function HarnessTemplatesSection({
   onEditingChange?: (editing: boolean) => void
 }) {
   const tags = useOrbital((s) => s.tags)
+  const ringShown = useOrbital((s) => armedAlertsEnabled(s.settings))
   const cameFromCwd = useOrbital((s) => (s.ui.selectedId ? s.sessions[s.ui.selectedId]?.cwd ?? null : null))
   const [templates, setTemplates] = useState<HarnessTemplate[] | null>(null)
   const [projects, setProjects] = useState<KnownHarnessProject[]>([])
@@ -136,7 +154,8 @@ export function HarnessTemplatesSection({
     (editing.id === null ||
       editing.isDraft ||
       !sameDraft(editing.draft, editing.original) ||
-      scopeKey(editing.scope) !== scopeKey(editing.originalScope))
+      scopeKey(editing.scope) !== scopeKey(editing.originalScope) ||
+      (ringShown && !sameRing(ringOf(editing.ring, editing.draft.steps), editing.originalRing)))
 
   function open(template: HarnessTemplate) {
     const draft = toEditorDraft(template)
@@ -150,6 +169,8 @@ export function HarnessTemplatesSection({
       draft,
       scope: template.scope,
       revision: (prev?.revision ?? 0) + 1,
+      originalRing: ringStepsOf(template),
+      ring: ringStepsOf(template),
     }))
   }
 
@@ -164,6 +185,8 @@ export function HarnessTemplatesSection({
       draft,
       scope,
       revision: (prev?.revision ?? 0) + 1,
+      originalRing: [],
+      ring: [],
     }))
   }
 
@@ -197,12 +220,21 @@ export function HarnessTemplatesSection({
         editing.id === null
           ? await api.createHarnessTemplate(toBody(editing.draft, editing.scope))
           : await api.updateHarnessTemplate(editing.id, toBody(editing.draft, moved ? editing.scope : undefined))
-      upsert(saved)
-      const draft = toEditorDraft(saved)
+      // The marks go once the template and its steps exist, so a new
+      // template or a new step can be marked before its first Save.
+      const ring = ringOf(editing.ring, saved.steps)
+      const marked = ringShown && !sameRing(ring, ringStepsOf(saved)) ? await setTemplateRingSteps(saved.id, ring) : saved
+      const kept = marked ?? saved
+      upsert(kept)
+      const draft = toEditorDraft(kept)
       setEditing((prev) =>
-        prev && { ...prev, id: saved.id, isDraft: saved.draft, original: draft, originalScope: saved.scope, draft, scope: saved.scope },
+        prev && {
+          ...prev, id: kept.id, isDraft: kept.draft, original: draft, originalScope: kept.scope, draft, scope: kept.scope,
+          originalRing: ringStepsOf(kept),
+        },
       )
-      setSavedJustNow(true)
+      if (!marked) setError('Saved, but which steps ring could not be changed. Save again to retry.')
+      setSavedJustNow(marked !== null)
       onSaved()
     } catch (err) {
       // The server names what is wrong ("step … needs a title"); that is the message.
@@ -331,6 +363,11 @@ export function HarnessTemplatesSection({
           onScopeChange={(scope) => {
             setSavedJustNow(false)
             setEditing((prev) => prev && { ...prev, scope })
+          }}
+          ring={ringShown ? editing.ring : null}
+          onRingChange={(ring) => {
+            setSavedJustNow(false)
+            setEditing((prev) => prev && { ...prev, ring })
           }}
           projects={projects}
           cameFromRoot={cameFromRoot}

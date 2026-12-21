@@ -6,6 +6,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ### Added
 - Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list above the keyboard. A session mention in a sent message opens that session on a tap. Needs a Mac that has mentions too.
 - Copy session ID in a session's ⋯ menu.
+- Armed alert: a bell in a session's header rings once at the moments you pick — when the session stops working, when chosen steps of its checklist are done, when the whole checklist is done. It rings on the phone and on the Mac, with sound, unless the phone is silenced or already showing that session. Starting a session on a harness template with marked steps shows which steps will ring. Needs Labs → Armed alert turned on, on a Mac that has it; a phone that is not connected rings with sound only through a relay that knows armed alerts.
 ### Changed
 - Carries the same attachment handling as Orbital desktop; nothing changes on the phone.
 ### Fixed

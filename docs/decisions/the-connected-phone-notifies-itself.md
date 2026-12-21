@@ -5,6 +5,7 @@ status: in-force
 type: adr
 domain: remote
 related:
+  - an-armed-alert-may-be-loud
   - 2026-10-15-the-phone-is-quiet-while-you-are-at-the-mac-design
   - 2026-10-02-mobile-app-design
   - 2026-10-02-mobile-app-write
@@ -76,6 +77,11 @@ background" rule governs the system notification alone.
   addresses and a sounding one for local notifications, because a channel's
   sound cannot change after it is created and the relay does not know the
   phone's `sound` rule.
+  **Amended 2026-12-21** ([[an-armed-alert-may-be-loud]]): a third channel,
+  for armed alerts, has sound. The relay addresses it for a wake that
+  carries the armed-alert flag, the one thing it is told about such a wake;
+  it still does not know the phone's `sound` rule, which an armed alert
+  does not follow.
 - When the OS kills the socket, the next transition is reported by the
   relay, generically, and the one in flight at that moment is lost — the
   same gap a desktop has when its window is closed. Opening the app resyncs.

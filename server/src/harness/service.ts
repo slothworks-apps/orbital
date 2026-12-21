@@ -456,10 +456,15 @@ export class HarnessService {
     const error = validateTemplate(body);
     if (error) return { ok: false, status: 400, error };
     const root = rootOf(body.scope);
+    const clean = cleanBody(body);
+    // The ring marks are the user's (spec 2026-12-21-armed-alert-design § 7):
+    // a body never writes them, and only those on steps that still exist stay.
+    const stepIds = new Set(clean.steps.map((s) => s.id));
+    const ringSteps = (this.getTemplate(id)?.ringSteps ?? []).filter((stepId) => stepIds.has(stepId));
     const row = this.deps.db
       .update(harnessTemplates)
       .set({
-        ...cleanBody(body), ...(root !== undefined ? { scopeRoot: root } : {}),
+        ...clean, ringSteps, ...(root !== undefined ? { scopeRoot: root } : {}),
         draft: body.draft === true ? 1 : 0, updatedAt: this.now(),
       })
       .where(eq(harnessTemplates.id, id))
@@ -468,7 +473,29 @@ export class HarnessService {
     return { ok: true, value: toTemplate(row) };
   }
 
-  /** A copy of a template, saved, "(copy)" after its name; into `scope` when given. */
+  /**
+   * The user marks which steps of a template ring (spec
+   * 2026-12-21-armed-alert-design § 1): the whole set, each id one of the
+   * template's steps. Only the user's route calls this; no template body
+   * reaches it.
+   */
+  setRingSteps(id: number, stepIds: readonly string[]): Result<HarnessTemplate> {
+    const template = this.getTemplate(id);
+    if (!template) return { ok: false, status: 404, error: 'not found' };
+    const known = new Set(template.steps.map((s) => s.id));
+    const unknown = stepIds.find((stepId) => !known.has(stepId));
+    if (unknown !== undefined) return { ok: false, status: 400, error: `unknown step: ${unknown}` };
+    const ringSteps = template.steps.map((s) => s.id).filter((stepId) => stepIds.includes(stepId));
+    const row = this.deps.db
+      .update(harnessTemplates)
+      .set({ ringSteps })
+      .where(eq(harnessTemplates.id, id))
+      .returning()
+      .get();
+    return { ok: true, value: toTemplate(row) };
+  }
+
+  /** A copy of a template, saved, "(copy)" after its name; into `scope` when given. Its ring marks stay with the original. */
   duplicateTemplate(id: number, scope?: TemplateBody['scope']): Result<HarnessTemplate> {
     const t = this.getTemplate(id);
     if (!t) return { ok: false, status: 404, error: 'not found' };

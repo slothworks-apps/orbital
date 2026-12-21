@@ -106,6 +106,13 @@ export const MAC_FEATURES = {
    * feature ships in — change it with the bump if that is not `0.56.0`.
    */
   orbitalMentions: '0.56.0',
+  /**
+   * Armed alerts: `alert` on the session, `GET`/`PUT …/alert`, Allow and No on a proposal, the
+   * `alert` event on the `sessions` topic and `ringSteps` on a template (spec
+   * 2026-12-21-armed-alert-design § Phone). Against an older Mac the phone shows no bell, no
+   * sheet, no step bells, no RINGS WHEN DONE block and no settings row.
+   */
+  armedAlert: '0.56.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

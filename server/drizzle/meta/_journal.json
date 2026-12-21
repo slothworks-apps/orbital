@@ -337,6 +337,13 @@
       "when": 1797846322335,
       "tag": "0047_stats_findings_dropped",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797870170029,
+      "tag": "0048_armed_alerts",
+      "breakpoints": true
     }
   ]
 }

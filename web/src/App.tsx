@@ -13,7 +13,7 @@ import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings'
 import { reloadSharedTags } from './store/sharedTags'
 import { getSocket } from './lib/socket'
 import { useCommand } from './lib/commands'
-import { notifyDesktopSettingsChanged, setDesktopShortcutModifier, setMenuCommands } from './lib/desktop'
+import { notifyDesktopSettingsChanged, setDesktopOpenSession, setDesktopShortcutModifier, setMenuCommands } from './lib/desktop'
 import { menuCommands, shortcutModifierOf } from './lib/keymap'
 import { harnessEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
 import { nextNeedingInput, sidebarOrder, stepSession } from './lib/sidebarOrder'
@@ -311,6 +311,12 @@ export default function App() {
   useTranscriptCheck(selectedId)
   // Browser events reach the session open here when this window was focused last.
   useBrowserBridge({ isMainWindow: true })
+  // The session the panel shows, for the desktop's armed alert: a ring for it
+  // stays quiet while this window has focus (spec 2026-12-21-armed-alert-design
+  // § 6). A dialog over the map covers the panel, so it shows none then.
+  const panelSessionId = dialog === null ? selectedId : null
+  useEffect(() => setDesktopOpenSession(panelSessionId), [panelSessionId])
+  useEffect(() => () => setDesktopOpenSession(null), [])
 
   // App is the OUTERMOST escape layer — always registered, so it only ever
   // sees the key when nothing is open above it (see `ui/escapeLayer`). Any

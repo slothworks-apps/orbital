@@ -27,6 +27,7 @@ import { countedBySummary, loadEndedFold } from '../endedFold'
 import { isMacAsleep, useMobile } from '../state'
 import { anySupports, sessionSupports } from '../version'
 import { figureOf } from '../progress/figure'
+import { ArmedListLine } from '../alert/AlertSheet'
 import { opensTask } from '../subagents/model'
 import { MobileScreen, PrimaryButton } from '../ui'
 import { WhereLine } from '../where/WhereLine'
@@ -641,6 +642,8 @@ function SessionRow({
               {setupLine}
             </span>
           )}
+          {/* Canvas `Feature - Armed alert` 81f SESSION LIST: the bell and what still waits. */}
+          <ArmedListLine session={session} />
         </span>
         {(time !== null || progress !== null) && (
           // Canvas 67g: the progress figure under the time, in muted mono; it costs the row no height.

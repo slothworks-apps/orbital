@@ -12,6 +12,7 @@
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork'
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views'
 import { SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes'
+import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts'
 import { onlyPrimaryHeld, type KeyboardEventLike } from './keymap'
 
 export { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY } from '@orbital/shared/views'
@@ -21,6 +22,13 @@ export { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY } from '@orbital/shared/views'
  * notes are hidden; nothing is deleted.
  */
 export { SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes'
+/**
+ * Labs: the user arms one session to ring, audibly, when it gets to a moment
+ * they name (spec 2026-12-21-armed-alert-design). Off, there is no bell, no
+ * proposal tool and no settings row, and the Mac clears every armed set.
+ * `ARMED_ALERT_SOUND_KEY` is the Mac's sound, a setting of that Mac.
+ */
+export { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from '@orbital/shared/alerts'
 
 export const EXPERIMENTAL_UNLOCKED_KEY = 'experimental_unlocked'
 export const WALKTHROUGH_ENABLED_KEY = 'walkthrough_enabled'
@@ -149,6 +157,21 @@ export function sessionNotesEnabled(settings: Settings): boolean {
 export function sessionNotesShown(settings: Settings, noteCount: number | null | undefined): boolean {
   const stored = settings[SESSION_NOTES_ENABLED_KEY]
   return stored === 'true' || (stored === undefined && noteCount != null)
+}
+
+export function armedAlertsEnabled(settings: Settings): boolean {
+  return settings[ARMED_ALERTS_ENABLED_KEY] === 'true'
+}
+
+/**
+ * Whether the session's bell is shown: the switch on, or — on a phone that
+ * has not read the Mac's switch — an `alert` the Mac sends, which it does
+ * only while the switch is on and only for a session it runs. A switch read
+ * as off hides the bell whatever the session says.
+ */
+export function armedAlertShown(settings: Settings, alert: unknown): boolean {
+  const stored = settings[ARMED_ALERTS_ENABLED_KEY]
+  return (stored === 'true' || stored === undefined) && alert != null
 }
 
 /** The stored limit as a whole number in the slider's range, the default when unset or unparsable. */

@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import { useOrbital } from '../../store/store'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
+import { armedAlertsEnabled } from '../../lib/experimental'
+import { armStartedSteps, ringingThisRun } from '../../lib/templateRing'
 import type { HarnessProject, HarnessTemplate } from '../../lib/types'
 import { HeaderBlock, Kicker, Marker, type Chrome } from './parts'
 import { Switch } from '../../ui/Switch'
 import { GroupHead, TemplateRow, gateCount as gates, isOptional, plural } from './templates'
+import { RingSteps } from './RingSteps'
 
 export { isOptional }
 
@@ -16,12 +19,17 @@ function TemplateDetail({
   setInputs,
   lucky,
   setLucky,
+  ringOff,
+  toggleRing,
 }: {
   template: HarnessTemplate
   inputs: Record<string, string>
   setInputs: (next: Record<string, string>) => void
   lucky: boolean
   setLucky: (on: boolean) => void
+  /** The marked steps kept silent this run; null while the armed alert's Labs switch is off. */
+  ringOff: ReadonlySet<string> | null
+  toggleRing: (stepId: string) => void
 }) {
   const [stepsOpen, setStepsOpen] = useState(false)
   return (
@@ -70,6 +78,8 @@ function TemplateDetail({
           ))}
         </ol>
       )}
+      {/* `Feature - Armed alert` 81h: under the steps, above Feeling lucky; only when the template marks steps. */}
+      {ringOff && <RingSteps variant="inline" template={template} off={ringOff} onToggle={toggleRing} />}
       <div className="flex items-center gap-2">
         <Switch on={lucky} label="Feeling lucky" onChange={setLucky} />
         <span aria-hidden className="flex-1" />
@@ -93,6 +103,9 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [lucky, setLucky] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** The selected template's marked steps the user keeps silent this run (81h). */
+  const [ringOff, setRingOff] = useState<ReadonlySet<string>>(new Set())
+  const ringShown = useOrbital((s) => armedAlertsEnabled(s.settings))
   const openTemplates = useOrbital((s) => s.openHarnessTemplates)
 
   useEffect(() => {
@@ -119,7 +132,14 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
     setSelectedId(t.id)
     setInputs({})
     setLucky(t.options.lucky)
+    setRingOff(new Set())
   }
+  const toggleRing = (stepId: string) =>
+    setRingOff((off) => {
+      const next = new Set(off)
+      if (!next.delete(stepId)) next.add(stepId)
+      return next
+    })
 
   const templates = data?.templates ?? []
   const projectTemplates = templates.filter((t) => t.scope.kind === 'project')
@@ -134,6 +154,9 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
     try {
       const { harness } = await api.attachHarness(sessionId, selected.id, inputs)
       useOrbital.setState((s) => ({ harnesses: { ...s.harnesses, [sessionId]: harness } }))
+      // What is still lit is armed now the harness runs (81h); a refusal
+      // leaves the harness running and the bell as the Mac holds it.
+      if (ringShown) void armStartedSteps(sessionId, ringingThisRun(selected, ringOff))
       if (lucky !== harness.options.lucky) {
         const { harness: tuned } = await api.setHarnessOptions(sessionId, { lucky })
         useOrbital.setState((s) => ({ harnesses: { ...s.harnesses, [sessionId]: tuned } }))
@@ -151,7 +174,15 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
       <div key={t.id} className="flex flex-col">
         <TemplateRow template={t} selected={t.id === selectedId} onPick={() => pick(t)} />
         {t.id === selectedId && (
-          <TemplateDetail template={t} inputs={inputs} setInputs={setInputs} lucky={lucky} setLucky={setLucky} />
+          <TemplateDetail
+            template={t}
+            inputs={inputs}
+            setInputs={setInputs}
+            lucky={lucky}
+            setLucky={setLucky}
+            ringOff={ringShown ? ringOff : null}
+            toggleRing={toggleRing}
+          />
         )}
       </div>
     ))

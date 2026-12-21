@@ -3,6 +3,8 @@
 All notable changes to the relay image. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `relay/package.json`.
 
 ## [Unreleased]
+### Added
+- An alert the user armed on a session reaches a sleeping phone with sound, on its own notification channel; every other notification stays silent as before.
 
 ## [0.6.4] — 2026-12-03
 ### Changed

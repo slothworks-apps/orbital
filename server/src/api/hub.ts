@@ -20,6 +20,7 @@ export const WS_HEARTBEAT_INTERVAL_MS = 15_000;
 
 export class Hub {
   private topics = new Map<string, Set<Socket>>();
+  private readonly taps = new Set<(topic: string, payload: Record<string, unknown>) => void>();
   private readonly firstCbs: ((topic: string) => void)[] = [];
   private readonly lastCbs: ((topic: string) => void)[] = [];
   private readonly firstLocalCbs: ((topic: string) => void)[] = [];
@@ -126,7 +127,24 @@ export class Hub {
     });
   }
 
+  /**
+   * Hears every frame published, whether a socket listens or not: for what
+   * on the server folds the feed itself (the armed alerts' decider). A
+   * listener throwing does not keep the frame from the sockets.
+   */
+  onPublish(listener: (topic: string, payload: Record<string, unknown>) => void): () => void {
+    this.taps.add(listener);
+    return () => this.taps.delete(listener);
+  }
+
   publish(topic: string, payload: Record<string, unknown>): void {
+    for (const tap of this.taps) {
+      try {
+        tap(topic, payload);
+      } catch (err) {
+        console.warn(`[hub] a publish listener failed on ${topic}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     const set = this.topics.get(topic);
     if (!set) return;
     const data = JSON.stringify({ topic, ...payload });

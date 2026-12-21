@@ -29,10 +29,13 @@ import { createDirectory, directoryState, listDirs } from '../files/directory.js
 import { locateOnDisk } from '../media/items.js';
 import { SubagentMedia, sessionMedia, type SessionMediaContext } from '../media/sessionMedia.js';
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, readCdnHosts, viewValueBytes } from '@orbital/shared/views';
+import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts';
 import { viewMediaItems, type ViewsService } from '../views/service.js';
 import { registerViewRoutes } from '../views/routes.js';
 import { registerNoteRoutes } from '../notes/routes.js';
 import type { NotesService } from '../notes/service.js';
+import { mergeAlertRows, type AlertsService } from '../alerts/service.js';
+import { registerAlertRoutes } from '../alerts/routes.js';
 import { OpenTabsReader } from '../files/openTabs.js';
 import { collectCommands, findCommandFile, type CatalogCommand } from '../commands/catalog.js';
 import type { OrbitalDb } from '../db/database.js';
@@ -274,6 +277,11 @@ export interface RouteContext {
    */
   notes?: NotesService;
   /**
+   * Armed alerts (spec 2026-12-21-armed-alert-design). Absent, their routes
+   * are not registered and no session carries a bell.
+   */
+  alerts?: AlertsService;
+  /**
    * The settings the group shares (spec 2026-10-24-group-shared-settings-design):
    * a local change of one is stamped and pushed, and members read and push
    * them on `/api/settings/shared`. Absent, nothing is shared and those routes do not exist.
@@ -332,9 +340,12 @@ export function settingsChangedEffects(
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
+    alerts?: Pick<AlertsService, 'settingsChanged'>;
   },
 ): void {
   const changed = new Set(keys);
+  // Turned off, every armed set is cleared without ringing (spec 2026-12-21-armed-alert-design § 11).
+  if (changed.has(ARMED_ALERTS_ENABLED_KEY)) ctx.alerts?.settingsChanged();
   // A headless server points its apt source at the group's channel (spec
   // 2026-11-02-experimental-release-channel-design § On the Linux server).
   if (changed.has(UPDATE_CHANNEL_KEY)) ctx.updateChannelChanged?.();
@@ -795,7 +806,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function discardSession(id: string): boolean {
     if (!setups.discard(id)) return false;
     // The harness a launch attached before its setup: the session never ran it.
-    if (ctx.harness.get(id)) harnessLaunch?.discard(id);
+    if (ctx.harness.get(id)) {
+      ctx.alerts?.forgetLaunch(id);
+      harnessLaunch?.discard(id);
+    }
     // What `endSession` lets go of for the user's End, for a session that never ran.
     ctx.harness.sessionEnded(id);
     ctx.limits?.drop(id);
@@ -963,7 +977,20 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
     });
-    return withHarnessMessages(id, withCompactionFailures(id, messages, cutAt));
+    return withHarnessMessages(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
+  }
+
+  /**
+   * The armed alerts' ORBITAL rows live in the database, merged in at their
+   * time on every read like failed compactions (spec 2026-12-21-armed-alert-design
+   * § 10). Those at or past a rewind's cut went with the turns it hid.
+   */
+  function withAlertRows(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
+    if (!ctx.alerts) return messages;
+    let entries = ctx.alerts.log(id);
+    const cut = cutAt === null ? NaN : Date.parse(cutAt);
+    if (!Number.isNaN(cut)) entries = entries.filter((e) => e.at < cut);
+    return entries.length ? mergeAlertRows(messages, entries) : messages;
   }
 
   /**
@@ -1699,6 +1726,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       harness?: unknown;
       /**
+       * Step ids of the harness template the user left lit to ring (spec
+       * 2026-12-21-armed-alert-design § 1): armed with the harness. Read
+       * only from the user's own request, never from a session's.
+       */
+      ringSteps?: unknown;
+      /**
        * Start with a progress list (spec 2026-11-09-progress-list-design):
        * only while `progress_list_enabled` is on, and never on a resume — a
        * resume keeps what its session was started with.
@@ -1719,7 +1752,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const {
       mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
-      tags: rawTags, profile: rawProfile, tagId: pickedTag, ...launch
+      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps, ...launch
     } = body;
     if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
       return reply.code(400).send({ error: 'invalid_tags' });
@@ -1729,6 +1762,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const named = rawTags === undefined ? undefined : tagsByName(rawTags);
     if (named && !named.ok) return reply.code(400).send({ error: 'unknown_tag', tag: named.unknown });
+    if (rawRingSteps !== undefined && rawRingSteps !== null
+      && !(Array.isArray(rawRingSteps) && rawRingSteps.every((id) => typeof id === 'string'))) {
+      return reply.code(400).send({ error: 'invalid_ring_steps' });
+    }
+    // An agent launching a session arms nothing (ADR an-armed-alert-may-be-loud).
+    const ringSteps = Array.isArray(rawRingSteps) && !isControlRequest(req.headers, ctx.controlKey)
+      ? rawRingSteps
+      : [];
     if (rawProgressList !== undefined && rawProgressList !== null && typeof rawProgressList !== 'boolean') {
       return reply.code(400).send({ error: 'invalid_progress_list' });
     }
@@ -1843,6 +1884,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         const attached = harnessLaunch!.attach(launchId!, harnessPlan, userPrompt);
         if (!attached.ok) return { status: attached.status, body: { error: attached.error } };
         harness = { plan: harnessPlan, text: attached.text };
+        if (ringSteps.length > 0) ctx.alerts?.armAtLaunch(launchId!, ringSteps);
       }
       let sessionId: string;
       try {
@@ -1857,7 +1899,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
-        if (harness && !setupStore.get(launchId!)) harnessLaunch!.discard(launchId!);
+        if (harness && !setupStore.get(launchId!)) {
+          ctx.alerts?.forgetLaunch(launchId!);
+          harnessLaunch!.discard(launchId!);
+        }
         throw err;
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored
@@ -3957,6 +4002,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings });
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
+  if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);

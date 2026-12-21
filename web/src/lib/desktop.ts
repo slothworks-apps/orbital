@@ -49,6 +49,12 @@ type DesktopBridge = {
   setShortcutModifier?: (mode: ShortcutModifier) => void
   /** Under WSL: whether a dropped file has a Windows path WSL cannot reach (a network share). */
   isPathUnreachable?: (file: File) => boolean
+  /** The armed alert: the session the main window's panel shows. */
+  setOpenSession?: (id: string | null) => void
+  /** The armed alert's system sounds (macOS); empty elsewhere. */
+  alertSounds?: () => Promise<string[]>
+  /** Plays one once; resolves when it has finished, false when nothing played. */
+  playAlertSound?: (name: string) => Promise<boolean>
 }
 
 /**
@@ -404,6 +410,40 @@ export async function setSubagentPanel(
  */
 export function notifyDesktopSettingsChanged(): void {
   bridge()?.notifySettingsChanged?.()
+}
+
+/**
+ * Tells main which session the main window's panel shows, null for none: an
+ * armed alert for that session stays quiet while the window has focus (spec
+ * 2026-12-21-armed-alert-design § 6). A no-op in the browser.
+ */
+export function setDesktopOpenSession(id: string | null): void {
+  bridge()?.setOpenSession?.(id)
+}
+
+/**
+ * The system sounds Settings offers for the armed alert: the Mac's, by name.
+ * Null where there is no list to pick from — off the Mac, in a browser, or a
+ * shell older than the question.
+ */
+export async function alertSounds(): Promise<string[] | null> {
+  const list = bridge()?.alertSounds
+  if (!list || platform() !== 'darwin') return null
+  try {
+    const names = await list()
+    return names.length > 0 ? names : null
+  } catch {
+    return null
+  }
+}
+
+/** Plays one alert sound once; resolves when it has finished. */
+export async function playAlertSound(name: string): Promise<boolean> {
+  try {
+    return (await bridge()?.playAlertSound?.(name)) === true
+  } catch {
+    return false
+  }
 }
 
 /** What macOS said to the tip's Turn on (`desktop/src/lib/notificationPermission.ts`). */

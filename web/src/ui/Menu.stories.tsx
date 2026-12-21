@@ -61,6 +61,30 @@ const CUSTOM_BODY: MenuEntry[] = [
   },
 ]
 
+/** 81c's switch rows: a head with a read-out, `option` and `dense` rows, a lit one, a ruled sub-heading, a prose note. */
+const SWITCHES: MenuEntry[] = [
+  { heading: 'Ring once when', detail: 'sound · Glass' },
+  {
+    key: 'stop',
+    label: 'It stops working',
+    size: 'option',
+    lit: true,
+    keepsOpen: true,
+    body: (
+      <span className="flex flex-col gap-0.5">
+        <span className="fs-13 font-semibold text-ink-100">It stops working</span>
+        <span className="font-mono fs-10.5 text-ink-900/60">goes idle, needs input or ends</span>
+      </span>
+    ),
+    onSelect: fn(),
+  },
+  { heading: 'It finishes a step', ruled: true },
+  { key: 's1', label: 'Read the design', size: 'dense', disabled: true, body: <span className="fs-12 text-ink-100">01 · Read the design</span>, onSelect: fn() },
+  { key: 's2', label: 'Build the button', size: 'dense', keepsOpen: true, body: <span className="fs-12 text-ink-100">02 · Build the button</span>, onSelect: fn() },
+  MENU_SEPARATOR,
+  { note: 'Steps and the checklist can be picked when the session follows a harness checklist.', prose: true },
+]
+
 const trigger: MenuButtonProps['renderTrigger'] = (props, open) => (
   <Button {...props} variant={open ? 'pill-active' : 'pill'}>
     ⋯ Session
@@ -114,6 +138,12 @@ export const CaptionAndNotes: Story = {
 /** Rows that draw their own `body`. */
 export const CustomBody: Story = {
   args: { 'aria-label': 'Model', entries: CUSTOM_BODY, widthPx: 220 },
+  play: openOnMount,
+}
+
+/** Switch rows that keep the menu open (canvas `Feature - Armed alert` 81c). */
+export const Switches: Story = {
+  args: { 'aria-label': 'Armed alert', entries: SWITCHES, widthPx: 376 },
   play: openOnMount,
 }
 

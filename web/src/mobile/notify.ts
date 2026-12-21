@@ -149,6 +149,11 @@ export function setActive(isActive: boolean): void {
   active = isActive
 }
 
+/** Whether the app is in the foreground, as boot last reported it. */
+export function appActive(): boolean {
+  return active
+}
+
 /**
  * The sessions this notifier has heard about on the hub since its tunnel
  * opened. A seed never overwrites them: what the hub said is newer than any

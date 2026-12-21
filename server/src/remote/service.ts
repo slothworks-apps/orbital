@@ -7,7 +7,7 @@
  */
 import { join } from 'node:path';
 import { deviceId, publicKeyOf, type Identity } from '@orbital/shared/remote/keys';
-import { FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
+import { FLAG_ALERT, FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
 import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/relayApi';
 import { HANDOVER_CAPABILITY, hostOsName, initiates } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
@@ -385,6 +385,33 @@ export class RemoteService {
   /** The session a wake token this device sent stands for, or null when it sent none such since it started. */
   sessionForWake(tag: string): string | null {
     return this.woken.get(tag.toLowerCase()) ?? null;
+  }
+
+  /**
+   * Wakes, for an alert the user armed on `sessionId`, every paired phone
+   * that is not connected to the relay right now: a wake flagged
+   * `FLAG_ALERT`, which a relay that knows it pushes with sound. A connected
+   * phone hears the alert from the hub instead (ADR
+   * the-connected-phone-notifies-itself). The phone's own notification
+   * settings, the debounce and the "quiet while you are at the Mac" rule do
+   * not apply: the user asked for this one (spec 2026-12-21-armed-alert-design
+   * § Behaviour 6). Returns how many phones were woken; none while the remote
+   * is off or the relay is not reached.
+   */
+  wakeForAlert(sessionId: string): number {
+    const client = this.client;
+    if (!this.identity || !client || client.status !== 'online') return 0;
+    const wake = wakeToken(wakeSecret(this.identity), sessionId);
+    let woken = 0;
+    for (const device of this.devices.list()) {
+      if (device.kind !== 'phone' || client.peersOnline.has(device.id) || this.group.exiting(device.id)) continue;
+      const phoneKey = publicKeyOf(device.id);
+      if (!phoneKey) continue;
+      if (client.sendData(encodeFrame({ peer: phoneKey, flags: FLAG_WAKE | FLAG_STATE | FLAG_ALERT, wake, body: new Uint8Array(0) }))) woken++;
+    }
+    // A tap on the push asks which session the token stood for, as for any wake.
+    if (woken > 0) this.rememberWake(Buffer.from(wake).toString('hex'), sessionId);
+    return woken;
   }
 
   private rememberWake(tag: string, sessionId: string): void {
