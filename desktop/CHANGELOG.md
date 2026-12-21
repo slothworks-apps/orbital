@@ -17,6 +17,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - On Windows and Linux, shortcuts use Alt where the Mac uses ⌘, so the same key under the thumb works on both. Settings → Shortcuts can switch them to Ctrl.
 ### Changed
 - The `orbital` server package for Ubuntu now carries the web app and serves it on the server's own `127.0.0.1` port.
+- A planet no longer sometimes comes up on the map without its name under it.
 
 ## [0.53.1] — 2026-12-10
 ### Fixed

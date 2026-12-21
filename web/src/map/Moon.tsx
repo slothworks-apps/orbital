@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { Html, Line } from '@react-three/drei'
+import { Line } from '@react-three/drei'
+import { MapHtml } from './MapHtml'
 import * as THREE from 'three'
 import type { Subagent } from '../lib/types'
 import { REFERENCE_ZOOM, bodyDesignPxToScreenPx, bodyZoomFactor } from './camera'
@@ -1045,7 +1046,7 @@ function MoonBody({
             comes from `scale`, because `<Html>` is CSS px and the moon is
             not — see `Moon`'s "INTERACTIVITY" doc. */}
         {openable && !deviceOff && (
-          <Html center zIndexRange={[6, 0]} style={{ pointerEvents: 'none' }}>
+          <MapHtml center zIndexRange={[6, 0]} style={{ pointerEvents: 'none' }}>
             <MoonControl
               subagent={subagent}
               active={active}
@@ -1058,7 +1059,7 @@ function MoonBody({
               onOpen={() => onOpen?.(sessionId as string, subagent)}
               onHoverChange={handleHoverChange}
             />
-          </Html>
+          </MapHtml>
         )}
       </group>
     </group>

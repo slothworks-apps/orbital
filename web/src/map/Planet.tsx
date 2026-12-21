@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { type ThreeEvent } from '@react-three/fiber'
-import { Html, Line } from '@react-three/drei'
+import { Line } from '@react-three/drei'
+import { MapHtml } from './MapHtml'
 import * as THREE from 'three'
 import type { ApiSession } from '../lib/types'
 import { gateWaits, loginLost, sessionStateKey, statePill, type SessionStateKey } from '../lib/types'
@@ -1104,7 +1105,7 @@ function StatePill({
   // zIndexRange keeps map text under the z-10 side panels and z-50 dialogs
   // (drei's default range is in the millions).
   return (
-    <Html
+    <MapHtml
       position={
         clearsGauge
           ? [COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z]
@@ -1207,7 +1208,7 @@ function StatePill({
           </>
         )}
       </span>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -1229,7 +1230,7 @@ function CompactBadge({
   onClick: () => void
 }) {
   return (
-    <Html
+    <MapHtml
       position={[COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z]}
       zIndexRange={[5, 0]}
       style={{ pointerEvents: 'none' }}
@@ -1264,7 +1265,7 @@ function CompactBadge({
         {percent}% ·{' '}
         <span style={{ color: oklchCss(COMPACT_COMMAND_OKLCH) }}>{COMPACT_COMMAND}</span>
       </button>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -1283,7 +1284,7 @@ function CompactingPill({
   timeRef: RefObject<HTMLSpanElement | null>
 }) {
   return (
-    <Html
+    <MapHtml
       position={
         clearsGauge ? [COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z] : [BADGE_OFFSET_X, BADGE_OFFSET_Y, CORE_Z]
       }
@@ -1312,7 +1313,7 @@ function CompactingPill({
         COMPACTING
         <span ref={timeRef} style={{ color: PILL_SUB_INK }} />
       </span>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -1333,7 +1334,7 @@ function CompactFailedBadge({
   onClick: () => void
 }) {
   return (
-    <Html
+    <MapHtml
       position={[COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z]}
       zIndexRange={[5, 0]}
       style={{ pointerEvents: 'none' }}
@@ -1367,7 +1368,7 @@ function CompactFailedBadge({
         COMPACT FAILED
         <span style={{ color: PILL_SUB_INK }}>· {percent}%</span>
       </button>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -1389,7 +1390,7 @@ function DetachedBadge({
   initialOpacity: number
 }) {
   return (
-    <Html
+    <MapHtml
       position={[DETACH_BADGE_CORNER, -DETACH_BADGE_CORNER, CORE_Z]}
       zIndexRange={[5, 0]}
       style={{ pointerEvents: 'none' }}
@@ -1412,7 +1413,7 @@ function DetachedBadge({
       >
         <DetachGlyph />
       </span>
-    </Html>
+    </MapHtml>
   )
 }
 
@@ -2473,7 +2474,7 @@ function PlanetBody({
         // No `position` prop: the frame loop owns `y` (`labelY`), and a prop
         // would have R3F stamp over the handoff on the next render.
         <group ref={labelGroupRef}>
-          <Html zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+          <MapHtml zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
             {/* All three of display/width/transform below are load-bearing.
                 `transform` does not apply to an inline box, and the shift is
                 what centres the label under the planet (the anchor is its
@@ -2628,7 +2629,7 @@ function PlanetBody({
                 </span>
               )}
             </span>
-          </Html>
+          </MapHtml>
 
           {/* Hover-expanded label: the full title typing itself out over a
               scrim, laid OVER the resting label (which stays put — the
@@ -2638,7 +2639,7 @@ function PlanetBody({
               instead of tangled into them. Opacity, transform and text are
               all frame-loop writes — see the hover block in useFrame. */}
           {overlayMounted && (
-            <Html zIndexRange={[20, 10]} style={{ pointerEvents: 'none' }}>
+            <MapHtml zIndexRange={[20, 10]} style={{ pointerEvents: 'none' }}>
               <span
                 ref={overlayRef}
                 style={{
@@ -2694,7 +2695,7 @@ function PlanetBody({
                   </span>
                 )}
               </span>
-            </Html>
+            </MapHtml>
           )}
         </group>
       )}
