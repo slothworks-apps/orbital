@@ -15,6 +15,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - With Armed alert on, the agent can suggest a moment to ring for; nothing is armed until you press Allow on its card. The agent cannot arm or ring anything itself.
 - With Armed alert on, a harness template can mark steps to ring. Starting a harness from it shows which steps will ring, and you can switch any of them off for that run.
 - Settings → Notifications → Armed alert picks the sound on a Mac, from the system's own sounds. On Windows and Linux the system's notification sound plays.
+- Hovering the path or branch in a session's header says in words whether it is a worktree or the main checkout, with the full path and branch. A click or right-click copies the path or branch name, opens the folder in VS Code or shows it in Finder.
 ### Changed
 - A session's stats page now lists the messages you sent, each with its time, its split and its cost, and opens into the steps the agent took for it. The list runs the full height of the page, and a panel beside it shows the session's tools and subagents. A small chart shows how the context grew message by message.
 - The quick stats dialog names its slowest messages by their text instead of numbered turns.
@@ -29,6 +30,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Windows: Orbital's server installs into WSL even when that distribution does not mount the Windows drives.
 - Windows: Browse… opens the Windows folder dialog, as it opens Finder on the Mac, starting in your Windows home folder; before, it showed Orbital's own folder list opened in the Linux home.
 - A tag rule's path pattern written between slashes, like `/orbital/`, now reads the slashes as regex delimiters, so it matches the project's own folder too and New session picks its tag.
+- A planet no longer sometimes comes up on the map without its name under it.
 
 ## [0.55.0] — 2026-12-13
 ### Added
@@ -41,9 +43,6 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - On Windows and Linux, shortcuts use Alt where the Mac uses ⌘, so the same key under the thumb works on both. Settings → Shortcuts can switch them to Ctrl.
 ### Changed
 - The `orbital` server package for Ubuntu now carries the web app and serves it on the server's own `127.0.0.1` port.
-- A planet no longer sometimes comes up on the map without its name under it.
-### Added
-- Hovering the path or branch in a session's header says in words whether it is a worktree or the main checkout, with the full path and branch. A click or right-click copies the path or branch name, opens the folder in VS Code or shows it in Finder.
 
 ## [0.53.1] — 2026-12-10
 ### Fixed
