@@ -24,7 +24,6 @@ import { pipeline } from 'node:stream';
 import { copyFileSync, createReadStream, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
 import { autoUpdater } from 'electron-updater';
 import { parseServerMessage, type MainMessage } from '@orbital/shared/remote/serverUpdate';
 import type { UpdateChannel } from '@orbital/shared/updateChannel';
