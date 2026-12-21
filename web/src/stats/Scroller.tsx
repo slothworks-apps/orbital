@@ -3,8 +3,8 @@ import type { CSSProperties, ReactNode } from 'react'
 
 /**
  * A scroll region that says when there is more below it: the canvas's fade
- * over the last few pixels (10a, drawn on the findings feed and reused by the
- * capped leaderboard under Ruling 16).
+ * over the last few pixels (10a), on the capped leaderboard (Ruling 16) and
+ * the session page's tools panel (80b).
  *
  * The fade is measured, not permanent — a list that fits shows nothing, and a
  * list scrolled to its end stops claiming a remainder it no longer has.

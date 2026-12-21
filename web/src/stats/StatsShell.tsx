@@ -30,12 +30,30 @@ const STARS: Record<StatsSky, string> = {
   limits: '',
 }
 
+/** The shortest a filled page gets before it scrolls: tiles, and a list worth reading. */
+const FILL_MIN_HEIGHT_PX = 760
+
 /**
  * `bar` is the page's `PageBar`, sticky over the content that scrolls under
  * it. The content's left edge follows the bar's mark, which moves with the
  * window's mode (canvas `Feature - Page headers` 25b, 25f).
  */
-export function StatsShell({ sky, bar, children }: { sky: StatsSky; bar: ReactNode; children: ReactNode }) {
+export function StatsShell({
+  sky,
+  bar,
+  fill = false,
+  children,
+}: {
+  sky: StatsSky
+  bar: ReactNode
+  /**
+   * The content takes exactly the window under the bar, so a panel inside can
+   * scroll in place (80b's message list) instead of lengthening the page. On
+   * a window shorter than `FILL_MIN_HEIGHT_PX` the page scrolls after all.
+   */
+  fill?: boolean
+  children: ReactNode
+}) {
   const geometry = pageBarGeometry(useWindowBand())
   return (
     // `overflow-x: clip`, not `hidden`: a hidden overflow makes this box the
@@ -46,7 +64,12 @@ export function StatsShell({ sky, bar, children }: { sky: StatsSky; bar: ReactNo
       {bar}
       <div
         className="relative flex flex-col gap-4 pb-10 pr-10 pt-7"
-        style={{ paddingLeft: geometry.markXPx, minHeight: `calc(100vh - ${geometry.heightPx}px)` }}
+        style={{
+          paddingLeft: geometry.markXPx,
+          ...(fill
+            ? { height: `max(calc(100vh - ${geometry.heightPx}px), ${FILL_MIN_HEIGHT_PX}px)` }
+            : { minHeight: `calc(100vh - ${geometry.heightPx}px)` }),
+        }}
       >
         {children}
       </div>

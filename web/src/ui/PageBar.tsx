@@ -67,7 +67,7 @@ interface PageBarProps {
   /**
    * Crumbs whose navigation the page does itself, by the crumb's key: the
    * walkthrough's cover is page state, and the drilldown goes back through
-   * history to keep the findings' scroll. Taken for a plain click and for `global.up`;
+   * history to keep the dashboard's scroll. Taken for a plain click and for `global.up`;
    * a modified click still follows the href.
    */
   onCrumb?: Partial<Record<CrumbKey, () => void>>

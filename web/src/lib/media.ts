@@ -287,6 +287,11 @@ export function mediaClock(ts: string | number | undefined): string {
   return stampTime(at.getTime())
 }
 
+/** The last `_` word of an MCP server's name: what stands for a plugin's server (`plugin_playwright_playwright`). */
+export function mcpServerLastWord(server: string): string {
+  return server.split('_').filter(Boolean).pop() ?? server
+}
+
 /**
  * The tool a `tool` item came from, as the caption names it (24e: the tool,
  * not just "a tool" — `Playwright · browser take screenshot`). An MCP
@@ -300,7 +305,7 @@ export function mediaToolLabel(tool: string): string {
   if (tool === 'mcp__orbital__browser_screenshot') return 'Browser: screenshot'
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool)
   if (!mcp) return tool
-  const server = mcp[1].split('_').filter(Boolean).pop() ?? mcp[1]
+  const server = mcpServerLastWord(mcp[1])
   return `${server.charAt(0).toUpperCase()}${server.slice(1)} · ${mcp[2].replace(/_/g, ' ')}`
 }
 

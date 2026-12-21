@@ -33,23 +33,7 @@ export function parseStatsRoute(pathname: string): StatsRoute | null {
   return { kind: 'dashboard' }
 }
 
-/**
- * Which turn the drilldown opens on, as the uuid of its transcript entry
- * (10e "click finding": the offending turn is pre-highlighted). In the URL so
- * the highlight survives a reload and can be linked to from anywhere.
- */
-export const TURN_PARAM = 'turn'
-
-/**
- * The drilldown's path for one session — what a finding card navigates to,
- * carrying the turn the finding blames when it names one.
- */
-export function sessionStatsPath(id: string, turnUuid?: string | null): string {
-  const path = `${STATS_PATH}/session/${encodeURIComponent(id)}`
-  return turnUuid ? `${path}?${TURN_PARAM}=${encodeURIComponent(turnUuid)}` : path
-}
-
-export function readTurnParam(href: string = window.location.href): string | null {
-  const turn = new URL(href).searchParams.get(TURN_PARAM)
-  return turn && turn.length > 0 ? turn : null
+/** The session page's path for one session. */
+export function sessionStatsPath(id: string): string {
+  return `${STATS_PATH}/session/${encodeURIComponent(id)}`
 }

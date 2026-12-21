@@ -41,6 +41,8 @@ export interface TranscriptEntry {
   timestamp?: string;
   cwd?: string;
   isSidechain?: boolean;
+  /** Sidechain entries only: the subagent the line belongs to, as its `agent-<id>` files name it. */
+  agentId?: string;
   /**
    * The harness speaking in the user's role, not the human: a skill's body,
    * `<local-command-caveat>`, "Continue from where you left off.", a
@@ -258,8 +260,12 @@ const BROWSER_SCREENSHOT_LINES = /^\n*(?:Screenshot of [^\n]* — (?:(?:https?|f
  */
 const ATTACHED_FILES_BLOCK = /(?:^|\n\n)Attached files:\n(?:- \/[^\n]*(?:\n|$))+$/;
 
-export function cleanTitle(text: string): string {
-  text = text
+/**
+ * A prompt without what Orbital's composer put around the typed words: the
+ * editor's and the browser's context in front, the attached files behind.
+ */
+export function withoutComposerContext(text: string): string {
+  return text
     .trimEnd()
     // A message sent from a generated view (`viewMessageText`, `viewErrorText`).
     .replace(VIEW_MESSAGE_BLOCK, '')
@@ -268,12 +274,24 @@ export function cleanTitle(text: string): string {
     .replace(IDE_OPEN_FILE_LINE, '')
     .replace(BROWSER_SELECTION_BLOCK, '')
     .replace(BROWSER_SCREENSHOT_LINES, '');
-  const commandName = /<command-name>([^<\n]+)<\/command-name>/.exec(text)?.[1]?.trim();
-  const commandArgs = /<command-args>([^<\n]*)/.exec(text)?.[1]?.trim();
+}
+
+/**
+ * A slash command as the user typed it — `/name args` — read off the CLI's
+ * `<command-name>` and `<command-args>` tags; '' when the text holds none.
+ * What a prompt that is only a command is called, as a title and in stats.
+ */
+export function commandInvocation(text: string): string {
+  const name = /<command-name>([^<\n]+)<\/command-name>/.exec(text)?.[1]?.trim();
+  if (!name) return '';
+  const args = /<command-args>([^<\n]*)/.exec(text)?.[1]?.trim();
+  return args ? `${name} ${args}` : name;
+}
+
+export function cleanTitle(text: string): string {
+  text = withoutComposerContext(text);
   const stripped = text.replace(NOISE_BLOCK, ' ').replace(/\s+/g, ' ').trim();
-  if (stripped) return stripped;
-  if (commandName) return commandArgs ? `${commandName} ${commandArgs}` : commandName;
-  return '';
+  return stripped || commandInvocation(text);
 }
 
 /** The title the indexer derives from a user message: cleaned, then cut. */

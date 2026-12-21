@@ -9,6 +9,13 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Copy session ID in a session's right-click menu, above Copy path.
 - A session asked to start another one can now give it tags and a profile by name, not only a folder, a model and a device. Without them the new session takes its tag and profile from the one that started it, as before.
 - A tag rule's path pattern is coloured as a regex while you edit it — anchors, groups, quantifiers, character sets and escapes stand apart from the path itself.
+### Changed
+- A session's stats page now lists the messages you sent, each with its time, its split and its cost, and opens into the steps the agent took for it. The list runs the full height of the page, and a panel beside it shows the session's tools and subagents. A small chart shows how the context grew message by message.
+- The quick stats dialog names its slowest messages by their text instead of numbered turns.
+- On Stats, the tool leaderboard shows ten tools across the full width.
+- A plugin's MCP tools are named without the `plugin_` prefix in Stats: `playwright.browser_click`.
+### Removed
+- Findings, from Stats, the session's stats page and the quick stats dialog.
 ### Fixed
 - A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
 - Windows: with more than one Linux distribution in WSL, Orbital runs in the one where Claude Code is installed, or asks which one to use and remembers it. Before, it took the first one it found, and could fail to start by trying to install its server into the wrong one.

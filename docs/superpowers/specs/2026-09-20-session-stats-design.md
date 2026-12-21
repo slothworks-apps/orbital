@@ -4,12 +4,19 @@ title: Session stats — where the time and tokens go
 status: done
 type: spec
 domain: stats
+related:
+  - 2026-12-21-session-stats-by-message-design
 tags:
   - indexer
   - server
   - web
 ---
 # Session stats — where the time, tokens and money go
+
+> Superseded in part by `2026-12-21-session-stats-by-message-design`: findings
+> were removed everywhere, the session page lists the user's messages instead
+> of the turn waterfall, and the quick dialog names SLOWEST MESSAGES. What this
+> spec says about measuring time, tokens and cost still holds.
 
 Canvas: `Feature - Stats.dc.html`, artboards 10a–10h. 10e carries the
 colour/metrics/behaviour tables — the source of truth for every visual

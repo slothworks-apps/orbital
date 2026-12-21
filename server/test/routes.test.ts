@@ -28,8 +28,8 @@ import {
 import {
   harnessMessages, pendingRewinds, sessionColumns, sessions, sessionSetups, sessionStats, sessionTags, settings as settingsTable, tags,
 } from '../src/db/schema.js';
-import type { Finding } from '../src/stats/compute.js';
 import { HIST_BUCKET_COUNT } from '../src/stats/constants.js';
+import { MODEL_PRICING } from '../src/stats/pricing.js';
 import { recordPermissionWait } from '../src/stats/store.js';
 import { registerRoutes, type RouteClaudeDirContext, type RouteContext } from '../src/api/routes.js';
 import { ClaudeDirsService, seedClaudeDirs } from '../src/claudeDirs/service.js';
@@ -4444,7 +4444,7 @@ function insertRollup(db: any, sessionId: string, overrides: Partial<Record<stri
       apiMs: 0, localToolMs: 0, mcpMs: 0, subagentMs: 0, turns: 0,
       inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
       cacheCreation5mTokens: 0, cacheCreation1hTokens: 0, thinkingTokens: 0, subagentTokens: 0,
-      subagentUsage: {}, toolCalls: 0, toolErrors: 0, toolBreakdown: {}, findings: [],
+      subagentUsage: {}, toolCalls: 0, toolErrors: 0, toolBreakdown: {},
       statsVersion: 1,
       ...overrides,
     })
@@ -4469,6 +4469,7 @@ describe('GET /api/stats/overview', () => {
     // A same-length previous window exists for every window but 'all'.
     expect(body.previousTotals).not.toBeNull();
     expect(typeof body.costDeltaPct).toBe('number');
+    expect(body).not.toHaveProperty('findings');
   });
 
   it('400s an invalid window value rather than silently defaulting', async () => {
@@ -4530,113 +4531,6 @@ describe('GET /api/stats/overview', () => {
     expect(allBody.costDeltaPct).toBeNull();
     expect(allBody.sessionCount).toBe(3); // every session, regardless of window
   });
-
-  it('merges per-session findings with derived slow-mcp and RESOLVED entries, newest first', async () => {
-    const { app, db } = makeApp();
-    const now = Date.now();
-
-    // A stored per-session finding: cache-burn, tiny uncached spend -> WARNING.
-    const cacheBurnFinding: Finding = {
-      rule: 'cache-burn',
-      evidence: { hitRatio: 0.1, uncachedInputTokens: 1000, turnsAffected: 3, totalTurns: 10, firstTurnUuid: 'u1' },
-    };
-    insertStatsSession(db, { id: 'burn', title: 'burny', resolvedModel: 'claude-sonnet-5', lastAt: now - 1 * DAY_MS });
-    insertRollup(db, 'burn', { findings: [cacheBurnFinding] });
-
-    // A window-wide slow-mcp finding: one MCP tool, 10 calls (SLOW_MCP_MIN_CALLS),
-    // every call landing in the [16s, 32s) bucket so p50 clears SLOW_MCP_P50_MS.
-    const buckets = new Array(10).fill(0);
-    buckets[7] = 10;
-    insertStatsSession(db, { id: 'slow', resolvedModel: 'claude-sonnet-5', lastAt: now - 2 * DAY_MS });
-    insertRollup(db, 'slow', {
-      mcpMs: 200_000,
-      toolBreakdown: { 'mcp__docs__search': { calls: 10, errors: 0, ms: 200_000, resultChars: 10, buckets } },
-    });
-
-    // A RESOLVED error-loop: fired 6 days ago, then 5 clean sessions after it,
-    // all still inside the 7d window — RESOLVED_CLEAN_SESSIONS is 5.
-    const errorLoopFinding: Finding = {
-      rule: 'error-loop',
-      evidence: { tool: 'Bash', count: 6, firstTurnUuid: 'u2', lastTurnUuid: 'u3' },
-    };
-    insertStatsSession(db, {
-      id: 'fired', title: 'fired-session', resolvedModel: 'claude-sonnet-5', lastAt: now - 6 * DAY_MS,
-    });
-    insertRollup(db, 'fired', { findings: [errorLoopFinding] });
-    for (let i = 0; i < 5; i++) {
-      insertStatsSession(db, {
-        id: `clean-${i}`, resolvedModel: 'claude-sonnet-5', lastAt: now - (5 - i) * DAY_MS,
-      });
-      insertRollup(db, `clean-${i}`);
-    }
-
-    const res = await app.inject({ method: 'GET', url: '/api/stats/overview?window=7d' });
-    const findings = res.json().findings;
-
-    const burn = findings.find((f: any) => f.rule === 'cache-burn');
-    expect(burn).toMatchObject({ severity: 'warning', sessionId: 'burn', title: 'burny' });
-
-    const slow = findings.find((f: any) => f.rule === 'slow-mcp');
-    expect(slow).toMatchObject({ severity: 'info', sessionId: null, title: null });
-    expect(slow.evidence.tool).toBe('mcp__docs__search');
-
-    // Exactly one card for the resolved rule — RESOLVED is a state the
-    // original firing moves into, not a second card next to it.
-    const errorLoopEntries = findings.filter((f: any) => f.rule === 'error-loop');
-    expect(errorLoopEntries).toHaveLength(1);
-    expect(errorLoopEntries[0]).toMatchObject({ severity: 'resolved', sessionId: 'fired', title: 'fired-session' });
-
-    const whens = findings.map((f: any) => f.when);
-    expect(whens).toEqual([...whens].sort((a: number, b: number) => b - a));
-  });
-
-  // Regression: resolvedRules reports only the LAST firing of a rule in the
-  // window. Suppressing every stored finding for that rule (keyed on rule
-  // alone) would silently delete an EARLIER session's real CRITICAL card
-  // along with it. The suppression must be keyed on rule + the resolving
-  // session's own id, so an earlier firing survives as its own card and only
-  // the resolving session's firing is replaced by RESOLVED.
-  it('RESOLVED replaces only the resolving session\'s card — an earlier firing of the same rule survives', async () => {
-    const { app, db } = makeApp();
-    const now = Date.now();
-    const earlyFiring: Finding = {
-      rule: 'error-loop',
-      evidence: { tool: 'Bash', count: 6, firstTurnUuid: 'e1', lastTurnUuid: 'e2' },
-    };
-    const lateFiring: Finding = {
-      rule: 'error-loop',
-      evidence: { tool: 'Write', count: 7, firstTurnUuid: 'l1', lastTurnUuid: 'l2' },
-    };
-    // The rule fires twice: an earlier session, then a later one. Only the
-    // later one has a clean tail long enough (5) to resolve within the 7d
-    // window.
-    insertStatsSession(db, {
-      id: 'fired-early', title: 'early firing', resolvedModel: 'claude-sonnet-5', lastAt: now - 6.5 * DAY_MS,
-    });
-    insertRollup(db, 'fired-early', { findings: [earlyFiring] });
-    insertStatsSession(db, {
-      id: 'fired-late', title: 'late firing', resolvedModel: 'claude-sonnet-5', lastAt: now - 6 * DAY_MS,
-    });
-    insertRollup(db, 'fired-late', { findings: [lateFiring] });
-    for (let i = 0; i < 5; i++) {
-      insertStatsSession(db, {
-        id: `clean2-${i}`, resolvedModel: 'claude-sonnet-5', lastAt: now - (5 - i) * DAY_MS,
-      });
-      insertRollup(db, `clean2-${i}`);
-    }
-
-    const res = await app.inject({ method: 'GET', url: '/api/stats/overview?window=7d' });
-    const findings = res.json().findings;
-    const errorLoopEntries = findings.filter((f: any) => f.rule === 'error-loop');
-
-    // Two cards: the earlier firing stays a live CRITICAL card, the later
-    // (resolving) one becomes the single RESOLVED card.
-    expect(errorLoopEntries).toHaveLength(2);
-    const earlyCard = errorLoopEntries.find((f: any) => f.sessionId === 'fired-early');
-    expect(earlyCard).toMatchObject({ severity: 'critical', sessionId: 'fired-early', title: 'early firing' });
-    const lateCard = errorLoopEntries.find((f: any) => f.sessionId === 'fired-late');
-    expect(lateCard).toMatchObject({ severity: 'resolved', sessionId: 'fired-late', title: 'late firing' });
-  });
 });
 
 describe('GET /api/stats/sessions/:id', () => {
@@ -4646,12 +4540,8 @@ describe('GET /api/stats/sessions/:id', () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it('returns the stored rollup, a costOf breakdown, severity-resolved findings and session meta', async () => {
+  it('returns the stored rollup, a costOf breakdown and session meta', async () => {
     const { app, db } = makeApp();
-    const finding: Finding = {
-      rule: 'obese-tool-result',
-      evidence: { tool: 'Read', chars: 200_000, estimatedTokens: 50_000, toolUseId: 't1', turnUuid: 'u1' },
-    };
     insertStatsSession(db, {
       id: 'sX', title: 'session x', projectDir: 'proj', cwd: '/w/x',
       model: 'sonnet', resolvedModel: 'claude-sonnet-5', firstAt: 1000, lastAt: 5000,
@@ -4663,7 +4553,6 @@ describe('GET /api/stats/sessions/:id', () => {
           input: 1_000_000, output: 0, cacheRead: 0, cacheCreation: 0, cacheCreation5m: 0, cacheCreation1h: 0,
         },
       },
-      findings: [finding],
     });
 
     const res = await app.inject({ method: 'GET', url: '/api/stats/sessions/sX' });
@@ -4681,7 +4570,7 @@ describe('GET /api/stats/sessions/:id', () => {
     expect(body.cost.subagentTotal).toBeCloseTo(1.0, 6);
     expect(body.cost.total).toBeCloseTo(3.0, 6);
 
-    expect(body.findings).toEqual([{ rule: 'obese-tool-result', severity: 'warning', evidence: finding.evidence }]);
+    expect(body).not.toHaveProperty('findings');
     expect(body.rollup.inputTokens).toBe(1_000_000);
   });
 
@@ -4692,9 +4581,8 @@ describe('GET /api/stats/sessions/:id', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.rollup.turns).toBe(0);
-    expect(body.findings).toEqual([]);
     expect(body.cost.total).toBe(0);
-    expect(body.turns).toEqual([]);
+    expect(body).toMatchObject({ messages: [], subagents: [], offMessageCost: 0 });
   });
 
   /** A one-turn transcript on disk for `sY`, so a `?timeline=1` read has something to recompute. */
@@ -4718,21 +4606,89 @@ describe('GET /api/stats/sessions/:id', () => {
     writeFileSync(join(pdir, `${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n'));
 
     const { app, db } = makeApp({ projectsDir: dir });
-    insertStatsSession(db, { id: sessionId, projectDir: 'proj', lastAt: T0 + 500 });
+    insertStatsSession(db, { id: sessionId, projectDir: 'proj', resolvedModel: 'claude-sonnet-5', lastAt: T0 + 500 });
     insertRollup(db, sessionId, { turns: 1 });
     return { app, sessionId };
   }
 
-  it('reads the transcript on demand for the turn waterfall when ?timeline=1 (Ruling 7: main file + subagents)', async () => {
+  it('reads the transcript on demand and groups its turns under the prompt when ?timeline=1', async () => {
     const { app, sessionId } = makeTranscriptApp();
 
     const res = await app.inject({ method: 'GET', url: `/api/stats/sessions/${sessionId}?timeline=1` });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.turns).toHaveLength(1);
-    // The uuid is what a finding names its turn by, so it has to survive the
-    // wire, not only the compute (ADR `a-rule-names-its-turn-by-uuid`).
-    expect(body.turns[0]).toMatchObject({ requestId: 'req-1', uuid: 'a1' });
+    expect(body).not.toHaveProperty('turns');
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0]).toMatchObject({ uuid: 'h1', kind: 'prompt', text: 'go', contextTokens: 10 });
+    // The turn's uuid is its key in the list, so it has to survive the wire.
+    expect(body.messages[0].turns[0]).toMatchObject({ requestId: 'req-1', uuid: 'a1' });
+    expect(body.messages[0].cost).toBeGreaterThan(0);
+    expect(body.messages[0].cost).toBeCloseTo(body.messages[0].turns[0].cost, 12);
+  });
+
+  it('sends the messages without their turns when ?timeline=summary', async () => {
+    const { app, sessionId } = makeTranscriptApp();
+
+    const body = (await app.inject({ method: 'GET', url: `/api/stats/sessions/${sessionId}?timeline=summary` })).json();
+    expect(body.messages).toHaveLength(1);
+    expect(body.messages[0]).toMatchObject({ uuid: 'h1', text: 'go', turns: [] });
+    // Priced by the same pass: the step tree is left off the wire, not out of the sum.
+    expect(body.messages[0].cost).toBeGreaterThan(0);
+  });
+
+  it('matches a sidechain to its Agent call through the meta file, nested agents rolled up, the rest off-message', async () => {
+    const dir = makeTmpDir('stats-subagents');
+    const pdir = join(dir, 'proj');
+    const subdir = join(pdir, 'sA', 'subagents');
+    mkdirSync(subdir, { recursive: true });
+    const T0 = Date.parse('2026-09-20T10:00:00.000Z');
+    const ts = (ms: number) => new Date(T0 + ms).toISOString();
+    const million = { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const jsonl = (lines: unknown[]) => lines.map((l) => JSON.stringify(l)).join('\n');
+    writeFileSync(join(pdir, 'sA.jsonl'), jsonl([
+      { type: 'user', uuid: 'h1', timestamp: ts(0), message: { role: 'user', content: 'look around' } },
+      {
+        type: 'assistant', uuid: 'a1', parentUuid: 'h1', timestamp: ts(100), requestId: 'r1',
+        message: {
+          role: 'assistant', model: 'claude-sonnet-5', usage: million,
+          content: [{ type: 'tool_use', id: 'tu-agent', name: 'Agent', input: { description: 'Explore the repo', subagent_type: 'Explore' } }],
+        },
+      },
+      {
+        type: 'user', uuid: 'res1', parentUuid: 'a1', timestamp: ts(5_100),
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-agent', content: 'done' }] },
+      },
+    ]));
+    const sidechain = (agentId: string, requestId: string, content: unknown[] = [{ type: 'text', text: 'ok' }]) => ({
+      type: 'assistant', isSidechain: true, agentId, requestId, timestamp: ts(200),
+      message: { role: 'assistant', model: 'claude-haiku-4-5', usage: million, content },
+    });
+    // The top-level agent, which dispatches a nested one from its own sidechain.
+    writeFileSync(join(subdir, 'agent-top.jsonl'), jsonl([
+      sidechain('top', 'sr1', [{ type: 'tool_use', id: 'tu-nested', name: 'Agent', input: { description: 'deeper' } }]),
+    ]));
+    writeFileSync(join(subdir, 'agent-top.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Explore the repo', toolUseId: 'tu-agent', spawnDepth: 1 }));
+    // Nested: no parentAgentId, found through the sidechain that holds its call.
+    writeFileSync(join(subdir, 'agent-nested.jsonl'), jsonl([sidechain('nested', 'sr2')]));
+    writeFileSync(join(subdir, 'agent-nested.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: 'tu-nested', spawnDepth: 2 }));
+    // A run whose call is nowhere on the live branch.
+    writeFileSync(join(subdir, 'agent-stray.jsonl'), jsonl([sidechain('stray', 'sr3')]));
+    writeFileSync(join(subdir, 'agent-stray.meta.json'), JSON.stringify({ toolUseId: 'tu-gone' }));
+
+    const { app, db } = makeApp({ projectsDir: dir });
+    insertStatsSession(db, { id: 'sA', projectDir: 'proj', resolvedModel: 'claude-sonnet-5', lastAt: T0 + 5_100 });
+    insertRollup(db, 'sA');
+
+    const body = (await app.inject({ method: 'GET', url: '/api/stats/sessions/sA?timeline=1' })).json();
+    const haiku = MODEL_PRICING['claude-haiku-'].input;
+    const sonnet = MODEL_PRICING['claude-sonnet-'].input;
+    expect(body.subagents).toEqual([
+      { useId: 'tu-agent', description: 'Explore the repo', agentType: 'Explore', ms: 5_000, cost: expect.any(Number) },
+    ]);
+    expect(body.subagents[0].cost).toBeCloseTo(2 * haiku, 9);
+    expect(body.messages[0].cost).toBeCloseTo(sonnet + 2 * haiku, 9);
+    expect(body.messages[0].turns[0].tools[0]).toMatchObject({ name: 'Agent', label: 'Explore the repo' });
+    expect(body.offMessageCost).toBeCloseTo(haiku, 9);
   });
 
   it('omits the timeline without the flag, so the readout row never pays for the reparse', async () => {
@@ -4744,7 +4700,7 @@ describe('GET /api/stats/sessions/:id', () => {
     // `the-stats-row-reads-when-the-stats-are-written`, "What remains").
     const res = await app.inject({ method: 'GET', url: `/api/stats/sessions/${sessionId}` });
     expect(res.statusCode).toBe(200);
-    expect(res.json().turns).toEqual([]);
+    expect(res.json().messages).toEqual([]);
   });
 
   it('a session that never got a transcript file answers with an empty timeline, not a 500', async () => {
@@ -4755,7 +4711,7 @@ describe('GET /api/stats/sessions/:id', () => {
     // the "row did not ask for a timeline" path.
     const res = await app.inject({ method: 'GET', url: '/api/stats/sessions/noFile?timeline=1' });
     expect(res.statusCode).toBe(200);
-    expect(res.json().turns).toEqual([]);
+    expect(res.json()).toMatchObject({ messages: [], subagents: [], offMessageCost: 0 });
   });
 });
 
@@ -4806,7 +4762,7 @@ describe('stats API — human wait', () => {
     });
 
     const body = (await app.inject({ method: 'GET', url: '/api/stats/sessions/sW?timeline=1' })).json();
-    expect(body.turns[0].tools[0]).toMatchObject({ name: 'Bash', ms: 4_000, waitMs: 6_000 });
+    expect(body.messages[0].turns[0].tools[0]).toMatchObject({ name: 'Bash', ms: 4_000, waitMs: 6_000 });
   });
 });
 

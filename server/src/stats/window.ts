@@ -1,12 +1,8 @@
-import { toolKind, type FindingRule, type StatsRollup } from './compute.js';
+import { toolKind, type StatsRollup } from './compute.js';
 import { costOf, costOfSubagentUsage } from './pricing.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
-  RESOLVED_CLEAN_SESSIONS,
-  RESOLVED_TTL_DAYS,
-  SLOW_MCP_MIN_CALLS,
-  SLOW_MCP_P50_MS,
   TOOL_LEADERBOARD_LIMIT,
 } from './constants.js';
 
@@ -18,7 +14,7 @@ import {
  */
 export interface WindowRow {
   sessionId: string;
-  /** Epoch ms — the bucketing key for daySeries/cacheRatioSeries and the sort key for resolvedRules. */
+  /** Epoch ms — the bucketing key for daySeries/cacheRatioSeries. */
   lastAt: number;
   projectDir: string;
   model: string;
@@ -35,8 +31,6 @@ export interface WindowRow {
 /** `AskUserQuestion` and `ExitPlanMode` — the two `HUMAN_WAIT_TOOLS`, by name. */
 const QUESTION_TOOL = 'AskUserQuestion';
 const PLAN_TOOL = 'ExitPlanMode';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Elementwise sum; a histogram missing an index (mismatched lengths) contributes zero there. */
 export function mergeHistograms(a: number[], b: number[]): number[] {
@@ -62,7 +56,7 @@ function bucketRange(index: number): [number, number] {
 
 /**
  * p50 estimated as the geometric midpoint of the bucket holding the median
- * sample — exact enough for the leaderboard and slow-mcp without keeping
+ * sample — exact enough for the leaderboard without keeping
  * every individual duration (spec §Data model, `toolBreakdown.buckets`).
  */
 export function histogramP50(buckets: number[]): number | null {
@@ -187,107 +181,6 @@ function humanWaitRows(rows: WindowRow[]): HumanWaitRow[] {
     byTool[name] = v.calls;
   }
   if (calls > 0) out.push({ tool: 'permission', calls, ms, p50Ms: histogramP50(buckets), byTool });
-  return out;
-}
-
-export interface SlowMcpFinding {
-  rule: 'slow-mcp';
-  severity: 'info';
-  evidence: {
-    tool: string;
-    p50Ms: number;
-    calls: number;
-    totalMs: number;
-    shareOfMcpTime: number;
-    sessionCount: number;
-  };
-}
-
-/**
- * Window-level, never stored (spec §Heuristic findings): an MCP tool whose
- * merged p50 and call count both clear their thresholds server-wide. Always
- * INFO — this rule never escalates, unlike the priced per-session findings.
- */
-export function slowMcpFindings(rows: WindowRow[]): SlowMcpFinding[] {
-  let totalMcpMs = 0;
-  const agg = new Map<string, { calls: number; ms: number; buckets: number[]; sessions: Set<string> }>();
-  for (const row of rows) {
-    totalMcpMs += row.rollup.mcpMs;
-    for (const [name, stat] of Object.entries(row.rollup.toolBreakdown)) {
-      if (toolKind(name) !== 'mcp') continue;
-      const entry = agg.get(name) ?? {
-        calls: 0,
-        ms: 0,
-        buckets: new Array<number>(HIST_BUCKET_COUNT).fill(0),
-        sessions: new Set<string>(),
-      };
-      entry.calls += stat.calls;
-      entry.ms += stat.ms;
-      entry.buckets = mergeHistograms(entry.buckets, stat.buckets);
-      if (stat.calls > 0) entry.sessions.add(row.sessionId);
-      agg.set(name, entry);
-    }
-  }
-
-  const out: SlowMcpFinding[] = [];
-  for (const [tool, v] of agg) {
-    if (v.calls < SLOW_MCP_MIN_CALLS) continue;
-    const p50 = histogramP50(v.buckets);
-    if (p50 === null || p50 < SLOW_MCP_P50_MS) continue;
-    out.push({
-      rule: 'slow-mcp',
-      severity: 'info',
-      evidence: {
-        tool,
-        p50Ms: p50,
-        calls: v.calls,
-        totalMs: v.ms,
-        shareOfMcpTime: totalMcpMs > 0 ? v.ms / totalMcpMs : 0,
-        sessionCount: v.sessions.size,
-      },
-    });
-  }
-  return out;
-}
-
-export interface ResolvedFinding {
-  rule: FindingRule;
-  state: 'resolved';
-  evidence: {
-    sessionId: string;
-    firedAt: number;
-  };
-}
-
-const STORED_FINDING_RULES: FindingRule[] = ['cache-burn', 'obese-tool-result', 'error-loop'];
-
-/**
- * Per stored rule: if it fired at some session and every session since (by
- * `lastAt`) is clean, and that run of clean sessions has reached
- * RESOLVED_CLEAN_SESSIONS, the rule is RESOLVED — unless its last firing is
- * older than RESOLVED_TTL_DAYS, in which case it simply drops off the feed
- * (spec §Heuristic findings: "drops off the feed after 7 days").
- */
-export function resolvedRules(rows: WindowRow[], now: number): ResolvedFinding[] {
-  const sorted = [...rows].sort((a, b) => a.lastAt - b.lastAt);
-  const out: ResolvedFinding[] = [];
-
-  for (const rule of STORED_FINDING_RULES) {
-    let lastFiringIndex = -1;
-    sorted.forEach((row, i) => {
-      if (row.rollup.findings.some((f) => f.rule === rule)) lastFiringIndex = i;
-    });
-    if (lastFiringIndex === -1) continue; // never fired in the window
-
-    const cleanTail = sorted.slice(lastFiringIndex + 1);
-    if (cleanTail.length < RESOLVED_CLEAN_SESSIONS) continue; // still active, or not enough clean sessions yet
-
-    const firingRow = sorted[lastFiringIndex];
-    const ageMs = now - firingRow.lastAt;
-    if (ageMs > RESOLVED_TTL_DAYS * DAY_MS) continue; // too old: drops off the feed entirely
-
-    out.push({ rule, state: 'resolved', evidence: { sessionId: firingRow.sessionId, firedAt: firingRow.lastAt } });
-  }
   return out;
 }
 

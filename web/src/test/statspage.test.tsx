@@ -68,17 +68,6 @@ function overview(patch: Partial<StatsOverview> = {}): StatsOverview {
       mostExpensive: [],
       human: [],
     },
-    findings: [
-      {
-        rule: 'error-loop',
-        severity: 'critical',
-        sessionId: 'sess-1',
-        title: 'fix flaky suite',
-        projectDir: '-Users-t-work-api',
-        when: Date.UTC(2026, 8, 19, 21, 36),
-        evidence: { tool: 'Bash', count: 9 },
-      },
-    ],
     ...patch,
   }
 }
@@ -109,7 +98,7 @@ describe('StatsPage', () => {
   it('writes a filter change into the URL and re-reads the window', async () => {
     vi.mocked(api.statsOverview).mockResolvedValue(overview())
     render(<StatsPage route={{ kind: 'dashboard' }} />)
-    await screen.findByLabelText('Findings')
+    await screen.findByLabelText('Tool leaderboard')
 
     fireEvent.click(screen.getByRole('button', { name: '24h' }))
 
@@ -125,48 +114,16 @@ describe('StatsPage', () => {
 
   it('shows the empty state instead of zeroed charts when the window measured nothing', async () => {
     vi.mocked(api.statsOverview).mockResolvedValue(
-      overview({ sessionCount: 0, findings: [], daySeries: [], cacheRatioSeries: [] })
+      overview({ sessionCount: 0, daySeries: [], cacheRatioSeries: [] })
     )
 
     render(<StatsPage route={{ kind: 'dashboard' }} />)
 
     expect(await screen.findByText('Nothing measured yet')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Findings')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Tool leaderboard')).not.toBeInTheDocument()
     // Controller ruling: the CTA is "start a session", alone.
     expect(screen.getByRole('button', { name: 'start a session' })).toBeInTheDocument()
     expect(screen.queryByText(/import past transcripts/i)).not.toBeInTheDocument()
-  })
-
-  it('links a finding to its session drilldown', async () => {
-    vi.mocked(api.statsOverview).mockResolvedValue(overview())
-
-    render(<StatsPage route={{ kind: 'dashboard' }} />)
-
-    const card = await screen.findByRole('link', { name: /Same failing Bash call retried 9/ })
-    expect(card).toHaveAttribute('href', '/stats/session/sess-1')
-  })
-
-  it('carries the turn a finding blames into the drilldown URL', async () => {
-    vi.mocked(api.statsOverview).mockResolvedValue(
-      overview({
-        findings: [
-          {
-            rule: 'cache-burn',
-            severity: 'critical',
-            sessionId: 'sess-1',
-            title: 'fix flaky suite',
-            projectDir: '-Users-t-work-api',
-            when: Date.UTC(2026, 8, 19, 21, 36),
-            evidence: { turnsAffected: 31, totalTurns: 44, firstTurnUuid: 'uuid-12' },
-          },
-        ],
-      })
-    )
-
-    render(<StatsPage route={{ kind: 'dashboard' }} />)
-
-    const card = await screen.findByRole('link', { name: /Prompt cache invalidated/ })
-    expect(card).toHaveAttribute('href', '/stats/session/sess-1?turn=uuid-12')
   })
 
   it('stays put on ⌘2, since it is already the stats page, while ⌘1 still leaves for the map', async () => {
@@ -175,7 +132,7 @@ describe('StatsPage', () => {
     const { assign, restore } = stubLocationAssign()
     try {
       render(<StatsPage route={{ kind: 'dashboard' }} />)
-      await screen.findByLabelText('Findings')
+      await screen.findByLabelText('Tool leaderboard')
 
       fireEvent.keyDown(window, { key: '2', code: 'Digit2', metaKey: true })
       expect(assign).not.toHaveBeenCalled()

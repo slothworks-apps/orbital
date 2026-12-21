@@ -1,13 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeStats, toolKind, type PermissionWait } from '../src/stats/compute.js';
-import {
-  CACHE_BURN_MIN_TURNS,
-  CHARS_PER_TOKEN,
-  ERROR_LOOP_MIN_REPEATS,
-  HIST_BUCKET_BOUNDS_MS,
-  HIST_BUCKET_COUNT,
-  OBESE_RESULT_TOKENS,
-} from '../src/stats/constants.js';
+import { HIST_BUCKET_BOUNDS_MS, HIST_BUCKET_COUNT } from '../src/stats/constants.js';
 import type { TranscriptEntry } from '../src/transcript/parser.js';
 
 const T0 = Date.parse('2026-09-20T10:00:00.000Z');
@@ -115,7 +108,6 @@ describe('computeStats — empty and degenerate input', () => {
     expect(rollup.inputTokens + rollup.outputTokens + rollup.subagentTokens).toBe(0);
     expect(rollup.toolCalls).toBe(0);
     expect(rollup.toolBreakdown).toEqual({});
-    expect(rollup.findings).toEqual([]);
   });
 
   it('does not throw on malformed entries', () => {
@@ -452,158 +444,6 @@ describe('computeStats — sidechain', () => {
   });
 });
 
-describe('computeStats — findings', () => {
-  function cacheBurnEntries(turnCount: number, cacheRead: number): TranscriptEntry[] {
-    const entries: TranscriptEntry[] = [human(0)];
-    for (let i = 0; i < turnCount; i++) {
-      entries.push(
-        assistant({ at: i * 10, requestId: `req-${i}`, uuid: `a-${i}`, usage: { input: 1000, cacheRead } }),
-      );
-    }
-    return entries;
-  }
-
-  it('fires cache-burn when the hit ratio stays below the threshold', () => {
-    const { rollup } = computeStats(cacheBurnEntries(CACHE_BURN_MIN_TURNS, 100));
-    const finding = rollup.findings.find((f) => f.rule === 'cache-burn');
-    expect(finding).toBeDefined();
-    expect(finding?.evidence.uncachedInputTokens).toBe(1000 * CACHE_BURN_MIN_TURNS);
-    expect(finding?.evidence.turnsAffected).toBe(CACHE_BURN_MIN_TURNS);
-    expect(finding?.evidence.totalTurns).toBe(CACHE_BURN_MIN_TURNS);
-    expect(finding?.evidence.firstTurnUuid).toBe('a-0');
-  });
-
-  // The drilldown highlights the turn a rule blames by matching the evidence
-  // uuid against the timeline's own (ADR `a-rule-names-its-turn-by-uuid`).
-  // Nothing else ties the two together, so a turn that stopped carrying its
-  // entry uuid — or carried a different one — would point every card at the
-  // wrong lane while every other assertion here still passed.
-  it('names a cache-burn turn the timeline carries, at the position it was measured on', () => {
-    const { rollup, turns } = computeStats(cacheBurnEntries(CACHE_BURN_MIN_TURNS, 100));
-    const evidence = rollup.findings.find((f) => f.rule === 'cache-burn')?.evidence;
-    expect(turns.map((t) => t.uuid)).toEqual(turns.map((_, i) => `a-${i}`));
-    expect(turns.findIndex((t) => t.uuid === evidence?.firstTurnUuid)).toBe(0);
-  });
-
-  it('does not fire cache-burn below the turn minimum', () => {
-    const { rollup } = computeStats(cacheBurnEntries(CACHE_BURN_MIN_TURNS - 1, 100));
-    expect(rollup.findings.some((f) => f.rule === 'cache-burn')).toBe(false);
-  });
-
-  it('does not fire cache-burn when the cache is doing its job', () => {
-    const { rollup } = computeStats(cacheBurnEntries(CACHE_BURN_MIN_TURNS, 9000));
-    expect(rollup.findings.some((f) => f.rule === 'cache-burn')).toBe(false);
-  });
-
-  it('fires obese-tool-result for the largest oversized result only', () => {
-    const big = 'x'.repeat(OBESE_RESULT_TOKENS * CHARS_PER_TOKEN);
-    const bigger = 'x'.repeat(OBESE_RESULT_TOKENS * CHARS_PER_TOKEN * 2);
-    const entries: TranscriptEntry[] = [
-      human(0),
-      assistant({ at: 0, requestId: 'r1', uuid: 'a1', content: [toolUse('u1', 'Read')] }),
-      toolResult({ at: 10, useId: 'u1', result: big }),
-      assistant({ at: 20, requestId: 'r2', uuid: 'a2', content: [toolUse('u2', 'Grep')] }),
-      toolResult({ at: 30, useId: 'u2', result: bigger }),
-    ];
-    const findings = computeStats(entries).rollup.findings.filter((f) => f.rule === 'obese-tool-result');
-    expect(findings).toHaveLength(1);
-    expect(findings[0].evidence).toMatchObject({
-      tool: 'Grep',
-      chars: bigger.length,
-      estimatedTokens: OBESE_RESULT_TOKENS * 2,
-      toolUseId: 'u2',
-      turnUuid: 'a2',
-    });
-  });
-
-  it('does not fire obese-tool-result just below the threshold', () => {
-    const entries: TranscriptEntry[] = [
-      human(0),
-      assistant({ at: 0, requestId: 'r1', content: [toolUse('u1', 'Read')] }),
-      toolResult({ at: 10, useId: 'u1', result: 'x'.repeat(OBESE_RESULT_TOKENS * CHARS_PER_TOKEN - 1) }),
-    ];
-    expect(computeStats(entries).rollup.findings).toEqual([]);
-  });
-
-  function errorLoopEntries(count: number, opts: { vary?: boolean; fail?: boolean } = {}): TranscriptEntry[] {
-    const entries: TranscriptEntry[] = [human(0)];
-    for (let i = 0; i < count; i++) {
-      entries.push(
-        assistant({
-          at: i * 100,
-          requestId: `req-${i}`,
-          uuid: `a-${i}`,
-          content: [toolUse(`u${i}`, 'Bash', { cmd: opts.vary ? `run-${i}` : 'run' })],
-        }),
-        toolResult({ at: i * 100 + 10, useId: `u${i}`, isError: opts.fail !== false }),
-      );
-    }
-    return entries;
-  }
-
-  it('fires error-loop on repeated identical failing calls', () => {
-    const { rollup } = computeStats(errorLoopEntries(ERROR_LOOP_MIN_REPEATS));
-    const finding = rollup.findings.find((f) => f.rule === 'error-loop');
-    expect(finding?.evidence).toMatchObject({
-      tool: 'Bash',
-      count: ERROR_LOOP_MIN_REPEATS,
-      firstTurnUuid: 'a-0',
-      lastTurnUuid: `a-${ERROR_LOOP_MIN_REPEATS - 1}`,
-    });
-  });
-
-  it('names the first and last error-loop turns the timeline carries', () => {
-    const { rollup, turns } = computeStats(errorLoopEntries(ERROR_LOOP_MIN_REPEATS));
-    const evidence = rollup.findings.find((f) => f.rule === 'error-loop')?.evidence;
-    expect(turns.findIndex((t) => t.uuid === evidence?.firstTurnUuid)).toBe(0);
-    expect(turns.findIndex((t) => t.uuid === evidence?.lastTurnUuid)).toBe(turns.length - 1);
-  });
-
-  it('names the obese result`s turn the timeline carries', () => {
-    const big = 'x'.repeat(OBESE_RESULT_TOKENS * CHARS_PER_TOKEN);
-    const entries: TranscriptEntry[] = [
-      human(0),
-      assistant({ at: 0, requestId: 'r1', uuid: 'a1' }),
-      assistant({ at: 20, requestId: 'r2', uuid: 'a2', content: [toolUse('u2', 'Grep')] }),
-      toolResult({ at: 30, useId: 'u2', result: big }),
-    ];
-    const { rollup, turns } = computeStats(entries);
-    const evidence = rollup.findings.find((f) => f.rule === 'obese-tool-result')?.evidence;
-    expect(turns.findIndex((t) => t.uuid === evidence?.turnUuid)).toBe(1);
-  });
-
-  it('does not fire error-loop one call short', () => {
-    const { rollup } = computeStats(errorLoopEntries(ERROR_LOOP_MIN_REPEATS - 1));
-    expect(rollup.findings.some((f) => f.rule === 'error-loop')).toBe(false);
-  });
-
-  it('does not fire error-loop when the input differs each time', () => {
-    const { rollup } = computeStats(errorLoopEntries(ERROR_LOOP_MIN_REPEATS + 2, { vary: true }));
-    expect(rollup.findings.some((f) => f.rule === 'error-loop')).toBe(false);
-  });
-
-  it('does not fire error-loop when the calls succeed', () => {
-    const { rollup } = computeStats(errorLoopEntries(ERROR_LOOP_MIN_REPEATS + 2, { fail: false }));
-    expect(rollup.findings.some((f) => f.rule === 'error-loop')).toBe(false);
-  });
-
-  it('breaks the error run on a success in the middle', () => {
-    const fail = (i: number) => [
-      assistant({ at: i * 100, requestId: `f${i}`, uuid: `f${i}`, content: [toolUse(`fu${i}`, 'Bash', { cmd: 'run' })] }),
-      toolResult({ at: i * 100 + 10, useId: `fu${i}`, isError: true }),
-    ];
-    const entries: TranscriptEntry[] = [human(0)];
-    const half = ERROR_LOOP_MIN_REPEATS - 1;
-    for (let i = 0; i < half; i++) entries.push(...fail(i));
-    entries.push(
-      assistant({ at: 8000, requestId: 'ok', uuid: 'ok', content: [toolUse('ok1', 'Bash', { cmd: 'run' })] }),
-      toolResult({ at: 8010, useId: 'ok1' }),
-    );
-    for (let i = half; i < half * 2; i++) entries.push(...fail(i + 100));
-    expect(computeStats(entries).rollup.findings.some((f) => f.rule === 'error-loop')).toBe(false);
-  });
-});
-
 // Spec 2026-09-29-rewind-design § After a rewind is sent: an abandoned
 // branch was billed, so its tokens stay in the totals, but its turns and
 // tools are no longer the session's.
@@ -666,17 +506,6 @@ describe('computeStats — human wait leaves the work time', () => {
     // Still on the timeline, so the drilldown can draw the break.
     expect(turns.flatMap((t) => t.tools).filter((t) => t.kind === 'human').map((t) => t.name))
       .toEqual(['AskUserQuestion', 'ExitPlanMode']);
-  });
-
-  it('never reads a run of rejected plans as an error loop', () => {
-    const rejected: TranscriptEntry[] = [];
-    for (let i = 0; i < ERROR_LOOP_MIN_REPEATS + 1; i++) {
-      rejected.push(
-        assistant({ at: i * 100, requestId: `req-${i}`, content: [toolUse(`p${i}`, 'ExitPlanMode', { plan: 'x' })] }),
-        toolResult({ at: i * 100 + 50, useId: `p${i}`, isError: true }),
-      );
-    }
-    expect(computeStats(rejected).rollup.findings.some((f) => f.rule === 'error-loop')).toBe(false);
   });
 });
 

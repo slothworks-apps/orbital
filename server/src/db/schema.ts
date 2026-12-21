@@ -21,7 +21,7 @@ import type {
   TagRule,
   TitleSource,
 } from '../types.js';
-import type { Finding, PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
+import type { PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
 import type {
   HarnessEventKind, HarnessInput, HarnessMessageKind, HarnessOptions, HarnessStep, PauseKind, StepState,
 } from '../harness/types.js';
@@ -321,8 +321,6 @@ export const sessionStats = sqliteTable('session_stats', {
     .$type<Record<string, ToolStat>>()
     .notNull()
     .default({}),
-  /** Per-session rules only; `slow-mcp` and RESOLVED are derived per window at query time. */
-  findings: text('findings', { mode: 'json' }).$type<Finding[]>().notNull().default([]),
   statsVersion: integer('stats_version').notNull().default(0),
   /** Waiting on the user inside tool calls — never part of the four work columns above. */
   humanWaitMs: integer('human_wait_ms').notNull().default(0),

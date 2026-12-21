@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { MODEL_PRICING, DEFAULT_PRICING, pricingFor, costOf, costOfSubagentUsage, severityOf } from '../src/stats/pricing.js';
-import { CACHE_BURN_CRITICAL_USD } from '../src/stats/constants.js';
-import type { StatsRollup, Finding, SubagentModelUsage } from '../src/stats/compute.js';
+import { MODEL_PRICING, DEFAULT_PRICING, pricingFor, costOf, costOfSubagentUsage } from '../src/stats/pricing.js';
+import type { StatsRollup, SubagentModelUsage } from '../src/stats/compute.js';
 
 function rollup(overrides: Partial<StatsRollup> = {}): StatsRollup {
   return {
@@ -9,7 +8,7 @@ function rollup(overrides: Partial<StatsRollup> = {}): StatsRollup {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
     cacheCreation5mTokens: 0, cacheCreation1hTokens: 0, thinkingTokens: 0, subagentTokens: 0,
     subagentUsage: {},
-    toolCalls: 0, toolErrors: 0, toolBreakdown: {}, findings: [],
+    toolCalls: 0, toolErrors: 0, toolBreakdown: {},
     humanWaitMs: 0, humanBreakdown: {}, permissionBreakdown: {},
     ...overrides,
   };
@@ -183,49 +182,5 @@ describe('costOfSubagentUsage — Ruling 11, subagent spend priced per its own m
   it('falls back to DEFAULT_PRICING for an unrecognised subagent model id', () => {
     const usage = { 'some-unknown-subagent-model': subagentUsage({ input: 1_000_000 }) };
     expect(costOfSubagentUsage(usage)).toBeCloseTo(DEFAULT_PRICING.input, 6);
-  });
-});
-
-describe('severityOf — rule-fixed and priced severities', () => {
-  it('is always CRITICAL for error-loop', () => {
-    const finding: Finding = { rule: 'error-loop', evidence: { tool: 'Bash', count: 5 } };
-    expect(severityOf(finding, 'claude-haiku-4-5')).toBe('critical');
-  });
-
-  it('is always WARNING for obese-tool-result', () => {
-    const finding: Finding = { rule: 'obese-tool-result', evidence: { tool: 'Read', chars: 999 } };
-    expect(severityOf(finding, 'claude-opus-5')).toBe('warning');
-  });
-
-  it('prices cache-burn CRITICAL when uncached input at the model rate reaches the $10 line', () => {
-    const p = MODEL_PRICING['claude-sonnet-']; // $/MTok
-    const tokensAtThreshold = (CACHE_BURN_CRITICAL_USD / p.input) * 1_000_000;
-    const finding: Finding = {
-      rule: 'cache-burn',
-      evidence: { hitRatio: 0.1, uncachedInputTokens: tokensAtThreshold, turnsAffected: 10, totalTurns: 10, firstTurnUuid: 'x' },
-    };
-    expect(severityOf(finding, 'claude-sonnet-5')).toBe('critical');
-  });
-
-  it('prices cache-burn WARNING just below the $10 line', () => {
-    const p = MODEL_PRICING['claude-sonnet-'];
-    const tokensJustUnder = (CACHE_BURN_CRITICAL_USD / p.input) * 1_000_000 - 1000;
-    const finding: Finding = {
-      rule: 'cache-burn',
-      evidence: { hitRatio: 0.1, uncachedInputTokens: tokensJustUnder, turnsAffected: 10, totalTurns: 10, firstTurnUuid: 'x' },
-    };
-    expect(severityOf(finding, 'claude-sonnet-5')).toBe('warning');
-  });
-
-  it('resolves cache-burn severity against the priced model, not a fixed rate', () => {
-    // The same token count is cheap on Haiku and expensive on Fable — severity
-    // must track the model the session actually ran on.
-    const tokens = 2_000_000;
-    const finding: Finding = {
-      rule: 'cache-burn',
-      evidence: { hitRatio: 0.1, uncachedInputTokens: tokens, turnsAffected: 10, totalTurns: 10, firstTurnUuid: 'x' },
-    };
-    expect(severityOf(finding, 'claude-haiku-4-5')).toBe('warning');
-    expect(severityOf(finding, 'claude-fable-5')).toBe('critical');
   });
 });

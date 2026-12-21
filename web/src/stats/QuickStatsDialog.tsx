@@ -16,18 +16,17 @@ import {
   SCRIM_CLOSED,
   SCRIM_OPEN,
 } from '../ui/motion'
-import { SEVERITY_STYLES, TIME_CATEGORIES, TRACK_COLOR } from './constants'
-import { findingCopy, findingTurnUuid, withSession } from './findingCopy'
+import { TIME_CATEGORIES, TRACK_COLOR } from './constants'
 import { formatCostAmount, formatPercent, formatStatsDuration, splitTokens } from './format'
 import { busyMsOf, spanOf } from './rollup'
 import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { WaitSwatch } from './WaitParts'
 import { HarnessStatsSection } from './HarnessStatsSection'
 import { sessionStatsPath } from './route'
-import { MIN_SEGMENT_PX, slowestTurns, turnLabel } from './waterfall'
+import { MIN_SEGMENT_PX, messageLabel, slowestMessages } from './messages'
 
 /**
- * The quick-stats dialog (canvas 10f), opened from the detail panel's readout
+ * The quick-stats dialog (canvas 10f, re-laid as 80e), opened from the detail panel's readout
  * row and from nowhere else — 10e's "detail panel → stats": 584px, centred,
  * over a 4px-blurred scrim, Esc or ✕ closing it back to the row it came from.
  *
@@ -43,7 +42,7 @@ import { MIN_SEGMENT_PX, slowestTurns, turnLabel } from './waterfall'
  * chrome `Dialog` transcribes from artboards 1d/5b.
  */
 
-/** 10f's SLOWEST TURNS rows, as percentages of the track they share.
+/** 80e's SLOWEST MESSAGES rows, as percentages of the track they share.
  *
  * The widest row is drawn a little short of the full track and each phase is
  * parted from the next by a hairline, both read off 10f's own T07 — a row that
@@ -66,7 +65,7 @@ export interface QuickStatsDialogProps {
    * whenever the next one happens, and the two headings must agree.
    */
   title: string
-  /** A session still running: its last turn is the one in flight (10e). */
+  /** A session still running: its last message is the one in flight (10e). */
   live: boolean
   /** "Show time spent waiting on you", as switched on /stats. */
   showWaits: boolean
@@ -196,12 +195,7 @@ export function QuickStatsDialog({
               showWaits={showWaits}
             />
 
-            <SlowestTurns detail={detail} live={live} />
-
-            {detail.findings.map((finding) => (
-              // One finding per rule per session, so the rule is a stable key.
-              <FindingRow key={finding.rule} finding={finding} detail={detail} />
-            ))}
+            <SlowestMessages detail={detail} live={live} />
 
             <HarnessStatsSection sessionId={session.id} />
 
@@ -374,127 +368,70 @@ function TimeSplit({
 }
 
 /**
- * SLOWEST TURNS (10f): the three turns that cost the most, on one shared
- * scale. A live session's current turn blinks while it runs (10e), the same
- * pulse every live thing in the app carries — and only when it is one of the
- * three, which is the only place this dialog draws a turn at all.
- *
- * The current turn is the last one the transcript has recorded. During the API
- * wait that opens a turn the transcript has not recorded it yet, so for those
- * seconds the pulse is on the turn before it. It is a sign of life, not a
- * measurement; the waterfall on `/stats/session/<id>` is where a turn is read.
+ * SLOWEST MESSAGES (80e): the three messages that took the most busy time, on
+ * one shared scale, each named by its first line. A live session's current
+ * message — the last one the transcript has recorded — reads its time so far
+ * with "…", as its row on the session page does. It does not pulse: a message
+ * runs for minutes and is nearly always one of the three, and a bar that
+ * blinks for as long as the dialog is open is not a quiet readout.
  */
-function SlowestTurns({ detail, live }: { detail: SessionStatsDetail; live: boolean }) {
-  const turns = slowestTurns(detail.turns)
-  if (turns.length === 0) return null
+function SlowestMessages({ detail, live }: { detail: SessionStatsDetail; live: boolean }) {
+  const rows = slowestMessages(detail.messages)
+  if (rows.length === 0) return null
 
-  const currentIndex = live ? detail.turns.length - 1 : -1
+  const currentIndex = live ? detail.messages.length - 1 : -1
 
   return (
-    <section aria-label="Slowest turns" className="border-t border-line/10 pt-4">
+    <section aria-label="Slowest messages" className="border-t border-line/10 pt-4">
       <div className="font-mono fs-9.5 tracking-[0.18em] text-ink-900/60">
-        SLOWEST TURNS
+        SLOWEST MESSAGES
       </div>
       <div className="mt-2.5 flex flex-col gap-[7px] font-mono fs-11">
-        {turns.map((turn) => {
-          // The phases share the track LESS the hairline gaps between them, so a
-          // busy turn's segments plus its gaps still land inside the track and
-          // its last phase is not clipped by `overflow-hidden`. Drawing them
-          // against the full fill overran a turn of eight or more phases (the
-          // slowest turn's shares sum to the fill, and each gap is added on top).
-          const gapBudget = Math.max(0, turn.phases.length - 1) * SLOWEST_SEGMENT_GAP_PCT
-          const fill = SLOWEST_TRACK_FILL_PCT - gapBudget
+        {rows.map((row) => {
+          // The phases share the track LESS the hairline gaps between them, so
+          // a message's segments plus its gaps still land inside the track and
+          // its last phase is not clipped by `overflow-hidden`.
+          const gap = row.phases.length > 1 ? SLOWEST_SEGMENT_GAP_PCT : 0
+          const fill = SLOWEST_TRACK_FILL_PCT - (row.phases.length - 1) * gap
           let left = 0
+          const label = messageLabel(row.message)
+          const running = row.index === currentIndex
           return (
-            <div
-              key={turn.index}
-              data-testid="slowest-turn"
-              data-turn={turnLabel(turn.index)}
-              className="flex items-center gap-2.5"
-            >
-              <span className="w-[30px] shrink-0 text-ink-900/60">
-                {turnLabel(turn.index)}
+            <div key={row.index} data-testid="slowest-message" className="flex items-center gap-2.5">
+              <span
+                className={`w-[170px] flex-none truncate font-sans fs-12 ${
+                  label.muted ? 'italic text-ink-900/55' : 'text-ink-100/92'
+                }`}
+              >
+                {label.text}
               </span>
               {/* The track is its own hue here, a step darker than the bars'
                   elsewhere in the dialog (10f). */}
               <span className="relative block h-2.5 flex-1 overflow-hidden rounded-[3px] bg-line/5">
-                {turn.phases.map((phase) => {
+                {row.phases.map((phase) => {
                   const width = phase.share * fill
                   const style = { left: `${left}%`, width: `${width}%` }
-                  left += width + SLOWEST_SEGMENT_GAP_PCT
+                  left += width + gap
                   return (
                     <span
                       key={phase.key}
                       // A phase that measured something is never thinner than
-                      // the waterfall's floor, or a 40ms tool call would be
-                      // invisible on a track this short.
+                      // the floor, or a 40ms tool call would be invisible on a
+                      // track this short.
                       style={{ ...style, minWidth: MIN_SEGMENT_PX, background: phase.color }}
-                      className={`absolute top-0 block h-2.5 rounded-[3px] ${
-                        turn.index === currentIndex ? 'orbital-pulse' : ''
-                      }`}
+                      className="absolute top-0 block h-2.5 rounded-[3px]"
                     />
                   )
                 })}
               </span>
-              <span className="w-[58px] shrink-0 text-right">
-                {formatStatsDuration(turn.busyMs)}
+              <span className={`w-[58px] shrink-0 text-right ${running ? 'text-ink-900/70' : ''}`}>
+                {formatStatsDuration(row.busyMs)}
+                {running ? '…' : ''}
               </span>
             </div>
           )
         })}
       </div>
     </section>
-  )
-}
-
-/**
- * A finding as 10f draws it: one line, the severity's own chrome, and the turn
- * it blames as a link into the drilldown. The feed's card (10d) says more than
- * a dialog this size has room for — this is the same finding, at the size the
- * artboard gives it.
- *
- * The card is not itself a link: the only navigation it offers is the turn,
- * and an anchor inside an anchor is not a thing the DOM has.
- */
-function FindingRow({
-  finding,
-  detail,
-}: {
-  finding: SessionStatsDetail['findings'][number]
-  detail: SessionStatsDetail
-}) {
-  const style = SEVERITY_STYLES[finding.severity]
-  const { headline } = findingCopy(withSession(finding, detail.session))
-  const uuid = findingTurnUuid(finding.evidence)
-  // A rule that names no turn, or one this transcript no longer holds, offers
-  // no link rather than a guess (same rule as the drilldown's cards).
-  const turnIndex = uuid === null ? -1 : detail.turns.findIndex((turn) => turn.uuid === uuid)
-
-  return (
-    <div
-      className="flex items-center gap-2.5 rounded-[11px] border px-[13px] py-[11px]"
-      style={{
-        background: style.cardFill,
-        borderColor: style.cardBorder,
-        boxShadow: `inset 2px 0 0 ${style.stripe}`,
-        opacity: style.opacity,
-      }}
-    >
-      <span
-        className="shrink-0 rounded-[5px] border px-[7px] py-0.5 font-mono fs-9 tracking-[0.14em]"
-        style={{ color: style.ink, background: style.chipFill, borderColor: style.chipBorder }}
-      >
-        {finding.severity.toUpperCase()}
-      </span>
-      <div className="flex-1 fs-12.5 font-semibold leading-[1.35] text-pretty">{headline}</div>
-      {turnIndex >= 0 && (
-        <a
-          href={sessionStatsPath(detail.session.id, uuid)}
-          className="shrink-0 font-mono fs-10.5 text-sky no-underline"
-        >
-          turn {turnIndex + 1} ›
-        </a>
-      )}
-    </div>
   )
 }

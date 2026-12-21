@@ -1695,13 +1695,6 @@ export interface ErrorRecord {
 /** The windows `GET /api/stats/overview` accepts; anything else is a 400. */
 export type StatsWindow = '24h' | '7d' | '30d' | 'all'
 
-/**
- * A finding's read-time severity. RESOLVED is not a fourth level but the
- * state a rule moves into once it stops firing — the canvas (10d) gives it
- * the same card slot as the three real severities.
- */
-export type FindingSeverity = 'critical' | 'warning' | 'info' | 'resolved'
-
 export interface StatsTotals {
   inputTokens: number
   outputTokens: number
@@ -1785,23 +1778,6 @@ export interface StatsToolLeaderboard {
   human: StatsHumanRow[]
 }
 
-/**
- * One card in the findings feed. `sessionId`/`title`/`projectDir` are null for
- * `slow-mcp`, which is server-wide rather than a fact about one session.
- * `evidence` is the rule's own measured numbers — its keys differ per rule,
- * which is why it is not typed further than this (see `stats/findingCopy.ts`).
- */
-export interface StatsFinding {
-  rule: string
-  severity: FindingSeverity
-  sessionId: string | null
-  title: string | null
-  projectDir: string | null
-  /** Epoch ms: the session's `lastAt`, or now for the window-level rules. */
-  when: number
-  evidence: Record<string, unknown>
-}
-
 /** `GET /api/stats/overview`. */
 export interface StatsOverview {
   filters: { window: StatsWindow; project: string | null; model: string | null }
@@ -1817,7 +1793,6 @@ export interface StatsOverview {
   daySeries: StatsDayBusy[]
   cacheRatioSeries: StatsCacheRatioDay[]
   toolLeaderboard: StatsToolLeaderboard
-  findings: StatsFinding[]
 }
 
 export interface StatsRollup {
@@ -1856,7 +1831,6 @@ export interface StatsRollup {
   permissionBreakdown: Record<string, StatsToolStat>
   /** An Orbital-run session: its permission prompts were timed and cut out of tool time. */
   permissionTimed: boolean
-  findings: Array<{ rule: string; evidence: Record<string, unknown> }>
 }
 
 export interface StatsToolStat {
@@ -1867,14 +1841,15 @@ export interface StatsToolStat {
   buckets: number[]
 }
 
-/** One turn of the drilldown waterfall — derived on demand, never stored. */
+/** One turn — one step of a message in the session page's list. Derived on demand, never stored. */
 export interface StatsTurnSegment {
   requestId: string
-  /** The turn's transcript entry uuid — what a finding's evidence names (ADR
-   * `a-rule-names-its-turn-by-uuid`). Empty when the entry carried none. */
+  /** The turn's transcript entry uuid, its key in the list. Empty when the entry carried none. */
   uuid: string
   startTs: number
   apiMs: number
+  /** Its model call plus the subagents it dispatched, so a message's steps add up to the message. */
+  cost: number
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number }
   tools: Array<{
     name: string
@@ -1889,7 +1864,49 @@ export interface StatsTurnSegment {
     isError: boolean
     resultChars: number
     useId: string
+    /**
+     * A short label from the call's input: a `Bash` description or the start
+     * of its command, a file tool's base name, a subagent's description.
+     * Absent when the input has none of these.
+     */
+    label?: string
   }>
+}
+
+/**
+ * One message the user sent, with every turn up to the next one (spec
+ * `2026-12-21-session-stats-by-message-design`). The turns before the first
+ * prompt of a resumed or forked session form one leading group without text.
+ */
+export interface StatsMessage {
+  /** The prompt's entry uuid; '' for the leading group. */
+  uuid: string
+  /** 'leading' = turns before the first human prompt. */
+  kind: 'prompt' | 'leading'
+  /** When the prompt was sent; the first turn's start for the leading group. */
+  at: number | null
+  /** First non-empty line, cut; '' when the prompt had no text (an image only). */
+  text: string
+  apiMs: number
+  localToolMs: number
+  mcpMs: number
+  subagentMs: number
+  /** Sum of its turns' costs. */
+  cost: number
+  /** What its last turn put in front of the model. */
+  contextTokens: number
+  /** Compactions that happened during this message. */
+  compactions: number
+  turns: StatsTurnSegment[]
+}
+
+/** One subagent run of the session, matched to the call that dispatched it. */
+export interface StatsSubagentRun {
+  useId: string
+  description: string
+  agentType: string
+  ms: number
+  cost: number
 }
 
 /** `GET /api/stats/sessions/:id`. */
@@ -1915,8 +1932,17 @@ export interface SessionStatsDetail {
     subagentTotal: number
     total: number
   }
-  findings: Array<{ rule: string; severity: FindingSeverity; evidence: Record<string, unknown> }>
-  turns: StatsTurnSegment[]
+  /** Empty without `?timeline=1`. */
+  messages: StatsMessage[]
+  /** Empty without `?timeline=1`. */
+  subagents: StatsSubagentRun[]
+  /**
+   * Billed usage that belongs to no message — rewound turns, and subagent
+   * runs matching no call — so messages plus this equal the session total.
+   */
+  offMessageCost: number
+  /** The part of `offMessageCost` that is subagent runs matching no call. */
+  unmatchedSubagentCost: number
 }
 
 /** Harness types (spec: 2026-09-30-session-harness-design). Mirrors server/src/harness/types.ts. */

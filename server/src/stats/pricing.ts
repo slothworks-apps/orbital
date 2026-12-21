@@ -1,5 +1,4 @@
-import type { Finding, StatsRollup, SubagentModelUsage } from './compute.js';
-import { CACHE_BURN_CRITICAL_USD } from './constants.js';
+import type { StatsRollup, SubagentModelUsage } from './compute.js';
 
 /** USD per million tokens. Ships with the build — see the task report for sourcing. */
 export interface ModelPricing {
@@ -82,8 +81,12 @@ export interface CostSplit {
 
 const TOKENS_PER_MILLION = 1_000_000;
 
-/** The token counts `priceUsage` needs — `costOf` reads them off a StatsRollup, `costOfSubagentUsage` off a per-model subagent bucket. */
-interface RawUsage {
+/**
+ * The token counts `priceUsage` needs — `costOf` reads them off a StatsRollup,
+ * `costOfSubagentUsage` off a per-model subagent bucket, `costOfUsage` off one
+ * turn. The same shape as `SubagentModelUsage`.
+ */
+export interface RawUsage {
   input: number;
   output: number;
   cacheRead: number;
@@ -132,6 +135,15 @@ export function costOf(rollup: StatsRollup, model: string): CostSplit {
 }
 
 /**
+ * One slice of usage — a turn's, or the usage off the live branch — priced at
+ * `model` by the same rules as `costOf`, so slices of a session add up to its
+ * main-thread total.
+ */
+export function costOfUsage(u: RawUsage, model: string): number {
+  return priceUsage(u, pricingFor(model)).total;
+}
+
+/**
  * Subagent spend, each model in `subagentUsage` priced at its own rate
  * (Ruling 11) and summed to one USD total — the per-session and per-window
  * cost totals both add this on top of `costOf(...).total` for the main
@@ -153,26 +165,4 @@ export function costOfSubagentUsage(subagentUsage: Record<string, SubagentModelU
     ).total;
   }
   return total;
-}
-
-export type Severity = 'critical' | 'warning' | 'info';
-
-/**
- * Severity is resolved at read time, never stored: cache-burn's depends on
- * the shipped pricing table, which can change under a stored finding (spec
- * §Heuristic findings).
- */
-export function severityOf(finding: Finding, model: string): Severity {
-  switch (finding.rule) {
-    case 'error-loop':
-      return 'critical';
-    case 'obese-tool-result':
-      return 'warning';
-    case 'cache-burn': {
-      const tokens =
-        typeof finding.evidence.uncachedInputTokens === 'number' ? finding.evidence.uncachedInputTokens : 0;
-      const usd = (tokens / TOKENS_PER_MILLION) * pricingFor(model).input;
-      return usd >= CACHE_BURN_CRITICAL_USD ? 'critical' : 'warning';
-    }
-  }
 }

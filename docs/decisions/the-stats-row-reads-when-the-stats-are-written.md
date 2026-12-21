@@ -84,10 +84,12 @@ while the transcript is growing — and the live recompute every ten turns. It
 is not per-token live, and 10g does not ask it to be.
 
 The endpoint no longer recomputes the timeline on every read: `GET
-/api/stats/sessions/:id` gates it behind `?timeline=1`, which only the two
-surfaces that draw the waterfall pass — the drilldown always, and the row while
-its dialog is open. The row's own reads, which fire on every `stats` event and
-show only the rollup and cost, omit the flag and get an empty `turns`, so a
+/api/stats/sessions/:id` gates it behind `?timeline`, which only the two
+surfaces that draw messages pass — the session page always (`1`, the messages
+with their steps), and the row while its dialog is open (`summary`, the
+messages alone; spec `2026-12-21-session-stats-by-message-design`). The row's
+own reads, which fire on every `stats` event and show only the rollup and
+cost, omit the flag and get an empty `messages`, so a
 busy session's write bursts no longer each pay a full transcript (+ subagents)
 reparse the row would throw away.
 

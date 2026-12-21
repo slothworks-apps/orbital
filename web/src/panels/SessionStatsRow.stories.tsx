@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { BILLING, DEMO_EPOCH, DOCS } from '../../../site/demo/fake/fixtures'
 import { api } from '../lib/api'
-import type { SessionStatsDetail, StatsTurnSegment } from '../lib/types'
+import type { SessionStatsDetail, StatsMessage, StatsTurnSegment } from '../lib/types'
 import { SessionStatsRow } from './SessionStatsRow'
 
 const MINUTE = 60_000
@@ -12,8 +12,29 @@ function turn(uuid: string, startMin: number, apiMs: number, tools: StatsTurnSeg
     uuid,
     startTs: DEMO_EPOCH - startMin * MINUTE,
     apiMs,
+    cost: 0.7,
     tokens: { input: 12_000, output: 1_800, cacheRead: 160_000, cacheCreation: 4_000 },
     tools,
+  }
+}
+
+/** A message the user sent, with the turns it started. */
+function message(uuid: string, text: string, turns: StatsTurnSegment[]): StatsMessage {
+  const sum = (kind: StatsTurnSegment['tools'][number]['kind']) =>
+    turns.reduce((t, x) => t + x.tools.filter((tl) => tl.kind === kind).reduce((a, tl) => a + tl.ms, 0), 0)
+  return {
+    uuid,
+    kind: 'prompt',
+    at: turns[0]?.startTs ?? null,
+    text,
+    apiMs: turns.reduce((t, x) => t + x.apiMs, 0),
+    localToolMs: sum('local'),
+    mcpMs: sum('mcp'),
+    subagentMs: sum('subagent'),
+    cost: turns.reduce((t, x) => t + x.cost, 0),
+    contextTokens: 176_000,
+    compactions: 0,
+    turns,
   }
 }
 
@@ -55,7 +76,6 @@ const STATS: SessionStatsDetail = {
     humanBreakdown: {},
     permissionBreakdown: {},
     permissionTimed: true,
-    findings: [],
   },
   cost: {
     uncachedInput: 1.11,
@@ -66,15 +86,20 @@ const STATS: SessionStatsDetail = {
     subagentTotal: 0.62,
     total: 4.45,
   },
-  findings: [],
-  turns: [
-    turn('t1', 14, 40_000, [tool('Read', 'local', 900), tool('Grep', 'local', 1_400)]),
-    turn('t2', 12, 70_000, [tool('Agent', 'subagent', 90_000)]),
-    turn('t3', 9, 55_000, [tool('Edit', 'local', 1_100), tool('Bash', 'local', 64_000)]),
-    turn('t4', 6, 80_000, [tool('mcp__docs__search', 'mcp', 30_000)]),
-    turn('t5', 4, 60_000, [tool('Bash', 'local', 80_000)]),
-    turn('t6', 2, 55_000),
+  messages: [
+    message('m1', 'Find where invoices are rounded', [
+      turn('t1', 14, 40_000, [tool('Read', 'local', 900), tool('Grep', 'local', 1_400)]),
+      turn('t2', 12, 70_000, [tool('Agent', 'subagent', 90_000)]),
+    ]),
+    message('m2', 'Fix the rounding and run the tests', [
+      turn('t3', 9, 55_000, [tool('Edit', 'local', 1_100), tool('Bash', 'local', 64_000)]),
+      turn('t4', 6, 80_000, [tool('mcp__docs__search', 'mcp', 30_000)]),
+    ]),
+    message('m3', 'Run them once more', [turn('t5', 4, 60_000, [tool('Bash', 'local', 80_000)]), turn('t6', 2, 55_000)]),
   ],
+  subagents: [],
+  offMessageCost: 0.25,
+  unmatchedSubagentCost: 0,
 }
 
 /** `sessionStats` answers `detail` for the story; the catalogue's fake server has none. */

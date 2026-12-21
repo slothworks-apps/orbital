@@ -2,13 +2,17 @@
 id: a-rule-names-its-turn-by-uuid
 title: A rule names its turn by uuid, and the jump stays on /stats
 type: adr
-status: in-force
+status: superseded
 domain: stats
 related:
   - 2026-09-20-session-stats-design
+  - 2026-12-21-session-stats-by-message-design
 ---
 
 # A rule names its turn by uuid, and the jump stays on /stats
+
+> Superseded by `2026-12-21-session-stats-by-message-design`: findings were
+> removed, and with them the jump from a finding to a turn.
 
 Canvas 10e says a click on a finding "opens `/stats/session/<id>` scrolled to
 the waterfall, offending turn pre-highlighted", and 10b draws a `jump to turn

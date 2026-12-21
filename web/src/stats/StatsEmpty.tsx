@@ -29,7 +29,7 @@ export function StatsEmpty({ onStartSession }: { onStartSession: () => void }) {
       <h2 className="mt-[30px] fs-19 font-bold tracking-[-0.01em]">Nothing measured yet</h2>
       <p className="mt-2.5 max-w-[520px] text-center fs-13 leading-[1.6] text-ink-900/75 text-pretty">
         Stats are computed from the transcripts on this machine. Finish one session and the tiles,
-        the time split and the first findings appear here — usually within a minute of the session
+        the time split and the tool leaderboard appear here — usually within a minute of the session
         ending.
       </p>
 

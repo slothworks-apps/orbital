@@ -37,6 +37,38 @@ export interface SubagentFile {
   meta: string;
 }
 
+/** One `agent-<x>.meta.json` as read: its `agent-<x>` stem, its path, and whatever object it holds. */
+export interface SubagentMetaFile {
+  stem: string;
+  path: string;
+  fields: Record<string, unknown>;
+}
+
+/**
+ * Every readable meta file of a session's subagents, in directory order — the
+ * one place that knows the layout. A missing directory reads as none; a file
+ * that is not a JSON object is left out and handed to `onUnreadable`.
+ */
+export function subagentMetaFiles(transcriptPath: string, onUnreadable?: (path: string) => void): SubagentMetaFile[] {
+  const dir = subagentDirOf(transcriptPath);
+  const out: SubagentMetaFile[] = [];
+  let files: string[];
+  try { files = readdirSync(dir); } catch { return out; }
+  for (const file of files) {
+    const m = META_FILE.exec(file);
+    if (!m) continue;
+    const path = join(dir, file);
+    try {
+      const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('not an object');
+      out.push({ stem: m[1], path, fields: raw as Record<string, unknown> });
+    } catch {
+      onUnreadable?.(path);
+    }
+  }
+  return out;
+}
+
 /**
  * The joinable subagents of a session, in directory order: each with a
  * readable meta naming its `toolUseId` (see `readSubagentMessages`).
@@ -44,17 +76,10 @@ export interface SubagentFile {
 export function subagentFiles(transcriptPath: string): SubagentFile[] {
   const dir = subagentDirOf(transcriptPath);
   const out: SubagentFile[] = [];
-  let files: string[];
-  try { files = readdirSync(dir); } catch { return out; }
-  for (const file of files) {
-    const m = META_FILE.exec(file);
-    if (!m) continue;
-    try {
-      const meta = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { toolUseId?: unknown };
-      if (typeof meta.toolUseId === 'string' && meta.toolUseId) {
-        out.push({ toolUseId: meta.toolUseId, transcript: join(dir, `${m[1]}.jsonl`), meta: join(dir, file) });
-      }
-    } catch { /* no readable meta: not joinable */ }
+  for (const { stem, path, fields } of subagentMetaFiles(transcriptPath)) {
+    if (typeof fields.toolUseId === 'string' && fields.toolUseId) {
+      out.push({ toolUseId: fields.toolUseId, transcript: join(dir, `${stem}.jsonl`), meta: path });
+    }
   }
   return out;
 }
