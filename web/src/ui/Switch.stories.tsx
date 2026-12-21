@@ -30,11 +30,11 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
 
-/** The track alone, in both sizes: `sm` the harness's (30b), `md` Feeling lucky's (65a). */
+/** The track alone, in every size: `sm` the harness's (30b), `step` a template step's ring (81g), `md` Feeling lucky's (65a). */
 export const Tracks: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
-      {(['sm', 'md'] as const).map((size) => (
+      {(['sm', 'step', 'md'] as const).map((size) => (
         <div key={size} className="flex items-center gap-4">
           <SwitchTrack on size={size} />
           <SwitchTrack on={false} size={size} />

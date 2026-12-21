@@ -789,7 +789,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function discardSession(id: string): boolean {
     if (!setups.discard(id)) return false;
     // The harness a launch attached before its setup: the session never ran it.
-    if (ctx.harness.get(id)) harnessLaunch?.discard(id);
+    if (ctx.harness.get(id)) {
+      ctx.alerts?.forgetLaunch(id);
+      harnessLaunch?.discard(id);
+    }
     // What `endSession` lets go of for the user's End, for a session that never ran.
     ctx.harness.sessionEnded(id);
     ctx.limits?.drop(id);
@@ -1706,6 +1709,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       harness?: unknown;
       /**
+       * Step ids of the harness template the user left lit to ring (spec
+       * 2026-12-21-armed-alert-design § 1): armed with the harness. Read
+       * only from the user's own request, never from a session's.
+       */
+      ringSteps?: unknown;
+      /**
        * Start with a progress list (spec 2026-11-09-progress-list-design):
        * only while `progress_list_enabled` is on, and never on a resume — a
        * resume keeps what its session was started with.
@@ -1715,7 +1724,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (invalidAttachments(body.attachments)) {
       return reply.code(400).send({ error: 'invalid_attachment' });
     }
-    const { mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList, ...launch } = body;
+    const { mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList, ringSteps: rawRingSteps, ...launch } = body;
+    if (rawRingSteps !== undefined && rawRingSteps !== null
+      && !(Array.isArray(rawRingSteps) && rawRingSteps.every((id) => typeof id === 'string'))) {
+      return reply.code(400).send({ error: 'invalid_ring_steps' });
+    }
+    // An agent launching a session arms nothing (ADR an-armed-alert-may-be-loud).
+    const ringSteps = Array.isArray(rawRingSteps) && !isControlRequest(req.headers, ctx.controlKey)
+      ? rawRingSteps as string[]
+      : [];
     if (rawProgressList !== undefined && rawProgressList !== null && typeof rawProgressList !== 'boolean') {
       return reply.code(400).send({ error: 'invalid_progress_list' });
     }
@@ -1816,6 +1833,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         const attached = harnessLaunch!.attach(launchId!, harnessPlan, userPrompt);
         if (!attached.ok) return { status: attached.status, body: { error: attached.error } };
         harness = { plan: harnessPlan, text: attached.text };
+        if (ringSteps.length > 0) ctx.alerts?.armAtLaunch(launchId!, ringSteps);
       }
       let sessionId: string;
       try {
@@ -1830,7 +1848,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
-        if (harness && !setupStore.get(launchId!)) harnessLaunch!.discard(launchId!);
+        if (harness && !setupStore.get(launchId!)) {
+          ctx.alerts?.forgetLaunch(launchId!);
+          harnessLaunch!.discard(launchId!);
+        }
         throw err;
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored

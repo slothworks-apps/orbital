@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { ARMED_ALERT_CHANNEL_ID } from '@orbital/shared/remote/push'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { clientRef } from '../transport/clientRef'
@@ -38,10 +39,16 @@ const IMPORTANCE_HIGH = 4
  * plugin resolves by its name without the extension. A channel's sound is
  * fixed once a device has created it; changing it here reaches only a fresh
  * install.
+ *
+ * `ARMED_ALERT_CHANNEL_ID` carries an armed alert, from the relay's push and
+ * from the phone's own notification alike (spec 2026-12-21-armed-alert-design
+ * § 8): vibration and, with no `sound` named, the system's default sound —
+ * which the user can change for this one channel in Android's settings.
  */
 const CHANNELS = [
   { id: 'needs_input', name: 'Needs input', importance: IMPORTANCE_HIGH, vibration: false, sound: 'silence.wav' },
   { id: 'needs_input_sound', name: 'Needs input · sound', importance: IMPORTANCE_HIGH, vibration: true },
+  { id: ARMED_ALERT_CHANNEL_ID, name: 'Armed alerts', importance: IMPORTANCE_HIGH, vibration: true },
 ] as const
 
 export async function installNotificationChannels(): Promise<void> {

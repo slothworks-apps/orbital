@@ -607,6 +607,12 @@ export const api = {
      */
     harness?: HarnessLaunch
     /**
+     * The harness template's marked steps the user left lit (spec
+     * 2026-12-21-armed-alert-design § 1): armed with the harness, on the
+     * Mac, so a session that starts only once its worktree is ready has them.
+     */
+    ringSteps?: string[]
+    /**
      * Start with a progress list (spec 2026-11-09-progress-list-design). Only
      * while the Labs setting is on: otherwise 403 `progress_list_disabled`.
      */

@@ -34,6 +34,15 @@ export interface MenuItem {
    * list in, and its back row).
    */
   keepsOpen?: boolean
+  /**
+   * The row's box, where the canvas draws it other than 23c's action row:
+   * `option` is a switch row with a line under its label, 8px/10px
+   * (canvas `Feature - Armed alert` 81c's moments); `dense` a list row at
+   * least 28px tall, 3px/10px (81c's steps). Both go with a `body`.
+   */
+  size?: 'action' | 'option' | 'dense'
+  /** The row is switched on: the hover fill at rest (81c, an armed moment's row). */
+  lit?: boolean
   onSelect: () => void
 }
 
@@ -46,6 +55,13 @@ export interface MenuHeading {
    * over a hairline of its own.
    */
   caption?: boolean
+  /** A quiet read-out at the heading's right end (81c's `sound · Glass`). */
+  detail?: ReactNode
+  /**
+   * A sub-heading inside a group, a notch smaller and fainter, with a
+   * hairline running on after it (81c's IT FINISHES A STEP).
+   */
+  ruled?: boolean
 }
 
 /**
@@ -56,6 +72,11 @@ export interface MenuHeading {
 export interface MenuNote {
   note: string
   inset?: boolean
+  /**
+   * A sentence rather than a fact: sans 11.5 in the muted ink, inset past
+   * the glyph column (81c's "Steps and the checklist can be picked when…").
+   */
+  prose?: boolean
 }
 
 /** A hairline between groups of rows. */
@@ -485,10 +506,14 @@ export function MenuPopup({
                 role="presentation"
                 // 1c's `more` row: mono 10.5 at .5, inset past the glyph
                 // column; 1e's fact at .6, level with the rows' own padding.
-                className={[
-                  'shrink-0 cursor-default pt-1.5 pb-[5px] pr-2 font-mono fs-10.5',
-                  entry.inset ? 'pl-[38px] text-ink-900/50' : 'pl-2 text-ink-900/60',
-                ].join(' ')}
+                className={
+                  entry.prose
+                    ? 'shrink-0 cursor-default text-pretty pt-1.5 pb-1 pl-10 pr-3 font-sans fs-11.5 leading-[1.5] text-ink-900/60'
+                    : [
+                        'shrink-0 cursor-default pt-1.5 pb-[5px] pr-2 font-mono fs-10.5',
+                        entry.inset ? 'pl-[38px] text-ink-900/50' : 'pl-2 text-ink-900/60',
+                      ].join(' ')
+                }
               >
                 {entry.note}
               </div>
@@ -503,6 +528,33 @@ export function MenuPopup({
                 className="mx-[5px] mt-[3px] mb-0.5 shrink-0 truncate border-b border-line/10 pb-1.5 font-mono fs-9.5 tracking-[.1em] text-ink-900/55"
               >
                 {entry.heading}
+              </div>
+            )
+          }
+          if (!isItem(entry) && entry.ruled) {
+            return (
+              <div
+                key={`heading-${i}`}
+                role="presentation"
+                // 81c's sub-heading: mono 9 at .16em in the caption ink, a hairline after it.
+                className="flex shrink-0 items-center gap-2 px-3 pt-[9px] pb-1 font-mono fs-9 uppercase tracking-[.16em] text-ink-900/45"
+              >
+                {entry.heading}
+                <span aria-hidden className="block h-px flex-1 bg-line/10" />
+              </div>
+            )
+          }
+          if (!isItem(entry) && entry.detail !== undefined) {
+            return (
+              <div
+                key={`heading-${i}`}
+                role="presentation"
+                // 81c's head: 25a's title with a read-out at its right end.
+                className="flex shrink-0 items-center gap-2 pt-[7px] pr-2.5 pb-1.5 pl-3 font-mono fs-9.5 uppercase tracking-[.18em] text-ink-900/60"
+              >
+                {entry.heading}
+                <span aria-hidden className="flex-1" />
+                <span className="normal-case tracking-[.04em] text-ink-900/45">{entry.detail}</span>
               </div>
             )
           }
@@ -567,7 +619,10 @@ export function MenuPopup({
               // selected row reads as focused, so it only applies while
               // the row is not focused.
               className={[
-                'group flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 py-[7px] outline-none',
+                'group flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[7px] outline-none',
+                // 81c's two row boxes; 23c's otherwise.
+                entry.size === 'option' ? 'px-2.5 py-2' : entry.size === 'dense' ? 'min-h-7 px-2.5 py-[3px]' : 'px-2 py-[7px]',
+                entry.lit ? 'bg-line/8' : '',
                 'text-ink-200/90 focus:bg-line/9 focus:text-ink-100',
                 'aria-[current=true]:not-focus:bg-line/10',
                 'aria-disabled:cursor-default aria-disabled:opacity-50',

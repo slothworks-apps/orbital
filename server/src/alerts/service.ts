@@ -271,6 +271,36 @@ export class AlertsService {
   }
 
   /**
+   * The steps the user left lit when launching a session on a marked
+   * template (spec § 1, "In a saved template"). The harness is attached under
+   * the launch id before the session exists — a worktree's session starts
+   * only when its setup is done — so this asks for no session, only for the
+   * checklist. Unknown and already ticked steps are left out. The launch
+   * route calls it for the user's own request, never for an agent's.
+   */
+  armAtLaunch(sessionId: string, stepIds: readonly string[]): void {
+    if (!this.deps.isEnabled()) return;
+    const h = this.deps.harness.get(sessionId);
+    if (!h) return;
+    const keys = new Set<string>();
+    for (const stepId of stepIds) {
+      const moment: AlertMoment = { kind: 'step', stepId };
+      if (!this.refusal(sessionId, moment)) keys.add(momentKey(moment));
+    }
+    if (keys.size === 0) return;
+    const at = this.now();
+    this.deps.db.insert(armedAlerts)
+      .values([...keys].map((key) => ({ sessionId, momentKey: key, armedAt: at })))
+      .onConflictDoNothing()
+      .run();
+  }
+
+  /** A launch that never became a session: what it armed goes, without a row. */
+  forgetLaunch(sessionId: string): void {
+    this.deps.db.delete(armedAlerts).where(eq(armedAlerts.sessionId, sessionId)).run();
+  }
+
+  /**
    * The user's Allow: the proposal's moment joins what is armed, nothing is
    * removed. A moment that already came folds the proposal to `late` and
    * arms nothing.

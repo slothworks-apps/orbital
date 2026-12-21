@@ -20,6 +20,7 @@ import { DevicesSection } from './DevicesSection'
 import { FeedbackSheet } from './FeedbackSheet'
 import { LabsSection } from './LabsSection'
 import { isDemo } from '../../lib/demo'
+import { ArmedAlertSoundRow, useArmedAlertSetting } from '../alert/ArmedAlertSoundRow'
 
 /**
  * The desktop's five rows, in its order (Settings → Notifications). Three
@@ -68,6 +69,8 @@ export function SettingsScreen() {
   const [rules, setRules] = useState<NotificationSettings | null>(null)
   const [saving, setSaving] = useState(false)
   const notificationsGroup = useRef<HTMLDivElement>(null)
+  // Labs → Armed alert, as the Mac holds it (canvas `Feature - Armed alert` 81i ANDROID, IOS).
+  const armedAlert = useArmedAlertSetting()
 
   // Opened from the notifications tip: scrolled to this group, with no
   // highlight (canvas `Feature - Notifications off` 2e). Once.
@@ -161,12 +164,14 @@ export function SettingsScreen() {
               />
             </div>
           ))}
+          {armedAlert && <ArmedAlertSoundRow />}
         </div>
-        {/* 2e: replaces "Copied from your Mac when you paired." */}
+        {/* 2e: replaces "Copied from your Mac when you paired." 81i adds the armed alert's sentence. */}
         <p className="px-1 pt-2 fs-12 leading-[1.5] text-ink-900/65">
           {rules && !notificationsAllOff(rules)
             ? 'Just for this phone.'
             : 'Just for this phone. All off until you turn one on. The first one asks the phone for permission.'}
+          {armedAlert && ' An armed alert rings even with Sound off: you asked for it.'}
         </p>
 
         {/* Canvas `Feature - Views` 69f: LABS under NOTIFICATIONS. */}

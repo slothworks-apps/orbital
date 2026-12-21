@@ -35,6 +35,10 @@ import { sessionNotesShown, viewsEnabled } from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { ViewRow, type ViewMaximise } from './ViewRow'
 import { NOTE_ROW_TOOLS, NoteTranscriptRow, noteRowReading, type NoteRowReading } from './NoteTranscriptRow'
+import { PROPOSE_ALERT_TOOL } from '@orbital/shared/alerts'
+import { alertProposalIdOf } from '../lib/alertWords'
+import { armedAlertShown } from '../lib/experimental'
+import { AlertNoticeRow, AlertProposalCard } from './AlertTranscript'
 import { ViewJumpContext, ViewUpdatedRow } from './ViewParts'
 
 /** The accent hue (`oklch(85% .12 205)`'s angle), for a mark drawn without a session tag. */
@@ -131,6 +135,8 @@ export type TranscriptGroup =
   | { kind: 'view'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; viewId: string }
   /** A note saved, updated or removed: a quiet row of its own (spec 2026-12-12-session-notes-design). */
   | { kind: 'note'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; reading: NoteRowReading }
+  /** The agent proposed an armed alert: its card (spec 2026-12-21-armed-alert-design § 7). */
+  | { kind: 'alert'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; proposalId: string }
   /**
    * Where a view was before a later call updated it: one line, "<title> ·
    * updated below", that jumps to `targetToolUseId`, the call drawn now.
@@ -196,6 +202,12 @@ export function groupToolRuns(
    * does not read — it is an ordinary tool row.
    */
   notes = false,
+  /**
+   * Labs → Armed alert is on and the session has a bell: a proposal the
+   * agent made is its card. Off — or still running, or refused — it is an
+   * ordinary tool row.
+   */
+  alerts = false,
 ): TranscriptGroup[] {
   const groups: TranscriptGroup[] = []
   for (const item of items) {
@@ -220,6 +232,11 @@ export function groupToolRuns(
     const reading = notes && NOTE_ROW_TOOLS.includes(item.toolUse.toolName ?? '') ? noteRowReading(item.toolUse, item.toolResult) : null
     if (reading) {
       groups.push({ kind: 'note', key: item.key, item, reading })
+      continue
+    }
+    const proposalId = alerts && item.toolUse.toolName === PROPOSE_ALERT_TOOL ? alertProposalIdOf(item.toolResult) : null
+    if (proposalId) {
+      groups.push({ kind: 'alert', key: item.key, item, proposalId })
       continue
     }
     if (item.toolUse.toolName === QUESTION_TOOL_NAME) {
@@ -564,6 +581,7 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'view':
     case 'view-updated':
     case 'note':
+    case 'alert':
       return [group.item.toolUse.id, group.item.toolResult?.id].filter(Boolean).join(' ')
     case 'model-divider':
       return ''
@@ -852,9 +870,10 @@ export function TranscriptView({
   const viewsOn = useOrbital((s) => viewsEnabled(s.settings) || s.pendingDecisions[sessionId]?.kind === 'view')
   const views = useMemo(() => (viewsOn ? foldTranscriptViews(pairedAll) : undefined), [viewsOn, pairedAll])
   const notesOn = useOrbital((s) => sessionNotesShown(s.settings, s.sessions[sessionId]?.noteCount))
+  const alertsOn = useOrbital((s) => armedAlertShown(s.settings, s.sessions[sessionId]?.alert))
   const groups = useMemo(
-    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn)),
-    [items, pendingDecisionId, views, notesOn],
+    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn, alertsOn)),
+    [items, pendingDecisionId, views, notesOn, alertsOn],
   )
 
   // Over the FULL array: `N OF M` counts every compaction held, not only the
@@ -1339,6 +1358,14 @@ export function TranscriptView({
           />
         ) : group.kind === 'note' ? (
           <NoteTranscriptRow sessionId={sessionId} reading={group.reading} readOnly={readOnly || offline} />
+        ) : group.kind === 'alert' ? (
+          <AlertProposalCard
+            sessionId={sessionId}
+            toolUse={group.item.toolUse}
+            proposalId={group.proposalId}
+            readOnly={readOnly || offline}
+            phone={phone}
+          />
         ) : group.kind === 'view-updated' ? (
           <ViewUpdatedRow title={group.title} onJump={() => jumpToView(group.viewId)} />
         ) : group.kind === 'decision' ? (
@@ -1427,6 +1454,9 @@ export function TranscriptView({
             place={loginPlaces.get(group.item.message.id) ?? { restoredAfter: false, newerLost: false }}
             offline={offline}
           />
+        ) : group.item.message.role === 'notice' && group.item.message.notice?.kind === 'alert' ? (
+          // An armed alert rang, or its moments were dropped (spec 2026-12-21-armed-alert-design § 10).
+          <AlertNoticeRow message={group.item.message} />
         ) : group.item.message.role === 'notice' && group.item.message.notice?.kind === 'login_restored' ? (
           // 62d C: where a restored login continued the session.
           <LoginRestoredRow message={group.item.message} />

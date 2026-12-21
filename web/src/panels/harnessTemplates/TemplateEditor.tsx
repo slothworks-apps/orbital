@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { tagColor, type HarnessInput, type HarnessStep, type KnownHarnessProject, type StepMode, type Tag, type TemplateScope } from '../../lib/types'
+import { BellGlyph } from '../../ui/BellGlyph'
 import { Checkbox } from '../../ui/Checkbox'
+import { SwitchButton } from '../../ui/Switch'
 import { MenuButton } from '../../ui/Menu'
 import { inputUsage } from './logic'
 import { newStep, type EditorDraft } from './editorDraft'
@@ -92,6 +94,30 @@ function StepMark({ mode }: { mode: StepMode }) {
   )
 }
 
+/**
+ * A step's mark to ring when it is done (`Feature - Armed alert` 81g): a 22px
+ * bell before the caret, outline when silent and filled when it rings, in
+ * the brighter ink while it rings.
+ */
+function RingBell({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  const tip = on ? 'Rings when done · click to unmark' : 'Mark: ring when this step is done'
+  return (
+    <button
+      type="button"
+      title={tip}
+      aria-label={tip}
+      aria-pressed={on}
+      onClick={onToggle}
+      className={[
+        '-my-[3px] grid size-[22px] flex-none place-items-center rounded-[6px] hover:bg-ink-50/5 hover:text-ink-100',
+        on ? 'text-ink-100' : 'text-ink-900/60',
+      ].join(' ')}
+    >
+      <BellGlyph armed={on} size={11} />
+    </button>
+  )
+}
+
 /** One step, one line when closed; the open one carries its fields (30k). */
 function StepCard({
   step,
@@ -99,9 +125,11 @@ function StepCard({
   count,
   open,
   known,
+  rings,
   onToggle,
   onMove,
   onChange,
+  onRing,
   onRemove,
 }: {
   step: HarnessStep
@@ -109,9 +137,12 @@ function StepCard({
   count: number
   open: boolean
   known: ReadonlySet<string>
+  /** Whether the step is marked to ring; null while the Labs switch is off (no bell at all). */
+  rings: boolean | null
   onToggle: () => void
   onMove: (by: -1 | 1) => void
   onChange: (patch: Partial<HarnessStep>) => void
+  onRing: (on: boolean) => void
   onRemove: () => void
 }) {
   const arrow = 'cursor-pointer px-[3px] fs-8 leading-none text-ink-500/75 disabled:cursor-default disabled:opacity-30'
@@ -138,8 +169,17 @@ function StepCard({
             {step.title.trim() ? <KeyedText text={step.title} known={known} /> : <span className="text-ink-900/50">Untitled step</span>}
           </span>
           <span className="font-mono fs-10 text-ink-900/60">{step.mode}</span>
-          <span className="w-2.5 fs-9 text-ink-900/60">{open ? '▾' : '▸'}</span>
+          {rings === null && <span className="w-2.5 fs-9 text-ink-900/60">{open ? '▾' : '▸'}</span>}
         </button>
+        {rings !== null && (
+          <>
+            <RingBell on={rings} onToggle={() => onRing(!rings)} />
+            {/* 81g: the caret after the bell, outside the title's button but toggling the same. */}
+            <button type="button" aria-hidden tabIndex={-1} onClick={onToggle} className="w-2.5 fs-9 text-ink-900/60">
+              {open ? '▾' : '▸'}
+            </button>
+          </>
+        )}
       </div>
       {open && (
         <div className="flex flex-col gap-2.5 pb-3 pl-[42px] pr-3 pt-1">
@@ -195,6 +235,19 @@ function StepCard({
               />
             </label>
           </div>
+          {rings !== null && (
+            // 81g: the bell repeated as a labelled switch, findable by reading; the same value.
+            <div className="flex items-center gap-2.5 rounded-lg border border-line/12 px-2.5 py-[9px]">
+              <span className={rings ? 'text-ink-100' : 'text-ink-900/60'}>
+                <BellGlyph armed={rings} size={13} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="fs-12.5 font-semibold text-ink-100">Ring when this step is done</span>
+                <span className="fs-11.5 text-ink-900/60">Armed when the harness starts. The person starting it can turn it off.</span>
+              </span>
+              <SwitchButton size="step" on={rings} label="Ring when this step is done" onChange={onRing} />
+            </div>
+          )}
           <div className="flex items-center gap-2.5 font-mono fs-10 text-ink-900/60">
             inputs resolve when the harness starts · a gate waits for an OK once ticked
             <span className="flex-1" />
@@ -221,11 +274,16 @@ export function TemplateEditor({
   cameFromRoot,
   tags,
   error,
+  ring,
+  onRingChange,
 }: {
   draft: EditorDraft
   onChange: (next: EditorDraft) => void
   scope: TemplateScope
   onScopeChange: (scope: TemplateScope) => void
+  /** The steps marked to ring (81g); null while the armed alert's Labs switch is off. */
+  ring: readonly string[] | null
+  onRingChange: (ring: string[]) => void
   projects: readonly KnownHarnessProject[]
   cameFromRoot: string | null
   tags: readonly Tag[]
@@ -457,7 +515,16 @@ export function TemplateEditor({
         <div className={['mb-1 flex items-center gap-2', SECTION_LABEL].join(' ')}>
           STEPS · {draft.steps.length}
           <span className="flex-1" />
-          <span className="tracking-[0.04em]">● auto · ◆ gate</span>
+          <span className="flex items-center gap-1.5 tracking-[0.04em]">
+            ● auto · ◆ gate
+            {ring !== null && (
+              <>
+                {' ·'}
+                <BellGlyph armed={false} size={9} />
+                rings when done
+              </>
+            )}
+          </span>
         </div>
         {draft.steps.map((step, i) => (
           <StepCard
@@ -470,6 +537,8 @@ export function TemplateEditor({
             onToggle={() => setOpenStep(openStep === step.id ? null : step.id)}
             onMove={(by) => moveStep(i, by)}
             onChange={(patch) => setStep(i, patch)}
+            rings={ring === null ? null : ring.includes(step.id)}
+            onRing={(on) => ring && onRingChange(on ? [...ring.filter((id) => id !== step.id), step.id] : ring.filter((id) => id !== step.id))}
             onRemove={() => onChange({ ...draft, steps: draft.steps.filter((_, j) => j !== i) })}
           />
         ))}

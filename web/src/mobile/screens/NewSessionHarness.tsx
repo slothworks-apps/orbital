@@ -8,6 +8,9 @@ import {
 } from '../newSession'
 import { registerSheet } from '../state'
 import { BottomSheet, FieldLabel, MobileScreen, PrimaryButton, SheetPresence, Toggle } from '../ui'
+import { ringStepsOf } from '../../lib/useSessionAlert'
+import { BellGlyph } from '../../ui/BellGlyph'
+import { ringingThisRun } from '../../lib/templateRing'
 
 /** The templates offered for one directory on one device, as the route answered. */
 interface Offered {
@@ -29,9 +32,13 @@ interface Picked {
   lucky: boolean | null
   /** Per template id, as the desktop keeps them: one template's link does not fill another's. */
   inputs: Record<number, Record<string, string>>
+  /** Per template id, the marked steps switched off for this run (canvas `Feature - Armed alert` 81h). */
+  silenced: Record<number, string[]>
 }
 
-const NOTHING_PICKED: Omit<Picked, 'key'> = { templateId: null, lucky: null, inputs: {} }
+const NONE_SILENCED: string[] = []
+
+const NOTHING_PICKED: Omit<Picked, 'key'> = { templateId: null, lucky: null, inputs: {}, silenced: {} }
 
 export interface HarnessChoice {
   /** Null while the list is being read, or after it could not be. */
@@ -55,6 +62,12 @@ export interface HarnessChoice {
   block: string | null
   /** What the launch carries; null while nothing can be launched. */
   launch: HarnessLaunch | null
+  /** The picked template's marked steps switched off for this run. */
+  silenced: string[]
+  /** Switches a marked step off for this run, or back on. */
+  toggleSilenced: (stepId: string) => void
+  /** What the launch arms once the session runs: the ids of the marked steps still lit (81h). */
+  ringing: string[]
 }
 
 /** The template route's answer when Harness is off on the device that answers it. */
@@ -106,7 +119,9 @@ export function useHarnessChoice(
         const carried = seedRef.current
         if (carried && data.templates.some((t) => t.id === carried.templateId)) {
           seedRef.current = null
-          setPicked({ key, templateId: carried.templateId, lucky: carried.lucky ?? null, inputs: { [carried.templateId]: carried.inputs } })
+          setPicked({
+            key, templateId: carried.templateId, lucky: carried.lucky ?? null, inputs: { [carried.templateId]: carried.inputs }, silenced: {},
+          })
           setSheetOpen(false)
           return
         }
@@ -133,6 +148,7 @@ export function useHarnessChoice(
   const template = data?.templates.find((t) => t.id === mine.templateId) ?? null
   const inputs = (template && mine.inputs[template.id]) ?? {}
   const lucky = mine.lucky ?? template?.options.lucky ?? false
+  const silenced = (template && mine.silenced[template.id]) ?? NONE_SILENCED
   const block = harnessStartBlock({ templates: data?.templates ?? null, template, inputs })
   const update = (change: (p: Picked) => Partial<Picked>) =>
     setPicked((prev) => {
@@ -160,6 +176,16 @@ export function useHarnessChoice(
     setSheetOpen,
     block,
     launch: template && block === null ? harnessLaunch(template, inputs, lucky) : null,
+    silenced,
+    toggleSilenced: (stepId) => {
+      if (!template) return
+      const id = template.id
+      update((p) => {
+        const off = p.silenced[id] ?? []
+        return { silenced: { ...p.silenced, [id]: off.includes(stepId) ? off.filter((s) => s !== stepId) : [...off, stepId] } }
+      })
+    },
+    ringing: template ? ringingThisRun(template, new Set(silenced)) : NONE_SILENCED,
   }
 }
 
@@ -196,6 +222,7 @@ export function NewSessionHarness({
   onStart,
   onBack,
   failure,
+  rings,
 }: {
   choice: HarnessChoice
   cwd: string
@@ -208,6 +235,8 @@ export function NewSessionHarness({
   onStart: () => void
   onBack: () => void
   failure: ReactNode
+  /** Armed alerts on, on a Mac that serves them: the template's marked steps are shown (81h). */
+  rings: boolean
 }) {
   const [stepsOpen, setStepsOpen] = useState(false)
   // The hardware back button steps back to the form, as ‹ does; a sheet opened over the screen
@@ -358,6 +387,8 @@ export function NewSessionHarness({
             </div>
           </>
         )}
+
+        {template && rings && <RingsWhenDone template={template} silenced={choice.silenced} onToggle={choice.toggleSilenced} />}
 
         {/* The first prompt of New session, the same text: here it is a note added to step 1. */}
         {!none && !choice.off && (
@@ -535,5 +566,53 @@ function TemplateStepsSheet({ template, onClose }: { template: HarnessTemplate; 
         </div>
       </div>
     </BottomSheet>
+  )
+}
+
+/**
+ * RINGS WHEN DONE (canvas `Feature - Armed alert` 81h PHONE · MARKED STEPS):
+ * between Feeling lucky / Steps and the note, only when the template marks
+ * steps. 48 px rows; the whole row turns a step off for this run, and back
+ * on. What is still lit is armed once the session runs. The template keeps
+ * its marks.
+ */
+function RingsWhenDone({
+  template, silenced, onToggle,
+}: { template: HarnessTemplate; silenced: readonly string[]; onToggle: (stepId: string) => void }) {
+  const marked = ringStepsOf(template)
+  if (marked.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline gap-2 font-mono fs-10 tracking-[0.16em] text-ink-900/60">
+        RINGS WHEN DONE<span className="tracking-[0.04em] text-ink-900/45">from the template</span>
+      </div>
+      <div className={CARD}>
+        {marked.map((stepId, i) => {
+          const index = template.steps.findIndex((s) => s.id === stepId)
+          const on = !silenced.includes(stepId)
+          return (
+            <button
+              key={stepId}
+              type="button"
+              aria-pressed={on}
+              aria-label={on ? `Step ${index + 1} rings: turn off for this run` : `Step ${index + 1} is off this run: turn back on`}
+              onClick={() => onToggle(stepId)}
+              className={[
+                'grid min-h-12 w-full grid-cols-[20px_22px_minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 text-left',
+                i > 0 ? 'border-t border-line/8' : '',
+              ].join(' ')}
+            >
+              <span className={['flex', on ? 'text-ink-100' : 'text-ink-900/60'].join(' ')}>
+                <BellGlyph armed={on} size={16} />
+              </span>
+              <span className="font-mono fs-11 text-ink-900/60">{String(index + 1).padStart(2, '0')}</span>
+              <span className={['truncate fs-14', on ? 'text-ink-100' : 'text-ink-900/60'].join(' ')}>{template.steps[index]?.title}</span>
+              <span className="font-mono fs-10.5 text-ink-900/45">{on ? 'rings' : 'off this run'}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="px-1 font-mono fs-10.5 text-ink-900/45">tap a bell to keep a step silent this run</div>
+    </div>
   )
 }

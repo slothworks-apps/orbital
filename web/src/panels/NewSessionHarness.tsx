@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useOrbital } from '../store/store'
 import { api, ApiError } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { armedAlertsEnabled } from '../lib/experimental'
+import { ringingThisRun } from '../lib/templateRing'
 import type { HarnessLaunch, HarnessTemplate, LaunchHarnessTemplates } from '../lib/types'
 import { Input } from '../ui/Input'
 import { Marker, ScopeMark } from './harness/parts'
 import { SwitchTrack } from '../ui/Switch'
 import { GroupHead, TemplateRow, gateCount, isOptional, missingInputs, plural, templateMeta } from './harness/templates'
+import { RingSteps } from './harness/RingSteps'
 
 /**
  * New session's step 2, With a harness (spec
@@ -25,6 +28,7 @@ type Load =
   | { key: string; status: 'failed' }
 
 const NO_INPUTS: Record<string, string> = {}
+const NO_STEPS: ReadonlySet<string> = new Set()
 
 /** The route's refusal while the answering device has Harness switched off. */
 function harnessOff(err: unknown): boolean {
@@ -47,6 +51,12 @@ export interface LaunchHarness {
   /** Launch with harness waits: no template, or a required input empty. */
   blocked: boolean
   view: HarnessStepView
+  /**
+   * The template's marked steps still lit for this run (`Feature - Armed
+   * alert` 81h): armed once the session exists. Empty while the Labs switch
+   * is off, and on another device, whose templates and session are its own.
+   */
+  ringSteps: string[]
   /** Opens on a template already chosen, with its inputs (Without a worktree). */
   seed: (plan: { templateId: number; inputs: Record<string, string>; lucky?: boolean }) => void
   reset: () => void
@@ -61,6 +71,9 @@ interface HarnessStepView {
   pick: (t: HarnessTemplate) => void
   setInput: (key: string, value: string) => void
   setLucky: (on: boolean) => void
+  /** The marked steps kept silent this run; null when the block is not offered. */
+  ringOff: ReadonlySet<string> | null
+  toggleRing: (stepId: string) => void
 }
 
 /**
@@ -92,6 +105,8 @@ export function useLaunchHarness({
   }, [])
   const [inputsById, setInputsById] = useState<Record<number, Record<string, string>>>({})
   const [luckyById, setLuckyById] = useState<Record<number, boolean>>({})
+  const [ringOffById, setRingOffById] = useState<Record<number, ReadonlySet<string>>>({})
+  const ringShown = useOrbital((s) => armedAlertsEnabled(s.settings)) && !machine
   const [dirNote, setDirNote] = useState<string | null>(null)
   /** The picked template as last answered, to say why it is gone when another directory drops it. */
   const pickedRef = useRef<HarnessTemplate | null>(null)
@@ -145,6 +160,8 @@ export function useLaunchHarness({
   }, [selected])
   const inputs = (selected && inputsById[selected.id]) || NO_INPUTS
   const lucky = selected ? (luckyById[selected.id] ?? selected.options.lucky) : false
+  const ringOff = selected && ringShown ? (ringOffById[selected.id] ?? NO_STEPS) : null
+  const ringSteps = useMemo(() => (selected && ringOff ? ringingThisRun(selected, ringOff) : []), [selected, ringOff])
   const missing = selected ? missingInputs(selected, inputs) : []
 
   const pick = useCallback(
@@ -170,6 +187,18 @@ export function useLaunchHarness({
     },
     [selected],
   )
+  const toggleRing = useCallback(
+    (stepId: string) => {
+      if (!selected) return
+      const id = selected.id
+      setRingOffById((all) => {
+        const next = new Set(all[id] ?? NO_STEPS)
+        if (!next.delete(stepId)) next.add(stepId)
+        return { ...all, [id]: next }
+      })
+    },
+    [selected],
+  )
   /** Opens on a template already chosen (Without a worktree's), its inputs and Feeling lucky as they were. */
   const seed = useCallback(
     (plan: { templateId: number; inputs: Record<string, string>; lucky?: boolean }) => {
@@ -186,6 +215,7 @@ export function useLaunchHarness({
     setSelectedId(null)
     setInputsById({})
     setLuckyById({})
+    setRingOffById({})
     setDirNote(null)
   }, [setSelectedId])
 
@@ -232,7 +262,8 @@ export function useLaunchHarness({
     launch,
     summary,
     blocked,
-    view: { load: shownLoad, selected, inputs, lucky, dirNote, pick, setInput, setLucky },
+    view: { load: shownLoad, selected, inputs, lucky, dirNote, pick, setInput, setLucky, ringOff, toggleRing },
+    ringSteps,
     seed,
     reset,
   }
@@ -267,7 +298,7 @@ export function HarnessStep({
   deviceName: string
 }) {
   const openTemplates = useOrbital((s) => s.openHarnessTemplates)
-  const { load, selected, inputs, lucky, dirNote, pick, setInput, setLucky } = view
+  const { load, selected, inputs, lucky, dirNote, pick, setInput, setLucky, ringOff, toggleRing } = view
   const answer = load?.status === 'ready' ? load.answer : null
   const project = answer?.project ?? null
   const templates = answer?.templates ?? []
@@ -500,6 +531,9 @@ export function HarnessStep({
                 </span>
                 <SwitchTrack on={lucky} size="md" />
               </button>
+
+              {/* `Feature - Armed alert` 81h: between Feeling lucky and STEPS, only when the template marks steps. */}
+              {ringOff && <RingSteps variant="card" template={selected} off={ringOff} onToggle={toggleRing} />}
 
               <div className="flex flex-col gap-1.5">
                 <Kicker>

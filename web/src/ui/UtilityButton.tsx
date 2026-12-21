@@ -31,6 +31,12 @@ export interface UtilityButtonProps extends ButtonHTMLAttributes<HTMLButtonEleme
    * the control, not a reading in the session's hue.
    */
   open?: boolean
+  /**
+   * The bright ink at rest, with no fill or border: a glyph that reads
+   * something switched on in its own shape (the armed bell, canvas
+   * `Feature - Armed alert` 81b), never in a hue.
+   */
+  lit?: boolean
   /** Layout only, per web/CLAUDE.md — the chrome is this component's. */
   className?: string
   ref?: Ref<HTMLButtonElement>
@@ -49,6 +55,7 @@ export function UtilityButton({
   variant = 'strip',
   active = false,
   open = false,
+  lit = false,
   className,
   children,
   ...rest
@@ -71,7 +78,7 @@ export function UtilityButton({
               // here, and the ring is how a keyboard user sees it land.
               'bg-line/14 text-ink-100 focus-visible:border-accent/70'
             : [
-              v.ink,
+              lit ? 'text-ink-100' : v.ink,
               // The dim of a button that has nothing to open — canvas
               // `Feature - Header gauges` 11c draws NO DATA at
               // rgba(200,220,245,.28), which is the strip's own resting ink

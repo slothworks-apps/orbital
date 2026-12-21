@@ -31,6 +31,8 @@ import {
 } from './model'
 import { AccentLink, FilledButton, HeadButton, HeaderBlock, Kicker, Label, Marker, OutlineButton, ScopeChip, type Chrome } from './parts'
 import { Switch } from '../../ui/Switch'
+import { useSessionAlert } from '../../lib/useSessionAlert'
+import { StepAlertBell } from '../AlertBell'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -85,10 +87,12 @@ interface StepProps {
   readOnly: boolean
   onToggle: () => void
   onRecord: () => void
+  /** The step's armed-alert bell (canvas `Feature - Armed alert` 81d); null without one. */
+  bell: { armed: boolean; onToggle: () => void } | null
 }
 
 /** One step on the rail (30d): marker, title, mono line; the open ones carry their box. */
-function StepRow({ sessionId, harness, index, kind, state, own, open, last, readOnly, onToggle, onRecord }: StepProps) {
+function StepRow({ sessionId, harness, index, kind, state, own, open, last, readOnly, onToggle, onRecord, bell }: StepProps) {
   const step = harness.steps[index]
   const m = MARKER[kind]
   const who = stepWho(kind, step, state, harness, own)
@@ -102,7 +106,7 @@ function StepRow({ sessionId, harness, index, kind, state, own, open, last, read
   const showInstructions = kind === 'active' || kind === 'sentBack' || kind === 'pausedHere' || kind === 'reopened' || kind === 'pending' || kind === 'pendingGate'
 
   return (
-    <div className="flex gap-2.5">
+    <div className="group/step flex gap-2.5">
       <div className="flex w-[14px] shrink-0 flex-col items-center">
         <span className="mt-[5px]">
           <Marker kind={kind} gate={isGateShape(kind, step)} />
@@ -110,14 +114,18 @@ function StepRow({ sessionId, harness, index, kind, state, own, open, last, read
         {!last && <span aria-hidden className="mt-[7px] block w-px flex-1 bg-line/12" />}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-[9px] pb-[15px]">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex flex-col gap-1 text-left">
-          <span className="text-pretty fs-12.5 font-semibold leading-[1.42]" style={{ color: m.titleInk }}>
-            {step.title}
-          </span>
-          <span className="font-mono fs-10 tracking-[0.03em]" style={{ color: m.metaInk }}>
-            {stepMeta(index, step, who)}
-          </span>
-        </button>
+        {/* `relative`: the step's bell hangs over the meta line's right end (81d). */}
+        <div className="relative">
+          <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full flex-col gap-1 text-left">
+            <span className="text-pretty fs-12.5 font-semibold leading-[1.42]" style={{ color: m.titleInk }}>
+              {step.title}
+            </span>
+            <span className={['font-mono fs-10 tracking-[0.03em]', bell ? 'pr-5' : ''].join(' ')} style={{ color: m.metaInk }}>
+              {stepMeta(index, step, who)}
+            </span>
+          </button>
+          {bell && <StepAlertBell number={index + 1} armed={bell.armed} done={isDone(kind)} onToggle={bell.onToggle} />}
+        </div>
 
         {open && kind === 'sentBack' && lastReview && (
           <BackNote head={`REVIEWER SENT THIS BACK · ${clock(lastReview.at)}`}>
@@ -274,6 +282,12 @@ export function RunningView({
   const chip = scopeChip(harness, events)
   const inputs = inputsLine(harness.inputs)
   const auto = !harness.paused
+  // The same set the header's bell shows (81d, SAME SET); a removed harness has none.
+  const alert = useSessionAlert(sessionId, harness.steps)
+  const bellOf = (stepId: string) =>
+    alert.shown && !readOnly
+      ? { armed: alert.isArmed({ kind: 'step', stepId }), onToggle: () => void alert.toggle({ kind: 'step', stepId }) }
+      : null
 
   const templateId = harness.templateId
   const menu: MenuEntry[] = [
@@ -400,6 +414,7 @@ export function RunningView({
               readOnly={readOnly}
               onToggle={() => setToggled((t) => ({ ...t, [i]: !open }))}
               onRecord={() => onRecord(i)}
+              bell={bellOf(harness.steps[i].id)}
             />
           )
         })}

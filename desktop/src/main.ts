@@ -19,7 +19,7 @@ import {
   type WebContents,
 } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { autoUpdater } from 'electron-updater';
@@ -85,6 +85,16 @@ import {
   parseWindowButtonsVisible,
 } from './lib/mainWindow';
 import { SessionNotifier, parseNotificationSettings, type SessionNotification } from './lib/notifications';
+import {
+  alertSoundName,
+  parseAlertFrame,
+  parseAlertSoundSetting,
+  parseOpenSession,
+  RungAlerts,
+  shouldRing,
+  soundNamesOf,
+  type FocusedView,
+} from './lib/armedAlert';
 import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/presence';
 import { probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
@@ -349,6 +359,18 @@ let feed: { close(): void } | null = null;
 const notifier = new SessionNotifier({ notify: showNotification });
 /** What a quit would kill, folded off the same feed the notifier reads. */
 const working = new WorkingSessions();
+/** The armed alerts already rung, so one ring is one sound however the socket behaves. */
+const rungAlerts = new RungAlerts();
+/** Settings → Notifications → ARMED ALERT's sound on this Mac; empty is the default. */
+let alertSoundSetting = '';
+/**
+ * The session the main window's panel shows, as its renderer last said
+ * (`open-session`); null for none. An armed session open in the focused
+ * window does not ring (spec 2026-12-21-armed-alert-design § 6).
+ */
+let mainOpenSession: string | null = null;
+/** The Settings preview playing now, stopped by the next one. */
+let alertPreview: ChildProcess | null = null;
 /** An update: whether to download it, and when it may restart the app (`lib/updates`). */
 const updates = new UpdateFlow({ skippedVersion: readSkippedVersion(), receipt: readUpdateReceipt() });
 /** True only when this process forked the server — shutdown kills only that. */
@@ -1303,6 +1325,8 @@ function openWindow(url: string, page: string = url): void {
   main.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     setMainWindowButtons(true);
+    // The page that replaces the map shows no session until it says so.
+    mainOpenSession = null;
   });
   main.on('enter-full-screen', () => sendFullScreenChanged());
   main.on('leave-full-screen', () => {
@@ -1598,6 +1622,7 @@ async function loadSettings(): Promise<void> {
     if (!res.ok) return;
     const body: unknown = await res.json();
     notifier.setSettings(parseNotificationSettings(body));
+    alertSoundSetting = parseAlertSoundSetting(body);
     applyUpdateStep(updates.setAutoDownload(parseAutoDownload(body)));
     applyChannel(parseChannelSetting(body));
   } catch {
@@ -1686,8 +1711,69 @@ function startNotifications(): void {
       // What it reports arrives at `showNotification` — a stop only once it
       // has settled (ADR a-finished-turn-is-done-not-needs-input).
       notifier.onEvent(frame);
+      // An armed alert the server already decided on: played here, once,
+      // whatever the windows (spec 2026-12-21-armed-alert-design § 6).
+      ringArmedAlert(frame);
     },
   });
+}
+
+/** What the focused Orbital window shows, judged now. */
+function focusedView(): FocusedView {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (!focused || focused.isDestroyed()) return { kind: 'none' };
+  if (focused === win) return { kind: 'main', openSessionId: mainOpenSession };
+  for (const [sessionId, detached] of sessionWindows) {
+    if (detached === focused) return { kind: 'session-window', sessionId };
+  }
+  return { kind: 'none' };
+}
+
+/** The system sounds an armed alert can play, by name; none where the platform has no list. */
+function listAlertSounds(): string[] {
+  const sound = traits.alertSound;
+  if (sound.kind !== 'system-sounds') return [];
+  try {
+    return soundNamesOf(readdirSync(sound.dir), sound.ext);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Plays one system sound by name, once. The name is matched against the
+ * folder's listing first and the file handed to the player as its one
+ * argument, never through a shell. Resolves when it finished, false when
+ * nothing could play.
+ */
+function playAlertSound(asked: unknown): { child: ChildProcess; done: Promise<boolean> } | null {
+  const sound = traits.alertSound;
+  if (sound.kind !== 'system-sounds') return null;
+  const name = alertSoundName(asked, listAlertSounds(), sound.fallback);
+  if (name === null) return null;
+  let child: ChildProcess;
+  const done = new Promise<boolean>((resolve) => {
+    child = execFile(sound.player, [join(sound.dir, `${name}${sound.ext}`)], (err) => resolve(!err));
+  });
+  return { child: child!, done };
+}
+
+/**
+ * One armed alert's ring: the sound and one notification, unless the session
+ * is open in the focused window. It ignores the ordinary notification
+ * settings — arming it was the ask (ADR an-armed-alert-may-be-loud).
+ */
+function ringArmedAlert(frame: unknown): void {
+  const alert = parseAlertFrame(frame);
+  if (!alert || !rungAlerts.first(alert.id)) return;
+  if (!shouldRing(alert.sessionId, focusedView())) return;
+  // Where Orbital plays the sound itself, the notification stays silent so
+  // it is not heard twice; elsewhere the notification's own sound is it.
+  const ownSound = traits.alertSound.kind === 'system-sounds';
+  if (ownSound) playAlertSound(alertSoundSetting);
+  const n = new Notification({ title: alert.title, body: alert.body, silent: ownSound });
+  n.on('click', () => openSessionFromNotification(alert.sessionId));
+  n.show();
 }
 
 /**
@@ -1707,28 +1793,31 @@ function showNotification(d: SessionNotification): void {
     body: d.body,
     silent: !notifier.current.sound,
   });
-  n.on('click', () => {
-    // Decided here, not by the renderer's `select`: a detached session's
-    // window comes forward without a round trip through the map.
-    const click = decideNotificationClick(d.sessionId, sessionWindows);
-    if (click.kind === 'session-window') {
-      focusSessionWindow(click.sessionId);
-      return;
-    }
-    // The window the notification was raised over may be gone by the
-    // click (a crashed renderer), so it is looked up now, rebuilt if need
-    // be, and brought back from the Dock if it was minimized.
-    const main = showWindow();
-    if (!main || !click.select) return;
-    const select = click.select;
-    // A rebuilt window has no renderer to hear it yet.
-    if (main.webContents.isLoading()) {
-      main.webContents.once('did-finish-load', () => main.webContents.send('select-session', select));
-    } else {
-      main.webContents.send('select-session', select);
-    }
-  });
+  n.on('click', () => openSessionFromNotification(d.sessionId));
   n.show();
+}
+
+/** A notification clicked: its session comes forward, in its own window or on the map. */
+function openSessionFromNotification(sessionId: string | null | undefined): void {
+  // Decided here, not by the renderer's `select`: a detached session's
+  // window comes forward without a round trip through the map.
+  const click = decideNotificationClick(sessionId, sessionWindows);
+  if (click.kind === 'session-window') {
+    focusSessionWindow(click.sessionId);
+    return;
+  }
+  // The window the notification was raised over may be gone by the
+  // click (a crashed renderer), so it is looked up now, rebuilt if need
+  // be, and brought back from the Dock if it was minimized.
+  const main = showWindow();
+  if (!main || !click.select) return;
+  const select = click.select;
+  // A rebuilt window has no renderer to hear it yet.
+  if (main.webContents.isLoading()) {
+    main.webContents.once('did-finish-load', () => main.webContents.send('select-session', select));
+  } else {
+    main.webContents.send('select-session', select);
+  }
 }
 
 /** True once `startUpdates` found a build that updates itself. */
@@ -2527,6 +2616,28 @@ ipcMain.on('terminal-focus', (event, payload: unknown) => {
   else terminalFocused.delete(event.sender.id);
 });
 ipcMain.on('settings-changed', () => void loadSettings());
+// The session the main window's panel shows (spec
+// 2026-12-21-armed-alert-design § 6): an armed alert stays quiet for it while
+// that window has focus. A detached window's own session is known here
+// already, so only the main window's is heard.
+ipcMain.on('open-session', (event, payload: unknown) => {
+  if (!win || BrowserWindow.fromWebContents(event.sender) !== win) return;
+  mainOpenSession = parseOpenSession(payload);
+});
+// Settings → Notifications → ARMED ALERT (canvas `Feature - Armed alert`
+// 81i): the system sounds to pick from, and Play, which resolves once the
+// sound has finished. A new Play stops the one before it.
+ipcMain.handle('alert-sounds', (event) => (fromOrbitalWindow(event.sender) ? listAlertSounds() : []));
+ipcMain.handle('play-alert-sound', async (event, payload: unknown) => {
+  if (!fromOrbitalWindow(event.sender)) return false;
+  alertPreview?.kill();
+  const playing = playAlertSound(payload);
+  if (!playing) return false;
+  alertPreview = playing.child;
+  const played = await playing.done;
+  if (alertPreview === playing.child) alertPreview = null;
+  return played;
+});
 // The refused tip's one way out (canvas 1d): System Settings → Notifications.
 // Windows: Settings → Notifications; Linux has no such page.
 ipcMain.on('open-notification-settings', () => {

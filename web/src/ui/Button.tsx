@@ -35,7 +35,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-quiet'
     | 'primary-choice'
     | 'outline-choice'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -226,6 +226,12 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'in-list-touch': 'h-10 whitespace-nowrap px-3 fs-12',
   // `Feature - Move session folder` 75b: the strip's choices, at least 30px tall, 4px/11px at 12px, 7px radius, on one line.
   'strip-choice': 'h-fit min-h-[30px] whitespace-nowrap px-[11px] py-1 fs-12 leading-(--text-xs--line-height)',
+  // `Feature - Armed alert` 81e's Allow / No on the agent's card: 30px tall, 14px sides at 12.5px, 7px radius;
+  // 81f's on the phone, a 44px target, 20px sides at 14.5px, 10px radius.
+  answer: 'h-[30px] whitespace-nowrap px-3.5 fs-12.5',
+  'answer-touch': 'h-11 whitespace-nowrap px-5 fs-14.5',
+  // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
+  'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
 }
 
 export function Button({
@@ -249,8 +255,10 @@ export function Button({
         ? 'rounded-[6px]'
         : size === 'field'
           ? 'rounded-[9px]'
-          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice'
+          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice' || size === 'answer' || size === 'sound-play'
             ? 'rounded-[7px]'
+            : size === 'answer-touch'
+              ? 'rounded-[10px]'
             : size === 'touch'
               ? 'rounded-[9px]'
             : size === 'row-action'

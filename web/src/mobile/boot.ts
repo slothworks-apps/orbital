@@ -23,6 +23,7 @@ import { forgetEverything } from './forget'
 import { lockAtStart } from './lock'
 import { recheckScreenLock } from './lockFlow'
 import { seedNotifications, setActive, setRules, wireNotifications } from './notify'
+import { wireArmedAlerts } from './alert/ring'
 import { readNotificationsCache, readSessionsCache } from './platform/cache'
 import { readCachedImage, writeCachedImage } from './platform/imageCache'
 import { loadAppLock } from './platform/appLock'
@@ -79,6 +80,8 @@ export async function boot(): Promise<void> {
   })
   void installNotificationChannels()
   wireNotifications()
+  // Armed alerts that ring while the phone is connected (spec 2026-12-21-armed-alert-design § 6).
+  wireArmedAlerts()
   configureTranscriptPages(TRANSCRIPT_PAGE_SIZE)
   applySystemTextScale()
   configureApi({
