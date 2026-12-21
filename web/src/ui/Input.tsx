@@ -1,3 +1,4 @@
+import type { CodeToken } from '../lib/highlight'
 import { useRef, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from 'react'
 
 export type FieldSize = 'sm' | 'md' | 'lg'
@@ -136,10 +137,12 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   /**
    * Colours for the value as typed, one token after another covering it whole
    * (a regex pattern's syntax, say). They are drawn over the field, whose own
-   * text goes transparent and keeps the caret and the selection; null or unset
-   * shows the value plainly.
+   * text goes transparent and keeps the caret and the selection. A field that
+   * is ever highlighted passes null while it has no colours (still loading, or
+   * a value that cannot be coloured), never leaves it unset: the two render
+   * different elements, and switching between them takes the field's focus.
    */
-  highlight?: ReadonlyArray<{ content: string; color?: string }> | null
+  highlight?: readonly CodeToken[] | null
   /** Layout-only passthrough (margin, grid-area). Never use to override the field styling. */
   className?: string
 }
@@ -155,31 +158,17 @@ export function Input({
   highlight,
   ...rest
 }: InputProps) {
-  if (highlight) {
-    return (
-      <HighlightedInput
-        {...rest}
-        font={font}
-        variant={variant}
-        size={size}
-        invalid={invalid}
-        className={className}
-        seam={seam}
-        lit={lit}
-        highlight={highlight}
-      />
-    )
+  const field = fieldClass(font, variant, size, sizeClasses, invalid, undefined, seam, lit)
+  const attrs = {
+    'data-font': font,
+    'data-variant': variant,
+    'data-size': size,
+    'aria-invalid': invalid || undefined,
   }
-  return (
-    <input
-      data-font={font}
-      data-variant={variant}
-      data-size={size}
-      aria-invalid={invalid || undefined}
-      className={fieldClass(font, variant, size, sizeClasses, invalid, className, seam, lit)}
-      {...rest}
-    />
-  )
+  if (highlight === undefined) {
+    return <input {...attrs} className={className ? `${field} ${className}` : field} {...rest} />
+  }
+  return <HighlightedInput {...rest} attrs={attrs} field={field} className={className} highlight={highlight} />
 }
 
 /**
@@ -188,37 +177,41 @@ export function Input({
  * placeholder stay), a copy above that only paints the tokens and lets the
  * pointer through. The copy follows the input's horizontal scroll, so a
  * value longer than the field stays under its caret.
+ *
+ * The tree is the same with tokens or without (null): swapping elements
+ * while the field is typed in would take its focus and caret, and a pattern
+ * goes in and out of compiling with nearly every bracket typed.
  */
 function HighlightedInput({
-  font = 'sans',
-  variant = 'field',
-  size = 'md',
-  invalid = false,
+  attrs,
+  field,
   className,
-  seam,
-  lit,
   highlight,
   ref,
+  style,
   onScroll,
   onKeyUp,
   onSelect,
   onInput,
   ...rest
-}: InputProps & { highlight: NonNullable<InputProps['highlight']> }) {
+}: Omit<InputProps, 'font' | 'variant' | 'size' | 'invalid' | 'seam' | 'lit'> & {
+  attrs: Record<string, unknown>
+  field: string
+  highlight: NonNullable<InputProps['highlight']> | null
+}) {
   const overlay = useRef<HTMLSpanElement>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const follow = () => {
     if (overlay.current && inputRef.current) overlay.current.scrollLeft = inputRef.current.scrollLeft
   }
-  const field = fieldClass(font, variant, size, sizeClasses, invalid, undefined, seam, lit)
   return (
     <span className={`relative block ${className ?? ''}`}>
       <input
-        data-font={font}
-        data-variant={variant}
-        data-size={size}
-        aria-invalid={invalid || undefined}
-        className={`${field} text-transparent caret-ink-100`}
+        {...attrs}
+        className={field}
+        // Inline, so no colour utility in the field's class string can
+        // outrank it (web/CLAUDE.md: same-property utilities).
+        style={highlight ? { ...style, color: 'transparent' } : style}
         ref={(el) => {
           inputRef.current = el
           if (typeof ref === 'function') ref(el)
@@ -243,15 +236,14 @@ function HighlightedInput({
         {...rest}
       />
       {/* The copy keeps the field's geometry and drops its fill, edge and
-          ring by inline style, which no utility in the class string can
-          outrank (web/CLAUDE.md: same-property utilities). */}
+          ring by inline style, for the same reason. */}
       <span
         ref={overlay}
         aria-hidden
         className={`${field} pointer-events-none absolute inset-0 overflow-hidden whitespace-pre`}
         style={{ background: 'transparent', borderColor: 'transparent', boxShadow: 'none' }}
       >
-        {highlight.map((t, i) => (
+        {highlight?.map((t, i) => (
           <span key={i} style={t.color ? { color: t.color } : undefined}>
             {t.content}
           </span>

@@ -29,4 +29,14 @@ tokens as `highlight` and lays a coloured copy of the value over a field with
 transparent text, following its horizontal scroll (`web/src/lib/useRegexTokens.ts`).
 No design pass: it is the field's text coloured, nothing else.
 
-Phone: the phone has no tag rule editor, so it is left out.
+## Scope
+
+- For: anyone who writes tag rules.
+- Lives: on by default — it only colours the text of a field already there.
+- An existing user notices: the open rule's path pattern is coloured; a
+  pattern that does not compile stays plain with its red edge.
+- Can be set: nothing.
+
+## Phone
+
+The phone has no tag rule editor, so it is left out.
