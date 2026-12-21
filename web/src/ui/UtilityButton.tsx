@@ -479,6 +479,37 @@ export function CopyGlyph() {
   )
 }
 
+/**
+ * Copy session ID: an ID card — an outline with a dot and two lines (canvas
+ * `Feature - Mention list` 79f). It says "the session's identity" where
+ * `CopyGlyph` says "a path": two of the same glyph in one group read as one
+ * thing twice.
+ */
+export type IdCardGlyphSize = 'menu' | 'sheet'
+
+/** The menu's geometry and the phone's session sheet's (79f), verbatim. */
+const ID_CARD = {
+  menu: { w: 13, h: 10, stroke: STROKE, dot: { left: 1.6, top: 2.3, size: 3.2 }, lineLeft: 6, lines: [{ top: 2.2, right: 1.6 }, { top: 4.8, right: 3 }] },
+  sheet: { w: 16, h: 12, stroke: '1.2px', dot: { left: 1.6, top: 3, size: 4 }, lineLeft: 7.5, lines: [{ top: 3, right: 2 }, { top: 6.2, right: 4 }] },
+} as const satisfies Record<IdCardGlyphSize, unknown>
+
+export function IdCardGlyph({ size = 'menu' }: { size?: IdCardGlyphSize }) {
+  const g = ID_CARD[size]
+  const mark = 'absolute block bg-current'
+  return (
+    <span
+      aria-hidden
+      className="relative box-border block rounded-[2px]"
+      style={{ width: `${g.w}px`, height: `${g.h}px`, border: `${g.stroke} solid currentColor` }}
+    >
+      <span className={`${mark} rounded-full`} style={{ left: `${g.dot.left}px`, top: `${g.dot.top}px`, width: `${g.dot.size}px`, height: `${g.dot.size}px` }} />
+      {g.lines.map((line) => (
+        <span key={line.top} className={mark} style={{ left: `${g.lineLeft}px`, right: `${line.right}px`, top: `${line.top}px`, height: g.stroke }} />
+      ))}
+    </span>
+  )
+}
+
 /** Show in Finder: a folder — a body with a tab on its top-left edge. */
 export function FolderGlyph() {
   return (

@@ -10,6 +10,7 @@ import { rehypePathLinks } from '../lib/pathLinks'
 import { rehypeSentTokens } from '../lib/sentTokens'
 import { ImageThumb } from './ImageThumb'
 import { PathButton, PlainPath } from './PathButton'
+import { SentMention } from './SentMention'
 import { ReplyMedia } from './ReplyMedia'
 import { parseSentSelection, stripSentOpenFile } from '../lib/ideSelection'
 import { parseSentBrowserScreenshots, parseSentBrowserSelection, screenshotLineBudget } from '../lib/browserBridge'
@@ -255,6 +256,19 @@ function MarkdownLink({ children, node: _node, ...rest }: AnchorProps & { node?:
   return <a {...rest}>{children}</a>
 }
 
+/**
+ * The `span` override for a user turn: a `#` mention `rehypeSentTokens`
+ * marked is drawn by `SentMention`; every other span as it came.
+ */
+function SentSpan({
+  node: _node,
+  ...rest
+}: ComponentPropsWithoutRef<'span'> & { node?: unknown; 'data-orbital-mention'?: string }) {
+  const mention = rest['data-orbital-mention']
+  if (mention !== undefined) return <SentMention text={mention} />
+  return <span {...rest} />
+}
+
 /** The machine-tag names, for stripping from the chip's line count only —
  * the expanded <pre> always shows the body verbatim, tags included. */
 const COMMAND_TAG =
@@ -447,7 +461,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
         rehypePlugins={
           isUser ? [rehypeSentTokens] : plainPaths ? [[rehypePathLinks, { plain: true }]] : [rehypePathLinks]
         }
-        components={isUser ? { code: Code, pre: Pre } : { code: Code, pre: Pre, a: MarkdownLink }}
+        components={isUser ? { code: Code, pre: Pre, span: SentSpan } : { code: Code, pre: Pre, a: MarkdownLink }}
       >
         {bodyText}
       </ReactMarkdown>

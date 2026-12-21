@@ -3,6 +3,11 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list. The mention stays ordinary text the agent can act on, so a session asked to start others can be handed the exact tag, device, profile and model.
+- A mention of a session in a sent message opens that session when clicked.
+- Copy session ID in a session's right-click menu, above Copy path.
+- A session asked to start another one can now give it tags and a profile by name, not only a folder, a model and a device. Without them the new session takes its tag and profile from the one that started it, as before.
 ### Fixed
 - A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
 - Windows: with more than one Linux distribution in WSL, Orbital runs in the one where Claude Code is installed, or asks which one to use and remembers it. Before, it took the first one it found, and could fail to start by trying to install its server into the wrong one.

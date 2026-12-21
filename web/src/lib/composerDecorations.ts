@@ -18,6 +18,7 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { tokenizeComposer } from './composerTokens'
+import { resolvesOrbital, type KnownOrbital } from './orbitalMentions'
 
 export interface TokenSource {
   /** Catalog names without their slash (`commandNameSet`). */
@@ -30,6 +31,8 @@ export interface TokenSource {
    * so the token wears the pointer (spec: 2026-09-30-skill-preview-design).
    * Optional: a source without it paints no command as clickable. */
   openable?: ReadonlySet<string>
+  /** What a `#` mention resolves against; absent, none is tinted. */
+  orbital?: KnownOrbital
 }
 
 const key = new PluginKey<DecorationSet>('composerTokens')
@@ -49,6 +52,13 @@ const MENTION_FILL =
 const MENTION_CLASS = `${MENTION_FILL} -mx-[5px] rounded-[4px] px-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,_var(--color-line)_18%,_transparent)]`
 const MENTION_HEAD_CLASS = `${MENTION_FILL} -ml-[5px] rounded-l-[4px] pl-[5px] shadow-[inset_1px_1px_0_color-mix(in_oklab,_var(--color-line)_18%,_transparent),inset_0_-1px_0_color-mix(in_oklab,_var(--color-line)_18%,_transparent)]`
 const MENTION_SUFFIX_CLASS = `${MENTION_FILL} -mr-[5px] rounded-r-[4px] pr-[5px] text-ink-900/60 shadow-[inset_-1px_1px_0_color-mix(in_oklab,_var(--color-line)_18%,_transparent),inset_0_-1px_0_color-mix(in_oklab,_var(--color-line)_18%,_transparent)]`
+// `Feature - Mention list` 79d, left column: a `#` mention that resolves is
+// set in the accent ink, in the text's own font and size, with no fill, ring
+// or padding — tinted text, never a chip. The parenthesised id is the same
+// ink at half strength.
+const ORBITAL_CLASS = 'text-accent transition-none'
+const ORBITAL_ID_CLASS = 'text-accent/50 transition-none'
+
 // The ghost is in the hint line's ink (9e), and is not text: it cannot be
 // selected, clicked into or sent.
 const HINT_CLASS = 'pointer-events-none select-none text-ink-900/50'
@@ -65,12 +75,33 @@ function tokenDecorations(doc: ProseMirrorNode, source: TokenSource): Decoration
     if (node.type.spec.code) return false
     const text = node.textBetween(0, node.content.size, undefined, '\n')
     let from = pos + 1
-    for (const token of tokenizeComposer(text, source.known)) {
+    for (const token of tokenizeComposer(text, source.known, { orbital: true })) {
       const start = from
       from += token.text.length
       if (token.kind === 'text') continue
       // Nor is anything inside inline code.
       if (code && doc.rangeHasMark(start, from, code)) continue
+      if (token.kind === 'orbital') {
+        // One that does not resolve stays plain (79d UNRESOLVED).
+        if (!source.orbital || !resolvesOrbital(token.mention, source.orbital)) continue
+        const { kind } = token.mention
+        // A session's or a device's id closes it, in parentheses after its name.
+        const idAt = kind === 'session' || kind === 'device' ? token.text.lastIndexOf(' (') + 1 : 0
+        if (idAt <= 0) {
+          out.push(Decoration.inline(start, from, { class: ORBITAL_CLASS, 'data-token': 'orbital', 'data-orbital': kind }))
+          continue
+        }
+        out.push(Decoration.inline(start, start + idAt, { class: ORBITAL_CLASS, 'data-token': 'orbital', 'data-orbital': kind }))
+        out.push(
+          Decoration.inline(start + idAt, from, {
+            class: ORBITAL_ID_CLASS,
+            'data-token': 'orbital',
+            'data-orbital': kind,
+            'data-orbital-id': '',
+          }),
+        )
+        continue
+      }
       if (token.kind === 'command') {
         // `data-command` is what the hover bubble and the skill viewer read
         // the name back from (spec: 2026-09-30-skill-preview-design).

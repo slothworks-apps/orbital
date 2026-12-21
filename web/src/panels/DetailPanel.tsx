@@ -1446,7 +1446,8 @@ export function DetailPanel({
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
                   : (setupWords?.hint ??
-                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline${pasteImageHint()}`)
+                    // `Feature - Mention list` 79a/79b: the resting hint names `#`.
+                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline · # mention${pasteImageHint()}`)
             }
             answering={
               !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)

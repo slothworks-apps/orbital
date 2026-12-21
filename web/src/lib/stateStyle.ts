@@ -83,8 +83,11 @@ export interface StateDot {
  *   INTERRUPTED and DONE included.
  * - `chip` — the detail header's chip (24c), which also draws WORKING's
  *   pulsing dot and IDLE's steady one.
+ * - `ring` — a session row of the composer's `#` list (canvas `Feature -
+ *   Mention list` 79c): the planet's state ring for every state, filled once
+ *   DONE, nothing moving — the row's word beside it says the rest.
  */
-export type StateSurface = 'label' | 'dot' | 'chip'
+export type StateSurface = 'label' | 'dot' | 'chip' | 'ring'
 
 const NONE: StateDot = { shape: 'none', motion: 'steady' }
 
@@ -117,10 +120,25 @@ const CHIP_DOTS: Record<SessionStateKey, StateDot> = {
   idle: { shape: 'solid', motion: 'steady' },
 }
 
+const HOLLOW: StateDot = { shape: 'hollow', motion: 'steady' }
+
+const RING_DOTS: Record<SessionStateKey, StateDot> = {
+  needs_input: HOLLOW,
+  waiting: HOLLOW,
+  interrupted: HOLLOW,
+  done: { shape: 'solid', motion: 'steady' },
+  working: HOLLOW,
+  setting_up: HOLLOW,
+  not_started: HOLLOW,
+  idle: HOLLOW,
+  ended: HOLLOW,
+}
+
 const DOTS: Record<StateSurface, Record<SessionStateKey, StateDot>> = {
   label: LABEL_DOTS,
   dot: DOT_MODE_DOTS,
   chip: CHIP_DOTS,
+  ring: RING_DOTS,
 }
 
 /**

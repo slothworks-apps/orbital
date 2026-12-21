@@ -12,6 +12,10 @@
  * says "this was parsed", never "press this" (canvas 9a), and it is quieter than
  * the composer's live tint (9e: `.08` fill against the field's `.13`).
  *
+ * A `#` mention of what Orbital knows is the exception: it is only marked
+ * here, and `SentMention` draws it — tinted when it resolves, and pressable
+ * when it names a session (`Feature - Mention list` 79d).
+ *
  * Classes rather than inline style so the values live in `theme.css` next to
  * every other design constant; the elements are built here, so there is no
  * `className` string for Tailwind's scanner to find and a utility would not be
@@ -64,13 +68,23 @@ function span(className: string, children: HastNode[]): HastElement {
  * tint.
  */
 function splitTextNode(node: HastText): HastNode[] | null {
-  const tokens = tokenizeComposer(node.value, EVERY_COMMAND)
+  const tokens = tokenizeComposer(node.value, EVERY_COMMAND, { orbital: true })
   if (!tokens.some((token) => token.kind !== 'text')) return null
 
   const out: HastNode[] = []
   for (const token of tokens) {
     if (token.kind === 'text') {
       out.push({ type: 'text', value: token.text })
+      continue
+    }
+    if (token.kind === 'orbital') {
+      // Marked, not painted: whether it resolves depends on what the
+      // transcript knows, which changes without the message changing. The
+      // `span` override in `MessageView` draws it (`SentMention`); the text
+      // inside is only the fallback where nothing overrides.
+      const element = span('', [{ type: 'text', value: token.text }])
+      element.properties = { dataOrbitalMention: token.text }
+      out.push(element)
       continue
     }
     if (token.kind === 'command') {
@@ -115,7 +129,7 @@ function walk(node: HastParent | HastElement): void {
   }
 }
 
-/** Rehype plugin tinting a sent turn's command slug and resolved mentions. */
+/** Rehype plugin tinting a sent turn's command slug and resolved mentions, and marking its `#` mentions. */
 export function rehypeSentTokens() {
   return (tree: HastRoot): void => {
     walk(tree)

@@ -181,3 +181,22 @@ export const Floating: Story = {
     </div>
   ),
 }
+
+/** `FloatingTooltip` `row`: a sent session mention's state, device and press (`Feature - Mention list` 79d HOVER). */
+export const FloatingRow: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div className="relative h-[200px]">
+      <span className="absolute top-[120px] left-[60px] fs-13 text-accent">#session:auth-service token rotation</span>
+      <FloatingTooltip
+        variant="row"
+        rect={new DOMRect(60, 120, 240, 20)}
+        content={
+          <>
+            <span className="text-warning">NEEDS INPUT</span>· on Mac Studio · click to open
+          </>
+        }
+      />
+    </div>
+  ),
+}
