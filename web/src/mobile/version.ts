@@ -101,9 +101,6 @@ export const MAC_FEATURES = {
    * `tags` and `profile` a mention hands it (spec 2026-12-16-orbital-mentions-in-the-composer-design
    * § Phone). Against an older Mac the phone's composer opens no `#` list and tints no mention,
    * in the composer or the transcript; what is typed is sent as plain text.
-   *
-   * NOTE: `0.56.0` is the next minor and a placeholder. It must be the desktop version this
-   * feature ships in — change it with the bump if that is not `0.56.0`.
    */
   orbitalMentions: '0.56.0',
   /**
