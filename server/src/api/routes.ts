@@ -29,10 +29,13 @@ import { createDirectory, directoryState, listDirs } from '../files/directory.js
 import { locateOnDisk } from '../media/items.js';
 import { SubagentMedia, sessionMedia, type SessionMediaContext } from '../media/sessionMedia.js';
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, readCdnHosts, viewValueBytes } from '@orbital/shared/views';
+import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts';
 import { viewMediaItems, type ViewsService } from '../views/service.js';
 import { registerViewRoutes } from '../views/routes.js';
 import { registerNoteRoutes } from '../notes/routes.js';
 import type { NotesService } from '../notes/service.js';
+import { mergeAlertRows, type AlertsService } from '../alerts/service.js';
+import { registerAlertRoutes } from '../alerts/routes.js';
 import { OpenTabsReader } from '../files/openTabs.js';
 import { collectCommands, findCommandFile, type CatalogCommand } from '../commands/catalog.js';
 import type { OrbitalDb } from '../db/database.js';
@@ -273,6 +276,11 @@ export interface RouteContext {
    */
   notes?: NotesService;
   /**
+   * Armed alerts (spec 2026-12-21-armed-alert-design). Absent, their routes
+   * are not registered and no session carries a bell.
+   */
+  alerts?: AlertsService;
+  /**
    * The settings the group shares (spec 2026-10-24-group-shared-settings-design):
    * a local change of one is stamped and pushed, and members read and push
    * them on `/api/settings/shared`. Absent, nothing is shared and those routes do not exist.
@@ -331,9 +339,12 @@ export function settingsChangedEffects(
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
+    alerts?: Pick<AlertsService, 'settingsChanged'>;
   },
 ): void {
   const changed = new Set(keys);
+  // Turned off, every armed set is cleared without ringing (spec 2026-12-21-armed-alert-design § 11).
+  if (changed.has(ARMED_ALERTS_ENABLED_KEY)) ctx.alerts?.settingsChanged();
   // A headless server points its apt source at the group's channel (spec
   // 2026-11-02-experimental-release-channel-design § On the Linux server).
   if (changed.has(UPDATE_CHANNEL_KEY)) ctx.updateChannelChanged?.();
@@ -946,7 +957,20 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
     });
-    return withHarnessMessages(id, withCompactionFailures(id, messages, cutAt));
+    return withHarnessMessages(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
+  }
+
+  /**
+   * The armed alerts' ORBITAL rows live in the database, merged in at their
+   * time on every read like failed compactions (spec 2026-12-21-armed-alert-design
+   * § 10). Those at or past a rewind's cut went with the turns it hid.
+   */
+  function withAlertRows(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
+    if (!ctx.alerts) return messages;
+    let entries = ctx.alerts.log(id);
+    const cut = cutAt === null ? NaN : Date.parse(cutAt);
+    if (!Number.isNaN(cut)) entries = entries.filter((e) => e.at < cut);
+    return entries.length ? mergeAlertRows(messages, entries) : messages;
   }
 
   /**
@@ -3886,6 +3910,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings });
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
+  if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);

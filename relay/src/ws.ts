@@ -21,7 +21,8 @@ export const AUTH_TIMEOUT_MS = 10_000;
 const BACKPRESSURE_POLL_MS = 50;
 const MISSED_PINGS_TO_DROP = 3;
 
-export type WakeHook = (from: string, to: string, wake: Uint8Array) => void | Promise<void>;
+/** `flags` is the frame's whole flags byte, `FLAG_WAKE` set; the hook reads the bits it knows. */
+export type WakeHook = (from: string, to: string, wake: Uint8Array, flags: number) => void | Promise<void>;
 
 export type WsContext = {
   store: RelayStore;
@@ -159,7 +160,7 @@ function route(from: Conn, buf: Uint8Array, ctx: WsContext): void {
   const target = ctx.connections.get(to);
   if (target) return forward(from.socket, target.socket, buf);
   if (frame.flags & FLAG_WAKE) {
-    settle(Promise.resolve().then(() => ctx.onWake(from.id, to, new Uint8Array(frame.wake))), 'wake hook failed');
+    settle(Promise.resolve().then(() => ctx.onWake(from.id, to, new Uint8Array(frame.wake), frame.flags)), 'wake hook failed');
   }
   // Only a wake is worth keeping: a frame with content is sealed under the
   // session keys of the connection that just ended, and the phone's next

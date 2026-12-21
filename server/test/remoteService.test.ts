@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateIdentity, deviceId, fromBase64Url, publicKeyOf, toBase64Url } from '@orbital/shared/remote/keys';
-import { FLAG_STATE, FLAG_WAKE, WAKE_BYTES, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
+import { FLAG_ALERT, FLAG_STATE, FLAG_WAKE, WAKE_BYTES, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
 import { startHandshake } from '@orbital/shared/remote/handshake';
 import {
   PAIRING_SECRET_BYTES, PAIRING_TOKEN_TTL_MS, PAIR_NAME_MAX_CHARS, QrPayload, pairingProof, sealPairingDevice,
@@ -1100,6 +1100,54 @@ describe('RemoteService data', () => {
     expect(service.sessionForWake(tag)).toBe('s1');
     expect(service.sessionForWake(tag.toUpperCase())).toBe('s1');
     expect(service.sessionForWake('00'.repeat(WAKE_BYTES))).toBeNull();
+  });
+
+  it('an armed alert wakes every phone not connected, whatever its notification settings and the presence rule', async () => {
+    const asleep = generateIdentity();
+    const silenced = generateIdentity();
+    const connected = generateIdentity();
+    const { fake, service } = build((d) => {
+      d.add({
+        id: deviceId(asleep.publicKey), name: 'one', platform: 'ios', kind: 'phone', pairedAt: 1,
+        notifications: parseNotificationSettings({ notify_needs_input: 'true' }),
+      });
+      // Every ordinary notification off: the alert was asked for anyway.
+      d.add({
+        id: deviceId(silenced.publicKey), name: 'two', platform: 'android', kind: 'phone', pairedAt: 1,
+        notifications: parseNotificationSettings({ notify_needs_input: 'false' }),
+      });
+      d.add({
+        id: deviceId(connected.publicKey), name: 'three', platform: 'ios', kind: 'phone', pairedAt: 1,
+        notifications: parseNotificationSettings({ notify_needs_input: 'true' }),
+      });
+    }, { groupPresence: () => true });
+    await tick();
+    fake.peersOnline.add(deviceId(connected.publicKey));
+    fake.sent.length = 0;
+
+    expect(service.wakeForAlert('s1')).toBe(2);
+    const frames = fake.sent.map((f) => decodeFrame(f)!);
+    expect(frames.map((f) => deviceId(f.peer)).sort()).toEqual(
+      [deviceId(asleep.publicKey), deviceId(silenced.publicKey)].sort(),
+    );
+    for (const frame of frames) {
+      expect(frame.flags).toBe(FLAG_WAKE | FLAG_STATE | FLAG_ALERT);
+      expect(frame.body).toHaveLength(0);
+    }
+    // The push's token still opens the session on a tap.
+    expect(service.sessionForWake(Buffer.from(frames[0].wake).toString('hex'))).toBe('s1');
+  });
+
+  it('an armed alert wakes no one while the relay is not reached', async () => {
+    const phone = generateIdentity();
+    const { fake, service } = build((d) => d.add({
+      id: deviceId(phone.publicKey), name: 'one', platform: 'ios', kind: 'phone', pairedAt: 1,
+      notifications: parseNotificationSettings({}),
+    }));
+    await tick();
+    fake.status = 'connecting';
+    expect(service.wakeForAlert('s1')).toBe(0);
+    expect(fake.sent.filter((f) => decodeFrame(f)!.flags & FLAG_ALERT)).toHaveLength(0);
   });
 
   it('no wake while the user is at another member of the group', async () => {

@@ -53,6 +53,17 @@ describe('remote allowlist', () => {
     expect(isAllowed('DELETE', '/api/sessions/abc/notes')).toBe(false);
     expect(isAllowed('DELETE', '/api/sessions/abc/notes/..%2Fx')).toBe(false);
   });
+  it("allows a session's armed alert, its proposals' answers and a template's ring marks, nothing else on them", () => {
+    expect(isAllowed('GET', '/api/sessions/abc/alert')).toBe(true);
+    expect(isAllowed('PUT', '/api/sessions/abc/alert')).toBe(true);
+    expect(isAllowed('POST', '/api/sessions/abc/alert/proposals/Ab3_x-9/allow')).toBe(true);
+    expect(isAllowed('POST', '/api/sessions/abc/alert/proposals/Ab3_x-9/decline')).toBe(true);
+    expect(isAllowed('PUT', '/api/harness/templates/3/ring-steps')).toBe(true);
+    expect(isAllowed('DELETE', '/api/sessions/abc/alert')).toBe(false);
+    expect(isAllowed('POST', '/api/sessions/abc/alert')).toBe(false);
+    expect(isAllowed('GET', '/api/sessions/abc/alert/proposals/Ab3_x-9/allow')).toBe(false);
+    expect(isAllowed('POST', '/api/sessions/abc/alert/proposals/..%2Fx/allow')).toBe(false);
+  });
   it('allows what a desktop drives a session with, and what a federated Settings needs', () => {
     for (const [m, p] of [
       ['POST', '/api/sessions/abc/retitle'], ['POST', '/api/sessions/abc/walkthrough/narrate'],

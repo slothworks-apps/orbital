@@ -3,7 +3,8 @@
  * path is a few byte reads and one in-place write:
  *
  *   0                            version (FRAME_VERSION)
- *   1                            flags   (FLAG_WAKE | FLAG_STATE)
+ *   1                            flags   (FLAG_WAKE | FLAG_STATE | FLAG_ALERT);
+ *                                a bit no flag names is ignored
  *   PEER_OFFSET..+PEER_BYTES     peer    — the addressee when a device
  *                                sends, the sender once the relay has
  *                                forwarded (`rewritePeer`)
@@ -28,6 +29,14 @@ export const MAX_FRAME_BYTES = 262144;
 export const FLAG_WAKE = 1;
 /** A state event, worth queueing briefly for an offline addressee. */
 export const FLAG_STATE = 2;
+/**
+ * The wake is an alert the user armed for this moment: the relay pushes on
+ * `ARMED_ALERT_CHANNEL_ID` with the system sound instead of the silent
+ * notification. Only meaningful beside FLAG_WAKE. A relay from before it
+ * tests FLAG_WAKE and FLAG_STATE alone and ignores this bit, so it pushes its
+ * ordinary notification (ADR an-armed-alert-may-be-loud).
+ */
+export const FLAG_ALERT = 4;
 
 export const ZERO_WAKE: Uint8Array = new Uint8Array(WAKE_BYTES);
 

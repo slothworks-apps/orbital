@@ -62,6 +62,7 @@ import type {
 import { markUnauthorized } from './unauthorized'
 import type { ViewPayload } from '@orbital/shared/views'
 import type { SessionNote } from '@orbital/shared/notes'
+import type { AlertMoment, AlertProposal, SessionAlert } from '@orbital/shared/alerts'
 import type { BrowserOutcome, BrowserStatus } from './browserBridge'
 import {
   parseServerUpdateState,
@@ -435,6 +436,37 @@ export const api = {
   /** Deletes one note: one click, no confirmation, restorable for ever. */
   async deleteSessionNote(id: string, noteId: string): Promise<void> {
     await request<{ ok: true }>('DELETE', apiPath`/api/sessions/${id}/notes/${noteId}`)
+  },
+
+  /**
+   * The session's armed alert and the agent's proposals (spec
+   * 2026-12-21-armed-alert-design). The session's `alert` carries the same;
+   * this is for a client that wants it now. 403 `armed_alerts_disabled`
+   * while Labs has it off, 409 `not_an_orbital_session` for a terminal's.
+   */
+  async getSessionAlert(id: string): Promise<SessionAlert> {
+    const data = await request<{ alert: SessionAlert }>('GET', apiPath`/api/sessions/${id}/alert`)
+    return data.alert
+  },
+
+  /**
+   * Replaces the session's armed set (empty clears it). 404 `unknown_step`,
+   * 409 `step_done`, `no_checklist` or `checklist_done` for a moment that
+   * cannot be armed now; a moment already armed always stays.
+   */
+  async setSessionAlert(id: string, moments: AlertMoment[]): Promise<SessionAlert> {
+    const data = await request<{ alert: SessionAlert }>('PUT', apiPath`/api/sessions/${id}/alert`, { moments })
+    return data.alert
+  },
+
+  /** Allow on the agent's proposal: its moment joins the armed set, or it folds to `late`. 409 `not_pending` once answered. */
+  async allowAlertProposal(id: string, proposalId: string): Promise<{ proposal: AlertProposal; alert: SessionAlert }> {
+    return request('POST', apiPath`/api/sessions/${id}/alert/proposals/${proposalId}/allow`)
+  },
+
+  /** No on the agent's proposal. 409 `not_pending` once answered. */
+  async declineAlertProposal(id: string, proposalId: string): Promise<{ proposal: AlertProposal }> {
+    return request('POST', apiPath`/api/sessions/${id}/alert/proposals/${proposalId}/decline`)
   },
 
   /** Undoes the deletion of one note. */
@@ -1613,6 +1645,15 @@ export const api = {
   /** Save: clears the draft mark (unless `draft: true`); a `scope` moves it, absent keeps it. */
   async updateHarnessTemplate(id: number, body: HarnessTemplateBody): Promise<HarnessTemplate> {
     return request('PUT', apiPath`/api/harness/templates/${id}`, body)
+  },
+
+  /**
+   * Which steps of a template ring (spec 2026-12-21-armed-alert-design § 1):
+   * the whole set. A template save never carries them; this is their only
+   * writer. 400 for an id that is not one of its steps.
+   */
+  async setTemplateRingSteps(id: number, stepIds: string[]): Promise<HarnessTemplate> {
+    return request('PUT', apiPath`/api/harness/templates/${id}/ring-steps`, { stepIds })
   },
 
   /** A saved copy, "(copy)" after the name; into `scope` when given. */

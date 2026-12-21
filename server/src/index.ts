@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -52,7 +52,7 @@ import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSE
 import { registerBrowserRoutes } from './browser/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
-import { listedBackgroundTasks, listedSubagents, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
+import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';
 import { BackgroundTaskStore } from './transcript/backgroundTasks.js';
@@ -72,6 +72,8 @@ import { ViewsService, removeViewFiles } from './views/service.js';
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views';
 import { NOTES_EVENT, SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes';
 import { NotesService } from './notes/service.js';
+import { ALERT_EVENT, ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts';
+import { AlertsService } from './alerts/service.js';
 import { RewindStore } from './rewind/store.js';
 import { askWatcher } from './harness/watcher.js';
 import { askOnce } from './harness/ask.js';
@@ -560,7 +562,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, setups, contextWindows });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, alerts, setups, contextWindows });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -719,6 +721,8 @@ export async function buildServer(overrides: {
       }),
     publish: (sessionId, h) => {
       hub.publish(`session:${sessionId}`, { event: 'harness', harness: h });
+      // A step ticked, the checklist done or gone: the armed alerts decide.
+      alerts.harnessChanged(sessionId, h);
       // A gate waiting or being reviewed is the session's state (spec
       // 2026-10-02-harness-redesign-design § 2): republish the session when it flips.
       // So is a harness attached or removed: it freezes the session's progress
@@ -1030,7 +1034,7 @@ export async function buildServer(overrides: {
     // long as its feature is on.
     sessionTools: (sessionId, { progressList }) => mergeSessionTools(
       harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
-      views.sessionTools(sessionId), notes.sessionTools(sessionId),
+      views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId),
     ),
     // The step commits the harness asks for, while commit-per-step is on.
     autoAllow: (sessionId, toolName, input) => harness.allowsWithoutAsking(sessionId, toolName, input),
@@ -1221,6 +1225,36 @@ export async function buildServer(overrides: {
       message: `A note was saved, but telling the clients failed: ${err instanceof Error ? err.message : String(err)}`,
       detail: err instanceof Error ? (err.stack ?? null) : null,
     }),
+  });
+
+  // Armed alerts (spec 2026-12-21-armed-alert-design): the one decider of
+  // when an armed moment came. It folds the `sessions` and `errors` frames
+  // the clients get (the same settling rule as their notifications) and
+  // every change the harness publishes. A ring goes out on the `sessions`
+  // topic, which reaches the desktop shell, the web app and connected
+  // phones; `alerts.onFired` is where waking a phone that is not connected
+  // hooks in.
+  const alerts = new AlertsService({
+    db,
+    isEnabled: () => settingsStore.get(ARMED_ALERTS_ENABLED_KEY) === 'true',
+    session: (sessionId) => {
+      const row = rowOf(sessionId);
+      if (!row) return null;
+      const ctx = publishCtx();
+      return {
+        name: row.title?.trim() || basename(row.cwd) || 'Session',
+        source: sourceOf(ctx, row),
+        status: statusOf(ctx, row),
+        lastAt: row.last_at,
+      };
+    },
+    harness: { get: (sessionId) => harness.get(sessionId), removed: (sessionId) => harness.removed(sessionId) },
+    onChange: (sessionId) => republish(sessionId),
+    publishFired: (alert) => hub.publish('sessions', { event: ALERT_EVENT, sessionId: alert.sessionId, alert }),
+    publishRow: (sessionId, message) => hub.publish(`session:${sessionId}`, { event: 'message', message }),
+  });
+  hub.onPublish((topic, payload) => {
+    if (topic === 'sessions' || topic === 'errors') alerts.feed({ topic, ...payload });
   });
 
   // Generated views (spec 2026-11-18-generated-views-design): the `show_view`
@@ -1615,6 +1649,9 @@ export async function buildServer(overrides: {
   // The same for a harness review the previous server was running: it died
   // with it, and its gate waits for the user (spec 2026-10-02-harness-redesign-design § 4).
   harness.recover();
+  // A moment that came while the server was down rings now; after the
+  // harness's own recovery, which publishes the checklists it touched.
+  alerts.recover();
 
   const app = Fastify();
   // Every plugin has loaded: the queued index passes may start (see
@@ -1786,6 +1823,11 @@ export async function buildServer(overrides: {
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
   });
+  // A connected phone rings from the `sessions` event itself; one that is
+  // not connected is woken by the relay, with the armed-alert flag.
+  alerts.onFired((alert) => {
+    remote.wakeForAlert(alert.sessionId);
+  });
   overrides.exposeRemote?.(remote);
   // Every other member's sessions in this hub (spec 2026-10-16-device-group-design § 7).
   const federation: FederationService = new FederationService({
@@ -1815,7 +1857,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -1842,7 +1884,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, foreign, browser, contextWindows,
+    views, notes, alerts, foreign, browser, contextWindows,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
@@ -1967,6 +2009,7 @@ export async function buildServer(overrides: {
     backgroundTasks.dispose();
     terminals.dispose();
     harness.dispose();
+    alerts.dispose();
     titler.dispose();
     db.$client.close();
     done();
