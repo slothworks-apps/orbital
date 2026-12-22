@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, gte, lt, lte, type SQL } from 'drizzle-orm';
-import { sessions, sessionStats } from '../db/schema.js';
+import { harnessMessages, sessions, sessionStats } from '../db/schema.js';
 import { computeStats, type StatsRollup } from '../stats/compute.js';
 import { costOf, costOfSubagentUsage } from '../stats/pricing.js';
 import { buildTimeline, type SessionTimeline } from '../stats/messages.js';
@@ -269,7 +269,12 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         // Priced at the model the total is priced at, so the messages and
         // `offMessageCost` add up to this pass's total (spec
         // 2026-12-21-session-stats-by-message-design § Rulings).
-        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path));
+        // What Orbital sent for a harness is not a message of the user's.
+        const harnessSaid = new Set(
+          db.select({ uuid: harnessMessages.uuid }).from(harnessMessages)
+            .where(eq(harnessMessages.sessionId, id)).all().map((r) => r.uuid),
+        );
+        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path), harnessSaid);
         if (timelineParam === TIMELINE_SUMMARY) {
           timeline = { ...timeline, messages: timeline.messages.map((m) => ({ ...m, turns: [] })), subagents: [] };
         }

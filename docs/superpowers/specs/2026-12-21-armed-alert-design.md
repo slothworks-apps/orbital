@@ -86,8 +86,9 @@ happened" and arms nothing.
    way. A checklist that is replaced or removed drops its step moments
    without ringing.
 6. **Where it rings.** Every paired phone and the Mac.
-   - The Mac rings always, including while Orbital is in front, except when
-     the armed session is the one open in the focused window.
+   - The Mac rings always, including while Orbital is in front and in a
+     Focus mode, except when the armed session is the one open in the
+     focused window. A muted Mac stays muted.
    - A phone rings like any notification with sound: a muted phone or a
      Focus mode keeps it silent. The same exception applies when the armed
      session is open on the phone's screen.

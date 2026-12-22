@@ -50,9 +50,12 @@ allowed, under all of these conditions:
    proposal is a card the user accepts or declines. Arming is not an
    operation in the agent's catalog, and no setting the agent can write arms
    anything.
-5. **It does not override the system.** A muted phone or a Focus mode that
-   silences notifications stays silent; Orbital asks for no critical-alert
-   entitlement.
+5. **It overrides the system only on the Mac, and only its Focus.** A Mac
+   plays the armed sound itself, so it is heard in a Focus mode too: the
+   user armed this moment on this session, and a Focus that swallowed it
+   would undo the ask. A muted Mac stays muted. A phone rings like any
+   notification with sound: a muted phone or a Focus mode keeps it silent,
+   and Orbital asks for no critical-alert entitlement.
 
 The rest of Silence by default is untouched: nothing rings that was not
 asked for, and nothing counts or piles up.

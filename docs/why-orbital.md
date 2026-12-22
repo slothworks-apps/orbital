@@ -110,7 +110,9 @@ will wait.
 Orbital makes no sound and keeps no unread counts unless you ask for them.
 
 - **Allowed:** notifications you turned on yourself, quiet, and respecting
-  the system's Focus mode.
+  the system's Focus mode. The one exception is an alert you armed on a
+  session yourself, which a Mac plays in Focus too
+  (`docs/decisions/an-armed-alert-may-be-loud.md`).
 - **Ruled out:** sound that is on before you chose it, badges and counters
   that pile up, notifications for events you did not ask about.
 

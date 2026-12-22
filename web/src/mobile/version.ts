@@ -104,7 +104,7 @@ export const MAC_FEATURES = {
    */
   orbitalMentions: '0.56.0',
   /**
-   * Armed alerts: `alert` on the session, `GET`/`PUT …/alert`, Allow and No on a proposal, the
+   * Armed alerts: `alert` on the session, `PUT …/alert`, Allow and No on a proposal, the
    * `alert` event on the `sessions` topic and `ringSteps` on a template (spec
    * 2026-12-21-armed-alert-design § Phone). Against an older Mac the phone shows no bell, no
    * sheet, no step bells, no RINGS WHEN DONE block and no settings row.

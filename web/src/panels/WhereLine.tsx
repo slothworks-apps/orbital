@@ -23,9 +23,9 @@ import { WhereButton } from './WhereButton'
 import { MENU_SEPARATOR } from '../ui/Menu'
 import type { MenuEntry } from '../ui/Menu'
 import { CopyGlyph, EditorGlyph, FolderGlyph } from '../ui/UtilityButton'
-import { copyToClipboard } from '../lib/clipboard'
-import { copyPathOrReport, recordError, reportFailure } from '../lib/errors'
+import { copyOrReport, copyPathOrReport, recordError, reportFailure } from '../lib/errors'
 import { pathMenuGroups } from '../lib/pathMenu'
+import { fileManagerName, showInFolderLabel } from '../lib/platform'
 import { canShowInFolder, installedEditors, openInEditor, showInFolder } from '../lib/desktop'
 import type { InstalledEditor } from '../lib/desktop'
 import { COUNT_MARK_GAP_PX, fitTreesRow, fitWhereRow, treesFoldReservePx, whereFoldReservePx } from './whereFit'
@@ -339,16 +339,15 @@ function copyBranchItem(git: GitLocation, onCopied: (receipt: string) => void): 
     label: commit ? 'Copy commit' : 'Copy branch name',
     icon: <CopyGlyph />,
     onSelect: () =>
-      void copyToClipboard(git.ref).then((ok) => {
+      void copyOrReport(git.ref, 'the branch name').then((ok) => {
         if (ok) onCopied(commit ? 'Copied commit' : 'Copied branch name')
-        else reportFailure('Could not copy the branch name to the clipboard')
       }),
   }
 }
 
 /** 76c: what the footer promises, from what the menu holds. */
 function footerOf(editors: number, finder: boolean): string {
-  const verbs = ['copy', ...(editors > 0 ? ['open'] : []), ...(finder ? ['show in Finder'] : [])]
+  const verbs = ['copy', ...(editors > 0 ? ['open'] : []), ...(finder ? [`show in ${fileManagerName()}`] : [])]
   return `click or right-click · ${verbs.join(', ')}`
 }
 
@@ -619,7 +618,7 @@ export function WhereLine({
               case 'finder':
                 out.push({
                   key: 'show-in-finder',
-                  label: 'Show in Finder',
+                  label: showInFolderLabel(),
                   icon: <FolderGlyph />,
                   onSelect: () => showInFolder(fullPath),
                 })

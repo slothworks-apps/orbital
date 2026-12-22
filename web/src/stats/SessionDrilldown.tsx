@@ -58,6 +58,7 @@ export function SessionDrilldown({ id }: { id: string }) {
   // crumbs and esc.
   const [session, setSession] = useState<ApiSession | null>(null)
   const inFlight = session !== null && IN_FLIGHT_STATUSES.has(session.status)
+  const working = session?.status === 'working'
 
   useEffect(() => {
     setDetail(null)
@@ -68,8 +69,21 @@ export function SessionDrilldown({ id }: { id: string }) {
   // in flight — the page has no socket of its own, and a row that says
   // "running" over numbers that stopped moving, or after the session ended,
   // is wrong either way. A settled session is read once.
+  //
+  // The stats read makes the server parse the whole transcript, so the beat
+  // repeats it only while the session is at work. A session waiting on an
+  // answer writes nothing: its beat reads the session alone, and the stats
+  // are read again when its status changes.
   useEffect(() => {
     let current = true
+    const readSession = () => {
+      api.getSession(id).then(
+        (data) => {
+          if (current) setSession(data?.session ?? null)
+        },
+        () => {},
+      )
+    }
     const read = () => {
       api
         // The page draws the message list, so it is one of the two callers
@@ -83,20 +97,15 @@ export function SessionDrilldown({ id }: { id: string }) {
         .catch((err: unknown) => {
           if (current) setError(err instanceof ApiError ? err.message || 'request failed' : String(err))
         })
-      api.getSession(id).then(
-        (data) => {
-          if (current) setSession(data?.session ?? null)
-        },
-        () => {},
-      )
+      readSession()
     }
     read()
-    const timer = inFlight ? window.setInterval(read, LIVE_REFRESH_MS) : null
+    const timer = inFlight ? window.setInterval(working ? read : readSession, LIVE_REFRESH_MS) : null
     return () => {
       current = false
       if (timer !== null) window.clearInterval(timer)
     }
-  }, [id, inFlight])
+  }, [id, inFlight, working])
 
   useEffect(() => {
     void api.listProjects().then(setProjects).catch(() => setProjects([]))

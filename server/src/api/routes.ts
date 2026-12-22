@@ -59,7 +59,7 @@ import {
 } from '../runner/runner.js';
 import type { ArchiveOutcome, ListedSession } from '../runner/sessionsTools.js';
 import { memberSpawnNote, unknownTagMessage, type SpawnApplied } from '../runner/spawnTool.js';
-import { mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
+import { beforeCut, mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
 import { RETENTION_KEY, deleteSessions } from '../retention.js';
 import { keepContextReport, keptContextReport } from '../contextReport/store.js';
 import type { LiveSessions } from '../watcher/registry.js';
@@ -947,13 +947,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * a rewind's cut went with the turns it hid.
    */
   function withCompactionFailures(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
-    let failures = db
-      .select()
-      .from(compactionFailures)
-      .where(eq(compactionFailures.sessionId, id))
-      .all() as CompactionFailureRecord[];
-    const cut = cutAt === null ? NaN : Date.parse(cutAt);
-    if (!Number.isNaN(cut)) failures = failures.filter((f) => f.at < cut);
+    const failures = beforeCut(
+      db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[],
+      cutAt,
+    );
     return failures.length ? mergeCompactionFailures(messages, failures) : messages;
   }
 
@@ -987,9 +984,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   function withAlertRows(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
     if (!ctx.alerts) return messages;
-    let entries = ctx.alerts.log(id);
-    const cut = cutAt === null ? NaN : Date.parse(cutAt);
-    if (!Number.isNaN(cut)) entries = entries.filter((e) => e.at < cut);
+    const entries = beforeCut(ctx.alerts.log(id), cutAt);
     return entries.length ? mergeAlertRows(messages, entries) : messages;
   }
 

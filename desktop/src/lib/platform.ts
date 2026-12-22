@@ -62,6 +62,13 @@ export interface PlatformTraits {
   defaultShortcutMode: ShortcutMode;
   /** How an armed alert sounds (spec 2026-12-21-armed-alert-design § 8). */
   alertSound: AlertSound;
+  /**
+   * The where-row's Open in ‹editor›: an editor is found by its URL scheme and
+   * opened by bundle id with `open -b`, which exists only on the Mac. Off the
+   * Mac no editor is offered (under WSL the folder is a Linux path the
+   * Windows editor could not open as it is).
+   */
+  openInEditor: boolean;
 }
 
 /**
@@ -118,6 +125,7 @@ const MAC: PlatformTraits = {
   machineName: 'this Mac',
   defaultShortcutMode: 'meta',
   alertSound: MAC_ALERT_SOUND,
+  openInEditor: true,
 };
 
 const OFF_MAC = {
@@ -132,6 +140,7 @@ const OFF_MAC = {
   defaultShortcutMode: 'alt',
   // The system's default notification sound: no list of sounds to pick from.
   alertSound: { kind: 'notification' },
+  openInEditor: false,
 } as const;
 
 const WINDOWS: PlatformTraits = {

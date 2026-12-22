@@ -84,6 +84,21 @@ describe('buildTimeline — grouping', () => {
     expect(messages[1].at).toBe(T0 + 3_000);
   });
 
+  it('keeps the turns after a harness message with the user\'s message before it', () => {
+    const stats = computeStats([
+      prompt(0, 'p1', 'ship it'),
+      turn({ at: 1_000, uuid: 'a1', requestId: 'r1' }),
+      prompt(2_000, 'h1', 'Step 1 is done, go on to step 2'),
+      turn({ at: 3_000, uuid: 'a2', requestId: 'r2' }),
+      prompt(4_000, 'p2', 'thanks'),
+      turn({ at: 5_000, uuid: 'a3', requestId: 'r3' }),
+    ]);
+    const { messages } = buildTimeline(stats, MODEL, new Map(), new Set(['h1']));
+    expect(messages.map((m) => [m.uuid, m.turns.length])).toEqual([['p1', 2], ['p2', 1]]);
+    const cost = (list: typeof messages) => list.reduce((sum, m) => sum + m.cost, 0);
+    expect(cost(messages)).toBeCloseTo(cost(buildTimeline(stats, MODEL).messages));
+  });
+
   it('has no leading group when the session opens with a prompt', () => {
     const { messages } = timeline([prompt(0, 'p1'), turn({ at: 500, uuid: 'a1', requestId: 'r1' })]);
     expect(messages.map((m) => m.kind)).toEqual(['prompt']);

@@ -2890,11 +2890,14 @@ ipcMain.on('show-in-folder', (event, payload: unknown) => {
 // The where-row's Open in ‹editor›: the editors installed here, and a
 // session's folder opened in one (spec 2026-12-10-where-row-popup-and-menu-design).
 ipcMain.handle('installed-editors', (event) =>
-  fromOrbitalWindow(event.sender) ? installedEditors((protocol) => app.getApplicationNameForProtocol(protocol)) : [],
+  fromOrbitalWindow(event.sender) && traits.openInEditor
+    ? installedEditors((protocol) => app.getApplicationNameForProtocol(protocol))
+    : [],
 );
 // Answers true, or what went wrong, which the page puts in its error log.
 ipcMain.handle('open-in-editor', (event, payload: unknown) => {
   if (!fromOrbitalWindow(event.sender)) return 'Not an Orbital window';
+  if (!traits.openInEditor) return 'Opening a folder in an editor is not available on this system';
   const request = parseOpenInEditor(payload);
   if (request === null) return 'Not an editor and a folder Orbital can open';
   if (!existsSync(request.path)) return `The folder is gone: ${request.path}`;

@@ -134,11 +134,16 @@ function topLevelCall(
  * is), plus the subagent runs it dispatched at their own models. Messages and
  * `offMessageCost` together add up to `costOf(rollup, model).total +
  * costOfSubagentUsage(rollup.subagentUsage)` of the same pass.
+ *
+ * `notTheUsers` holds the uuids of user entries that are not the user's words
+ * — what Orbital sent on a harness's account (`harness_messages`). They open
+ * no message: their turns stay with the message the user sent before them.
  */
 export function buildTimeline(
   stats: SessionStats,
   model: string,
   metas: ReadonlyMap<string, SubagentMeta> = new Map(),
+  notTheUsers: ReadonlySet<string> = new Set(),
 ): SessionTimeline {
   const { trace } = stats;
   const dispatched = new Set(trace.dispatches.map((d) => d.useId));
@@ -166,6 +171,7 @@ export function buildTimeline(
   // compactions, which can fall between turns.
   const starts: Array<{ index: number; turnStart: number; head: Pick<StatsMessage, 'uuid' | 'kind' | 'at' | 'text'> }> = [];
   for (const p of trace.prompts) {
+    if (p.entry.uuid && notTheUsers.has(p.entry.uuid)) continue;
     const text = promptExcerpt(p.entry);
     if (text === null) continue;
     starts.push({

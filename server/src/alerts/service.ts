@@ -35,6 +35,7 @@ import { alertLog, alertProposals, armedAlerts } from '../db/schema.js';
 import type { SessionHarness } from '../harness/types.js';
 import type { SessionTools } from '../runner/runner.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
+import { mergeAtTime } from '../transcript/compaction.js';
 import type { ChatMessage, SessionSource, SessionStatus } from '../types.js';
 
 /** Answered to a subagent's call: the proposal is the main session's. */
@@ -108,19 +109,8 @@ export function alertRowMessage(entry: AlertLogEntry): ChatMessage {
 
 /** Merges the alert rows into a transcript at their time, as failed compactions are. */
 export function mergeAlertRows(messages: readonly ChatMessage[], entries: readonly AlertLogEntry[]): ChatMessage[] {
-  if (entries.length === 0) return messages.slice();
-  const pending = entries.slice().sort((a, b) => a.at - b.at || a.id - b.id);
-  const out: ChatMessage[] = [];
-  let next = 0;
-  for (const message of messages) {
-    const at = message.timestamp ? Date.parse(message.timestamp) : NaN;
-    if (!Number.isNaN(at)) {
-      while (next < pending.length && pending[next].at < at) out.push(alertRowMessage(pending[next++]));
-    }
-    out.push(message);
-  }
-  while (next < pending.length) out.push(alertRowMessage(pending[next++]));
-  return out;
+  // By id first: rows of one instant then stay in the order they were written.
+  return mergeAtTime(messages, entries.slice().sort((a, b) => a.id - b.id), alertRowMessage);
 }
 
 export class AlertsService {

@@ -338,6 +338,9 @@ export const PROBE_SCRIPT = [
   `if [ -f ${PACKAGE_VERSION_FILE} ]; then echo orbital=yes; else echo orbital=no; fi`,
   'if command -v dpkg >/dev/null 2>&1 || [ -x /usr/bin/dpkg ]; then echo dpkg=yes; else echo dpkg=no; fi',
   "m=$(awk '$3 ~ /^(9p|drvfs)$/ && ($1 ~ /^[A-Za-z]:/ || $4 ~ /path=[A-Za-z]:/) {print $2; exit}' /proc/mounts 2>/dev/null)",
+  // A drive mounted under a file system the line above does not name
+  // (virtiofs, say) is still a drive: anything mounted at `/mnt/c` counts.
+  "if [ -z $m ]; then m=$(awk -v p=/mnt/c '$2 == p {print $2; exit}' /proc/mounts 2>/dev/null); fi",
   'echo drive=${m:-none}',
 ].join('; ');
 

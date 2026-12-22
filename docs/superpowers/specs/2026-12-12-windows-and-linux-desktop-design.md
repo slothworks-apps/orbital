@@ -239,8 +239,8 @@ Sessions live in WSL, so every path the server knows is a Linux path.
   when the field is empty or names nothing, since that is where a Windows
   user's projects are. The folder chosen comes back as its Linux path. One
   WSL cannot reach — a network share, another distribution, a drive when
-  the distribution does not mount drives at `/mnt` (the probe reports
-  whether `/mnt/c` exists) — is refused with a sentence and never reaches
+  the distribution does not mount drives (the probe reads `/proc/mounts`
+  for a Windows drive, or failing that anything mounted at `/mnt/c`) — is refused with a sentence and never reaches
   the field as a Windows path. The bridge keeps `chooseDirectory` answering
   a path or null, and adds `chooseDirectoryResult`, which says chosen,
   cancelled or unreachable. Profiles → Browse… uses the same picker. The web

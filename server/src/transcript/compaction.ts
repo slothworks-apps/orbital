@@ -112,17 +112,37 @@ export function mergeCompactionFailures(
   messages: readonly ChatMessage[],
   failures: readonly CompactionFailureRecord[],
 ): ChatMessage[] {
-  if (failures.length === 0) return messages.slice();
-  const pending = failures.slice().sort((a, b) => a.at - b.at);
+  return mergeAtTime(messages, failures, failureMessage);
+}
+
+/**
+ * Places rows that live in the database, not the file, in a transcript at
+ * their time: each before the first message stamped after it, as
+ * `mergeCompactionFailures` describes. Rows of one instant keep the order
+ * they came in.
+ */
+export function mergeAtTime<T extends { at: number }>(
+  messages: readonly ChatMessage[],
+  rows: readonly T[],
+  toMessage: (row: T) => ChatMessage,
+): ChatMessage[] {
+  if (rows.length === 0) return messages.slice();
+  const pending = rows.slice().sort((a, b) => a.at - b.at);
   const out: ChatMessage[] = [];
   let next = 0;
   for (const message of messages) {
     const at = message.timestamp ? Date.parse(message.timestamp) : NaN;
     if (!Number.isNaN(at)) {
-      while (next < pending.length && pending[next].at < at) out.push(failureMessage(pending[next++]));
+      while (next < pending.length && pending[next].at < at) out.push(toMessage(pending[next++]));
     }
     out.push(message);
   }
-  while (next < pending.length) out.push(failureMessage(pending[next++]));
+  while (next < pending.length) out.push(toMessage(pending[next++]));
   return out;
+}
+
+/** The rows before a rewind's cut: those at or past it went with the turns it hid. */
+export function beforeCut<T extends { at: number }>(rows: T[], cutAt: string | null): T[] {
+  const cut = cutAt === null ? NaN : Date.parse(cutAt);
+  return Number.isNaN(cut) ? rows : rows.filter((row) => row.at < cut);
 }
