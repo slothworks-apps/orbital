@@ -318,10 +318,15 @@ function usageTokens(usage: TranscriptUsage | undefined) {
  * and `humanBreakdown` and nowhere else. Each of `permissionWaits` is cut out
  * of the prompted tool's run, or for a subagent's prompt out of the
  * dispatching `Agent` run — the run a sidechain tool's time is counted in.
+ *
+ * `rollupOnly` is for a caller that keeps the rollup and throws the turns
+ * away (the indexer, the live recompute): it skips the steps' labels, which
+ * cost a pass over every tool call's input and only the timeline shows.
  */
 export function computeStats(
   entries: TranscriptEntry[],
   permissionWaits: PermissionWait[] = [],
+  rollupOnly = false,
 ): SessionStats {
   const rollup = emptyRollup();
   const turns: TurnSegment[] = [];
@@ -549,7 +554,7 @@ export function computeStats(
       // A block missing either is unusable: no id means no result can ever be
       // matched to it, and no name means no lane and no leaderboard row.
       if (!id || !name) continue;
-      pending.set(id, { name, label: toolLabel(name, block.input), ts, turnIndex });
+      pending.set(id, { name, label: rollupOnly ? '' : toolLabel(name, block.input), ts, turnIndex });
       if (SUBAGENT_TOOLS.has(name)) {
         const args = (typeof block.input === 'object' && block.input !== null ? block.input : {}) as Record<string, unknown>;
         trace.dispatches.push({

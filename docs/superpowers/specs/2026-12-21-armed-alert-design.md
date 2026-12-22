@@ -89,6 +89,10 @@ happened" and arms nothing.
    - The Mac rings always, including while Orbital is in front and in a
      Focus mode, except when the armed session is the one open in the
      focused window. A muted Mac stays muted.
+   - One moment, one notification: where an alert rings for a session, that
+     session's ordinary notification for the same moment is not shown beside
+     it — skipped after the ring, taken back when it was shown just before
+     (`RingReplaces`, within `RING_REPLACES_MS`).
    - A phone rings like any notification with sound: a muted phone or a
      Focus mode keeps it silent. The same exception applies when the armed
      session is open on the phone's screen.

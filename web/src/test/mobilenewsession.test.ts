@@ -178,7 +178,14 @@ describe('harnessStartBlock', () => {
 
   it('skips an input whose label says optional', () => {
     const t = template(2, { inputs: [{ key: 'spec', label: 'Tech spec (optional)', hint: 'Leave empty otherwise' }] })
-    expect(harnessStartBlock({ templates: [t], template: t, inputs: {} })).toBeNull()
+    expect(harnessStartBlock({ templates: [t], template: t, inputs: {}, optionalByLabel: true })).toBeNull()
+  })
+
+  it('keeps it required against a Mac that reads only the hint', () => {
+    const t = template(2, { inputs: [{ key: 'spec', label: 'Tech spec (optional)', hint: 'Leave empty otherwise' }] })
+    expect(harnessStartBlock({ templates: [t], template: t, inputs: {}, optionalByLabel: false })).toBe('Add a tech spec (optional) to start')
+    const hinted = template(2, { inputs: [{ key: 'spec', label: 'Tech spec', hint: 'optional' }] })
+    expect(harnessStartBlock({ templates: [hinted], template: hinted, inputs: {}, optionalByLabel: false })).toBeNull()
   })
 
   it('says there is nothing to start with when no template is offered', () => {

@@ -1,7 +1,7 @@
 ---
 id: the-phone-marks-an-input-optional-an-older-mac-requires
 title: The phone marks a harness input optional that an older Mac still requires
-status: backlog
+status: done
 type: fix
 domain: mobile
 tags:
@@ -22,6 +22,6 @@ hint, left empty: the phone enables Start, the Mac answers 400 "Ticket
 
 ## Fix
 
-Gate the label rule on the Mac's version (`MAC_FEATURES`, 0.56.0), so against
-an older Mac the phone keeps the field required. It goes away by itself once
-Macs are on 0.56.0.
+Done in the 2026-12-21 release: the label rule is gated on
+`MAC_FEATURES.optionalByLabel`, so against an older Mac the phone keeps the
+field required.

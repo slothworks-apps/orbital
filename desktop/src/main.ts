@@ -111,6 +111,7 @@ import {
   soundNamesOf,
   type FocusedView,
 } from './lib/armedAlert';
+import { RingReplaces } from '@orbital/shared/alerts';
 import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/presence';
 import { probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
@@ -377,6 +378,10 @@ const notifier = new SessionNotifier({ notify: showNotification });
 const working = new WorkingSessions();
 /** The armed alerts already rung, so one ring is one sound however the socket behaves. */
 const rungAlerts = new RungAlerts();
+/** One moment, one notification: a ring stands in for the session's ordinary notification. */
+const ringReplaces = new RingReplaces();
+/** The ordinary notification last shown per session, so a ring right after it can take it back. */
+const ordinaryShown = new Map<string, Notification>();
 /** Settings → Notifications → ARMED ALERT's sound on this Mac; empty is the default. */
 let alertSoundSetting = '';
 /**
@@ -1739,7 +1744,7 @@ function createTray(): void {
       { label: 'Open Orbital', click: () => showWindow() },
       // Windows, with more than one distribution to run in: the way to move
       // that is not a failure screen.
-      ...(host === 'wsl' && !DEV && wslCandidateCount > 1
+      ...(behaviour.distributions && !DEV && wslCandidateCount > 1
         ? [{ label: 'Choose Linux distribution…', click: () => void switchDistribution().catch(failHard) }]
         : []),
       { type: 'separator' },
@@ -1920,6 +1925,8 @@ function ringArmedAlert(frame: unknown): void {
   const alert = parseAlertFrame(frame);
   if (!alert || !rungAlerts.first(alert.id)) return;
   if (!shouldRing(alert.sessionId, focusedView())) return;
+  if (ringReplaces.rang(alert.sessionId, Date.now())) ordinaryShown.get(alert.sessionId)?.close();
+  ordinaryShown.delete(alert.sessionId);
   // Where Orbital plays the sound itself, the notification stays silent so
   // it is not heard twice; elsewhere the notification's own sound is it.
   // A Mac with no system sound to play leaves the sound to the notification.
@@ -1940,6 +1947,8 @@ function showNotification(d: SessionNotification): void {
   // detached window already shows its session's state, as the map would
   // (spec: 2026-09-23-detached-session-windows-design § "Edge cases").
   if (notifier.current.onlyWhenBackground && BrowserWindow.getFocusedWindow()) return;
+  // An armed alert just rang for this session: it already said so.
+  if (ringReplaces.covered(d.sessionId, Date.now())) return;
 
   const n = new Notification({
     title: d.title,
@@ -1948,6 +1957,14 @@ function showNotification(d: SessionNotification): void {
   });
   n.on('click', () => openSessionFromNotification(d.sessionId));
   n.show();
+  if (d.sessionId) {
+    const sessionId = d.sessionId;
+    ringReplaces.showed(sessionId, Date.now());
+    ordinaryShown.set(sessionId, n);
+    n.on('close', () => {
+      if (ordinaryShown.get(sessionId) === n) ordinaryShown.delete(sessionId);
+    });
+  }
 }
 
 /** A notification clicked: its session comes forward, in its own window or on the map. */
@@ -2443,7 +2460,7 @@ async function start(): Promise<void> {
         return;
       }
       forked = true;
-      let up = await bringServerUp({ canSwitch: host === 'wsl' && wslCandidateCount > 1 });
+      let up = await bringServerUp({ canSwitch: behaviour.distributions && wslCandidateCount > 1 });
       // "Use another distribution": forget the choice, ask, and start there instead.
       while (up === 'other-distro') {
         writeRememberedDistro(null);

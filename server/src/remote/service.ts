@@ -12,6 +12,7 @@ import { PAIR_NAME_MAX_CHARS, type RelayToDevice } from '@orbital/shared/remote/
 import { HANDOVER_CAPABILITY, hostOsName, initiates } from '@orbital/shared/remote/device';
 import type { Role } from '@orbital/shared/remote/handshake';
 import { parseNotificationSettings } from '@orbital/shared/notifications';
+import { RingReplaces } from '@orbital/shared/alerts';
 import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings';
 import type { Channel } from '@orbital/shared/remote/channel';
@@ -158,6 +159,8 @@ export class RemoteService {
    * tap opens the list, as before.
    */
   private readonly woken = new Map<string, string>();
+  /** One moment, one push: an alert's wake stands in for the session's ordinary wake. */
+  private readonly alertWakes = new RingReplaces();
   private readonly channels = new Map<string, Channel>();
   /**
    * The pairing ceremonies: a code shown here and the device that redeemed
@@ -410,7 +413,10 @@ export class RemoteService {
       if (client.sendData(encodeFrame({ peer: phoneKey, flags: FLAG_WAKE | FLAG_STATE | FLAG_ALERT, wake, body: new Uint8Array(0) }))) woken++;
     }
     // A tap on the push asks which session the token stood for, as for any wake.
-    if (woken > 0) this.rememberWake(Buffer.from(wake).toString('hex'), sessionId);
+    if (woken > 0) {
+      this.rememberWake(Buffer.from(wake).toString('hex'), sessionId);
+      this.alertWakes.rang(sessionId, Date.now());
+    }
     return woken;
   }
 
@@ -882,6 +888,8 @@ export class RemoteService {
       // connected phone (which ignores an empty body) and pushes otherwise.
       onWake: (sessionId) => {
         if (this.group.exiting(id)) return;
+        // An alert's push just went out for this session: it already said so.
+        if (this.alertWakes.covered(sessionId, Date.now())) return;
         const wake = wakeToken(secret, sessionId);
         this.rememberWake(Buffer.from(wake).toString('hex'), sessionId);
         this.client?.sendData(encodeFrame({ peer: phoneKey, flags: FLAG_WAKE | FLAG_STATE, wake, body: new Uint8Array(0) }));

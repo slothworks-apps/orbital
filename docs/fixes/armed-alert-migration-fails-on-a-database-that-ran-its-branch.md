@@ -1,7 +1,7 @@
 ---
 id: armed-alert-migration-fails-on-a-database-that-ran-its-branch
 title: The armed-alert migration fails on a database that ran its branch build
-status: backlog
+status: done
 type: fix
 domain: server
 related:
@@ -38,8 +38,8 @@ Before starting 0.56.0 on such a database: drop `alert_log`,
 and delete the newest row of `__drizzle_migrations`. The release's 0047 and
 0048 then run in order.
 
-## Fix, if it is worth one
+## Decision
 
-Make 0048 idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
-EXISTS`, a guarded `ADD COLUMN`). Not done: it would change a migration for a
-state no released build can be in.
+Not fixed in code: no released build can leave a database in this state, and
+SQLite has no guarded `ADD COLUMN` to make 0048 idempotent in plain SQL. The
+repair above is the answer for a database a branch build touched.

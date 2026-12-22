@@ -2,8 +2,8 @@ import type { FiredAlert } from '@orbital/shared/alerts'
 import { ARMED_ALERT_CHANNEL_ID } from '@orbital/shared/remote/push'
 import { onFiredAlert } from '../../lib/alertEvents'
 import { fnv1a } from '../../lib/hash'
-import { appActive } from '../notify'
-import { postLocalNotification } from '../platform/localNotify'
+import { appActive, notificationId, ringReplaces } from '../notify'
+import { postLocalNotification, removeDeliveredNotification } from '../platform/localNotify'
 import { useMobile } from '../state'
 
 /**
@@ -64,6 +64,8 @@ export function wireArmedAlerts(): void {
       if (played.length > PLAYED_KEPT) played.shift()
     }
     if (!ring) return
+    // The session's ordinary notification, posted just before, said the same.
+    if (ringReplaces.rang(alert.sessionId, Date.now())) void removeDeliveredNotification(notificationId(alert.sessionId))
     void postLocalNotification({
       id: alertNotificationId(alert.sessionId),
       title: alert.title,

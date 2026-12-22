@@ -3,6 +3,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS, SessionNotifier, type NotificationSettings, type SessionNotification,
 } from '@orbital/shared/notifications'
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence'
+import { RingReplaces } from '@orbital/shared/alerts'
 import { fnv1a } from '../lib/hash'
 import { decisionChipLabel, decisionHeadline, inputSummary } from '../lib/decisionCard'
 import type { ApiSession, PendingDecision } from '../lib/types'
@@ -305,6 +306,13 @@ async function refreshRules(): Promise<void> {
   }
 }
 
+/**
+ * One moment, one notification: an armed ring (`alert/ring`) stands in for
+ * the session's ordinary notification, which is skipped after a ring and
+ * taken back from the shade when it was posted just before one.
+ */
+export const ringReplaces = new RingReplaces()
+
 /** Screens with no pair to act on: no banner covers them (a tap could only lead somewhere else). */
 const BANNERLESS: ReadonlySet<Screen> = new Set(['pairing', 'unpaired', 'mismatch'])
 
@@ -326,7 +334,9 @@ function report(n: SessionNotification): void {
       line: bannerLine(n, pending),
     })
   }
-  if (audience.system) {
+  // An armed alert just rang for this session: it already said so.
+  if (audience.system && !ringReplaces.covered(n.sessionId, Date.now())) {
+    ringReplaces.showed(n.sessionId, Date.now())
     if (n.sessionId !== null) {
       if (n.kind === 'needs_input' || n.kind === 'done') askingOnShade.add(n.sessionId)
       else askingOnShade.delete(n.sessionId)

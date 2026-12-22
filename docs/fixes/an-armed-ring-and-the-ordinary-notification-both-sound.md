@@ -1,7 +1,7 @@
 ---
 id: an-armed-ring-and-the-ordinary-notification-both-sound
 title: An armed ring and the ordinary notification both sound for one moment
-status: backlog
+status: done
 type: fix
 domain: mobile
 related:
@@ -29,6 +29,13 @@ up. One moment should make one sound.
 
 ## Fix
 
-Let the armed ring take the ordinary notification's place for the moment it
-rings for: when a ring is due for a session's status change, the ordinary
-notification for that same change is not posted, on the phone and on the Mac.
+Done in the 2026-12-21 release. A ring stands in for the session's ordinary
+notification within `RING_REPLACES_MS` of it (`RingReplaces` in
+`shared/src/alerts.ts`), in either order:
+
+- the Mac skips the ordinary notification after a ring and closes one it
+  showed just before;
+- a connected phone does the same in its shade;
+- for a phone that is not connected, the Mac sends no ordinary wake after an
+  alert's wake. An ordinary push that already went out before the alert's
+  cannot be taken back; it is silent.

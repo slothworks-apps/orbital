@@ -475,6 +475,16 @@ export class AlertsService {
    */
   feed(frame: Record<string, unknown>): void {
     if (frame.topic !== 'sessions' && frame.topic !== 'errors') return;
+    // Labs off: nothing can be armed, so nothing is followed. What was
+    // followed is let go, and turning it on starts as a server start does.
+    if (!this.deps.isEnabled()) {
+      if (this.lastStatus.size > 0) {
+        this.lastStatus.clear();
+        this.stoppedAt.clear();
+        this.notifier.reset();
+      }
+      return;
+    }
     this.notifier.onEvent(frame);
     if (frame.topic !== 'sessions') return;
     if (frame.event === 'remove' && typeof frame.sessionId === 'string') {

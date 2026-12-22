@@ -95,7 +95,7 @@ export function recomputeSessionStats(
   transcriptPath: string,
   onWrite?: SessionStatsWritten,
 ): StatsRollup {
-  const { rollup } = computeStats(readSessionEntries(transcriptPath), readPermissionWaits(db, sessionId));
+  const { rollup } = computeStats(readSessionEntries(transcriptPath), readPermissionWaits(db, sessionId), true);
   upsertSessionStats(db, sessionId, rollup, onWrite);
   return rollup;
 }

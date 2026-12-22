@@ -110,6 +110,12 @@ export const MAC_FEATURES = {
    * sheet, no step bells, no RINGS WHEN DONE block and no settings row.
    */
   armedAlert: '0.56.0',
+  /**
+   * A harness input is optional when its label says so, not only its hint. A Mac before this
+   * reads the hint alone and refuses the launch with that input empty, so against it the phone
+   * keeps such an input required.
+   */
+  optionalByLabel: '0.56.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

@@ -12,6 +12,8 @@
  * row, and the words of each.
  */
 
+import { NEEDS_INPUT_SETTLE_MS } from './notifications.js';
+
 /** The Labs switch: off, there is no bell, no proposal tool, no settings row, and nothing stays armed. */
 export const ARMED_ALERTS_ENABLED_KEY = 'armed_alerts_enabled';
 
@@ -298,4 +300,54 @@ const PROPOSAL_RESULT = /^Shown to the user \(proposal ([A-Za-z0-9_-]+)\)\.$/;
 /** A result written by `proposalResultText`, read back to its proposal id; null for anything else (a refusal). */
 export function readProposalResult(text: string): string | null {
   return PROPOSAL_RESULT.exec(text.trim())?.[1] ?? null;
+}
+
+/**
+ * How long around a ring the session's ordinary notification counts as the
+ * same news. The ordinary one for a stop is held for `NEEDS_INPUT_SETTLE_MS`
+ * before it is reported, so it usually comes that long after the ring; the
+ * margin covers the frames' own delay.
+ */
+export const RING_REPLACES_MS = NEEDS_INPUT_SETTLE_MS + 2000;
+
+/**
+ * One moment, one notification (why-orbital → Silence by default): where an
+ * armed alert rang for a session, that session's ordinary notification for
+ * the same moment is not shown beside it. This remembers, per session, when
+ * it last rang and when its ordinary notification was last shown, so either
+ * order is caught: an ordinary one after the ring is skipped (`covered`),
+ * one shown just before it is taken back (`rang` answers true).
+ */
+export class RingReplaces {
+  private readonly rings = new Map<string, number>();
+  private readonly shown = new Map<string, number>();
+
+  /** A ring for `sessionId` at `now`. True when its ordinary notification was shown just before and is now stale. */
+  rang(sessionId: string, now: number): boolean {
+    this.prune(now);
+    this.rings.set(sessionId, now);
+    const shownAt = this.shown.get(sessionId);
+    this.shown.delete(sessionId);
+    return shownAt !== undefined && now - shownAt <= RING_REPLACES_MS;
+  }
+
+  /** Whether an ordinary notification for `sessionId` at `now` says what a ring just said. */
+  covered(sessionId: string | null | undefined, now: number): boolean {
+    if (!sessionId) return false;
+    const rangAt = this.rings.get(sessionId);
+    return rangAt !== undefined && now - rangAt <= RING_REPLACES_MS;
+  }
+
+  /** An ordinary notification for `sessionId` was shown at `now`. */
+  showed(sessionId: string | null | undefined, now: number): void {
+    if (!sessionId) return;
+    this.prune(now);
+    this.shown.set(sessionId, now);
+  }
+
+  private prune(now: number): void {
+    for (const map of [this.rings, this.shown]) {
+      for (const [id, at] of map) if (now - at > RING_REPLACES_MS) map.delete(id);
+    }
+  }
 }
