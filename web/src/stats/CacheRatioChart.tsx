@@ -5,8 +5,8 @@ import { CACHE_PLOT_HEIGHT, CACHE_TARGET_RATIO, PANEL_CLASS, PANEL_LABEL_CLASS }
 import { formatPercent, formatPoints } from './format'
 
 /**
- * CACHE HIT RATIO (canvas 10a): the window's trend against the ≥80% target
- * guide. Plain SVG over a 0–100% domain, which is what puts the guide exactly
+ * CACHE HIT RATIO (canvas 10a, moved beside the busy chart in 80a): the
+ * window's trend against the target guide. Plain SVG over a 0–100% domain, which is what puts the guide exactly
  * where the canvas draws it.
  *
  * Days the endpoint reports as null (nothing priced that day) are dropped
@@ -48,8 +48,9 @@ export function CacheRatioChart({
   const trend = first && last && first !== last ? last.ratio - first.ratio : null
 
   return (
-    <section aria-label="Cache hit ratio" className={`${PANEL_CLASS} flex flex-col px-5 pb-3 pt-4`}>
-      <div className="flex items-baseline gap-[14px]">
+    <section aria-label="Cache hit ratio" className={`${PANEL_CLASS} flex flex-1 flex-col px-5 pb-3 pt-4`}>
+      {/* 80a: in the narrow column the definition wraps to a line of its own. */}
+      <div className="flex flex-wrap items-baseline gap-x-[14px] gap-y-1.5">
         <div className={PANEL_LABEL_CLASS}>CACHE HIT RATIO</div>
         <div className="font-mono fs-15 text-ink-100">
           {ratio === null ? '—' : formatPercent(ratio)}
@@ -61,13 +62,12 @@ export function CacheRatioChart({
             {formatPoints(trend)} this window
           </div>
         )}
-        <span className="flex-1" />
-        <div className="font-mono fs-10 text-ink-900/60">
+        <div className="basis-full font-mono fs-10 text-ink-900/45">
           cached input ÷ total input · target ≥ {formatPercent(CACHE_TARGET_RATIO)}
         </div>
       </div>
 
-      <div className="relative mt-2.5" style={{ height: CACHE_PLOT_HEIGHT }}>
+      <div className="relative mt-[26px]" style={{ height: CACHE_PLOT_HEIGHT }}>
         <div
           className="absolute inset-x-0 h-px bg-line/7"
           style={{ top: y(CACHE_TARGET_RATIO) }}

@@ -1,6 +1,8 @@
+import { OrbitalMentionsServedContext, OrbitalRosterContext } from '../lib/useOrbitalCatalog'
 import { Banner } from './Banner'
 import { FileChoiceSheet } from './files/FileChoiceSheet'
 import { JoinRequestSheet } from './JoinRequestSheet'
+import { usePhoneMentionsServed, usePhoneRoster } from './mentionRoster'
 import { ColoursScreen } from './screens/ColoursScreen'
 import { FileScreen } from './screens/FileScreen'
 import { LimitsScreen } from './screens/LimitsScreen'
@@ -44,6 +46,10 @@ export function MobileApp() {
     )
   }
   return (
+    // The composer's `#` list reads the phone's devices, not the desktop's group status,
+    // and is offered only for a Mac that serves it.
+    <OrbitalRosterContext.Provider value={usePhoneRoster}>
+    <OrbitalMentionsServedContext.Provider value={usePhoneMentionsServed}>
     <div className="h-full bg-space font-sans text-ink-100">
       {!locked && <Banner />}
       {screen === 'pairing' && <PairingScreen />}
@@ -67,5 +73,7 @@ export function MobileApp() {
       {locked && <LockScreen />}
       {restarting && <RestartFrame version={restarting} />}
     </div>
+    </OrbitalMentionsServedContext.Provider>
+    </OrbitalRosterContext.Provider>
   )
 }

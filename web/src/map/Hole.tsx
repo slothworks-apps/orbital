@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject, type RefObject } from 'react'
-import { Html } from '@react-three/drei'
+import { MapHtml } from './MapHtml'
 import * as THREE from 'three'
 import type { SceneHole } from './sceneModel'
 import { bodyZoomFactor } from './camera'
@@ -333,7 +333,7 @@ export function Hole({ hole, flashRef, simRef, dragRef, onOpen }: HoleProps) {
       {/* Label column, right-aligned against the hole (canvas 4a). Its type
           lives in `visuals.ts` (`holeLabelSizePx`), where the simulation
           measures it to keep bodies off it. */}
-      <Html
+      <MapHtml
         position={[-(HOLE_RADIUS + HOLE_LABEL_GAP), 0, HOLE_Z]}
         zIndexRange={[5, 0]}
         style={{ pointerEvents: 'none' }}
@@ -378,7 +378,7 @@ export function Hole({ hole, flashRef, simRef, dragRef, onOpen }: HoleProps) {
             {HOLE_HINT_REST}
           </div>
         </div>
-      </Html>
+      </MapHtml>
     </group>
   )
 }

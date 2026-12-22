@@ -139,6 +139,14 @@ export interface HarnessTemplate {
    * in Settings, never offered when starting a harness. Save clears it.
    */
   draft: boolean;
+  /**
+   * The ids of the steps the user marked to ring (spec
+   * 2026-12-21-armed-alert-design § 1). They arm nothing by themselves: a
+   * start from the template shows them and the user's start arms them.
+   * Written only by `PUT /api/harness/templates/:id/ring-steps`; a template
+   * body sent anywhere else never carries them.
+   */
+  ringSteps: string[];
   createdAt: number;
   updatedAt: number;
 }

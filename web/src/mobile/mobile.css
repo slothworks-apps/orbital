@@ -80,6 +80,43 @@
 }
 
 /*
+ * `Feature - Mention list` 79e: the `#` list on the phone — the same list
+ * as the desktop's, set for a finger. A 14px corner, 44px rows at 6px/14px,
+ * 30px headings, the type a step up, and no key line under it (the
+ * keyboard's Return still sends). The header leaves out the kinds a filter
+ * found nothing in.
+ */
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] {
+  border-radius: 14px;
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-popup-header] {
+  padding: 10px 14px;
+  font-size: calc(10px * var(--text-scale, 1));
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-popup-footer],
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-absent] {
+  display: none;
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-heading] {
+  height: 30px;
+  padding: 0 14px;
+  font-size: calc(10px * var(--text-scale, 1));
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-row] {
+  min-height: 44px;
+  padding: 6px 14px;
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-name] {
+  font-size: calc(14px * var(--text-scale, 1));
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-sub] {
+  font-size: calc(12px * var(--text-scale, 1));
+}
+:root[data-platform='mobile'] [data-completion-popup][data-kind='mention'] [data-mention-aside] {
+  font-size: calc(10px * var(--text-scale, 1));
+}
+
+/*
  * 9a: a phone scrolls by touch, so no scroller draws a bar — the tag chips'
  * row least of all. The desktop's thin thumb (`theme.css`) stays desktop-only.
  */

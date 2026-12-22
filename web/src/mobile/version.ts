@@ -96,6 +96,26 @@ export const MAC_FEATURES = {
    * tools, so no note rows are written).
    */
   sessionNotes: '0.55.0',
+  /**
+   * `#` mentions in the composer: the Mac explains them to its agent and `spawn_session` takes the
+   * `tags` and `profile` a mention hands it (spec 2026-12-16-orbital-mentions-in-the-composer-design
+   * § Phone). Against an older Mac the phone's composer opens no `#` list and tints no mention,
+   * in the composer or the transcript; what is typed is sent as plain text.
+   */
+  orbitalMentions: '0.56.0',
+  /**
+   * Armed alerts: `alert` on the session, `PUT …/alert`, Allow and No on a proposal, the
+   * `alert` event on the `sessions` topic and `ringSteps` on a template (spec
+   * 2026-12-21-armed-alert-design § Phone). Against an older Mac the phone shows no bell, no
+   * sheet, no step bells, no RINGS WHEN DONE block and no settings row.
+   */
+  armedAlert: '0.56.0',
+  /**
+   * A harness input is optional when its label says so, not only its hint. A Mac before this
+   * reads the hint alone and refuses the launch with that input empty, so against it the phone
+   * keeps such an input required.
+   */
+  optionalByLabel: '0.56.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

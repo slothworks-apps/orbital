@@ -4,8 +4,8 @@ import type { McpjsonDecisions } from '../lib/mcpjson'
 import { modelByAnyId } from '../lib/models'
 import { claudeDirPrefill, type ClaudeDirPrefillSource } from '../lib/claudeDirs'
 import type { HarnessLaunch, HarnessProject, HarnessTemplate, OrbitalModel, PermissionMode, SessionDefaults } from '../lib/types'
-import { gateCount, isOptional, missingInputs, plural, templateMeta } from '../panels/harness/templates'
-import { macSupports } from './version'
+import { gateCount, isOptional, plural, templateMeta } from '../panels/harness/templates'
+import { defaultSupports, macSupports } from './version'
 import type { DirectoryRow } from '../lib/directorySearch'
 import type { WorktreeLaunch } from '@orbital/shared/worktree'
 import { humanizeError } from './composer'
@@ -192,9 +192,17 @@ export function templateSheetLines(
   ]
 }
 
-/** Whether `input` must be filled before Start: required unless its hint says optional (the start view's rule). */
-export function inputRequired(input: { hint?: string }): boolean {
-  return !isOptional(input.hint)
+/**
+ * Whether `input` must be filled before Start: required unless its label or
+ * hint says optional (the start view's rule). `byLabel` is whether the Mac
+ * reads the label too (`MAC_FEATURES.optionalByLabel`); an older one requires
+ * an input only its label calls optional, so the phone does as well.
+ */
+export function inputRequired(
+  input: { label?: string; hint?: string },
+  byLabel: boolean = defaultSupports('optionalByLabel'),
+): boolean {
+  return !isOptional(byLabel ? input : { hint: input.hint })
 }
 
 /** "Task link" → "a task link"; an acronym keeps its capitals ("PR URL" → "a PR URL"). */
@@ -213,10 +221,14 @@ export function harnessStartBlock(input: {
   templates: readonly HarnessTemplate[] | null
   template: HarnessTemplate | null
   inputs: Record<string, string>
+  /** See `inputRequired`. */
+  optionalByLabel?: boolean
 }): string | null {
   if (input.templates !== null && input.templates.length === 0) return 'No template to start with'
   if (!input.template) return 'Pick a template to start'
-  const [missing] = missingInputs(input.template, input.inputs)
+  const missing = input.template.inputs.find(
+    (field) => inputRequired(field, input.optionalByLabel) && !input.inputs[field.key]?.trim(),
+  )
   return missing ? `Add ${withArticle(missing.label)} to start` : null
 }
 

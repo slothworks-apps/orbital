@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import WebSocket from 'ws';
 import { generateIdentity, deviceId, publicKeyOf } from '@orbital/shared/remote/keys';
 import { authSignature, signRequest } from '@orbital/shared/remote/relayApi';
-import { FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
+import { FLAG_ALERT, FLAG_STATE, FLAG_WAKE, ZERO_WAKE, decodeFrame, encodeFrame } from '@orbital/shared/remote/frame';
 import { buildRelay, OFFLINE_QUEUE_MAX } from '../src/app.js';
 import { openRelayStore } from '../src/store.js';
 import type { WakeHook } from '../src/ws.js';
@@ -212,6 +212,23 @@ describe('relay websocket', () => {
     m.ws.send(frameTo(p.id, [], FLAG_WAKE, wake));
     await p.nextData();
     expect(wakes).toHaveLength(1);
+  });
+
+  it('hands the wake hook the whole flags byte, and a bit no flag names breaks nothing', async () => {
+    const flags: number[] = [];
+    const { base, mac, phone } = await relay((_from, _to, _wake, f) => { flags.push(f); });
+    const m = await connectDevice(base, mac);
+    const to = deviceId(phone.publicKey);
+    const wake = new Uint8Array(16).fill(1);
+    m.ws.send(frameTo(to, [], FLAG_WAKE | FLAG_STATE | FLAG_ALERT, wake));
+    m.ws.send(frameTo(to, [], FLAG_WAKE | FLAG_STATE | 0x80, wake));
+    await sleep(50);
+    expect(flags).toEqual([FLAG_WAKE | FLAG_STATE | FLAG_ALERT, FLAG_WAKE | FLAG_STATE | 0x80]);
+    // Both were queued for the phone as they came, and the Mac's socket stays up.
+    expect(m.ws.readyState).toBe(WebSocket.OPEN);
+    const p = await connectDevice(base, phone);
+    const first = decodeFrame(await p.nextData())!;
+    expect(first.flags).toBe(FLAG_WAKE | FLAG_STATE | FLAG_ALERT);
   });
 
   it('closes a socket that fails auth or sends junk before auth', async () => {

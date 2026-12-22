@@ -5,6 +5,11 @@ import { MARKER, type StepKind } from '../../panels/harness/model'
 import { BottomSheet, SheetPresence } from '../ui'
 import { segmentTone, stepsSheet, type SegmentTone } from './gate'
 import { RecordSheet } from './RecordSheet'
+import { useOrbital } from '../../store/store'
+import { useSessionAlert } from '../../lib/useSessionAlert'
+import { BellGlyph } from '../../ui/BellGlyph'
+import { toggleFromPhone, useOffersAlert } from '../alert/AlertSheet'
+import type { ApiSession } from '../../lib/types'
 
 /**
  * Each segment tone's ink: canvas 10b `segC` for the five it draws; the
@@ -68,6 +73,7 @@ export function StepsSheet({
   const tones = sheet.items.flatMap((item) => (item.type === 'step' ? [item.kind] : []))
   const steps = sheet.items.filter((item) => item.type === 'step')
   const lastStep = steps.at(-1)
+  const session = useOrbital((s) => s.sessions[sessionId])
 
   return (
     <>
@@ -108,9 +114,10 @@ export function StepsSheet({
                   <span className="text-pretty fs-13.5 font-semibold leading-[1.38]" style={{ color: ink.title }}>
                     {item.title}
                   </span>
-                  <span className="flex gap-2 font-mono fs-10" style={{ color: ink.meta }}>
+                  <span className="relative flex gap-2 font-mono fs-10" style={{ color: ink.meta }}>
                     {item.meta}
                     {item.record && <span className="text-accent">record ›</span>}
+                    {session && <StepBell session={session} harness={harness} index={item.index} done={item.record} />}
                   </span>
                 </>
               )
@@ -149,5 +156,41 @@ export function StepsSheet({
         )}
       </SheetPresence>
     </>
+  )
+}
+
+/**
+ * A step's bell (canvas `Feature - Armed alert` 81f THE CHECKLIST): a 44 × 44
+ * target over the right end of the meta line, so the row keeps its height.
+ * The same armed set as the session's bell. A done step shows a faint bell
+ * that does nothing.
+ */
+function StepBell({ session, harness, index, done }: { session: ApiSession; harness: SessionHarness; index: number; done: boolean }) {
+  const offered = useOffersAlert(session)
+  const alert = useSessionAlert(offered ? session.id : undefined, harness.steps)
+  const step = harness.steps[index]
+  if (!offered || !step) return null
+  const moment = { kind: 'step', stepId: step.id } as const
+  const on = !done && alert.isArmed(moment)
+  // 81f: right -12 px, top -14 px off the 16 px meta line; a 15 px bell.
+  const place = 'absolute -right-3 -top-3.5 grid size-11 place-items-center'
+  if (done) {
+    return (
+      <span aria-hidden className={[place, 'text-ink-900/60 opacity-28'].join(' ')}>
+        <BellGlyph armed={false} size={15} />
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? `Rings once when step ${index + 1} is done: tap to cancel` : `Ring once when step ${index + 1} is done`}
+      disabled={alert.busy}
+      onClick={() => toggleFromPhone(alert, moment)}
+      className={[place, on ? 'text-ink-100' : 'text-ink-900/60'].join(' ')}
+    >
+      <BellGlyph armed={on} size={15} />
+    </button>
   )
 }

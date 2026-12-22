@@ -38,7 +38,9 @@ transcripts and repositories live.
 - On Linux the shell is a second package, `orbital-desktop`, that depends on
   the same version of `orbital`.
 - On Windows the installer carries the `orbital` `.deb` and installs it into
-  WSL as root whenever the versions differ.
+  WSL as root whenever the versions differ, handing it over the call's stdin
+  rather than through a Windows path, into the distribution the shell picks
+  by what it finds there, or the user picks (spec § Which distribution).
 - The Electron shell has one non-Mac variant. Per-platform answers are data
   (`platformTraits`), and the three ways to start a server are one seam
   (`serverHost`).
@@ -46,6 +48,16 @@ transcripts and repositories live.
   platform, WSL included.
 - The Windows build is not signed. Its update feed is, with a key of our
   own ([[the-windows-update-feed-is-signed-with-our-own-key]]).
+- Choosing a folder under WSL uses the system's folder dialog, with paths
+  translated at the boundary (2026-12-13): the field's Linux path opens the
+  dialog at its Windows form (`/mnt/c/…` → `C:\…`, the rest under
+  `\\wsl.localhost\<distro>\`), an empty field opens it at the Windows home,
+  and the answer is translated back. A folder WSL cannot reach — a network
+  share, another distribution, a drive where the distribution does not
+  mount drives — is refused with a sentence, never put in the field as a
+  Windows path. The web app's own chooser was tried first: on the user's
+  own machine it opened in an empty Linux home and read as foreign, where
+  the system's dialog is what a Windows user expects.
 
 ## Ruled out
 
@@ -62,8 +74,9 @@ transcripts and repositories live.
   the server could differ in version, the release would have to publish the
   package before the installer, and the first run would need the network.
 - **Publishing the Windows installer on the GitHub release.** A published
-  release takes no more files, and the installer is built after it: it
-  carries the `.deb`, which is built from the release's tag.
+  release takes no more files, and the installer, which waits for the
+  `.deb` it carries, is not sure to be ready when the Mac job publishes
+  the release.
 - **`localhost` for the server in WSL**, which older Windows builds forward
   where they do not forward `127.0.0.1`. On Windows `localhost` resolves to
   `::1` first, and the server in WSL binds IPv4 only: another local process
@@ -71,9 +84,6 @@ transcripts and repositories live.
   Windows version, so there are no older builds to carry.
 - **Code signing for Windows.** A yearly cost and a hardware or cloud key.
   It can be added later without changing anything else.
-- **The system's folder dialog under WSL.** It returns Windows paths, and
-  cannot be started inside a Linux home directory. The web app's own
-  chooser already lists the server's folders.
 
 ## Consequences
 

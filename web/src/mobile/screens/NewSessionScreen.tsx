@@ -30,7 +30,9 @@ import { McpjsonSheet } from './McpjsonSheet'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { MissingDirectorySheet } from './MissingDirectorySheet'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../../lib/useDirectoryState'
-import { defaultSupports, deviceSupports } from '../version'
+import { defaultSupports, deviceSupports, macSupports } from '../version'
+import { useArmedAlertSetting } from '../alert/ArmedAlertSoundRow'
+import { askOnArm } from '../alert/AlertSheet'
 import { useWorktreeChoice } from '../../lib/useWorktreeChoice'
 import { useLaunchAttempt } from '../../lib/useLaunchAttempt'
 import { recentDirectories, worktreeLaunchError } from '../../lib/worktree'
@@ -200,6 +202,8 @@ export function NewSessionScreen() {
   const harness = useHarnessChoice(cwd, machine, harnessShown, carried?.harness)
   // The Harness switch may have moved on the Mac since the app started.
   useEffect(() => refreshQuestionSetting(), [])
+  // RINGS WHEN DONE (canvas `Feature - Armed alert` 81h): armed alerts on, on the chosen device.
+  const ringsOffered = useArmedAlertSetting() && macSupports('armedAlert', harnessVersion)
 
   // The chosen device's defaults and recent directories (canvas 50j: they
   // follow the device); its Claude directory ids are its own, so a choice
@@ -342,11 +346,17 @@ export function NewSessionScreen() {
     }
     try {
       const refs = images.map((image) => image.entry.ref)
-      const body = launchRequest({
+      const plain = launchRequest({
         cwd, prompt, files, mode, model, claudeDirId, refs, mcpjson, machine, worktree: worktree.launch,
         harness: harnessShown ? (harness.launch ?? undefined) : undefined,
         progressList: carried?.progressList === true && keepsCarried.current,
       })
+      // 81h: the template's marked steps still lit go with the launch, and
+      // the Mac arms them together with the harness (spec § 1).
+      const rings = harnessShown && ringsOffered && plain.harness && harness.ringing.length > 0
+      const body = rings ? { ...plain, ringSteps: [...harness.ringing] } : plain
+      // Arming on this phone is when it asks whether it may notify.
+      if (rings) askOnArm()
       // One id per attempt: Start pressed again after the tunnel gave up on a
       // slow worktree launch repeats it, and the Mac answers with the first
       // launch rather than making a second session and worktree.
@@ -473,6 +483,7 @@ export function NewSessionScreen() {
           setHarnessOpen(false)
         }}
         failure={failureLine}
+        rings={ringsOffered}
       />
     )}
     {/* The form stays mounted under the harness screen, so ‹ finds it as it was. */}

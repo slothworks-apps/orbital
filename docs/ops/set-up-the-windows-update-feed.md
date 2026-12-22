@@ -23,7 +23,9 @@ updates itself from `https://apt.slothworks.io/win/`, and refuses any
 
 ## What the release does
 
-- The `win` job builds the installer, with the `orbital` `.deb` inside.
+- The `win` job builds the installer, with the `orbital` `.deb` inside,
+  while the Mac app builds. `win-publish` uploads only after the Mac's
+  GitHub Release is published.
 - The `win-publish` job signs `latest.yml` with `WIN_UPDATE_SIGNING_KEY`,
   writes `latest.yml.sig`, and uploads the installer, its blockmap,
   `latest.yml` and `latest.yml.sig` under `win/` in the bucket.

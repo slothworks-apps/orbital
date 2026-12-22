@@ -3,8 +3,6 @@ import {
   mergeHistograms,
   histogramP50,
   toolLeaderboard,
-  slowMcpFindings,
-  resolvedRules,
   daySeries,
   cacheRatioSeries,
   windowTotals,
@@ -14,15 +12,10 @@ import {
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
-  SLOW_MCP_MIN_CALLS,
-  SLOW_MCP_P50_MS,
-  RESOLVED_CLEAN_SESSIONS,
-  RESOLVED_TTL_DAYS,
   TOOL_LEADERBOARD_LIMIT,
 } from '../src/stats/constants.js';
-import type { StatsRollup, ToolStat, Finding, FindingRule, SubagentModelUsage } from '../src/stats/compute.js';
+import type { StatsRollup, ToolStat, SubagentModelUsage } from '../src/stats/compute.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function emptyBuckets(): number[] {
   return new Array(HIST_BUCKET_COUNT).fill(0);
@@ -34,7 +27,7 @@ function rollup(overrides: Partial<StatsRollup> = {}): StatsRollup {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
     cacheCreation5mTokens: 0, cacheCreation1hTokens: 0, thinkingTokens: 0, subagentTokens: 0,
     subagentUsage: {},
-    toolCalls: 0, toolErrors: 0, toolBreakdown: {}, findings: [],
+    toolCalls: 0, toolErrors: 0, toolBreakdown: {},
     humanWaitMs: 0, humanBreakdown: {}, permissionBreakdown: {},
     ...overrides,
   };
@@ -164,161 +157,6 @@ describe('toolLeaderboard', () => {
     const { slowest, mostExpensive } = toolLeaderboard(rows);
     expect(slowest).toHaveLength(TOOL_LEADERBOARD_LIMIT);
     expect(mostExpensive).toHaveLength(TOOL_LEADERBOARD_LIMIT);
-  });
-});
-
-describe('slowMcpFindings', () => {
-  function mcpRows(opts: { calls: number; p50Bucket: number; sessions: number }): WindowRow[] {
-    const rows: WindowRow[] = [];
-    const perSession = Math.ceil(opts.calls / opts.sessions);
-    let remaining = opts.calls;
-    for (let s = 0; s < opts.sessions; s++) {
-      const calls = Math.min(perSession, remaining);
-      remaining -= calls;
-      const buckets = emptyBuckets();
-      buckets[opts.p50Bucket] = calls;
-      rows.push(
-        row({
-          sessionId: `s${s}`,
-          rollup: {
-            mcpMs: calls * 100,
-            toolBreakdown: { 'mcp__slow__tool': toolStat({ calls, ms: calls * 100, buckets }) },
-          },
-        }),
-      );
-    }
-    return rows;
-  }
-
-  it('fires INFO when p50 and call count both clear the thresholds', () => {
-    // bucket index for HIST_BUCKET_BOUNDS_MS 32000 -> [32000,64000) which is >= 5000ms p50
-    const bucketIndex = HIST_BUCKET_BOUNDS_MS.indexOf(32000) + 1;
-    const rows = mcpRows({ calls: SLOW_MCP_MIN_CALLS, p50Bucket: bucketIndex, sessions: 3 });
-    const findings = slowMcpFindings(rows);
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ rule: 'slow-mcp', severity: 'info' });
-    expect(findings[0].evidence.tool).toBe('mcp__slow__tool');
-    expect(findings[0].evidence.calls).toBe(SLOW_MCP_MIN_CALLS);
-    expect(findings[0].evidence.p50Ms).toBeGreaterThanOrEqual(SLOW_MCP_P50_MS);
-    expect(findings[0].evidence.sessionCount).toBe(3);
-  });
-
-  it('does not fire below the call-count threshold even with a slow p50', () => {
-    const bucketIndex = HIST_BUCKET_BOUNDS_MS.indexOf(32000) + 1;
-    const rows = mcpRows({ calls: SLOW_MCP_MIN_CALLS - 1, p50Bucket: bucketIndex, sessions: 1 });
-    expect(slowMcpFindings(rows)).toEqual([]);
-  });
-
-  it('does not fire below the p50 threshold even with plenty of calls', () => {
-    const bucketIndex = HIST_BUCKET_BOUNDS_MS.indexOf(250); // fast bucket, index 0
-    const rows = mcpRows({ calls: SLOW_MCP_MIN_CALLS * 3, p50Bucket: bucketIndex, sessions: 2 });
-    expect(slowMcpFindings(rows)).toEqual([]);
-  });
-
-  it('never fires for a local (non-MCP) tool no matter how slow', () => {
-    const rows: WindowRow[] = [
-      row({
-        rollup: {
-          localToolMs: SLOW_MCP_MIN_CALLS * 40000,
-          toolBreakdown: {
-            Bash: toolStat({
-              calls: SLOW_MCP_MIN_CALLS,
-              ms: SLOW_MCP_MIN_CALLS * 40000,
-              buckets: (() => {
-                const b = emptyBuckets();
-                b[b.length - 1] = SLOW_MCP_MIN_CALLS;
-                return b;
-              })(),
-            }),
-          },
-        },
-      }),
-    ];
-    expect(slowMcpFindings(rows)).toEqual([]);
-  });
-
-  it('is always severity info, never a higher severity', () => {
-    const bucketIndex = HIST_BUCKET_BOUNDS_MS.indexOf(32000) + 1;
-    const rows = mcpRows({ calls: SLOW_MCP_MIN_CALLS * 5, p50Bucket: bucketIndex, sessions: 5 });
-    for (const f of slowMcpFindings(rows)) expect(f.severity).toBe('info');
-  });
-});
-
-describe('resolvedRules', () => {
-  const findingFor = (rule: FindingRule): Finding => ({ rule, evidence: {} });
-
-  function sessionsAround(
-    firingAt: number,
-    cleanCount: number,
-    opts: { rule: FindingRule; spacingMs?: number },
-  ): WindowRow[] {
-    const spacing = opts.spacingMs ?? 60_000;
-    const rows: WindowRow[] = [
-      row({ sessionId: 'firing', lastAt: firingAt, rollup: { findings: [findingFor(opts.rule)] } }),
-    ];
-    for (let i = 1; i <= cleanCount; i++) {
-      rows.push(row({ sessionId: `clean-${i}`, lastAt: firingAt + i * spacing, rollup: { findings: [] } }));
-    }
-    return rows;
-  }
-
-  it('emits RESOLVED after exactly the required clean sessions, within the TTL', () => {
-    const firingAt = Date.now() - DAY_MS; // 1 day ago, inside the TTL
-    const rows = sessionsAround(firingAt, RESOLVED_CLEAN_SESSIONS, { rule: 'error-loop' });
-    const resolved = resolvedRules(rows, Date.now());
-    expect(resolved).toHaveLength(1);
-    expect(resolved[0]).toMatchObject({ rule: 'error-loop', state: 'resolved' });
-    expect(resolved[0].evidence.sessionId).toBe('firing');
-  });
-
-  it('does not emit RESOLVED one clean session short of the requirement', () => {
-    const firingAt = Date.now() - DAY_MS;
-    const rows = sessionsAround(firingAt, RESOLVED_CLEAN_SESSIONS - 1, { rule: 'error-loop' });
-    expect(resolvedRules(rows, Date.now())).toEqual([]);
-  });
-
-  it('drops the entry once the last firing is older than the TTL', () => {
-    const firingAt = Date.now() - (RESOLVED_TTL_DAYS + 1) * DAY_MS;
-    const rows = sessionsAround(firingAt, RESOLVED_CLEAN_SESSIONS, { rule: 'error-loop' });
-    expect(resolvedRules(rows, Date.now())).toEqual([]);
-  });
-
-  it('keeps the entry exactly at the TTL boundary', () => {
-    const now = Date.now();
-    const firingAt = now - RESOLVED_TTL_DAYS * DAY_MS;
-    const rows = sessionsAround(firingAt, RESOLVED_CLEAN_SESSIONS, { rule: 'error-loop' });
-    expect(resolvedRules(rows, now)).toHaveLength(1);
-  });
-
-  it('does not emit RESOLVED for a rule that never fired', () => {
-    const rows: WindowRow[] = [row({ rollup: { findings: [] } })];
-    expect(resolvedRules(rows, Date.now())).toEqual([]);
-  });
-
-  it('does not emit RESOLVED for a rule that is still actively firing (no clean tail)', () => {
-    const rows: WindowRow[] = [
-      row({ sessionId: 's1', lastAt: Date.now() - 1000, rollup: { findings: [findingFor('cache-burn')] } }),
-    ];
-    expect(resolvedRules(rows, Date.now())).toEqual([]);
-  });
-
-  it('tracks the most recent firing when a rule fires, clears, then fires again', () => {
-    const now = Date.now();
-    const oldFiring = now - 5 * DAY_MS;
-    const recentFiring = now - 1 * DAY_MS;
-    const rows: WindowRow[] = [
-      row({ sessionId: 'old', lastAt: oldFiring, rollup: { findings: [findingFor('obese-tool-result')] } }),
-      row({ sessionId: 'mid1', lastAt: oldFiring + 1000, rollup: { findings: [] } }),
-      row({ sessionId: 'recent', lastAt: recentFiring, rollup: { findings: [findingFor('obese-tool-result')] } }),
-      row({ sessionId: 'c1', lastAt: recentFiring + 1000, rollup: { findings: [] } }),
-      row({ sessionId: 'c2', lastAt: recentFiring + 2000, rollup: { findings: [] } }),
-      row({ sessionId: 'c3', lastAt: recentFiring + 3000, rollup: { findings: [] } }),
-      row({ sessionId: 'c4', lastAt: recentFiring + 4000, rollup: { findings: [] } }),
-      row({ sessionId: 'c5', lastAt: recentFiring + 5000, rollup: { findings: [] } }),
-    ];
-    const resolved = resolvedRules(rows, now);
-    expect(resolved).toHaveLength(1);
-    expect(resolved[0].evidence.sessionId).toBe('recent');
   });
 });
 

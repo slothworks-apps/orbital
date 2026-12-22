@@ -3,6 +3,7 @@ import type { StatsHumanRow, StatsToolLeaderboard, StatsTotals } from '../lib/ty
 import {
   CHARS_PER_TOKEN,
   LEADERBOARD_ROW_PITCH,
+  LEADERBOARD_TOP_PAD_PX,
   LOCAL_TOOL_COLOR,
   MCP_COLOR,
   PANEL_CLASS,
@@ -27,9 +28,9 @@ import { YouChip } from './WaitParts'
  *
  * Bars are normalised to the leading row and the printed share is the honest
  * one — the two are not the same number, see `leaderboard.ts` and its ADR.
- * Four rows are shown (Ruling 16); the rest of the endpoint's ranking is a
- * scroll away, under the same fade the findings feed uses, so the panel keeps
- * the canvas's height.
+ * Ten rows are shown across the dashboard's full width (Ruling 16, canvas
+ * 80a); the rest of the endpoint's ranking is a scroll away, under the
+ * measured fade, so the panel keeps the canvas's height.
  *
  * The canvas draws the `slowest` tab only. `most expensive` reuses its
  * columns, swapping the share and the TOTAL column over to result tokens —
@@ -40,7 +41,8 @@ import { YouChip } from './WaitParts'
  * slowest tab — they have time, not result tokens.
  */
 
-const COLUMNS = 'grid-cols-[230px_1fr_78px_78px_72px]'
+/** 80a: the panel runs the full width, so the columns are its own, not 10a's. */
+const COLUMNS = 'grid-cols-[300px_1fr_90px_90px_90px]'
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'slowest', label: 'slowest' },
@@ -96,8 +98,10 @@ export function ToolLeaderboard({
           // The cap is a height, not a slice: every row the endpoint ranked
           // stays reachable by scrolling, and the row peeking under the fade
           // is what says so.
-          style={{ maxHeight: LEADERBOARD_VISIBLE_ROWS * LEADERBOARD_ROW_PITCH }}
-          className={`grid ${COLUMNS} items-center gap-x-[14px] gap-y-[9px] pt-[9px] font-mono fs-11.5 text-ink-100`}
+          // The rows and the padding above the first one: without it the last
+          // visible row sits a few pixels under the fold and is faded out.
+          style={{ maxHeight: LEADERBOARD_VISIBLE_ROWS * LEADERBOARD_ROW_PITCH + LEADERBOARD_TOP_PAD_PX }}
+          className={`grid ${COLUMNS} items-center gap-x-[14px] gap-y-[11px] pt-[11px] font-mono fs-11.5 text-ink-100`}
         >
           {bars.map((bar) => (
             <Row key={`${tab}-${bar.row.tool}`} bar={bar} tab={tab} />
@@ -162,26 +166,9 @@ function Row({ bar, tab }: { bar: LeaderboardBar; tab: Tab }) {
   const { row, width, share } = bar
   return (
     <>
-      <span className="flex min-w-0 items-center gap-[7px]">
-        {row.isMcp ? (
-          <span className="rounded-[4px] border border-warning/45 px-[5px] py-px fs-8.5 tracking-[0.1em] text-warning">
-            MCP
-          </span>
-        ) : (
-          <span className="block w-[26px]" />
-        )}
-        <span className="truncate">{formatToolName(row.tool)}</span>
-      </span>
+      <ToolNameCell tool={row.tool} isMcp={row.isMcp} />
       <span className="flex items-center gap-2.5">
-        <span className="block h-[5px] flex-1 rounded-[3px]" style={{ background: TRACK_COLOR }}>
-          <span
-            className="block h-[5px] rounded-[3px]"
-            style={{
-              width: `${width * 100}%`,
-              background: row.isMcp ? MCP_COLOR : LOCAL_TOOL_COLOR,
-            }}
-          />
-        </span>
+        <ToolBar width={width} isMcp={row.isMcp} />
         {/* The bar ranks, this says how much — the heading names this number. */}
         <span className="w-[34px] shrink-0 text-right fs-10 text-ink-900/60">
           {formatPercent(share)}
@@ -195,5 +182,35 @@ function Row({ bar, tab }: { bar: LeaderboardBar; tab: Tab }) {
           : formatTokens(row.resultChars / CHARS_PER_TOKEN)}
       </span>
     </>
+  )
+}
+
+/** A tool's name cell: the amber MCP badge, or the badge's width kept empty (10a, 80b). */
+export function ToolNameCell({ tool, isMcp }: { tool: string; isMcp: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-[7px]">
+      {isMcp ? (
+        <span className="rounded-[4px] border border-warning/45 px-[5px] py-px fs-8.5 tracking-[0.1em] text-warning">
+          MCP
+        </span>
+      ) : (
+        <span className="block w-[26px] shrink-0" />
+      )}
+      <span className="truncate" title={tool}>
+        {formatToolName(tool)}
+      </span>
+    </span>
+  )
+}
+
+/** A tool's 5px bar, in its kind's category colour (10a, 80b). */
+export function ToolBar({ width, isMcp }: { width: number; isMcp: boolean }) {
+  return (
+    <span className="block h-[5px] flex-1 rounded-[3px]" style={{ background: TRACK_COLOR }}>
+      <span
+        className="block h-[5px] rounded-[3px]"
+        style={{ width: `${width * 100}%`, background: isMcp ? MCP_COLOR : LOCAL_TOOL_COLOR }}
+      />
+    </span>
   )
 }

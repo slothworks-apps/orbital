@@ -219,3 +219,45 @@ describe('completionContext', () => {
     expect(completionContext('/co the diff', 3)).toEqual({ kind: 'command', start: 0, prefix: 'co' })
   })
 })
+
+// ---------------------------------------------------------------------------
+// `#` mentions (spec 2026-12-16-orbital-mentions-in-the-composer-design)
+// ---------------------------------------------------------------------------
+
+describe('tokenizeComposer with # mentions', () => {
+  const SID = '3f2a9c1e-4b5d-4e6f-8a7b-0c1d2e3f4a5b'
+  const orbital = (text: string) => tokenizeComposer(text, KNOWN, { orbital: true })
+
+  it('reads them only when asked, and re-joins verbatim either way', () => {
+    const text = `see #session:Fix @web/x the login (${SID}) with #tag:"Client A", run /commit`
+    expect(tokenizeComposer(text, KNOWN).some((t) => (t.kind as string) === 'orbital')).toBe(false)
+    expect(orbital(text).map((t) => t.text).join('')).toBe(text)
+    expect(orbital(text).map((t) => t.kind)).toEqual(['text', 'orbital', 'text', 'orbital', 'text', 'command'])
+  })
+
+  it('lets the session mention keep a path or a command its title holds', () => {
+    const text = `#session:run /commit on @a.ts (${SID})`
+    expect(orbital(text)).toEqual([{ kind: 'orbital', text, mention: expect.objectContaining({ kind: 'session', id: SID }) }])
+  })
+
+  it('leaves a # inside a word and a heading as prose', () => {
+    expect(orbital('issue#12 and ## Heading').map((t) => t.kind)).toEqual(['text'])
+  })
+})
+
+describe('completionContext for #', () => {
+  it('opens on a # starting a word, every kind', () => {
+    expect(completionContext('in #', 4)).toEqual({ kind: 'mention', start: 3, prefix: '', of: null })
+    expect(completionContext('#cli', 4)).toEqual({ kind: 'mention', start: 0, prefix: 'cli', of: null })
+  })
+
+  it('narrows to the kind typed, the name after its colon the filter', () => {
+    expect(completionContext('#tag:', 5)).toEqual({ kind: 'mention', start: 0, prefix: '', of: 'tag' })
+    expect(completionContext('#tag:"Cli', 9)).toEqual({ kind: 'mention', start: 0, prefix: 'Cli', of: 'tag' })
+  })
+
+  it('opens nothing inside a word or on a heading', () => {
+    expect(completionContext('issue#1', 7)).toBeNull()
+    expect(completionContext('##', 2)).toBeNull()
+  })
+})

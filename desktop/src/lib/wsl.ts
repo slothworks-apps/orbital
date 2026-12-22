@@ -74,14 +74,34 @@ export function versionArgv(distro: string): string[] {
 }
 
 /**
- * Install the `.deb` the installer carries, as root. `wsl.exe -u root` asks
- * for no password, and no apt repository is involved.
+ * Install the `.deb` the installer carries, as root, from this call's stdin:
+ * main pipes the file in as raw bytes. The package never goes through a
+ * Windows path inside WSL, so it does not depend on the drives being mounted
+ * (`[automount]`), on where they are mounted, or on the install being on a
+ * lettered drive at all. `wsl.exe -u root` asks for no password, and no apt
+ * repository is involved.
+ *
+ * The script writes stdin to a fresh `mktemp` file (root writing to a fixed
+ * name in /tmp could be pointed elsewhere by a link), refuses a copy that is
+ * not exactly `byteCount` long, installs it and removes it, exiting with
+ * dpkg's status. `--exec` gives no login environment; dpkg and its
+ * maintainer scripts need the sbin directories (ldconfig, start-stop-daemon)
+ * on PATH. No double quotes, which would have to survive Windows'
+ * command-line quoting.
  */
-export function installArgv(distro: string, debPath: string): string[] {
-  if (!posix.isAbsolute(debPath)) throw new Error(`not an absolute path in WSL: ${debPath}`);
-  // `--exec` gives no login environment; dpkg and its maintainer scripts
-  // need the sbin directories (ldconfig, start-stop-daemon) on PATH.
-  return [...inDistro(distro, 'root'), 'env', `PATH=${ROOT_PATH}`, 'dpkg', '-i', debPath];
+export function installArgv(distro: string, byteCount: number): string[] {
+  if (!Number.isInteger(byteCount) || byteCount <= 0) throw new Error(`not a package size: ${byteCount}`);
+  const script = [
+    'f=$(mktemp) || exit 71',
+    'cat > $f || { rm -f $f; exit 71; }',
+    'n=$(wc -c < $f)',
+    `if [ $n -ne ${byteCount} ]; then echo the server package arrived as $n of ${byteCount} bytes >&2; rm -f $f; exit 72; fi`,
+    'dpkg -i $f',
+    's=$?',
+    'rm -f $f',
+    'exit $s',
+  ].join('; ');
+  return [...inDistro(distro, 'root'), 'env', `PATH=${ROOT_PATH}`, 'sh', '-c', script];
 }
 
 /** A root PATH, as Debian's login gives one. */
@@ -243,13 +263,138 @@ export function describeWslFailure(args: readonly string[], call: WslCall & { st
   return `wsl.exe ${args.join(' ')}: ${how}${said ? ` — ${said}` : ''}`;
 }
 
-/** The launch states `decideWslStart` can end in, and `ready` with the distribution to use. */
+/** What a probe of one distribution found (`probeArgv`). */
+export type DistroProbe = {
+  /** `claude` resolves for the default user, as the server will look for it. */
+  claude: boolean;
+  /** Orbital's server package is installed there. */
+  orbital: boolean;
+  /** dpkg is there: the server package can be installed. */
+  dpkg: boolean;
+  /** The default user's name; null when it did not say. */
+  user: string | null;
+  /** The default user's home; null when it did not say. */
+  home: string | null;
+  /** Where Windows drives are mounted (`DriveRoot`); null when it did not say. */
+  driveRoot: DriveRoot;
+};
+
+/**
+ * One probe's outcome: what it found, or `no-answer` when it timed out or
+ * could not run — never read as "found nothing", since a cold WSL boots each
+ * distribution on its first call.
+ */
+export type ProbeOutcome = DistroProbe | 'no-answer';
+
+/** A distribution Orbital could run in, with what is known of it. */
+export type DistroCandidate = {
+  name: string;
+  isDefault: boolean;
+  /** Its probe answered; false: it is shown as not having answered, nothing known. */
+  answered: boolean;
+  claude: boolean;
+  orbital: boolean;
+  /** Its default user is root: the server and every session would run as root. */
+  root: boolean;
+};
+
+/** Why a distribution was used: a choice remembered or just made, or the evidence below. */
+export type DistroReason = 'remembered' | 'chosen' | 'claude' | 'orbital-installed' | 'default' | 'only';
+
+/**
+ * The launch states `decideWslStart` can end in; `ready` with the
+ * distribution to use; `choose` to ask; or `probe` — it needs these
+ * distributions probed before it can say.
+ */
 export type WslStart =
   | { kind: 'wsl-missing' }
   | { kind: 'no-distro' }
   | { kind: 'needs-ubuntu' }
   | { kind: 'wsl1'; distro: string }
-  | { kind: 'ready'; distro: string };
+  | { kind: 'ready'; distro: string; why: DistroReason }
+  | { kind: 'choose'; candidates: DistroCandidate[] }
+  | { kind: 'probe'; names: string[] };
+
+/**
+ * Answer, without reading any profile, what choosing a distribution needs:
+ * the default user and home; whether `claude` resolves the way the server
+ * resolves it (`server/src/env/loginPath.ts`, `runner/claudeCli.ts`) — the
+ * login shell's `command -v claude`, its failure tolerated, then the
+ * server's fallback directories; whether Orbital's server and dpkg are
+ * installed; and where the Windows drives are mounted, from `/proc/mounts`
+ * (a drive's mount point, `C:\` → `/mnt/c`), not from whether a directory
+ * exists. One `key=value` line each. Run with plain `sh -c`; an empty `IFS`
+ * and `set -f` keep the unquoted expansions whole, without double quotes.
+ */
+export const PROBE_SCRIPT = [
+  'set -f; IFS=',
+  'u=$(id -un); echo user=$u; echo home=$HOME',
+  's=${SHELL:-}; if [ -z $s ]; then s=$(getent passwd $u | cut -d: -f7); fi; if [ -z $s ]; then s=/bin/sh; fi',
+  'c=no',
+  "if command -v timeout >/dev/null 2>&1; then timeout 10 $s -lc 'command -v claude' </dev/null >/dev/null 2>&1 && c=yes; " +
+    "else $s -lc 'command -v claude' </dev/null >/dev/null 2>&1 && c=yes; fi",
+  'for d in /opt/homebrew/bin /usr/local/bin $HOME/.local/bin $HOME/.claude/local; do if [ -x $d/claude ]; then c=yes; fi; done',
+  'echo claude=$c',
+  `if [ -f ${PACKAGE_VERSION_FILE} ]; then echo orbital=yes; else echo orbital=no; fi`,
+  'if command -v dpkg >/dev/null 2>&1 || [ -x /usr/bin/dpkg ]; then echo dpkg=yes; else echo dpkg=no; fi',
+  "m=$(awk '$3 ~ /^(9p|drvfs)$/ && ($1 ~ /^[A-Za-z]:/ || $4 ~ /path=[A-Za-z]:/) {print $2; exit}' /proc/mounts 2>/dev/null)",
+  // A drive mounted under a file system the line above does not name
+  // (virtiofs, say) is still a drive: anything mounted at `/mnt/c` counts.
+  "if [ -z $m ]; then m=$(awk -v p=/mnt/c '$2 == p {print $2; exit}' /proc/mounts 2>/dev/null); fi",
+  'echo drive=${m:-none}',
+].join('; ');
+
+export function probeArgv(distro: string): string[] {
+  return [...inDistro(distro), 'sh', '-c', PROBE_SCRIPT];
+}
+
+/** A drive's mount point (`/mnt/c`) as the root that holds the drives (`/mnt`); `false` for none. */
+export function driveRootFromMount(mount: string | undefined): DriveRoot {
+  if (mount === undefined) return null;
+  if (mount === 'none' || mount === '') return false;
+  const normal = posix.normalize(mount);
+  if (!posix.isAbsolute(normal) || !/^[A-Za-z]$/.test(posix.basename(normal))) return null;
+  return posix.dirname(normal);
+}
+
+/** A probe's output; what it did not say counts as no, or as unknown where unknown is safer. */
+export function parseProbe(stdout: string): DistroProbe {
+  const said = new Map<string, string>();
+  for (const line of stdout.split('\n')) {
+    const m = /^(claude|orbital|dpkg|user|home|drive)=(.*)$/.exec(line.trim());
+    if (m) said.set(m[1], m[2]);
+  }
+  const user = said.get('user');
+  const home = said.get('home');
+  return {
+    claude: said.get('claude') === 'yes',
+    orbital: said.get('orbital') === 'yes',
+    dpkg: said.get('dpkg') === 'yes',
+    user: user ? user : null,
+    home: home && posix.isAbsolute(home) ? home : null,
+    driveRoot: driveRootFromMount(said.get('drive')),
+  };
+}
+
+/** The file in the app's data where the distribution in use is kept, chosen or picked by evidence. */
+export const REMEMBERED_DISTRO_FILE = 'wsl-distribution.json';
+/** The file where the distribution the last server was started in is kept: its pid means something only there. */
+export const SERVER_DISTRO_FILE = 'wsl-server-distribution.json';
+
+/** A remembered distribution from its file; null for none, or anything that is not a distribution name. */
+export function parseRememberedDistro(text: string | null): string | null {
+  if (!text) return null;
+  try {
+    const value: unknown = (JSON.parse(text) as { distro?: unknown }).distro;
+    return isDistroName(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeRememberedDistro(distro: string): string {
+  return `${JSON.stringify({ distro: requireDistro(distro) })}\n`;
+}
 
 /**
  * Distributions other tools install for themselves, which are never a place
@@ -262,31 +407,92 @@ export function isUsableDistro(name: string): boolean {
 }
 
 /**
- * What the shell does with WSL before it starts the server (spec § Launch
- * states), from `--status` and `--list --verbose`.
+ * Which distribution Orbital runs in (spec § Which distribution), by
+ * evidence, never by the list's order (WSL lists the default first, so the
+ * order moves with it). Called again with more probes until it stops asking
+ * for them (`probe`), so a remembered distribution is the only one probed.
  *
- * The default distribution, when it can be Orbital's; otherwise the first
- * usable WSL 2 one. Without a `*` (older output) the first usable one counts
- * as the default. A usable distribution only on WSL 1 asks for WSL 2; only
- * tool distributions (Docker Desktop's, say) ask for Ubuntu.
+ * 1. The remembered one, while it is listed, usable and has dpkg (or did not
+ *    answer: it is used, and the install says what is wrong). On WSL 1 now:
+ *    the `wsl1` state for it, never a silent move elsewhere.
+ * 2. Otherwise every usable WSL 2 distribution is probed; one without dpkg
+ *    is no candidate. One that did not answer (after main's one retry)
+ *    stops the evidence: the user is asked, with it marked.
+ * 3. The only candidate where Claude Code resolves for the default user.
+ * 4. The only one with Orbital's server installed.
+ * 5. The WSL default. 6. The only candidate. 7. Otherwise ask.
  *
- * With no distribution listed, a `--status` that failed reads as WSL not
- * installed. The two are hard to tell apart on every Windows build, and the
- * command offered for the first (`wsl --install`) installs Ubuntu as well, so
- * mistaking one for the other still leads somewhere.
+ * `forceChoice` ("Choose Linux distribution…", "Use another distribution")
+ * skips the remembered one and asks whenever there is more than one.
  */
-export function decideWslStart(input: { status: WslCall; list: WslCall }): WslStart {
+export function decideWslStart(input: {
+  status: WslCall;
+  list: WslCall;
+  remembered: string | null;
+  probes: Readonly<Record<string, ProbeOutcome | undefined>>;
+  forceChoice?: boolean;
+}): WslStart {
   const distros = input.list.spawn === 'ok' ? parseDistroList(input.list.stdout) : [];
   if (distros.length === 0) return wslCallOk(input.status) ? { kind: 'no-distro' } : { kind: 'wsl-missing' };
   const usable = distros.filter((d) => isUsableDistro(d.name));
   if (usable.length === 0) return { kind: 'needs-ubuntu' };
-  const preferred = usable.find((d) => d.isDefault) ?? usable[0];
-  if (preferred.version === 2) return { kind: 'ready', distro: preferred.name };
-  const wsl2 = usable.find((d) => d.version === 2);
-  // The user's chosen distribution is on WSL 1: ask them to move it, rather
-  // than quietly use another — unless it was only the first, not the default.
-  if (preferred.isDefault || !wsl2) return { kind: 'wsl1', distro: preferred.name };
-  return { kind: 'ready', distro: wsl2.name };
+  const ready = (distro: string, why: DistroReason): WslStart => ({ kind: 'ready', distro, why });
+
+  const remembered = input.forceChoice ? undefined : usable.find((d) => d.name === input.remembered);
+  if (remembered) {
+    if (remembered.version === 1) return { kind: 'wsl1', distro: remembered.name };
+    const probe = input.probes[remembered.name];
+    if (probe === undefined) return { kind: 'probe', names: [remembered.name] };
+    if (probe === 'no-answer' || probe.dpkg) return ready(remembered.name, 'remembered');
+    // It has lost dpkg: the evidence below, without it.
+  }
+
+  const wsl2 = usable.filter((d) => d.version === 2);
+  if (wsl2.length === 0) return { kind: 'wsl1', distro: (usable.find((d) => d.isDefault) ?? usable[0]).name };
+  const unprobed = wsl2.filter((d) => input.probes[d.name] === undefined).map((d) => d.name);
+  if (unprobed.length > 0) return { kind: 'probe', names: unprobed };
+
+  const candidates: DistroCandidate[] = [];
+  for (const d of wsl2) {
+    const probe = input.probes[d.name];
+    if (probe === 'no-answer') {
+      candidates.push({ name: d.name, isDefault: d.isDefault, answered: false, claude: false, orbital: false, root: false });
+    } else if (probe?.dpkg) {
+      candidates.push({ name: d.name, isDefault: d.isDefault, answered: true, claude: probe.claude, orbital: probe.orbital, root: probe.user === 'root' });
+    }
+  }
+  if (candidates.length === 0) return { kind: 'needs-ubuntu' };
+  if (input.forceChoice) return candidates.length > 1 ? { kind: 'choose', candidates } : ready(candidates[0].name, 'only');
+  if (candidates.some((c) => !c.answered)) return { kind: 'choose', candidates };
+
+  const only = (matching: DistroCandidate[]) => (matching.length === 1 ? matching[0].name : null);
+  const withClaude = only(candidates.filter((c) => c.claude));
+  if (withClaude) return ready(withClaude, 'claude');
+  const withOrbital = only(candidates.filter((c) => c.orbital));
+  if (withOrbital) return ready(withOrbital, 'orbital-installed');
+  const byDefault = candidates.find((c) => c.isDefault);
+  if (byDefault) return ready(byDefault.name, 'default');
+  if (candidates.length === 1) return ready(candidates[0].name, 'only');
+  return { kind: 'choose', candidates };
+}
+
+/** How many distributions there are to choose between: usable, WSL 2. */
+export function usableDistroCount(list: WslCall): number {
+  const distros = list.spawn === 'ok' ? parseDistroList(list.stdout) : [];
+  return distros.filter((d) => isUsableDistro(d.name) && d.version === 2).length;
+}
+
+/** The one log line saying which distribution was used, and why. */
+export function describeDistroChoice(distro: string, why: DistroReason): string {
+  const because: Record<DistroReason, string> = {
+    remembered: 'the distribution used before',
+    chosen: 'chosen just now',
+    claude: 'the only one where Claude Code is installed',
+    'orbital-installed': 'the only one with Orbital’s server installed',
+    default: 'the WSL default',
+    only: 'the only usable one',
+  };
+  return `Orbital runs its server in the WSL distribution ${distro}: ${because[why]}.`;
 }
 
 /**
@@ -308,36 +514,67 @@ export function lastLines(output: string, count = 12): string {
     .join('\n');
 }
 
-const MNT_DRIVE = /^\/mnt\/([A-Za-z])(?:\/(.*))?$/;
+/** Where WSL mounts Windows drives unless `[automount] root` says otherwise. */
+export const DEFAULT_DRIVE_ROOT = '/mnt';
 
 /**
- * A Linux path in the distribution as Explorer reaches it: `/mnt/c/a/b` is
- * `C:\a\b`, anything else is under `\\wsl.localhost\<distro>\`. Null for
- * what is not an absolute Linux path, or holds a backslash, which Windows
- * would read as a separator.
+ * Where this distribution's Windows drives are: the directory holding the
+ * per-letter mount points (`/mnt`, or a custom `[automount] root`), `false`
+ * when no drive is mounted at all, `null` when it is not known (no probe
+ * answered) — read as the default.
  */
-export function wslToWindows(linuxPath: string, distro: string): string | null {
+export type DriveRoot = string | false | null;
+
+function driveRootOf(root: DriveRoot): string | null {
+  if (root === false) return null;
+  return root ?? DEFAULT_DRIVE_ROOT;
+}
+
+/** `<root>/<letter>[/…]` → the letter and the rest; null for any other path. */
+function driveOf(normal: string, root: string): { letter: string; rest: string[] } | null {
+  const prefix = root === '/' ? '/' : `${root}/`;
+  if (!normal.startsWith(prefix)) return null;
+  const segments = normal.slice(prefix.length).split('/').filter((s) => s !== '');
+  if (segments.length === 0 || !/^[A-Za-z]$/.test(segments[0])) return null;
+  return { letter: segments[0], rest: segments.slice(1) };
+}
+
+/**
+ * A Linux path in the distribution as Explorer reaches it: a path under the
+ * drive root (`/mnt/c/a/b`) is the drive's (`C:\a\b`), anything else is under
+ * `\\wsl.localhost\<distro>\`. Null for what is not an absolute Linux path,
+ * or holds a backslash, which Windows would read as a separator.
+ */
+export function wslToWindows(linuxPath: string, distro: string, driveRoot: DriveRoot = null): string | null {
   if (typeof linuxPath !== 'string' || linuxPath.includes('\0') || linuxPath.includes('\\')) return null;
   if (!posix.isAbsolute(linuxPath) || !isDistroName(distro)) return null;
   const normal = posix.normalize(linuxPath);
+  const root = driveRootOf(driveRoot);
+  const drive = root ? driveOf(normal, root) : null;
+  if (drive) return `${drive.letter.toUpperCase()}:\\${drive.rest.join('\\')}`;
   const segments = normal.split('/').filter((s) => s !== '');
-  const drive = MNT_DRIVE.exec(normal);
-  if (drive) {
-    const rest = segments.slice(2);
-    return `${drive[1].toUpperCase()}:\\${rest.join('\\')}`;
-  }
   return `\\\\wsl.localhost\\${distro}\\${segments.join('\\')}`;
+}
+
+/**
+ * The same `\\wsl.localhost\…` path as `\\wsl$\…`, which is all some
+ * Windows 10 builds resolve; empty for a path that is not one.
+ */
+export function wslUncAlternatives(windowsPath: string): string[] {
+  const m = /^\\\\wsl\.localhost\\(.*)$/i.exec(windowsPath);
+  return m ? [windowsPath, `\\\\wsl$\\${m[1]}`] : [windowsPath];
 }
 
 const WSL_UNC = /^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)(?:\\(.*))?$/i;
 
 /**
- * A Windows path as the distribution reaches it: `C:\a\b` is `/mnt/c/a/b`,
- * `\\wsl.localhost\<distro>\…` and `\\wsl$\<distro>\…` are the Linux path
- * itself. Null for anything else — a network share, another distribution, a
- * relative or drive-relative path — which WSL cannot reach.
+ * A Windows path as the distribution reaches it: `C:\a\b` is `<root>/c/a/b`
+ * (`/mnt/c/a/b` by default), `\\wsl.localhost\<distro>\…` and
+ * `\\wsl$\<distro>\…` are the Linux path itself. Null for anything else — a
+ * network share, another distribution, a relative or drive-relative path,
+ * a drive where this distribution mounts none — which WSL cannot reach.
  */
-export function windowsToWsl(windowsPath: string, distro: string): string | null {
+export function windowsToWsl(windowsPath: string, distro: string, driveRoot: DriveRoot = null): string | null {
   if (typeof windowsPath !== 'string' || windowsPath.includes('\0') || !isDistroName(distro)) return null;
   let p = windowsPath.replace(/\//g, '\\');
   // Win32 file namespace: `\\?\C:\…` and `\\?\UNC\server\…`.
@@ -346,8 +583,10 @@ export function windowsToWsl(windowsPath: string, distro: string): string | null
 
   const drive = /^([A-Za-z]):\\/.exec(p);
   if (drive) {
+    const root = driveRootOf(driveRoot);
+    if (!root) return null;
     const segments = win32.normalize(p).slice(3).split('\\').filter((s) => s !== '');
-    return posix.join('/mnt', drive[1].toLowerCase(), ...segments);
+    return posix.join(root, drive[1].toLowerCase(), ...segments);
   }
   const unc = WSL_UNC.exec(p);
   if (unc) {

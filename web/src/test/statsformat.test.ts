@@ -3,7 +3,6 @@ import {
   formatCost,
   formatCostAmount,
   formatDeltaPercent,
-  formatFindingTime,
   formatPercent,
   formatPoints,
   formatSessionSpan,
@@ -113,6 +112,10 @@ describe('formatToolName', () => {
   it('reads an MCP tool as server and tool', () => {
     expect(formatToolName('mcp__sentry__search_issues')).toBe('sentry.search_issues')
     expect(formatToolName('mcp__playwright__navigate')).toBe('playwright.navigate')
+    // A plugin's server reads as its last word; any other server keeps its name.
+    expect(formatToolName('mcp__claude_ai_Drive__search')).toBe('claude_ai_Drive.search')
+    expect(formatToolName('mcp__plugin_playwright_playwright__browser_click')).toBe('playwright.browser_click')
+    expect(formatToolName('mcp__plugin_cloudflare_cloudflare-docs__search')).toBe('cloudflare-docs.search')
   })
 
   it('leaves a built-in tool alone', () => {
@@ -126,25 +129,6 @@ describe('formatToolName', () => {
 
   it('returns a malformed MCP name unchanged rather than mangling it', () => {
     expect(formatToolName('mcp__lonely')).toBe('lonely')
-  })
-})
-
-describe('formatFindingTime', () => {
-  const now = new Date(2026, 8, 20, 9, 30).getTime()
-
-  it('stamps the current calendar day with the time', () => {
-    expect(formatFindingTime(new Date(2026, 8, 20, 14, 2).getTime(), now)).toBe('today 14:02')
-  })
-
-  it('stamps yesterday by calendar day, not by elapsed hours', () => {
-    // 23:50 last night is under 12 hours ago and still "yest".
-    expect(formatFindingTime(new Date(2026, 8, 19, 21, 36).getTime(), now)).toBe('yest 21:36')
-  })
-
-  it('dates anything older', () => {
-    const label = formatFindingTime(new Date(2026, 8, 17, 8, 0).getTime(), now)
-    expect(label).toMatch(/17/)
-    expect(label).toMatch(/Sep/)
   })
 })
 

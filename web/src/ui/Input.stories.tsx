@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
+import { usePathPatternTokens } from '../lib/useRegexTokens'
 import { Input, TextArea, type FieldSize, type InputProps, type InputSeam, type TextAreaProps } from './Input'
 
 /** A field that holds its own text, so the catalogue's fields can be typed in. */
@@ -144,6 +145,23 @@ export const TextAreaSizes: Story = {
         <LiveTextArea size="lg" font="mono" rows={3} value={'npm run typecheck -w web\nnpm test -w server'} />
         <span className="font-mono fs-10.5 text-ink-900/60">lg · mono</span>
       </div>
+    </div>
+  ),
+}
+
+/** A tag rule's pattern field: its value coloured as a regex while typed. */
+function LivePattern(props: InputProps) {
+  const [value, setValue] = useState(String(props.value ?? ''))
+  const tokens = usePathPatternTokens(value, true)
+  return <Input {...props} value={value} highlight={tokens} onChange={(e) => setValue(e.target.value)} />
+}
+
+export const Highlighted: Story = {
+  args: { font: 'mono', size: 'sm', placeholder: 'regex, e.g. slothworks/orbital' },
+  render: (args) => (
+    <div className="flex w-[320px] flex-col gap-4">
+      <LivePattern {...args} value="/^~/Projects/(orbital|atlas)[-a-z]*\.d?$/" />
+      <LivePattern {...args} value="slothworks/orbital/.claude/worktrees/some-very-long-branch-name-that-scrolls" />
     </div>
   ),
 }

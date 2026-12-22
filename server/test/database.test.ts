@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { DEFAULT_MIGRATIONS_FOLDER, openDb } from '../src/db/database.js';
-import { tags, settings } from '../src/db/schema.js';
+import { tags, settings, sessionStats } from '../src/db/schema.js';
 import { WHATS_NEW_BEFORE, WHATS_NEW_SEEN_KEY } from '@orbital/shared/changelog';
 import { effectiveTagIds, regenerateRuleTags } from '../src/tags/rules.js';
 import { makeTmpDir, openTmpDb } from './tmp.js';
@@ -561,5 +561,29 @@ describe('device group migration', () => {
       expect(e.idx).toBe(i);
       if (i > 0) expect(e.when).toBeGreaterThan(journal.entries[i - 1].when);
     });
+  });
+});
+
+// Spec 2026-12-21-session-stats-by-message-design § Part 1: findings left the
+// product, and the column that stored them goes with them — the rest of an
+// existing rollup has to come through untouched.
+describe('stats findings migration', () => {
+  it('drops the findings column and keeps every stored rollup', () => {
+    const dir = makeTmpDir('db-findings');
+    const dbPath = join(dir, 'index.db');
+    const old = openDb(dbPath, migrationsBefore(dir, '_stats_findings_dropped'));
+    old.$client.exec(`
+      INSERT INTO sessions (id, project_dir) VALUES ('s1', 'p');
+      INSERT INTO session_stats (session_id, api_ms, input_tokens, tool_breakdown, findings, stats_version)
+        VALUES ('s1', 1234, 99, '{"Bash":{"calls":1}}', '[{"rule":"cache-burn","evidence":{}}]', 3);
+    `);
+    old.$client.close();
+
+    const db = openDb(dbPath);
+    const columns = db.$client.prepare('PRAGMA table_info(session_stats)').all().map((c: any) => c.name);
+    expect(columns).not.toContain('findings');
+    const row = db.select().from(sessionStats).where(eq(sessionStats.sessionId, 's1')).get();
+    expect(row).toMatchObject({ apiMs: 1234, inputTokens: 99, statsVersion: 3, toolBreakdown: { Bash: { calls: 1 } } });
+    db.$client.close();
   });
 });

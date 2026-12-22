@@ -3,11 +3,11 @@ import { useShallow } from 'zustand/react/shallow'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
 import { chordLabel, command, matches, pasteImageHint, shortcutLabel } from '../lib/keymap'
-import { reportError } from '../lib/errors'
+import { reportError, reportFailure } from '../lib/errors'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../lib/useDirectoryState'
 import { shortenPath } from '../lib/format'
-import { canChooseDirectory, chooseDirectory, hasDesktopBridge } from '../lib/desktop'
-import { ThisDevice, thisDevice, wslDistro } from '../lib/platform'
+import { canChooseDirectory, pickDirectory, UNREACHABLE_FOLDER } from '../lib/desktop'
+import { thisDevice } from '../lib/platform'
 import { Dialog } from '../ui/Dialog'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isDemo } from '../lib/demo'
@@ -68,6 +68,8 @@ import { SwitchButton } from '../ui/Switch'
 import { progressListEnabled } from '../lib/experimental'
 import type { NewSessionPrefill } from '../lib/setup'
 import { replacedByLaunch, useNewSessionPrefill } from '../store/setupActions'
+
+const NO_RING_STEPS: string[] = []
 
 export interface NewSessionDialogProps {
   open: boolean
@@ -361,10 +363,6 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   }, [open, remote, device])
 
   const canBrowse = canChooseDirectory()
-  // A desktop whose system dialog cannot answer with a path its server knows
-  // (under WSL) gets the chooser for itself (spec
-  // 2026-12-12-windows-and-linux-desktop-design § Files and folders).
-  const localChooser = !canBrowse && hasDesktopBridge()
   /** Only the last request's projects land: switching device twice quickly must not show the first's. */
   const projectsTicket = useRef(0)
   /**
@@ -416,9 +414,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     [loadProjects, settings],
   )
   const browse = useCallback(() => {
-    chooseDirectory(cwd)
-      .then((dir) => {
-        if (dir) setCwd(dir)
+    pickDirectory(cwd)
+      .then((pick) => {
+        if (pick.kind === 'chosen') setCwd(pick.path)
+        else if (pick.kind === 'unreachable') reportFailure(UNREACHABLE_FOLDER)
       })
       .catch((err: unknown) => reportError(err, 'Could not open the folder picker'))
   }, [cwd])
@@ -447,6 +446,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   })
   /** What a launch from step 2 adds to the body; step 1 never starts a checklist. */
   const harnessLaunch = step2 ? harness.launch : null
+  /** The template's steps still lit to ring (81h), armed once the session exists. */
+  const harnessRingSteps = harnessLaunch ? harness.ringSteps : NO_RING_STEPS
   const resetHarness = harness.reset
   /**
    * Seats a Without a worktree prefill over what the open reset to: the
@@ -729,6 +730,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         ...(worktreeLaunch ? { worktree: worktreeLaunch } : {}),
         // Its kickoff is the first turn, the prompt appended to it as a note.
         ...(harnessLaunch ? { harness: harnessLaunch } : {}),
+        // What is still lit of the template's marked steps (`Feature - Armed
+        // alert` 81h), armed by the Mac together with the harness.
+        ...(harnessLaunch && harnessRingSteps.length > 0 ? { ringSteps: [...harnessRingSteps] } : {}),
         // Sent on or off whenever the switch was offered: the server
         // remembers only a choice made here, per directory. A launch on a
         // harness has no list and leaves the remembered choice alone (spec
@@ -780,7 +784,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     } finally {
       setPending(false)
     }
-  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, prefill])
+  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, prefill])
 
   /**
    * Launch: asks about the project's undecided `.mcp.json` servers first,
@@ -1198,18 +1202,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     >
                       Browse {deviceName}…
                     </Button>
-                  ) : canBrowse ? (
-                    <Button variant="ghost" size="field" onClick={browse}>
-                      Browse…
-                    </Button>
                   ) : (
-                    localChooser && (
-                      <Button
-                        variant="ghost"
-                        size="field"
-                        aria-expanded={chooserOpen}
-                        onClick={() => setChooserOpen((o) => !o)}
-                      >
+                    canBrowse && (
+                      <Button variant="ghost" size="field" onClick={browse}>
                         Browse…
                       </Button>
                     )
@@ -1247,12 +1242,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                     ))}
                   </div>
                 )}
-                {chooserOpen && (remote || localChooser) && (
+                {chooserOpen && remote && (
                   <FolderChooser
                     // A fresh chooser per device: it opens where that device's field points.
                     key={device}
-                    machine={remote ? device : undefined}
-                    name={remote ? deviceName : deviceName || wslDistro() || ThisDevice()}
+                    machine={device}
+                    name={deviceName}
                     kind={options.find((o) => o.id === device)?.kind ?? 'headless'}
                     start={cwd}
                     recents={projects}

@@ -305,7 +305,7 @@ function writePass(
         // both; `extractMeta` above stays on the session's own entries. A
         // permission wait needs no trigger of its own: it is recorded before
         // its tool runs, so the line that closes the tool re-indexes it here.
-        const { rollup } = computeStats([...entries, ...readSubagentEntries(path)], readPermissionWaits(db, id));
+        const { rollup } = computeStats([...entries, ...readSubagentEntries(path)], readPermissionWaits(db, id), true);
         if (
           !existing ||
           (existing.relocatedOffset === null && existing.cwd !== meta.cwd) ||

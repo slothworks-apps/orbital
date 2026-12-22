@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ReactNode } from 'react'
 import { fn } from 'storybook/test'
+import { BellGlyph } from './BellGlyph'
 import {
   ClearGlyph,
   CloseGlyph,
   CollapseGlyph,
   CopyGlyph,
+  IdCardGlyph,
   CutGlyph,
   DetachGlyph,
   EditorGlyph,
@@ -54,6 +56,7 @@ const STATES: { state: string; props: Partial<UtilityButtonProps> }[] = [
   { state: 'resting', props: {} },
   { state: 'active', props: { active: true } },
   { state: 'open', props: { open: true } },
+  { state: 'lit', props: { lit: true } },
   { state: 'disabled', props: { disabled: true } },
 ]
 
@@ -83,6 +86,9 @@ export const Variants: Story = {
 export const HeaderStrip: Story = {
   render: () => (
     <div className="flex items-center gap-1">
+      <UtilityButton aria-label="Armed alert" lit>
+        <BellGlyph armed />
+      </UtilityButton>
       <UtilityButton aria-label="Session stats">
         <StatsGlyph />
       </UtilityButton>
@@ -126,6 +132,8 @@ const GLYPHS: { name: string; glyph: ReactNode }[] = [
   { name: 'StatsGlyph footer', glyph: <StatsGlyph size="footer" /> },
   { name: 'ImageGlyph', glyph: <ImageGlyph /> },
   { name: 'CopyGlyph', glyph: <CopyGlyph /> },
+  { name: 'IdCardGlyph menu', glyph: <IdCardGlyph /> },
+  { name: 'IdCardGlyph sheet', glyph: <IdCardGlyph size="sheet" /> },
   { name: 'FolderGlyph', glyph: <FolderGlyph /> },
   { name: 'EditorGlyph', glyph: <EditorGlyph /> },
   { name: 'MentionGlyph', glyph: <MentionGlyph /> },

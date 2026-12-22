@@ -50,7 +50,6 @@ function statsColumns(rollup: StatsRollup) {
     toolCalls: rollup.toolCalls,
     toolErrors: rollup.toolErrors,
     toolBreakdown: rollup.toolBreakdown,
-    findings: rollup.findings,
     humanWaitMs: rollup.humanWaitMs,
     humanBreakdown: rollup.humanBreakdown,
     permissionBreakdown: rollup.permissionBreakdown,
@@ -96,7 +95,7 @@ export function recomputeSessionStats(
   transcriptPath: string,
   onWrite?: SessionStatsWritten,
 ): StatsRollup {
-  const { rollup } = computeStats(readSessionEntries(transcriptPath), readPermissionWaits(db, sessionId));
+  const { rollup } = computeStats(readSessionEntries(transcriptPath), readPermissionWaits(db, sessionId), true);
   upsertSessionStats(db, sessionId, rollup, onWrite);
   return rollup;
 }

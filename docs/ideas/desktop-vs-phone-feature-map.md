@@ -146,7 +146,7 @@ left as it was read then.
 
 | Feature | Desktop | Phone today | Verdict | Why / cost |
 |---|---|---|---|---|
-| Stats page (tiles, charts, findings) | `/stats` | None | Never (for now) | Retrospective analysis on a wide screen; not oversight. Revisit only if asked. |
+| Stats page (tiles, charts, a session's messages) | `/stats` | None | Never (for now) | Retrospective analysis on a wide screen; not oversight. Revisit only if asked. |
 | Plan limits page | `/limits` | None | Add — later | Useful before starting work from the phone. Needs `GET /api/limits` on the allowlist and the `limits` topic in `PHONE_ALLOWED_TOPICS`. |
 
 ### Other

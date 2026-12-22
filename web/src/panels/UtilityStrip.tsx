@@ -39,6 +39,8 @@ import { BRANCH_FADE_MS, WhereLine } from './WhereLine'
 import { useSessionHarness } from './HarnessPill'
 import { MediaReadout } from './MediaReadout'
 import { TerminalStripButton } from '../terminal/TerminalEntry'
+import { armedAlertShown } from '../lib/experimental'
+import { AlertBellButton } from './AlertBell'
 
 /**
  * How long the pointer rests on a strip button before its tooltip appears
@@ -341,7 +343,9 @@ export function UtilityStrip({
   const setup = session ? pendingSetup(session) : null
   // Where it will work: the branch it is getting, or what stands in for one (66c `panel()`).
   const settingUpGit = useMemo(() => (setup ? setupGit(setup) : null), [setup])
+  const bellShown = useOrbital((s) => session != null && armedAlertShown(s.settings, session.alert))
   const present: StripPresence = {
+    bell: bellShown && !setup,
     stats: Boolean(session) && statsVariant === 'button' && !setup,
     harness: harness === null && !setup,
     pin: Boolean(session),
@@ -376,7 +380,8 @@ export function UtilityStrip({
   const [pointerIn, setPointerIn] = useState(false)
   const [focusIn, setFocusIn] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const held = pointerIn || focusIn || menuOpen
+  const [bellOpen, setBellOpen] = useState(false)
+  const held = pointerIn || focusIn || menuOpen || bellOpen
 
   // The branch's suffixes (spec 2026-09-30-branch-pr-and-line-changes-design).
   // The server already leaves out what is switched off; reading the settings
@@ -458,6 +463,7 @@ export function UtilityStrip({
         folded={form === 'folded'}
         onFoldReserve={setFoldReservePx}
         otherTrees={session?.otherTrees}
+        local={session !== null && session !== undefined && !session.machine}
       />
       {/* The session's media (canvas `Feature - Media` 24b): a readout of the
           session like the path before it, so it sits on the path's line and
@@ -509,6 +515,12 @@ export function UtilityStrip({
           if (!e.currentTarget.contains(e.relatedTarget)) setFocusIn(false)
         }}
       >
+        {/* The armed alert's bell (canvas `Feature - Armed alert` 81b):
+            first of the session actions, never folded; it opens the menu
+            of moments to ring for (81c). */}
+        {present.bell &&
+          session &&
+          seat('bell', <AlertBellButton session={session} delayMs={PIN_TOOLTIP_DELAY_MS} onOpenChange={setBellOpen} />)}
         {/* Button-only mode (canvas `Feature - Header gauges` 11c): stats
             joins the strip as an icon — stats · pin · clear · end ‖ detach ·
             collapse (23a). Folded, it lives in the ⋯ menu. */}

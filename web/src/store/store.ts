@@ -3,6 +3,8 @@ import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
 import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
+import type { FiredAlert } from '@orbital/shared/alerts'
+import { emitFiredAlert } from '../lib/alertEvents'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
 import {
@@ -75,6 +77,12 @@ export type SessionsEvent =
   | { event: 'upsert'; session: ApiSession }
   | { event: 'status'; sessionId: string; status: SessionStatus }
   | { event: 'remove'; sessionId: string }
+  /**
+   * An armed alert rang (spec 2026-12-21-armed-alert-design): play and show
+   * it; the Mac has already decided. The store itself changes nothing for it —
+   * the session's `alert` arrives in the upsert that follows.
+   */
+  | { event: 'alert'; sessionId: string; alert: FiredAlert }
   /** A member of the group came online, went offline or was renamed: every session of it takes `machine`. */
   | MachineEvent
 
@@ -3750,6 +3758,13 @@ function sessionsEventPatch(
   msg: SessionsEvent,
   after: (() => void)[],
 ): Partial<OrbitalState> | null {
+  if (msg.event === 'alert') {
+    // Played and shown by whoever listens; the session's `alert` changes in the upsert that follows.
+    const alert = msg.alert
+    after.push(() => emitFiredAlert(alert))
+    return null
+  }
+
   if (msg.event === 'upsert') {
     const isNew = !(msg.session.id in state.sessions)
     const held = state.sessions[msg.session.id]

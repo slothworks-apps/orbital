@@ -34,6 +34,9 @@ says of the Mac app holds for them too, except for updates (below).
   the ones you delete marked so you can undo it. They go when the session is
   deleted, and reach your phone encrypted end to end like the rest of the
   session.
+- With Labs → Armed alert on, it also keeps there which moments of a session
+  you asked to be rung for, the moments the agent suggested, and a line for
+  each time one rang. They go when the session is deleted.
 - A session forked to it from another of your devices arrives as that
   session's transcript, kept in that data folder until the fork starts and
   for at most an hour.
@@ -187,8 +190,12 @@ on an iPhone, Apple's push service), and only from a relay that holds the
 Firebase credentials of the Orbital phone app. A relay you run yourself
 does not, so with it the phone shows notifications only while the app is
 open, and sends no push through Google or Apple. They carry only the title "Orbital"
-and the same fixed line every time, "A session has an update" - no Mac
-name, no session title, nothing you wrote.
+and one of two fixed lines, "A session has an update" or, for an alert you
+armed on a session, "A session you asked about has an update" - no Mac
+name, no session title, nothing you wrote. To pick between them, and to send
+the second one with sound, the relay is told one thing about a message it
+cannot read: that it is for an alert you armed. It does not learn which
+session or what happened, and it does not store this.
 
 **How long the relay keeps it.** Unused pairing codes and pairing
 requests are deleted when they expire. Everything else is kept until it is
@@ -287,9 +294,11 @@ created on your Mac and go nowhere else.
   Messaging; on iPhone, Google passes it on through Apple's push service. A
   relay you run yourself cannot, so with it there are no notifications while
   the app is closed. The push says "Orbital" and "A session has an
-  update", the same for every session and every event. It carries nothing
-  else: no Mac name, no session names, no content. Which events trigger it follows the
-  notification settings you choose for that phone. Google, and on iPhone
+  update", the same for every session and every event; for an alert you
+  armed on a session it says "A session you asked about has an update" and
+  comes with sound. It carries nothing else: no Mac name, no session names,
+  no content. Which events trigger it follows the notification settings you
+  choose for that phone; an alert you armed rings whatever those are. Google, and on iPhone
   Apple, handle the push under their own privacy terms.
 
 The phone asks for permission to show notifications only when you turn a

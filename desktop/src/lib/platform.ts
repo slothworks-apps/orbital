@@ -60,7 +60,38 @@ export interface PlatformTraits {
   machineName: string;
   /** The shortcut modifier before the renderer has said one. */
   defaultShortcutMode: ShortcutMode;
+  /** How an armed alert sounds (spec 2026-12-21-armed-alert-design § 8). */
+  alertSound: AlertSound;
+  /**
+   * The where-row's Open in ‹editor›: an editor is found by its URL scheme and
+   * opened by bundle id with `open -b`, which exists only on the Mac. Off the
+   * Mac no editor is offered (under WSL the folder is a Linux path the
+   * Windows editor could not open as it is).
+   */
+  openInEditor: boolean;
 }
+
+/**
+ * How an armed alert makes its sound. `system-sounds`: Orbital plays one of
+ * the system's own sound files by name (`player` with the file as its only
+ * argument, never through a shell) and the notification itself stays silent;
+ * the user picks the sound in Settings. `notification`: the notification is
+ * shown with sound, which is the system's default notification sound, and
+ * there is nothing to pick.
+ */
+export type AlertSound =
+  | { kind: 'system-sounds'; dir: string; ext: string; player: string; fallback: string }
+  | { kind: 'notification' };
+
+/** The Mac's system sounds and the player that ships with macOS. */
+export const MAC_ALERT_SOUND: AlertSound = {
+  kind: 'system-sounds',
+  dir: '/System/Library/Sounds',
+  ext: '.aiff',
+  player: '/usr/bin/afplay',
+  // Canvas `Feature - Armed alert` 81i's picker opens on it.
+  fallback: 'Glass',
+};
 
 /** How long a drag or resize must pause before its frame counts as settled, off the Mac. */
 export const FRAME_SETTLE_MS = 300;
@@ -93,6 +124,8 @@ const MAC: PlatformTraits = {
   updateSource: 'GitHub',
   machineName: 'this Mac',
   defaultShortcutMode: 'meta',
+  alertSound: MAC_ALERT_SOUND,
+  openInEditor: true,
 };
 
 const OFF_MAC = {
@@ -105,6 +138,9 @@ const OFF_MAC = {
   singleInstance: true,
   notificationProbe: false,
   defaultShortcutMode: 'alt',
+  // The system's default notification sound: no list of sounds to pick from.
+  alertSound: { kind: 'notification' },
+  openInEditor: false,
 } as const;
 
 const WINDOWS: PlatformTraits = {

@@ -105,6 +105,9 @@ const SIZES: NonNullable<ButtonProps['size']>[] = [
   'block-half',
   'view',
   'view-touch',
+  'answer',
+  'answer-touch',
+  'sound-play',
 ]
 
 export const Sizes: Story = {

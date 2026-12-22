@@ -24,6 +24,8 @@ import type { LimitWait } from '../limits/logic.js';
 import type { LoginService, LoginWait } from '../login/service.js';
 import type { ProgressFigure, ProgressService } from '../progress/service.js';
 import type { NotesService } from '../notes/service.js';
+import type { AlertsService } from '../alerts/service.js';
+import type { SessionAlert } from '@orbital/shared/alerts';
 import type { SessionSetup } from '@orbital/shared/worktree';
 import type { SetupStore } from '../worktree/setup.js';
 
@@ -61,6 +63,8 @@ export interface ShapeContext {
   progress?: Pick<ProgressService, 'figureOf'>;
   /** Session notes. Optional so a context built without them shapes every session as having none. */
   notes?: Pick<NotesService, 'countOf'>;
+  /** Armed alerts. Optional so a context built without them shapes every session without a bell. */
+  alerts?: Pick<AlertsService, 'alertOf'>;
   /**
    * The model → context-window map this device learned from its turns.
    * Optional so a context built without one shapes every session with a
@@ -319,6 +323,13 @@ export interface ApiSession {
    */
   noteCount: number | null;
   /**
+   * The session's armed alert and the agent's proposals, the same on every
+   * device (spec 2026-12-21-armed-alert-design § 1). Null for every session
+   * while Labs → Armed alert is off, and for one Orbital does not run (a
+   * terminal's), which has no bell.
+   */
+  alert: SessionAlert | null;
+  /**
    * The usage-limit window this session waits for, or null (spec
    * 2026-10-03-usage-limits-design § 1). While it waits the session reads
    * `idle`; like `awaitingSubagents` this is a label on a status, not a
@@ -505,6 +516,7 @@ export function toApiSession(
     harnessStep: harnessStepOf(ctx.db, row.id),
     progress: ctx.progress?.figureOf(row) ?? null,
     noteCount: ctx.notes?.countOf(row.id) ?? null,
+    alert: ctx.alerts?.alertOf(row.id, sourceOf(ctx, row)) ?? null,
     limitWait: ctx.limits?.waitFor(row.id) ?? null,
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,

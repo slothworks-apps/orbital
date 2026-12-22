@@ -4,6 +4,17 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-21
+### Added
+- Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list above the keyboard. A session mention in a sent message opens that session on a tap. Needs a Mac that has mentions too.
+- Copy session ID in a session's ⋯ menu.
+- Armed alert: a bell in a session's header rings once at the moments you pick — when the session stops working, when chosen steps of its checklist are done, when the whole checklist is done. It rings on the phone and on the Mac, with sound, unless the phone is silenced or already showing that session. Starting a session on a harness template with marked steps shows which steps will ring. Needs Labs → Armed alert turned on, on a Mac that has it; a phone that is not connected rings with sound only through a relay that knows armed alerts.
+### Changed
+- Carries the same attachment handling as Orbital desktop; nothing changes on the phone.
+- Carries the same tag rule matching as Orbital desktop; nothing changes on the phone.
+### Fixed
+- A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
+
 ## [0.31.0] — 2026-12-13
 ### Added
 - Session notes: "3 notes ›" in a session's status row opens the notes the agent kept there, to read, copy and delete; a deleted note can always be brought back. Needs Labs → Session notes turned on, on a Mac that has it.

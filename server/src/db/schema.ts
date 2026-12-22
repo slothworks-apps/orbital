@@ -21,7 +21,7 @@ import type {
   TagRule,
   TitleSource,
 } from '../types.js';
-import type { Finding, PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
+import type { PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
 import type {
   HarnessEventKind, HarnessInput, HarnessMessageKind, HarnessOptions, HarnessStep, PauseKind, StepState,
 } from '../harness/types.js';
@@ -223,6 +223,70 @@ export const viewDomainApprovals = sqliteTable(
 );
 
 /**
+ * A session's armed alert (spec 2026-12-21-armed-alert-design): one row per
+ * armed moment, keyed by `momentKey` (`stop`, `checklist`, `step:<id>`). A
+ * moment that rings or is dropped loses its row; the user's route replaces
+ * the set. Survives a restart, so a moment that came while the server was
+ * down can still ring on start (`AlertsService.recover`).
+ */
+export const armedAlerts = sqliteTable(
+  'armed_alerts',
+  {
+    sessionId: text('session_id').notNull(),
+    momentKey: text('moment_key').notNull(),
+    /** Epoch ms. */
+    armedAt: integer('armed_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.momentKey] })],
+);
+
+/**
+ * What the agent proposed with `propose_alert` and what the user made of it
+ * (spec 2026-12-21-armed-alert-design § 7). Kept after it is answered: the
+ * transcript's card reads its state, and a moment is never proposed twice in
+ * one session.
+ */
+export const alertProposals = sqliteTable(
+  'alert_proposals',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    momentKey: text('moment_key').notNull(),
+    reason: text('reason').notNull(),
+    state: text('state').$type<'pending' | 'allowed' | 'declined' | 'superseded' | 'late'>().notNull(),
+    /** Epoch ms. */
+    createdAt: integer('created_at').notNull(),
+    answeredAt: integer('answered_at'),
+    /** Allowed ones: what became of the moment. */
+    outcome: text('outcome').$type<'rang' | 'cancelled'>(),
+    outcomeAt: integer('outcome_at'),
+  },
+  (table) => [index('idx_alert_proposals_session').on(table.sessionId, table.createdAt)],
+);
+
+/**
+ * The ORBITAL rows armed alerts leave in a session's transcript: each ring,
+ * and moments dropped without ringing (spec 2026-12-21-armed-alert-design
+ * § 10). Merged into the messages at their time, as failed compactions are.
+ */
+export const alertLog = sqliteTable(
+  'alert_log',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    sessionId: text('session_id').notNull(),
+    /** Epoch ms. */
+    at: integer('at').notNull(),
+    kind: text('kind').$type<'rang' | 'dropped'>().notNull(),
+    text: text('text').notNull(),
+    /** `momentKey`s. */
+    moments: text('moments', { mode: 'json' }).$type<string[]>().notNull(),
+    /** `rang`: the `AlertReason`; `dropped`: `{ cause }`. */
+    detail: text('detail', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [index('idx_alert_log_session').on(table.sessionId, table.at)],
+);
+
+/**
  * The notes the agent keeps for the user in a session (spec
  * 2026-12-12-session-notes-design): a one-line title and a markdown body,
  * listed newest first. Not in the transcript, so a rewind
@@ -321,8 +385,6 @@ export const sessionStats = sqliteTable('session_stats', {
     .$type<Record<string, ToolStat>>()
     .notNull()
     .default({}),
-  /** Per-session rules only; `slow-mcp` and RESOLVED are derived per window at query time. */
-  findings: text('findings', { mode: 'json' }).$type<Finding[]>().notNull().default([]),
   statsVersion: integer('stats_version').notNull().default(0),
   /** Waiting on the user inside tool calls — never part of the four work columns above. */
   humanWaitMs: integer('human_wait_ms').notNull().default(0),
@@ -817,6 +879,12 @@ export const harnessTemplates = sqliteTable('harness_templates', {
   scopeRoot: text('scope_root'),
   /** 1 while it is a drafting conversation's draft the user has not saved. */
   draft: integer('draft').$type<0 | 1>().notNull().default(0),
+  /**
+   * The ids of the steps the user marked to ring (spec
+   * 2026-12-21-armed-alert-design § 1). Written only by the user's own route;
+   * a save of the template keeps those of its steps that still exist.
+   */
+  ringSteps: text('ring_steps', { mode: 'json' }).$type<string[]>().notNull().default([]),
 });
 
 /**

@@ -8,8 +8,9 @@ import { ScopeMark } from './parts'
  * harness` 65a).
  */
 
-/** "required unless the hint says optional" (30c). */
-export const isOptional = (hint: string | undefined) => /optional/i.test(hint ?? '')
+/** "required unless the hint says optional" (30c); "Tech spec (optional)" in the label counts too. */
+export const isOptional = (input: { label?: string; hint?: string }) =>
+  /optional/i.test(`${input.label ?? ''} ${input.hint ?? ''}`)
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -23,7 +24,7 @@ export const templateMeta = (t: HarnessTemplate) =>
 
 /** The inputs a launch still waits for: required ones (30c) left empty. */
 export function missingInputs(t: HarnessTemplate, inputs: Record<string, string>) {
-  return t.inputs.filter((input) => !isOptional(input.hint) && !inputs[input.key]?.trim())
+  return t.inputs.filter((input) => !isOptional(input) && !inputs[input.key]?.trim())
 }
 
 /**

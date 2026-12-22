@@ -94,6 +94,30 @@ export const PanelBranch: Story = {
   play: openOnMount,
 }
 
+/** `panel` held up with no pointer on it: the where-row's receipt after a copy (canvas `Feature - Where row` 76c). */
+export const PanelHeld: Story = {
+  render: () => (
+    <div className="h-[200px]">
+      <Tooltip
+        variant="panel"
+        held
+        widthPx={300}
+        insetPx={4}
+        content={
+          <>
+            <span className="font-mono fs-11 text-ink-100">/Users/me/Projects/orbital/.claude/worktrees/tray</span>
+            <span className="border-t border-line/10 pt-2 font-mono fs-10.5 text-ink-100">
+              <span className="text-accent">✓</span> Copied path
+            </span>
+          </>
+        }
+      >
+        <Button variant="pill">~/…/worktrees/tray</Button>
+      </Tooltip>
+    </div>
+  ),
+}
+
 /** `panel` with the `flyout` shell: the device pill's RUNS ON card. */
 export const PanelFlyout: Story = {
   render: () => (
@@ -154,6 +178,25 @@ export const Floating: Story = {
       />
       <span className="absolute top-[240px] left-[520px] font-mono fs-12 text-ink-900/60">sloth</span>
       <FloatingTooltip title="Sloth" description="Slow is smooth, smooth is fast." rect={new DOMRect(520, 240, 40, 18)} tail />
+    </div>
+  ),
+}
+
+/** `FloatingTooltip` `row`: a sent session mention's state, device and press (`Feature - Mention list` 79d HOVER). */
+export const FloatingRow: Story = {
+  parameters: { layout: 'fullscreen' },
+  render: () => (
+    <div className="relative h-[200px]">
+      <span className="absolute top-[120px] left-[60px] fs-13 text-accent">#session:auth-service token rotation</span>
+      <FloatingTooltip
+        variant="row"
+        rect={new DOMRect(60, 120, 240, 20)}
+        content={
+          <>
+            <span className="text-warning">NEEDS INPUT</span>· on Mac Studio · click to open
+          </>
+        }
+      />
     </div>
   ),
 }

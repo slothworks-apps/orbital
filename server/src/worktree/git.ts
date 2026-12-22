@@ -6,7 +6,7 @@
  */
 
 import { GIT_SAFE_CONFIG } from '../files/findByName.js';
-import { basename, dirname } from 'node:path';
+import { checkoutOfCommonDir } from '../git/gitState.js';
 import { FETCH_TIMEOUT_MS, WORKTREE_ADD_TIMEOUT_MS, type WorktreeFetchResult } from '@orbital/shared/worktree';
 import { execRunner, gitEnv, type RunResult, type Runner } from '../git/branchStatus.js';
 
@@ -33,7 +33,8 @@ export class GitCommands {
 
   /** The main checkout's root, from any tree of the repository. */
   async mainCheckoutOf(treeRoot: string, commonDir: string): Promise<string> {
-    if (basename(commonDir) === '.git') return dirname(commonDir);
+    const beside = checkoutOfCommonDir(commonDir);
+    if (beside !== null) return beside;
     // A repository whose git dir lives elsewhere: the first tree git lists is the main one.
     const res = await this.git(treeRoot, ['worktree', 'list', '--porcelain']);
     const first = res.code === 0 ? /^worktree (.+)$/m.exec(res.stdout)?.[1] : undefined;

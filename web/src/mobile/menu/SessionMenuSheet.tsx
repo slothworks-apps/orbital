@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../lib/api'
-import { reportError } from '../../lib/errors'
+import { copySessionIdOrReport, reportError } from '../../lib/errors'
+import { IdCardGlyph } from '../../ui/UtilityButton'
+import { shortSessionId } from '../../lib/orbitalMentions'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
@@ -186,6 +188,14 @@ export function SessionMenuSheet({
   // 2026-11-09-worktree-setup-in-background-design; canvas 66d).
   const [copied, setCopied] = useState(false)
   const copyPrompt = () => void copySetupPrompt(id).then(setCopied)
+  // The id is the session's own: it is copied here, with nothing asked of the
+  // Mac. 79f THE RECEIPT: the sheet closes and the ✓ row says what was copied.
+  const copyId = () => {
+    onClose()
+    void copySessionIdOrReport(id).then((landed) => {
+      if (landed) noteOutcome({ sessionId: id, kind: 'copied-id' })
+    })
+  }
   const discard = async () => {
     if (busy) return
     setBusy(true)
@@ -461,6 +471,14 @@ export function SessionMenuSheet({
           </>
         )}
         {quick.map((item) => rows[item])}
+        {/* 79f ITS PLACE: a group of its own between Pin and Clear, so a copy never sits between two actions that change the session. */}
+        <div className="mx-2.5 my-1.5 h-px bg-line/10" />
+        <Row
+          glyph={<span className="text-ink-500/75"><IdCardGlyph size="sheet" /></span>}
+          label="Copy session ID"
+          hint={<span className="text-ink-900/50">{shortSessionId(id)}</span>}
+          onPress={copyId}
+        />
         {moves && (
           <>
             <div className="mx-2.5 my-1.5 h-px bg-line/10" />

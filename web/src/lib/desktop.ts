@@ -3,7 +3,7 @@
  * a browser). A notification click selects the session it was about — the
  * URL mirror in sessionUrl.ts then records it like any other selection.
  */
-import { platform, serverHost, type Platform, type ServerHost } from './platform'
+import { platform, type Platform, type ServerHost } from './platform'
 import type { ShortcutModifier } from './keymap'
 
 type DesktopBridge = {
@@ -12,6 +12,8 @@ type DesktopBridge = {
   requestNotificationPermission?: () => Promise<unknown>
   openNotificationSettings?: () => void
   showInFolder?: (path: string) => void
+  installedEditors?: () => Promise<unknown>
+  openInEditor?: (editor: string, path: string) => Promise<unknown>
   showBrowserExtension?: () => void
   browserExtensionPath?: () => Promise<string | null>
   isWindowShown?: () => boolean
@@ -29,6 +31,8 @@ type DesktopBridge = {
   onCommand?: (cb: (id: string) => void) => void
   pathForFile?: (file: File) => string
   chooseDirectory?: (startPath: string) => Promise<unknown>
+  /** The same picker, saying what it came to (`DirectoryPick`); absent in a shell older than WSL's dialog. */
+  chooseDirectoryResult?: (startPath: string) => Promise<unknown>
   onUpdateState?: (cb: (state: UpdateState) => void) => void
   getUpdateState?: () => Promise<UpdateState>
   updateAction?: (action: UpdateAction) => void
@@ -45,6 +49,12 @@ type DesktopBridge = {
   setShortcutModifier?: (mode: ShortcutModifier) => void
   /** Under WSL: whether a dropped file has a Windows path WSL cannot reach (a network share). */
   isPathUnreachable?: (file: File) => boolean
+  /** The armed alert: the session the main window's panel shows. */
+  setOpenSession?: (id: string | null) => void
+  /** The armed alert's system sounds (macOS); empty elsewhere. */
+  alertSounds?: () => Promise<string[]>
+  /** Plays one once; resolves when it has finished, false when nothing played. */
+  playAlertSound?: (name: string) => Promise<boolean>
 }
 
 /**
@@ -228,12 +238,12 @@ export function desktopPathUnreachable(file: File): boolean {
 }
 
 /**
- * Whether Browse… can open the native folder picker: the desktop app only,
- * and not under WSL, whose system dialog answers with a Windows path the
- * server does not know — the web's own chooser stands in there.
+ * Whether Browse… can open the native folder picker: the desktop app only.
+ * Under WSL too: main translates the paths at the boundary (spec
+ * 2026-12-12-windows-and-linux-desktop-design § Files and folders on Windows).
  */
 export function canChooseDirectory(): boolean {
-  return typeof bridge()?.chooseDirectory === 'function' && serverHost() !== 'wsl'
+  return typeof bridge()?.chooseDirectory === 'function'
 }
 
 /**
@@ -248,13 +258,35 @@ export function setDesktopShortcutModifier(mode: ShortcutModifier): void {
 }
 
 /**
- * The native folder picker, opened at `startPath` (what the field holds).
- * Resolves to the chosen directory, or null when the user cancels.
+ * What Browse… came to: a folder, a cancel, or — under WSL — a folder the
+ * server cannot reach (a network share, another distribution), which never
+ * reaches the field as a Windows path.
  */
-export async function chooseDirectory(startPath: string): Promise<string | null> {
-  const picked = await bridge()?.chooseDirectory?.(startPath)
-  return typeof picked === 'string' && picked ? picked : null
+export type DirectoryPick = { kind: 'chosen'; path: string } | { kind: 'cancelled' } | { kind: 'unreachable' }
+
+/** A shell's `chooseDirectoryResult` answer, read defensively; exported for its test. */
+export function parseDirectoryPick(raw: unknown): DirectoryPick {
+  if (typeof raw !== 'object' || raw === null) return { kind: 'cancelled' }
+  const { kind, path } = raw as { kind?: unknown; path?: unknown }
+  if (kind === 'chosen' && typeof path === 'string' && path) return { kind: 'chosen', path }
+  if (kind === 'unreachable') return { kind: 'unreachable' }
+  return { kind: 'cancelled' }
 }
+
+/**
+ * The native folder picker, opened at `startPath` (what the field holds).
+ * A shell older than `chooseDirectoryResult` answers a path or null, which
+ * reads as chosen or cancelled.
+ */
+export async function pickDirectory(startPath: string): Promise<DirectoryPick> {
+  const desktop = bridge()
+  if (desktop?.chooseDirectoryResult) return parseDirectoryPick(await desktop.chooseDirectoryResult(startPath))
+  const picked = await desktop?.chooseDirectory?.(startPath)
+  return typeof picked === 'string' && picked ? { kind: 'chosen', path: picked } : { kind: 'cancelled' }
+}
+
+/** What Browse… says of a folder WSL cannot reach — the dropped file's refusal, for a folder. */
+export const UNREACHABLE_FOLDER = "Sessions run in WSL, which can't reach this location. Choose a folder on a drive or in WSL."
 
 /**
  * The main window's half of the bridge: notification clicks select, and the
@@ -380,6 +412,40 @@ export function notifyDesktopSettingsChanged(): void {
   bridge()?.notifySettingsChanged?.()
 }
 
+/**
+ * Tells main which session the main window's panel shows, null for none: an
+ * armed alert for that session stays quiet while the window has focus (spec
+ * 2026-12-21-armed-alert-design § 6). A no-op in the browser.
+ */
+export function setDesktopOpenSession(id: string | null): void {
+  bridge()?.setOpenSession?.(id)
+}
+
+/**
+ * The system sounds Settings offers for the armed alert: the Mac's, by name.
+ * Null where there is no list to pick from — off the Mac, in a browser, or a
+ * shell older than the question.
+ */
+export async function alertSounds(): Promise<string[] | null> {
+  const list = bridge()?.alertSounds
+  if (!list || platform() !== 'darwin') return null
+  try {
+    const names = await list()
+    return names.length > 0 ? names : null
+  } catch {
+    return null
+  }
+}
+
+/** Plays one alert sound once; resolves when it has finished. */
+export async function playAlertSound(name: string): Promise<boolean> {
+  try {
+    return (await bridge()?.playAlertSound?.(name)) === true
+  } catch {
+    return false
+  }
+}
+
 /** What macOS said to the tip's Turn on (`desktop/src/lib/notificationPermission.ts`). */
 export type NotificationPermissionAnswer = 'granted' | 'denied' | 'unknown'
 
@@ -413,6 +479,33 @@ export function canShowInFolder(): boolean {
 /** Reveals an absolute path in Finder; main ignores anything else. */
 export function showInFolder(path: string): void {
   bridge()?.showInFolder?.(path)
+}
+
+/** An editor installed on this Mac that a folder can be opened in. */
+export interface InstalledEditor {
+  id: string
+  name: string
+}
+
+/**
+ * The editors installed on this Mac, for the where-row's Open in ‹editor›
+ * (spec 2026-12-10-where-row-popup-and-menu-design). None in a browser or a
+ * desktop app older than the question; a failed ask rejects, for the caller
+ * to record.
+ */
+export async function installedEditors(): Promise<InstalledEditor[]> {
+  const answer = await bridge()?.installedEditors?.()
+  if (!Array.isArray(answer)) return []
+  return answer.filter((e): e is InstalledEditor => typeof e?.id === 'string' && typeof e?.name === 'string')
+}
+
+/**
+ * Opens an absolute folder in an installed editor: resolves once macOS took
+ * it, rejects with what `open` said when it did not.
+ */
+export async function openInEditor(editor: string, path: string): Promise<void> {
+  const answer = await bridge()?.openInEditor?.(editor, path)
+  if (answer !== true) throw new Error(typeof answer === 'string' ? answer : 'The desktop app did not open it')
 }
 
 /**

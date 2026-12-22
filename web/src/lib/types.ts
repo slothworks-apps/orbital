@@ -4,6 +4,7 @@ import type { MachineRef } from '@orbital/shared/remote/device'
 import { asksForHuman, gateWaits, loginLost } from '@orbital/shared/parked'
 import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
+import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
 import type { ProgressRow } from './progressList'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import type { VIEW_TOOL } from '@orbital/shared/views'
@@ -345,6 +346,13 @@ export interface ApiSession {
    */
   noteCount?: number | null
   /**
+   * The session's armed alert and the agent's proposals (spec
+   * 2026-12-21-armed-alert-design): null while the Mac's Labs switch is off
+   * and for a session Orbital does not run, which has no bell; absent from
+   * a Mac older than the feature. Mirrors `server/src/api/shape.ts`.
+   */
+  alert?: SessionAlert | null
+  /**
    * The session ran out of a plan limit and waits for its window to reset,
    * or null (spec 2026-10-03-usage-limits-design § 1). While it waits the
    * status is `idle`; the wait is a label on it, like `interruptedAt`, not a
@@ -636,6 +644,8 @@ export interface GitLocation {
   worktree: boolean
   /** Always false for a worktree or a detached HEAD, which draw their own mark. */
   defaultBranch: boolean
+  /** A worktree's main checkout, absolute; absent elsewhere and from an older Mac. */
+  main?: string
 }
 
 /**
@@ -916,7 +926,7 @@ export interface ChatMessage {
      * (canvas `Feature - Move session folder` 75e), drawn as 20c's printout
      * under ORBITAL and a `move` chip.
      */
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed'
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed' | 'alert'
     limitReset?: LimitResetNotice
     /**
      * `login_lost` and `login_restored` rows (spec 2026-10-21-log-in-from-orbital-design
@@ -924,6 +934,12 @@ export interface ChatMessage {
      * restored one folds into. The row's `text` is the CLI's sentence.
      */
     login?: LoginLostNotice | LoginRestoredNotice
+    /**
+     * `kind: 'alert'` rows: an armed alert rang, or its moments were dropped
+     * without ringing (spec 2026-12-21-armed-alert-design § 10). `text` is
+     * the row's line ("Rang · finished step 2"). Mirrors `server/src/types.ts`.
+     */
+    alert?: AlertLogEntry
     /**
      * The live row while hooks hold the session (`live_notice`; canvas
      * `Feature - Stop hook`), drawn from this. A Mac that predates it sends
@@ -1693,13 +1709,6 @@ export interface ErrorRecord {
 /** The windows `GET /api/stats/overview` accepts; anything else is a 400. */
 export type StatsWindow = '24h' | '7d' | '30d' | 'all'
 
-/**
- * A finding's read-time severity. RESOLVED is not a fourth level but the
- * state a rule moves into once it stops firing — the canvas (10d) gives it
- * the same card slot as the three real severities.
- */
-export type FindingSeverity = 'critical' | 'warning' | 'info' | 'resolved'
-
 export interface StatsTotals {
   inputTokens: number
   outputTokens: number
@@ -1783,23 +1792,6 @@ export interface StatsToolLeaderboard {
   human: StatsHumanRow[]
 }
 
-/**
- * One card in the findings feed. `sessionId`/`title`/`projectDir` are null for
- * `slow-mcp`, which is server-wide rather than a fact about one session.
- * `evidence` is the rule's own measured numbers — its keys differ per rule,
- * which is why it is not typed further than this (see `stats/findingCopy.ts`).
- */
-export interface StatsFinding {
-  rule: string
-  severity: FindingSeverity
-  sessionId: string | null
-  title: string | null
-  projectDir: string | null
-  /** Epoch ms: the session's `lastAt`, or now for the window-level rules. */
-  when: number
-  evidence: Record<string, unknown>
-}
-
 /** `GET /api/stats/overview`. */
 export interface StatsOverview {
   filters: { window: StatsWindow; project: string | null; model: string | null }
@@ -1815,7 +1807,6 @@ export interface StatsOverview {
   daySeries: StatsDayBusy[]
   cacheRatioSeries: StatsCacheRatioDay[]
   toolLeaderboard: StatsToolLeaderboard
-  findings: StatsFinding[]
 }
 
 export interface StatsRollup {
@@ -1854,7 +1845,6 @@ export interface StatsRollup {
   permissionBreakdown: Record<string, StatsToolStat>
   /** An Orbital-run session: its permission prompts were timed and cut out of tool time. */
   permissionTimed: boolean
-  findings: Array<{ rule: string; evidence: Record<string, unknown> }>
 }
 
 export interface StatsToolStat {
@@ -1865,14 +1855,15 @@ export interface StatsToolStat {
   buckets: number[]
 }
 
-/** One turn of the drilldown waterfall — derived on demand, never stored. */
+/** One turn — one step of a message in the session page's list. Derived on demand, never stored. */
 export interface StatsTurnSegment {
   requestId: string
-  /** The turn's transcript entry uuid — what a finding's evidence names (ADR
-   * `a-rule-names-its-turn-by-uuid`). Empty when the entry carried none. */
+  /** The turn's transcript entry uuid, its key in the list. Empty when the entry carried none. */
   uuid: string
   startTs: number
   apiMs: number
+  /** Its model call plus the subagents it dispatched, so a message's steps add up to the message. */
+  cost: number
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number }
   tools: Array<{
     name: string
@@ -1887,7 +1878,49 @@ export interface StatsTurnSegment {
     isError: boolean
     resultChars: number
     useId: string
+    /**
+     * A short label from the call's input: a `Bash` description or the start
+     * of its command, a file tool's base name, a subagent's description.
+     * Absent when the input has none of these.
+     */
+    label?: string
   }>
+}
+
+/**
+ * One message the user sent, with every turn up to the next one (spec
+ * `2026-12-21-session-stats-by-message-design`). The turns before the first
+ * prompt of a resumed or forked session form one leading group without text.
+ */
+export interface StatsMessage {
+  /** The prompt's entry uuid; '' for the leading group. */
+  uuid: string
+  /** 'leading' = turns before the first human prompt. */
+  kind: 'prompt' | 'leading'
+  /** When the prompt was sent; the first turn's start for the leading group. */
+  at: number | null
+  /** First non-empty line, cut; '' when the prompt had no text (an image only). */
+  text: string
+  apiMs: number
+  localToolMs: number
+  mcpMs: number
+  subagentMs: number
+  /** Sum of its turns' costs. */
+  cost: number
+  /** What its last turn put in front of the model. */
+  contextTokens: number
+  /** Compactions that happened during this message. */
+  compactions: number
+  turns: StatsTurnSegment[]
+}
+
+/** One subagent run of the session, matched to the call that dispatched it. */
+export interface StatsSubagentRun {
+  useId: string
+  description: string
+  agentType: string
+  ms: number
+  cost: number
 }
 
 /** `GET /api/stats/sessions/:id`. */
@@ -1913,8 +1946,17 @@ export interface SessionStatsDetail {
     subagentTotal: number
     total: number
   }
-  findings: Array<{ rule: string; severity: FindingSeverity; evidence: Record<string, unknown> }>
-  turns: StatsTurnSegment[]
+  /** Empty without `?timeline=1`. */
+  messages: StatsMessage[]
+  /** Empty without `?timeline=1`. */
+  subagents: StatsSubagentRun[]
+  /**
+   * Billed usage that belongs to no message — rewound turns, and subagent
+   * runs matching no call — so messages plus this equal the session total.
+   */
+  offMessageCost: number
+  /** The part of `offMessageCost` that is subagent runs matching no call. */
+  unmatchedSubagentCost: number
 }
 
 /** Harness types (spec: 2026-09-30-session-harness-design). Mirrors server/src/harness/types.ts. */
@@ -2039,12 +2081,19 @@ export interface HarnessTemplate {
   scope: TemplateScope
   /** Written by a drafting conversation, not saved yet: listed, never offered to sessions. Save clears it. */
   draft: boolean
+  /**
+   * The steps the user marked to ring (spec 2026-12-21-armed-alert-design
+   * § 1): shown, and switchable for that run, when a harness starts from the
+   * template; they arm nothing by themselves. Written only through
+   * `api.setTemplateRingSteps`; absent from a Mac older than the feature.
+   */
+  ringSteps?: string[]
   createdAt: number
   updatedAt: number
 }
 
 /** What the template routes take: `scope` without its display name; absent on update keeps it. */
-export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options'> & {
+export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps'> & {
   options: Partial<HarnessOptions>
   scope?: { kind: 'global' } | { kind: 'project'; root: string }
   draft?: boolean

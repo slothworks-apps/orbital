@@ -6,6 +6,7 @@ import {
   locateGit,
   parseHead,
   resolveGitDirs,
+  checkoutOfCommonDir,
 } from '../src/git/gitState.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -160,6 +161,7 @@ describe('locateGit', () => {
       detached: false,
       worktree: true,
       defaultBranch: false,
+      main: dir,
     });
   });
 
@@ -176,5 +178,12 @@ describe('locateGit', () => {
   it('treats a malformed HEAD as no reading at all', () => {
     const root = mainCheckout(dir, 'ref:\n');
     expect(locateGit(root)).toBeNull();
+  });
+});
+
+describe('checkoutOfCommonDir', () => {
+  it('is the directory holding the shared .git, and nothing for a bare repository', () => {
+    expect(checkoutOfCommonDir('/Users/me/repo/.git')).toBe('/Users/me/repo');
+    expect(checkoutOfCommonDir('/Users/me/repo.git')).toBeNull();
   });
 });

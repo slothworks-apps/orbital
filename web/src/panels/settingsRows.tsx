@@ -95,10 +95,20 @@ export function ScopeLabel({ scope }: { scope: SettingsScope }) {
  * per-device row of a mixed section carries beside its name (63c): PRIMARY's
  * pill.
  */
-export function RowTitle({ title, mark }: { title: string; mark: boolean }) {
-  if (!mark) return <div className="fs-13.5 font-semibold text-ink-100">{title}</div>
+export function RowTitle({ title, mark, icon }: { title: string; mark: boolean; icon?: ReactNode }) {
+  if (!mark && !icon) return <div className="fs-13.5 font-semibold text-ink-100">{title}</div>
+  if (!mark) {
+    // A glyph before the name, 8px off (canvas `Feature - Armed alert` 81i).
+    return (
+      <div className="flex items-center gap-2 fs-13.5 font-semibold text-ink-100">
+        {icon}
+        <span>{title}</span>
+      </div>
+    )
+  }
   return (
     <div className="flex items-center gap-[9px] fs-13.5 font-semibold text-ink-100">
+      {icon}
       <span>{title}</span>
       <QuietLabel>{deviceOnlyLabel()}</QuietLabel>
     </div>
@@ -209,11 +219,14 @@ export function Row({
   narrow = false,
   labs = false,
   setting,
+  icon,
   children,
 }: {
   title: string
   desc: ReactNode
   dimmed?: boolean
+  /** A glyph before the title (81i's bell). */
+  icon?: ReactNode
   /** The settings keys the row edits: it is marked THIS MAC ONLY in a mixed section when none is shared. */
   setting?: string | readonly string[]
   /** Canvas 50a's rows: a 300px control column 32px from the words. */
@@ -231,7 +244,7 @@ export function Row({
   return (
     <div className={`grid ${grid} items-start border-t border-line/8 py-[13px]`}>
       <div className={dimmed ? 'opacity-45' : undefined}>
-        <RowTitle title={title} mark={mark} />
+        <RowTitle title={title} mark={mark} icon={icon} />
         <div className="mt-1 fs-12 leading-[1.5] text-ink-900/70 [text-wrap:pretty]">
           {desc}
         </div>

@@ -330,6 +330,20 @@
       "when": 1797153276251,
       "tag": "0046_session_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797846322335,
+      "tag": "0047_stats_findings_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797870170029,
+      "tag": "0048_armed_alerts",
+      "breakpoints": true
     }
   ]
 }

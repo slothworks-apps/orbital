@@ -12,6 +12,12 @@ export interface LocalNotice {
   /** iOS, which has no channels: whether this one notification makes a sound. */
   sound: boolean
   sessionId: string | null
+  /**
+   * Whether posting may ask for the permission when it never was asked (the
+   * plugin's `schedule` asks by itself). An armed alert says false: it asks
+   * when the user arms, never when it rings.
+   */
+  ask?: boolean
 }
 
 /**
@@ -44,10 +50,10 @@ export async function permissionAfterAsking(before: PermissionState, ask: () => 
  * refused one is checked first and nothing is posted — otherwise every
  * notification would ask again.
  */
-export async function postLocalNotification({ id, title, body, channelId, sound, sessionId }: LocalNotice): Promise<void> {
+export async function postLocalNotification({ id, title, body, channelId, sound, sessionId, ask = true }: LocalNotice): Promise<void> {
   try {
     const { display } = await LocalNotifications.checkPermissions()
-    if (display !== 'granted' && !mayAskForNotifications(display)) return
+    if (display !== 'granted' && !(ask && mayAskForNotifications(display))) return
     await LocalNotifications.schedule({
       notifications: [{
         id, title, body, channelId, extra: { sessionId },

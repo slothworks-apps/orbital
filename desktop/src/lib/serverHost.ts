@@ -32,12 +32,16 @@ export interface HostBehaviour {
   token: 'file' | 'wsl';
   /** The missing-CLI dialog's file picker returns a path the server can use. */
   cliPrompt: boolean;
-  /** The system folder dialog returns a path the server can use. */
-  chooseDirectory: boolean;
   /** Paths the server sends are this machine's own, or Linux paths in WSL that need translating. */
   paths: 'native' | 'wsl';
   /** A server that does not start: the app's dialog, or a launch window with its output. */
   startFailure: 'dialog' | 'launch-window';
+  /**
+   * The server runs in one of several Linux distributions the user may choose
+   * between: the tray's "Choose Linux distribution…" and the launch states'
+   * "Use another distribution" exist only here.
+   */
+  distributions: boolean;
 }
 
 /** What the Mac has always given a server to answer: its login shell's PATH and the CLI probe come first. */
@@ -51,18 +55,18 @@ const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
     ownerAlive: 'pid',
     token: 'file',
     cliPrompt: true,
-    chooseDirectory: true,
     paths: 'native',
     startFailure: 'dialog',
+    distributions: false,
   },
   package: {
     healthTimeoutMs: HEALTH_TIMEOUT_MS,
     ownerAlive: 'pid',
     token: 'file',
     cliPrompt: true,
-    chooseDirectory: true,
     paths: 'native',
     startFailure: 'launch-window',
+    distributions: false,
   },
   wsl: {
     healthTimeoutMs: WSL_HEALTH_TIMEOUT_MS,
@@ -71,9 +75,9 @@ const BEHAVIOUR: Record<ServerHost, HostBehaviour> = {
     // The picker would return a Windows path; the web app's own `missing`
     // state names the CLI inside WSL instead.
     cliPrompt: false,
-    chooseDirectory: false,
     paths: 'wsl',
     startFailure: 'launch-window',
+    distributions: true,
   },
 };
 

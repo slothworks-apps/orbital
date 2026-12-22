@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
+import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts'
 import {
-  FORK_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, forkEnabled, harnessEnabled, sessionNotesEnabled, viewsEnabled,
+  FORK_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, armedAlertsEnabled, forkEnabled, harnessEnabled, sessionNotesEnabled,
+  viewsEnabled,
 } from '../lib/experimental'
 import { useOrbital } from '../store/store'
 import { channelSettingRead } from './update/channel'
@@ -63,6 +65,16 @@ export function takeMacSessionNotesSetting(on: boolean): void {
 }
 
 /**
+ * Labs → Armed alert (spec 2026-12-21-armed-alert-design § Phone), when the
+ * Mac serves it (`MAC_FEATURES.armedAlert`): Settings' "Armed alert sound"
+ * row and New session's RINGS WHEN DONE block follow it. The bell follows
+ * the session's `alert` (`armedAlertShown`).
+ */
+export function takeMacArmedAlertsSetting(on: boolean): void {
+  takeMacLabsSetting(ARMED_ALERTS_ENABLED_KEY, 'armedAlert', on)
+}
+
+/**
  * Reads the Mac's `questions_review_before_send` into the phone's settings.
  * The phone holds no settings of its own otherwise, so only this key is
  * taken. Best-effort: a Mac too old to have the key, or a pairing without
@@ -89,6 +101,7 @@ export function refreshQuestionSetting(): void {
       takeMacViewsSetting(viewsEnabled(settings))
       takeMacForkSetting(forkEnabled(settings))
       takeMacSessionNotesSetting(sessionNotesEnabled(settings))
+      takeMacArmedAlertsSetting(armedAlertsEnabled(settings))
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

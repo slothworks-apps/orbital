@@ -4,6 +4,12 @@ All notable changes to the relay image. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-21
+### Added
+- An alert the user armed on a session reaches a sleeping phone with sound, on its own notification channel; every other notification stays silent as before.
+### Changed
+- Updated dependencies.
+
 ## [0.6.4] — 2026-12-03
 ### Changed
 - A notification carries the session's anonymous token where the phone can read it on a tap.

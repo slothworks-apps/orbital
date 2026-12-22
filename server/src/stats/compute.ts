@@ -1,22 +1,56 @@
-import type { TranscriptEntry, TranscriptUsage } from '../transcript/parser.js';
+import { foldedUserEntry, type TranscriptEntry, type TranscriptUsage } from '../transcript/parser.js';
 import { SUBAGENT_TOOLS } from '../transcript/subagents.js';
-import { liveBranch } from '../transcript/liveBranch.js';
+import { isHumanPrompt, liveBranch } from '../transcript/liveBranch.js';
+import type { RawUsage } from './pricing.js';
 import {
-  CACHE_BURN_MIN_HIT_RATIO,
-  CACHE_BURN_MIN_TURNS,
-  CHARS_PER_TOKEN,
-  ERROR_LOOP_MIN_REPEATS,
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
   HUMAN_WAIT_TOOLS,
   MCP_TOOL_PREFIX,
-  OBESE_RESULT_TOKENS,
+  TOOL_LABEL_MAX_CHARS,
 } from './constants.js';
 
 export interface SessionStats {
   rollup: StatsRollup;
-  /** Derived on demand for the waterfall and the slowest-turns list; never stored. */
+  /** Derived on demand for the session page and the quick dialog; never stored. */
   turns: TurnSegment[];
+  /** What grouping the turns into messages needs beside them (`stats/messages.ts`); never stored. */
+  trace: TimelineTrace;
+}
+
+/**
+ * The raw material `buildTimeline` groups and prices. Kept off the wire: the
+ * response carries only what is derived from it.
+ */
+export interface TimelineTrace {
+  /** Each turn's usage, index for index with `turns` — the 5m/1h split pricing needs. */
+  turnUsage: RawUsage[];
+  /**
+   * Human prompts on the live branch: the entry, its index in `entries` and
+   * how many turns came before it.
+   */
+  prompts: Array<{ index: number; turnStart: number; entry: TranscriptEntry }>;
+  /** Each compaction on the live branch, by its index in `entries`. */
+  compactions: number[];
+  /** Main-chain usage off the live branch — billed, but in no turn. */
+  offBranchUsage: RawUsage;
+  /**
+   * Every subagent call on the live branch, finished or not, in dispatch
+   * order: a running agent is already spending, and its cost belongs to the
+   * turn that started it.
+   */
+  dispatches: Array<{ useId: string; turnIndex: number; description: string; agentType: string }>;
+  /** Sidechain usage by the sidechain entry's `agentId` ('' when it has none), then by model. */
+  sidechainUsage: Map<string, Record<string, SubagentModelUsage>>;
+  /** The agent whose sidechain holds each sidechain `tool_use` id — how a nested call finds its parent. */
+  sidechainToolOwner: Map<string, string>;
+  /**
+   * How long each agent's sidechain was at work, by `agentId`: what a
+   * background agent's dispatching call (answered at launch) does not say.
+   * The time between its entries, less the gap in front of every prompt after
+   * the first — an agent resumed an hour later did not run for that hour.
+   */
+  sidechainActiveMs: Map<string, number>;
 }
 
 export interface StatsRollup {
@@ -43,7 +77,6 @@ export interface StatsRollup {
   toolCalls: number;
   toolErrors: number;
   toolBreakdown: Record<string, ToolStat>;
-  findings: Finding[];
   /**
    * Time the session sat waiting on the user inside tool calls: the
    * `HUMAN_WAIT_TOOLS` runs plus every recorded permission wait. Never part of
@@ -105,15 +138,18 @@ export interface TurnSegment {
   /** Synthetic `turn-<index>` when the entry predates `requestId`. */
   requestId: string;
   /**
-   * The uuid of the assistant entry that opened the turn — the same value the
-   * findings below carry in `firstTurnUuid` / `turnUuid`, and the only thing
-   * that lets the drilldown point a finding at a lane (ADR
-   * `a-rule-names-its-turn-by-uuid`). Empty for an entry that has none.
+   * The uuid of the assistant entry that opened the turn — its key in the
+   * session page's list. Empty for an entry that has none.
    */
   uuid: string;
   startTs: number;
   apiMs: number;
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number };
+  /**
+   * USD: the turn's model call plus the subagent runs it dispatched. Zero out
+   * of `computeStats`, which knows no model; `buildTimeline` prices it.
+   */
+  cost: number;
   tools: Array<{
     name: string;
     kind: ToolKind;
@@ -122,6 +158,8 @@ export interface TurnSegment {
     resultChars: number;
     /** The tool_use block id, so the UI can link into the transcript. */
     useId: string;
+    /** A short name for what the call did; see `toolLabel`. Absent when the input carries none. */
+    label?: string;
     /**
      * The permission wait cut out of `ms`, when there was one: the prompt on
      * this call, or for an `Agent` call the prompts its subagent raised.
@@ -130,36 +168,12 @@ export interface TurnSegment {
   }>;
 }
 
-export type FindingRule = 'cache-burn' | 'obese-tool-result' | 'error-loop';
-
-export interface Finding {
-  rule: FindingRule;
-  /**
-   * Measured numbers plus the entry uuids the UI links from. Severity is not
-   * here on purpose: it is derived at read time, because cache-burn's depends
-   * on a pricing table that ships with the build and may change under stored
-   * findings.
-   */
-  evidence: Record<string, number | string | string[]>;
-}
-
-/** A finished tool run, in the order its result arrived — what the rules scan. */
-interface ToolRun {
-  name: string;
-  inputKey: string;
-  isError: boolean;
-  resultChars: number;
-  useId: string;
-  turnUuid: string;
-}
-
 /** A dispatched tool_use still waiting for its result. */
 interface PendingUse {
   name: string;
-  inputKey: string;
+  label: string;
   ts: number | null;
   turnIndex: number;
-  turnUuid: string;
 }
 
 function emptyRollup(): StatsRollup {
@@ -168,7 +182,7 @@ function emptyRollup(): StatsRollup {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
     cacheCreation5mTokens: 0, cacheCreation1hTokens: 0, thinkingTokens: 0, subagentTokens: 0,
     subagentUsage: {},
-    toolCalls: 0, toolErrors: 0, toolBreakdown: {}, findings: [],
+    toolCalls: 0, toolErrors: 0, toolBreakdown: {},
     humanWaitMs: 0, humanBreakdown: {}, permissionBreakdown: {},
   };
 }
@@ -204,17 +218,50 @@ function serializedLength(value: unknown): number {
   }
 }
 
+/** The first non-empty line of `text`, cut to `max` characters with an ellipsis. */
+export function cutLine(text: string, max: number): string {
+  const line = text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? '';
+  return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The tools whose input names one file, and the field that holds it. */
+const FILE_TOOL_PATH: Record<string, string> = {
+  Read: 'file_path',
+  Edit: 'file_path',
+  MultiEdit: 'file_path',
+  Write: 'file_path',
+  NotebookEdit: 'notebook_path',
+};
+
 /**
- * What "the same call" means to error-loop. Key order is not normalised: the
- * CLI builds a repeated call's input the same way each time, so two genuinely
- * identical calls serialize identically.
+ * A tool call's short label (spec 2026-12-21-session-stats-by-message-design
+ * § A step's label): `Bash` its description, else the start of its command; a
+ * file tool the file's base name; a subagent its description. Empty when the
+ * input has none of these — the input is whatever the CLI wrote, so nothing
+ * here may assume a shape.
  */
-function inputFingerprint(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? '';
-  } catch {
-    return '';
-  }
+export function toolLabel(name: string, input: unknown): string {
+  if (typeof input !== 'object' || input === null) return '';
+  const args = input as Record<string, unknown>;
+  const str = (key: string) => (typeof args[key] === 'string' ? (args[key]) : '');
+  let raw = '';
+  if (name === 'Bash') raw = str('description') || str('command');
+  else if (FILE_TOOL_PATH[name]) raw = str(FILE_TOOL_PATH[name]).split(/[\\/]/).pop() ?? '';
+  else if (SUBAGENT_TOOLS.has(name)) raw = str('description');
+  return cutLine(raw, TOOL_LABEL_MAX_CHARS);
+}
+
+function emptyUsage(): RawUsage {
+  return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, cacheCreation5m: 0, cacheCreation1h: 0 };
+}
+
+function addUsage(to: RawUsage, u: ReturnType<typeof usageTokens>): void {
+  to.input += u.input;
+  to.output += u.output;
+  to.cacheRead += u.cacheRead;
+  to.cacheCreation += u.cacheCreation;
+  to.cacheCreation5m += u.creation5m;
+  to.cacheCreation1h += u.creation1h;
 }
 
 export function toolKind(name: string): ToolKind {
@@ -263,7 +310,7 @@ function usageTokens(usage: TranscriptUsage | undefined) {
  * Main-chain entries off the live branch (a rewind's abandoned turns, an
  * interrupt's dangling call) were billed all the same, so their usage counts
  * toward the token totals; they open no turn, run no tool and time nothing,
- * so turns, tools, time and findings cover the live branch only (spec
+ * so turns, tools and time cover the live branch only (spec
  * 2026-09-29-rewind-design § After a rewind is sent).
  *
  * Human wait stays out of work time (spec 2026-09-30-human-wait-tools-design).
@@ -271,20 +318,34 @@ function usageTokens(usage: TranscriptUsage | undefined) {
  * and `humanBreakdown` and nowhere else. Each of `permissionWaits` is cut out
  * of the prompted tool's run, or for a subagent's prompt out of the
  * dispatching `Agent` run — the run a sidechain tool's time is counted in.
+ *
+ * `rollupOnly` is for a caller that keeps the rollup and throws the turns
+ * away (the indexer, the live recompute): it skips the steps' labels, which
+ * cost a pass over every tool call's input and only the timeline shows.
  */
 export function computeStats(
   entries: TranscriptEntry[],
   permissionWaits: PermissionWait[] = [],
+  rollupOnly = false,
 ): SessionStats {
   const rollup = emptyRollup();
   const turns: TurnSegment[] = [];
-  /** Turn uuids kept beside the segments — evidence needs them, the wire does not. */
-  const turnUuids: string[] = [];
-  const toolRuns: ToolRun[] = [];
+  const trace: TimelineTrace = {
+    turnUsage: [],
+    prompts: [],
+    compactions: [],
+    offBranchUsage: emptyUsage(),
+    dispatches: [],
+    sidechainUsage: new Map(),
+    sidechainToolOwner: new Map(),
+    sidechainActiveMs: new Map(),
+  };
   const pending = new Map<string, PendingUse>();
   const countedRequests = new Set<string>();
   const countedSidechainRequests = new Set<string>();
   const live = new Set(liveBranch(entries));
+  /** The last timestamp seen in each agent's sidechain, for `sidechainActiveMs`. */
+  const sidechainLastTs = new Map<string, number>();
   /** Permission wait to cut out of each main-chain tool run, by its tool_use id. */
   const waitByUse = bankPermissionWaits(entries, permissionWaits, rollup);
 
@@ -358,7 +419,10 @@ export function computeStats(
       stat.ms += ms;
       stat.resultChars += resultChars;
       if (timed) stat.buckets[histogramBucket(ms)]++;
-      turns[use.turnIndex]?.tools.push({ name: use.name, kind, ms, isError, resultChars, useId });
+      turns[use.turnIndex]?.tools.push({
+        name: use.name, kind, ms, isError, resultChars, useId,
+        ...(use.label ? { label: use.label } : {}),
+      });
       return;
     }
 
@@ -377,17 +441,28 @@ export function computeStats(
 
     turns[use.turnIndex]?.tools.push({
       name: use.name, kind, ms, isError, resultChars, useId,
+      ...(use.label ? { label: use.label } : {}),
       ...(waitMs > 0 ? { waitMs } : {}),
-    });
-    toolRuns.push({
-      name: use.name, inputKey: use.inputKey, isError, resultChars, useId,
-      turnUuid: use.turnUuid,
     });
   };
 
   entries.forEach((entry, index) => {
     if (entry.isSidechain) {
+      const agentId = typeof entry.agentId === 'string' ? entry.agentId : '';
+      const at = timestampOf(entry);
+      if (at !== null) {
+        const last = sidechainLastTs.get(agentId);
+        // A prompt opens a stretch of work; the wait in front of it is not one.
+        const resumed = entry.type === 'user' && !blocksOf(entry).some((b) => b.type === 'tool_result');
+        if (last !== undefined && !resumed && at > last) {
+          trace.sidechainActiveMs.set(agentId, (trace.sidechainActiveMs.get(agentId) ?? 0) + (at - last));
+        }
+        sidechainLastTs.set(agentId, at);
+      }
       if (entry.type !== 'assistant') return;
+      for (const block of blocksOf(entry)) {
+        if (block.type === 'tool_use' && typeof block.id === 'string') trace.sidechainToolOwner.set(block.id, agentId);
+      }
       const key = entry.requestId || `sidechain-${index}`;
       if (countedSidechainRequests.has(key)) return;
       countedSidechainRequests.add(key);
@@ -405,22 +480,45 @@ export function computeStats(
       usage.cacheCreation += u.cacheCreation;
       usage.cacheCreation5m += u.creation5m;
       usage.cacheCreation1h += u.creation1h;
+      const perAgent = trace.sidechainUsage.get(agentId) ?? {};
+      trace.sidechainUsage.set(agentId, perAgent);
+      const agentUsage = (perAgent[model] ??= {
+        input: 0, output: 0, cacheRead: 0, cacheCreation: 0, cacheCreation5m: 0, cacheCreation1h: 0,
+      });
+      addUsage(agentUsage, u);
       return;
     }
 
     if (!live.has(entry)) {
-      if (entry.type === 'assistant') bankUsage(entry.requestId || `turn-${index}`, entry);
+      if (entry.type === 'assistant') {
+        const u = bankUsage(entry.requestId || `turn-${index}`, entry);
+        if (u) addUsage(trace.offBranchUsage, u);
+      }
+      return;
+    }
+
+    if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+      trace.compactions.push(index);
       return;
     }
 
     if (entry.type === 'user') {
       openTurnKey = null;
+      if (isHumanPrompt(entry)) trace.prompts.push({ index, turnStart: turns.length, entry });
       const ts = timestampOf(entry);
       if (ts !== null) lastAnchorTs = ts;
       for (const block of blocksOf(entry)) {
         if (block.type !== 'tool_result') continue;
         closeToolRun(entry, block, ts);
       }
+      return;
+    }
+
+    // A message sent mid-turn, which the CLI writes as an attachment and no
+    // `user` entry: a prompt as the transcript shows it, so a message here too.
+    const folded = foldedUserEntry(entry);
+    if (folded) {
+      if (isHumanPrompt(folded.entry)) trace.prompts.push({ index, turnStart: turns.length, entry: folded.entry });
       return;
     }
 
@@ -433,6 +531,7 @@ export function computeStats(
       const apiMs = ts !== null && lastAnchorTs !== null ? Math.max(0, ts - lastAnchorTs) : 0;
       rollup.apiMs += apiMs;
       const tokens = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
+      const usage = emptyUsage();
       // A repeated requestId (never seen in practice) still opens a segment,
       // but its usage was already banked and must not count twice.
       const u = bankUsage(key, entry);
@@ -441,9 +540,10 @@ export function computeStats(
         tokens.output = u.output;
         tokens.cacheRead = u.cacheRead;
         tokens.cacheCreation = u.cacheCreation;
+        addUsage(usage, u);
       }
-      turns.push({ requestId: key, uuid: entry.uuid ?? '', startTs: ts ?? 0, apiMs, tokens, tools: [] });
-      turnUuids.push(entry.uuid ?? '');
+      turns.push({ requestId: key, uuid: entry.uuid ?? '', startTs: ts ?? 0, apiMs, tokens, cost: 0, tools: [] });
+      trace.turnUsage.push(usage);
     }
 
     const turnIndex = turns.length - 1;
@@ -454,21 +554,23 @@ export function computeStats(
       // A block missing either is unusable: no id means no result can ever be
       // matched to it, and no name means no lane and no leaderboard row.
       if (!id || !name) continue;
-      pending.set(id, {
-        name,
-        inputKey: inputFingerprint(block.input),
-        ts,
-        turnIndex,
-        turnUuid: turnUuids[turnIndex] ?? '',
-      });
+      pending.set(id, { name, label: rollupOnly ? '' : toolLabel(name, block.input), ts, turnIndex });
+      if (SUBAGENT_TOOLS.has(name)) {
+        const args = (typeof block.input === 'object' && block.input !== null ? block.input : {}) as Record<string, unknown>;
+        trace.dispatches.push({
+          useId: id,
+          turnIndex,
+          description: typeof args.description === 'string' ? args.description : '',
+          agentType: typeof args.subagent_type === 'string' ? args.subagent_type : '',
+        });
+      }
     }
 
     if (ts !== null) lastAnchorTs = ts;
   });
 
   rollup.turns = turns.length;
-  rollup.findings = sessionFindings(rollup, turns, turnUuids, toolRuns);
-  return { rollup, turns };
+  return { rollup, turns, trace };
 }
 
 /**
@@ -508,105 +610,4 @@ function bankPermissionWaits(
     cut.set(target, (cut.get(target) ?? 0) + ms);
   }
   return cut;
-}
-
-/** One finding per rule at most — the worst instance the session offers. */
-function sessionFindings(
-  rollup: StatsRollup,
-  turns: TurnSegment[],
-  turnUuids: string[],
-  toolRuns: ToolRun[],
-): Finding[] {
-  const out: Finding[] = [];
-  const burn = cacheBurn(rollup, turns, turnUuids);
-  if (burn) out.push(burn);
-  const obese = obeseToolResult(toolRuns);
-  if (obese) out.push(obese);
-  const loop = errorLoop(toolRuns);
-  if (loop) out.push(loop);
-  return out;
-}
-
-/** Cache reads over everything the session put in front of the model. */
-function hitRatio(t: { input: number; cacheRead: number; cacheCreation: number }): number | null {
-  const total = t.input + t.cacheRead + t.cacheCreation;
-  return total > 0 ? t.cacheRead / total : null;
-}
-
-function cacheBurn(rollup: StatsRollup, turns: TurnSegment[], turnUuids: string[]): Finding | null {
-  if (turns.length < CACHE_BURN_MIN_TURNS) return null;
-  const ratio = hitRatio({
-    input: rollup.inputTokens,
-    cacheRead: rollup.cacheReadTokens,
-    cacheCreation: rollup.cacheCreationTokens,
-  });
-  if (ratio === null || ratio >= CACHE_BURN_MIN_HIT_RATIO) return null;
-
-  let turnsAffected = 0;
-  let firstAffected = -1;
-  turns.forEach((turn, i) => {
-    const r = hitRatio(turn.tokens);
-    if (r === null || r >= CACHE_BURN_MIN_HIT_RATIO) return;
-    turnsAffected++;
-    if (firstAffected < 0) firstAffected = i;
-  });
-
-  return {
-    rule: 'cache-burn',
-    evidence: {
-      hitRatio: ratio,
-      // Input the session paid full price for: neither read from the cache
-      // nor written to it, which is the side of the bill this rule is about.
-      uncachedInputTokens: rollup.inputTokens,
-      turnsAffected,
-      totalTurns: turns.length,
-      firstTurnUuid: turnUuids[Math.max(firstAffected, 0)] ?? '',
-    },
-  };
-}
-
-function obeseToolResult(toolRuns: ToolRun[]): Finding | null {
-  let worst: ToolRun | null = null;
-  for (const run of toolRuns) {
-    if (run.resultChars / CHARS_PER_TOKEN < OBESE_RESULT_TOKENS) continue;
-    if (!worst || run.resultChars > worst.resultChars) worst = run;
-  }
-  if (!worst) return null;
-  return {
-    rule: 'obese-tool-result',
-    evidence: {
-      tool: worst.name,
-      chars: worst.resultChars,
-      estimatedTokens: Math.round(worst.resultChars / CHARS_PER_TOKEN),
-      toolUseId: worst.useId,
-      turnUuid: worst.turnUuid,
-    },
-  };
-}
-
-/** The longest run of identical failing calls, in the order the results landed. */
-function errorLoop(toolRuns: ToolRun[]): Finding | null {
-  let best: { first: ToolRun; last: ToolRun; count: number } | null = null;
-  let first: ToolRun | null = null;
-  let count = 0;
-  for (const run of toolRuns) {
-    const continues =
-      run.isError && first !== null && first.name === run.name && first.inputKey === run.inputKey;
-    if (continues) count++;
-    else {
-      first = run.isError ? run : null;
-      count = run.isError ? 1 : 0;
-    }
-    if (first && count > (best?.count ?? 0)) best = { first, last: run, count };
-  }
-  if (!best || best.count < ERROR_LOOP_MIN_REPEATS) return null;
-  return {
-    rule: 'error-loop',
-    evidence: {
-      tool: best.first.name,
-      count: best.count,
-      firstTurnUuid: best.first.turnUuid,
-      lastTurnUuid: best.last.turnUuid,
-    },
-  };
 }

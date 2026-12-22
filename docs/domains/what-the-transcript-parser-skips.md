@@ -109,7 +109,7 @@ step continues from one result only and the rest of the batch hangs beside
 the walk. Hook attachments hang off a `tool_use` the same way.
 
 The stats read the whole file but count the dead branches' usage only: those
-tokens were billed. Turns, tools, time and findings are the live branch's.
+tokens were billed. Turns, tools and time are the live branch's.
 
 ## Entries that are not turns but are kept
 

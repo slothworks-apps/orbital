@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { RefObject } from 'react'
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
-import { Html } from '@react-three/drei'
+import { MapHtml } from './MapHtml'
 import type { Group, OrthographicCamera } from 'three'
 import {
   useOrbital,
@@ -227,7 +227,7 @@ function ClusterLabel({
   return (
     <group ref={groupRef} position={[label.x, label.y, 0]}>
       {/* zIndexRange keeps map text under the z-10 side panels and z-50 dialogs (drei's default range is in the millions). */}
-      <Html center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+      <MapHtml center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
         <button
           type="button"
           title={`Fit ${label.name}`}
@@ -266,7 +266,7 @@ function ClusterLabel({
         >
           {label.text}
         </button>
-      </Html>
+      </MapHtml>
     </group>
   )
 }

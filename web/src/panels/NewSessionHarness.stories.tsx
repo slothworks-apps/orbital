@@ -49,6 +49,7 @@ const LONG = template({
 function Step({ selected }: { selected: HarnessTemplate }) {
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [lucky, setLucky] = useState(false)
+  const [ringOff, setRingOff] = useState<ReadonlySet<string>>(new Set())
   return (
     <div className="flex h-[640px] w-[864px] flex-col">
       <HarnessStep
@@ -67,6 +68,13 @@ function Step({ selected }: { selected: HarnessTemplate }) {
           pick: () => {},
           setInput: (key, value) => setInputs((all) => ({ ...all, [key]: value })),
           setLucky,
+          ringOff,
+          toggleRing: (id) =>
+            setRingOff((off) => {
+              const next = new Set(off)
+              if (!next.delete(id)) next.add(id)
+              return next
+            }),
         }}
       />
     </div>
@@ -86,3 +94,6 @@ export const ShortHints: Story = {}
 
 /** 65e: the label on one line, the hint whole under it, however long. */
 export const LongHints: Story = { args: { selected: LONG } }
+
+/** `Feature - Armed alert` 81h: a template marking steps to ring, between Feeling lucky and STEPS; a tap keeps one silent this run. */
+export const MarkedSteps: Story = { args: { selected: { ...SHORT, ringSteps: ['build', 'review'] } } }

@@ -4,6 +4,34 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.56.0] — 2026-12-21
+### Added
+- Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list. The mention stays ordinary text the agent can act on, so a session asked to start others can be handed the exact tag, device, profile and model.
+- A mention of a session in a sent message opens that session when clicked.
+- Copy session ID in a session's right-click menu, above Copy path.
+- A session asked to start another one can now give it tags and a profile by name, not only a folder, a model and a device. Without them the new session takes its tag and profile from the one that started it, as before.
+- A tag rule's path pattern is coloured as a regex while you edit it — anchors, groups, quantifiers, character sets and escapes stand apart from the path itself.
+- Labs → Armed alert: a bell on a session rings once, with a sound you can hear from the next room, at the moments you pick — when the session stops working, when chosen steps of its harness checklist are done, when the whole checklist is done. Each moment rings once and is gone. It rings on this computer and on your paired phones, except where you are already looking at that session.
+- With Armed alert on, the agent can suggest a moment to ring for; nothing is armed until you press Allow on its card. The agent cannot arm or ring anything itself.
+- With Armed alert on, a harness template can mark steps to ring. Starting a harness from it shows which steps will ring, and you can switch any of them off for that run.
+- Settings → Notifications → Armed alert picks the sound on a Mac, from the system's own sounds. On Windows and Linux the system's notification sound plays.
+- Hovering the path or branch in a session's header says in words whether it is a worktree or the main checkout, with the full path and branch. A click or right-click copies the path or branch name, opens the folder in VS Code or shows it in Finder.
+### Changed
+- A session's stats page now lists the messages you sent, each with its time, its split and its cost, and opens into the steps the agent took for it. The list runs the full height of the page, and a panel beside it shows the session's tools and subagents. A small chart shows how the context grew message by message.
+- The quick stats dialog names its slowest messages by their text instead of numbered turns.
+- On Stats, the tool leaderboard shows ten tools across the full width.
+- A plugin's MCP tools are named without the `plugin_` prefix in Stats: `playwright.browser_click`.
+- Updated dependencies, including the Claude Agent SDK.
+### Removed
+- Findings, from Stats, the session's stats page and the quick stats dialog.
+### Fixed
+- A harness input whose name says "(optional)" is optional: it no longer has to be filled in before the session can start.
+- Windows: with more than one Linux distribution in WSL, Orbital runs in the one where Claude Code is installed, or asks which one to use and remembers it. Before, it took the first one it found, and could fail to start by trying to install its server into the wrong one.
+- Windows: Orbital's server installs into WSL even when that distribution does not mount the Windows drives.
+- Windows: Browse… opens the Windows folder dialog, as it opens Finder on the Mac, starting in your Windows home folder; before, it showed Orbital's own folder list opened in the Linux home.
+- A tag rule's path pattern written between slashes, like `/orbital/`, now reads the slashes as regex delimiters, so it matches the project's own folder too and New session picks its tag.
+- A planet no longer sometimes comes up on the map without its name under it.
+
 ## [0.55.0] — 2026-12-13
 ### Added
 - Labs → Session notes: the agent keeps notes for you in a session — a procedure, a command, where something lives. A chip in the session's header opens them beside the session panel, where you read, copy and delete them, and a deleted note can always be brought back. Ask it to save one, or it saves one itself, sparingly; each note says which.

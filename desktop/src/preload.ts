@@ -57,6 +57,12 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   chooseDirectory(startPath: string): Promise<unknown> {
     return ipcRenderer.invoke('choose-directory', startPath);
   },
+  // The same picker, saying what it came to: `{ kind: 'chosen', path }`,
+  // `{ kind: 'cancelled' }`, or `{ kind: 'unreachable' }` for a folder the
+  // server in WSL cannot reach (a network share, another distribution).
+  chooseDirectoryResult(startPath: string): Promise<unknown> {
+    return ipcRenderer.invoke('choose-directory-result', startPath);
+  },
   onSelectSession(cb: (id: string) => void) {
     ipcRenderer.on('select-session', (_e, id) => cb(String(id)));
   },
@@ -66,6 +72,20 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   // (spec 2026-09-21-settings-sections-design § 5).
   notifySettingsChanged() {
     ipcRenderer.send('settings-changed');
+  },
+  // The armed alert (spec 2026-12-21-armed-alert-design): the main window
+  // says which session its panel shows, so a ring for it stays quiet while
+  // the window has focus; Settings lists the system sounds and plays one.
+  // Main validates every value; Play resolves once the sound has finished.
+  setOpenSession(id: string | null) {
+    ipcRenderer.send('open-session', id);
+  },
+  async alertSounds(): Promise<string[]> {
+    const answer: unknown = await ipcRenderer.invoke('alert-sounds');
+    return Array.isArray(answer) ? answer.filter((name): name is string => typeof name === 'string') : [];
+  },
+  async playAlertSound(name: string): Promise<boolean> {
+    return (await ipcRenderer.invoke('play-alert-sound', name)) === true;
   },
   // The notifications tip's Turn on asks macOS here, and its refusal's one
   // way out opens System Settings (spec
@@ -82,6 +102,15 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   // only.
   showInFolder(path: string) {
     ipcRenderer.send('show-in-folder', path);
+  },
+  // The where-row's Open in ‹editor› (spec
+  // 2026-12-10-where-row-popup-and-menu-design): the editors installed here,
+  // and a folder opened in one. Resolves true, or why it was not opened.
+  installedEditors(): Promise<unknown> {
+    return ipcRenderer.invoke('installed-editors');
+  },
+  openInEditor(editor: string, path: string): Promise<unknown> {
+    return ipcRenderer.invoke('open-in-editor', { editor, path });
   },
   // Settings → Labs → Browser bridge (spec 2026-11-05-browser-bridge-design
   // § Installing it): main opens the bundled extension's folder.

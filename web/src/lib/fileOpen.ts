@@ -59,6 +59,12 @@ export interface FileOpenHandlers {
   useFindsByName?(bare: boolean): boolean
   /** Shows the matches, or the fact that there are none, of a bare name's lookup. */
   choose?(choice: FileChoice): void
+  /**
+   * A press on a session mention in a sent turn (`SentMention`): the phone
+   * navigates to that session itself. Absent, the desktop selects it in the
+   * store, as a sidebar row does.
+   */
+  openSession?(id: string): void
 }
 
 let handlers: FileOpenHandlers | null = null

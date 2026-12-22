@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import type {
   ApiSession,
   SessionStatsDetail,
+  StatsMessage,
   StatsRollup,
   StatsTurnSegment,
 } from '../lib/types'
@@ -11,7 +12,6 @@ vi.mock('../lib/api', async () => (await import('./apiMock')).mockApiModule())
 
 import { api } from '../lib/api'
 import { SessionStatsRow } from '../panels/SessionStatsRow'
-import { slowestTurns, SLOWEST_TURN_COUNT, turnLabel } from '../stats/waterfall'
 import { useOrbital } from '../store/store'
 
 const SESSION_ID = '4b2f19c8-0000-4000-8000-000000000001'
@@ -58,7 +58,6 @@ function rollup(patch: Partial<StatsRollup> = {}): StatsRollup {
     toolCalls: 4,
     toolErrors: 0,
     toolBreakdown: {},
-    findings: [],
     ...patch,
   }
 }
@@ -69,13 +68,27 @@ function turn(uuid: string, apiMs: number, tools: StatsTurnSegment['tools'] = []
     uuid,
     startTs: 0,
     apiMs,
+    cost: 0,
     tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
     tools,
   }
 }
 
-function tool(name: string, ms: number): StatsTurnSegment['tools'][number] {
-  return { name, kind: 'local', ms, isError: false, resultChars: 0, useId: `use-${name}-${ms}` }
+function message(text: string, turns: StatsTurnSegment[]): StatsMessage {
+  return {
+    uuid: `p-${text}`,
+    kind: 'prompt',
+    at: 0,
+    text,
+    apiMs: turns.reduce((t, x) => t + x.apiMs, 0),
+    localToolMs: turns.reduce((t, x) => t + x.tools.reduce((a, tl) => a + tl.ms, 0), 0),
+    mcpMs: 0,
+    subagentMs: 0,
+    cost: 0,
+    contextTokens: 0,
+    compactions: 0,
+    turns,
+  }
 }
 
 function detail(patch: Partial<SessionStatsDetail> = {}): SessionStatsDetail {
@@ -100,8 +113,14 @@ function detail(patch: Partial<SessionStatsDetail> = {}): SessionStatsDetail {
       subagentTotal: 0,
       total: 27.6,
     },
-    findings: [],
-    turns: [turn('uuid-a', 30_000), turn('uuid-b', 90_000), turn('uuid-c', 10_000)],
+    messages: [
+      message('first', [turn('uuid-a', 30_000)]),
+      message('second', [turn('uuid-b', 90_000)]),
+      message('third', [turn('uuid-c', 10_000)]),
+    ],
+    subagents: [],
+    offMessageCost: 0,
+    unmatchedSubagentCost: 0,
     ...patch,
   }
 }
@@ -136,19 +155,19 @@ describe('SessionStatsRow', () => {
     render(<SessionStatsRow session={makeSession()} />)
     const row = await screen.findByRole('button', { name: /session stats/ })
     expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: false })
-    expect(api.sessionStats).not.toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+    expect(api.sessionStats).not.toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
 
-    // Opening the dialog — the one surface that draws the waterfall — is what
+    // Opening the dialog — the one surface here that draws messages — is what
     // pays for the timeline.
     fireEvent.click(row)
     await waitFor(() =>
-      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
     )
   })
 
   it('has nothing to show and no way in below one turn', async () => {
     vi.mocked(api.sessionStats).mockResolvedValue(
-      detail({ rollup: rollup({ turns: 0, apiMs: 0, localToolMs: 0 }), turns: [] })
+      detail({ rollup: rollup({ turns: 0, apiMs: 0, localToolMs: 0 }), messages: [] })
     )
 
     render(<SessionStatsRow session={makeSession()} />)
@@ -232,7 +251,7 @@ describe('SessionStatsRow — button variant', () => {
     // needs no more than the strip did.
     expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: false })
     await waitFor(() =>
-      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: true })
+      expect(api.sessionStats).toHaveBeenCalledWith(SESSION_ID, { timeline: 'summary' })
     )
   })
 
@@ -304,97 +323,15 @@ describe('QuickStatsDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('names the three slowest turns and links on to the full stats', async () => {
+  it('names the three slowest messages and links on to the full stats', async () => {
     await openDialog()
 
-    // 90s, 30s, 10s — longest first, labelled by chronological position.
-    const rows = screen.getAllByTestId('slowest-turn')
-    expect(rows.map((r) => r.getAttribute('data-turn'))).toEqual(['T02', 'T01', 'T03'])
+    // 90s, 30s, 10s — longest first, named by their first line.
+    const rows = screen.getAllByTestId('slowest-message')
+    expect(rows.map((r) => r.querySelector('span')?.textContent)).toEqual(['second', 'first', 'third'])
     expect(screen.getByRole('link', { name: /full stats/ })).toHaveAttribute(
       'href',
       `/stats/session/${SESSION_ID}`
     )
-  })
-
-  it('keeps every phase of a many-phase turn inside the track, tail and all', async () => {
-    // API wait plus eight tool calls — nine phases on one row. The widest turn's
-    // shares sum to the track fill, so with a gap added after each phase the
-    // last segment used to run past 100% and be swallowed by overflow-hidden.
-    const busy = turn(
-      'busy',
-      10_000,
-      Array.from({ length: 8 }, (_, i) => tool(`t${i}`, 10_000))
-    )
-    await openDialog({ turns: [busy, turn('b', 2_000), turn('c', 1_000)] })
-
-    const row = screen
-      .getAllByTestId('slowest-turn')
-      .find((r) => r.getAttribute('data-turn') === turnLabel(0))
-    expect(row).toBeDefined()
-    const segments = Array.from(row!.querySelectorAll<HTMLElement>('span')).filter(
-      (s) => s.style.left.endsWith('%') && s.style.width.endsWith('%')
-    )
-    expect(segments).toHaveLength(9)
-    for (const seg of segments) {
-      const right = parseFloat(seg.style.left) + parseFloat(seg.style.width)
-      expect(right).toBeLessThanOrEqual(100)
-    }
-  })
-
-  it('offers the turn a finding blames, counted in the session', async () => {
-    await openDialog({
-      findings: [
-        { rule: 'obese-tool-result', severity: 'warning', evidence: { turnUuid: 'uuid-c' } },
-      ],
-    })
-
-    const link = screen.getByRole('link', { name: /turn 3/ })
-    expect(link).toHaveAttribute('href', `/stats/session/${SESSION_ID}?turn=uuid-c`)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// Slowest-turn selection (the pure part)
-// ---------------------------------------------------------------------------
-
-describe('slowestTurns', () => {
-  it('ranks by the time the turn cost, longest first', () => {
-    const picked = slowestTurns([
-      turn('a', 10_000, [tool('Read', 5_000)]),
-      turn('b', 90_000),
-      turn('c', 40_000),
-      turn('d', 1_000),
-    ])
-
-    expect(picked.map((t) => t.index)).toEqual([1, 2, 0])
-    expect(picked.map((t) => t.busyMs)).toEqual([90_000, 40_000, 15_000])
-    expect(picked).toHaveLength(SLOWEST_TURN_COUNT)
-  })
-
-  it('keeps ties in the order the session ran them', () => {
-    const picked = slowestTurns([turn('a', 5_000), turn('b', 5_000), turn('c', 5_000)])
-
-    expect(picked.map((t) => t.index)).toEqual([0, 1, 2])
-    expect(picked.map((t) => turnLabel(t.index))).toEqual(['T01', 'T02', 'T03'])
-  })
-
-  it('leaves out turns that measured nothing', () => {
-    const picked = slowestTurns([turn('a', 0), turn('b', 8_000), turn('c', 0)])
-
-    expect(picked.map((t) => t.index)).toEqual([1])
-  })
-
-  it('scales every phase against the slowest turn, so the rows share one ruler', () => {
-    const picked = slowestTurns([
-      turn('a', 100_000, [tool('Read', 100_000)]),
-      turn('b', 50_000),
-    ])
-
-    expect(picked[0].phases.map((p) => p.share)).toEqual([0.5, 0.5])
-    expect(picked[1].phases.map((p) => p.share)).toEqual([0.25])
-  })
-
-  it('has nothing to rank in a session with no turns', () => {
-    expect(slowestTurns([])).toEqual([])
   })
 })

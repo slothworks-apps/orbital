@@ -19,7 +19,9 @@ import {
   type WebContents,
 } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { pipeline } from 'node:stream';
+import { createReadStream, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { autoUpdater } from 'electron-updater';
@@ -38,6 +40,7 @@ import {
 import { hostBehaviour, serverLaunch, serverStopCommand, tokenCommand } from './lib/serverHost';
 import {
   decideWslStart,
+  describeDistroChoice,
   decodeWslOutput,
   describeWslFailure,
   dpkgCheckArgv,
@@ -45,6 +48,11 @@ import {
   isDpkgLockError,
   lastLines,
   listArgv,
+  parseProbe,
+  parseRememberedDistro,
+  probeArgv,
+  REMEMBERED_DISTRO_FILE,
+  serializeRememberedDistro,
   serverPackageStep,
   statusArgv,
   versionArgv,
@@ -52,14 +60,21 @@ import {
   WSL_CALL_ENV,
   WSL_EXE,
   wslCallOk,
+  SERVER_DISTRO_FILE,
+  usableDistroCount,
   wslToWindows,
+  wslUncAlternatives,
+  type DistroReason,
+  type DriveRoot,
+  type ProbeOutcome,
   type WslCall,
 } from './lib/wsl';
 import {
   launchPageUrl,
   launchView,
-  type LaunchAction,
+  parseLaunchRequest,
   type LaunchActionResult,
+  type LaunchView,
   type LaunchState,
   type StartingStep,
 } from './lib/launchState';
@@ -73,8 +88,9 @@ import {
   type HeldUpdateInfo,
 } from './lib/updateSignature';
 import { decideQuit, decideWindowClose, WorkingSessions } from './lib/background';
-import { pickerStartPath } from './lib/chooseDirectory';
+import { pickerStartPath, wslPickedPath, wslPickerStart, type WslPick } from './lib/chooseDirectory';
 import { parseRevealPath } from './lib/showInFolder';
+import { installedEditors, parseOpenInEditor } from './lib/openInEditor';
 import { browserExtensionDir } from './lib/browserExtension';
 import { parseEditCommand } from './lib/editCommand';
 import {
@@ -85,6 +101,17 @@ import {
   parseWindowButtonsVisible,
 } from './lib/mainWindow';
 import { SessionNotifier, parseNotificationSettings, type SessionNotification } from './lib/notifications';
+import {
+  alertSoundName,
+  parseAlertFrame,
+  parseAlertSoundSetting,
+  parseOpenSession,
+  RungAlerts,
+  shouldRing,
+  soundNamesOf,
+  type FocusedView,
+} from './lib/armedAlert';
+import { RingReplaces } from '@orbital/shared/alerts';
 import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/presence';
 import { probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
@@ -173,7 +200,7 @@ const behaviour = hostBehaviour(host);
 const serverBase = serverUrl(PORT);
 /** How messages name the server's address. */
 const serverAddress = new URL(serverBase).host;
-/** The WSL distribution the server runs in, once `prepareWsl` has found the default one. */
+/** The WSL distribution the server runs in, once `resolveWslDistro` has chosen it: the one answer every WSL call, path and the bridge use. */
 let wslDistro: string | null = null;
 /** The shortcut modifier the renderer last set; null until it does (`set-shortcut-modifier`). */
 let shortcutSetting: ShortcutModifier | null = null;
@@ -349,6 +376,22 @@ let feed: { close(): void } | null = null;
 const notifier = new SessionNotifier({ notify: showNotification });
 /** What a quit would kill, folded off the same feed the notifier reads. */
 const working = new WorkingSessions();
+/** The armed alerts already rung, so one ring is one sound however the socket behaves. */
+const rungAlerts = new RungAlerts();
+/** One moment, one notification: a ring stands in for the session's ordinary notification. */
+const ringReplaces = new RingReplaces();
+/** The ordinary notification last shown per session, so a ring right after it can take it back. */
+const ordinaryShown = new Map<string, Notification>();
+/** Settings → Notifications → ARMED ALERT's sound on this Mac; empty is the default. */
+let alertSoundSetting = '';
+/**
+ * The session the main window's panel shows, as its renderer last said
+ * (`open-session`); null for none. An armed session open in the focused
+ * window does not ring (spec 2026-12-21-armed-alert-design § 6).
+ */
+let mainOpenSession: string | null = null;
+/** The Settings preview playing now, stopped by the next one. */
+let alertPreview: ChildProcess | null = null;
 /** An update: whether to download it, and when it may restart the app (`lib/updates`). */
 const updates = new UpdateFlow({ skippedVersion: readSkippedVersion(), receipt: readUpdateReceipt() });
 /** True only when this process forked the server — shutdown kills only that. */
@@ -547,10 +590,18 @@ const WSL_CALL_TIMEOUT_MS = 60_000;
 /** `dpkg -i` of the carried server package. */
 const WSL_INSTALL_TIMEOUT_MS = 5 * 60_000;
 
-/** One `wsl.exe` call, its output decoded (`lib/wsl`). Never throws. */
-function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall & { stderr: string }> {
+/**
+ * One `wsl.exe` call, its output decoded (`lib/wsl`). Never throws.
+ * `stdinFile` is piped to the call's stdin as raw bytes — a read stream of
+ * Buffers into the pipe, nothing decoded or re-encoded on the way.
+ */
+function runWsl(
+  args: string[],
+  opts: { timeout?: number; stdinFile?: string } = {},
+): Promise<WslCall & { stderr: string }> {
+  const timeout = opts.timeout ?? WSL_CALL_TIMEOUT_MS;
   return new Promise((resolve) => {
-    execFile(
+    const proc = execFile(
       WSL_EXE,
       args,
       {
@@ -581,6 +632,18 @@ function runWsl(args: string[], timeout = WSL_CALL_TIMEOUT_MS): Promise<WslCall 
         resolve(call);
       },
     );
+    if (opts.stdinFile && proc.stdin) {
+      // `pipeline` closes the file whatever ends first: the copy, a read
+      // error, or a child that exits early (dpkg refusing, a timeout) and
+      // breaks the pipe. The exit code says what happened, not the pipe.
+      pipeline(createReadStream(opts.stdinFile), proc.stdin, (err) => {
+        if (err && err.code !== 'EPIPE') {
+          console.error(`Orbital could not hand ${opts.stdinFile} to WSL:`, err);
+        }
+      });
+    } else {
+      proc.stdin?.end();
+    }
   });
 }
 
@@ -597,6 +660,7 @@ function currentLaunch() {
 
 function startServerProcess(): ServerProc {
   const launch = currentLaunch();
+  if (host === 'wsl' && wslDistro) setWslServerDistro(wslDistro);
   if (launch.kind === 'fork') return wrapUtility(utilityProcess.fork(launch.entry, [], { stdio: 'inherit', env: launch.env }));
   return wrapSpawned(
     spawn(launch.command, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }),
@@ -758,7 +822,12 @@ async function freePortForStart(): Promise<boolean> {
 
 /** A signal to a server: from here, or by `kill` inside WSL, where its pid lives (`serverStopCommand`). */
 async function signalServer(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
-  const argv = serverStopCommand(host, wslDistro, pid, signal);
+  if (host === 'wsl' && wslServerDistro === null) {
+    // A pid means something only in its own distribution's pid namespace.
+    console.error(`Orbital cannot tell which WSL distribution runs the server with pid ${pid}; it is not signalled.`);
+    return;
+  }
+  const argv = serverStopCommand(host, wslServerDistro, pid, signal);
   if (argv) {
     await runWsl(argv);
     return;
@@ -775,7 +844,12 @@ async function signalServer(pid: number, signal: 'TERM' | 'KILL'): Promise<void>
  * on failure this is the only place that reports, and the user retries or quits.
  * Returns null when they chose to quit.
  */
-async function bringServerUp(): Promise<HealthInfo | null> {
+/**
+ * `canSwitch`: the launch states may offer "Use another distribution" (WSL,
+ * at startup, with more than one candidate), which ends this with
+ * `'other-distro'` for the caller to choose again.
+ */
+async function bringServerUp(opts: { canSwitch?: boolean } = {}): Promise<HealthInfo | null | 'other-distro'> {
   for (;;) {
     // Off the Mac the server is the `orbital` package's; without it there is nothing to start.
     const launch = currentLaunch();
@@ -792,8 +866,10 @@ async function bringServerUp(): Promise<HealthInfo | null> {
       const answer = await showLaunchState({
         kind: 'no-answer',
         output: `Another server still answers on ${serverAddress} and would not stop.`,
+        canSwitch: opts.canSwitch,
       });
-      if (answer !== 'retry') return null;
+      if (answer.kind === 'other-distro') return 'other-distro';
+      if (answer.kind !== 'retry') return null;
       continue;
     }
 
@@ -823,8 +899,13 @@ async function bringServerUp(): Promise<HealthInfo | null> {
         ? `It did not answer on ${serverAddress} in time.`
         : `It exited with code ${exitCode} before it answered.`;
     if (behaviour.startFailure === 'launch-window') {
-      const answer = await showLaunchState({ kind: 'no-answer', output: lastLines(started.output()) || detail });
-      if (answer !== 'retry') return null;
+      const answer = await showLaunchState({
+        kind: 'no-answer',
+        output: lastLines(started.output()) || detail,
+        canSwitch: opts.canSwitch,
+      });
+      if (answer.kind === 'other-distro') return 'other-distro';
+      if (answer.kind !== 'retry') return null;
       continue;
     }
     const { response } = await dialog.showMessageBox({
@@ -855,7 +936,7 @@ async function reportServerDeath(code: number): Promise<void> {
     return;
   }
 
-  if (!(await bringServerUp())) {
+  if ((await bringServerUp()) === null) {
     app.quit();
     return;
   }
@@ -909,7 +990,7 @@ async function promptForCli(): Promise<boolean> {
   // The server reads claude_executable_path once, at boot — so the PATCH has to
   // land before the restart, never after.
   await discardChild();
-  if (await bringServerUp()) return true;
+  if ((await bringServerUp()) !== null) return true;
   app.quit();
   return false;
 }
@@ -923,9 +1004,16 @@ async function promptForCli(): Promise<boolean> {
  */
 let launchWindow: BrowserWindow | null = null;
 /** What the launch window's page is waiting on: Try again, or the window closing. */
-let launchAnswer: ((answer: 'retry' | 'closed') => void) | null = null;
+let launchAnswer: ((answer: LaunchAnswer) => void) | null = null;
 /** What the launch window's one button does, as the shown state says. */
-let launchAction: LaunchAction | null = null;
+let launchShown: LaunchView | null = null;
+
+/** How a launch state that waits on the user ended. */
+type LaunchAnswer =
+  | { kind: 'retry' }
+  | { kind: 'closed' }
+  | { kind: 'other-distro' }
+  | { kind: 'choose'; distro: string };
 /** True while `dpkg -i` runs in WSL: a quit then waits for it rather than cutting it off. */
 let installing = false;
 /** Quit was asked for while `installing`; done as soon as dpkg is. */
@@ -954,7 +1042,7 @@ function renderLaunchState(state: LaunchState): void {
   if (!launchWindowOpen()) {
     const opened = new BrowserWindow({
       width: 560,
-      height: view.output ? 420 : 220,
+      height: view.output || view.choices ? 420 : 220,
       title: 'Orbital',
       ...(windowIcon ? { icon: windowIcon } : {}),
       autoHideMenuBar: false,
@@ -977,7 +1065,7 @@ function renderLaunchState(state: LaunchState): void {
       if (launchWindow === opened) launchWindow = null;
       const answer = launchAnswer;
       launchAnswer = null;
-      answer?.('closed');
+      answer?.({ kind: 'closed' });
       // Nothing else is open before the map: closing this one is quitting.
       if (!win) {
         quitConfirmed = true;
@@ -985,24 +1073,24 @@ function renderLaunchState(state: LaunchState): void {
       }
     });
     launchWindow = opened;
-  } else if (view.output) {
+  } else if (view.output || view.choices) {
     const [width, height] = launchWindow!.getSize();
     if (height < 420) launchWindow!.setSize(width, 420);
   }
-  launchAction = view.action ?? null;
+  launchShown = view;
   void launchWindow!.loadURL(launchPageUrl(view));
   bringForward(launchWindow!);
   // A state replacing one still waiting reads as that one closing.
   const previous = launchAnswer;
   launchAnswer = null;
-  previous?.('closed');
+  previous?.({ kind: 'closed' });
 }
 
 /**
  * Show a launch state that waits on the user. Resolves on Try again, or on
  * the window closing — which, while there is no map yet, quits.
  */
-function showLaunchState(state: LaunchState): Promise<'retry' | 'closed'> {
+function showLaunchState(state: LaunchState): Promise<LaunchAnswer> {
   renderLaunchState(state);
   return new Promise((resolve) => {
     launchAnswer = resolve;
@@ -1037,7 +1125,7 @@ function showStartingSoon(step: StartingStep): () => void {
  */
 function closeLaunchWindow(): void {
   launchAnswer = null;
-  launchAction = null;
+  launchShown = null;
   const closing = launchWindow;
   launchWindow = null;
   if (closing && !closing.isDestroyed()) closing.close();
@@ -1047,19 +1135,112 @@ function closeLaunchWindow(): void {
 const DPKG_LOCK_WAIT_MS = 10_000;
 
 /**
- * Find WSL and the distribution to use (`decideWslStart`). False, with the
- * launch state shown, when there is none. `quiet` (development) only logs.
+ * How long one distribution's probe may take. The first call to a stopped
+ * distribution boots it (and a cold WSL VM first), and the probe runs its
+ * login shell once, so this is generous; one that still does not answer is
+ * tried once more, then shown to the user as not having answered.
  */
-async function resolveWslDistro(quiet: boolean): Promise<boolean> {
+const WSL_PROBE_TIMEOUT_MS = 45_000;
+
+/** What the chosen distribution's probe said of its home and drives, for paths across the boundary. */
+let wslDistroFacts: { home: string | null; driveRoot: DriveRoot } = { home: null, driveRoot: null };
+
+/** How many usable distributions there are to choose from; switching needs two. */
+let wslCandidateCount = 0;
+
+function userDataFile(name: string): string {
+  return join(app.getPath('userData'), name);
+}
+
+function readDistroFile(name: string): string | null {
+  try {
+    return parseRememberedDistro(readFileSync(userDataFile(name), 'utf8'));
+  } catch {
+    return null; // nothing kept yet
+  }
+}
+
+function writeDistroFile(name: string, distro: string | null): void {
+  try {
+    if (distro === null) rmSync(userDataFile(name), { force: true });
+    else writeFileSync(userDataFile(name), serializeRememberedDistro(distro));
+  } catch (err) {
+    // Costs what it kept at the next launch, which decides it again.
+    console.error(`Orbital could not write ${name}:`, err);
+  }
+}
+
+/** The distribution in use, remembered whether chosen or picked by evidence, so a launch probes only it. */
+const readRememberedDistro = () => readDistroFile(REMEMBERED_DISTRO_FILE);
+const writeRememberedDistro = (distro: string | null) => writeDistroFile(REMEMBERED_DISTRO_FILE, distro);
+
+/**
+ * The distribution the server Orbital last started runs in. Its pid lives in
+ * that distribution's pid namespace only, so it is signalled there and
+ * nowhere else — whichever distribution is chosen now.
+ */
+let wslServerDistro: string | null = null;
+
+function setWslServerDistro(distro: string): void {
+  wslServerDistro = distro;
+  writeDistroFile(SERVER_DISTRO_FILE, distro);
+}
+
+/** Probe each distribution at once (`probeArgv`), and once more each one that did not answer. */
+async function probeDistros(names: string[]): Promise<Record<string, ProbeOutcome>> {
+  const once = (name: string) =>
+    runWsl(probeArgv(name), { timeout: WSL_PROBE_TIMEOUT_MS }).then(
+      (call): ProbeOutcome => (wslCallOk(call) ? parseProbe(call.stdout) : 'no-answer'),
+    );
+  const answers = await Promise.all(
+    names.map(async (name) => {
+      const first = await once(name);
+      return [name, first === 'no-answer' ? await once(name) : first] as const;
+    }),
+  );
+  return Object.fromEntries(answers);
+}
+
+/**
+ * Find WSL and the distribution to use (`decideWslStart`, asked again with
+ * the probes it names until it decides): remembered, or by what the
+ * candidates hold, or asked in the launch window. Whatever is used is
+ * remembered, so the next launch probes it alone. False, with the launch
+ * state shown, when there is none. `quiet` (development) only logs.
+ * `forceChoice` asks whenever there is a choice.
+ */
+async function resolveWslDistro(opts: { quiet?: boolean; forceChoice?: boolean } = {}): Promise<boolean> {
   const [status, list] = await Promise.all([runWsl(statusArgv()), runWsl(listArgv())]);
-  const start = decideWslStart({ status, list });
+  wslCandidateCount = usableDistroCount(list);
+  const remembered = opts.forceChoice ? null : readRememberedDistro();
+  const probes: Record<string, ProbeOutcome> = {};
+  let start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
+  while (start.kind === 'probe') {
+    Object.assign(probes, await probeDistros(start.names));
+    if (quitting) return false;
+    start = decideWslStart({ status, list, remembered, probes, forceChoice: opts.forceChoice });
+  }
+  const use = async (distro: string, why: DistroReason) => {
+    wslDistro = distro;
+    writeRememberedDistro(distro);
+    console.log(describeDistroChoice(distro, why));
+    const probe = probes[distro] ?? (await probeDistros([distro]))[distro];
+    wslDistroFacts = probe === 'no-answer' ? { home: null, driveRoot: null } : { home: probe.home, driveRoot: probe.driveRoot };
+  };
   if (start.kind === 'ready') {
-    wslDistro = start.distro;
+    await use(start.distro, start.why);
     return true;
   }
-  if (quiet) {
+  if (opts.quiet) {
     console.error(`Orbital found no WSL distribution to use (${start.kind}); the token cannot be read.`);
     return false;
+  }
+  if (start.kind === 'choose') {
+    const answer = await showLaunchState({ kind: 'choose-distro', candidates: start.candidates });
+    if (answer.kind !== 'choose') return false;
+    showStarting('wsl');
+    await use(answer.distro, 'chosen');
+    return true;
   }
   await showLaunchState(start);
   return false;
@@ -1071,10 +1252,12 @@ async function resolveWslDistro(quiet: boolean): Promise<boolean> {
  * server ships inside the installer). False when it ended in a launch state
  * the user closed, or in a quit; the app is quitting then.
  */
-async function prepareWsl(): Promise<boolean> {
+async function prepareWsl(opts: { forceChoice?: boolean } = {}): Promise<boolean> {
+  let forceChoice = opts.forceChoice ?? false;
   for (;;) {
     showStarting('wsl');
-    if (!(await resolveWslDistro(false)) || quitting) return false;
+    if (!(await resolveWslDistro({ forceChoice })) || quitting) return false;
+    forceChoice = false;
     const distro = wslDistro!;
 
     const version = await runWsl(versionArgv(distro));
@@ -1090,19 +1273,24 @@ async function prepareWsl(): Promise<boolean> {
       return false;
     }
 
-    const deb = carriedDebInWsl(carriedServerDeb);
-    let output: string;
-    if ('error' in deb) {
-      console.error(`Orbital could not hand its server package to WSL: ${deb.error}`);
-      output = deb.error;
-    } else {
+    let output = '';
+    let size = 0;
+    try {
+      size = statSync(carriedServerDeb).size;
+    } catch (err) {
+      output = `The server package is missing from this install: ${carriedServerDeb} (${err instanceof Error ? err.message : String(err)})`;
+    }
+    if (size > 0) {
+      // The package goes in over stdin (`installArgv`), never through /mnt.
+      const install = () =>
+        runWsl(installArgv(distro, size), { timeout: WSL_INSTALL_TIMEOUT_MS, stdinFile: carriedServerDeb });
       showStarting('install');
       installing = true;
-      let installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+      let installed = await install();
       // Another package manager holds the lock (an unattended upgrade): wait, then once more.
       if (!wslCallOk(installed) && !quitAfterInstall && isDpkgLockError(`${installed.stdout}\n${installed.stderr}`)) {
         await delay(DPKG_LOCK_WAIT_MS);
-        installed = await runWsl(installArgv(distro, deb.path), WSL_INSTALL_TIMEOUT_MS);
+        installed = await install();
       }
       installing = false;
       if (quitAfterInstall) {
@@ -1111,32 +1299,19 @@ async function prepareWsl(): Promise<boolean> {
         return false;
       }
       if (wslCallOk(installed)) return true;
-      output = lastLines(`${installed.stdout}\n${installed.stderr}`) || describeWslFailure(installArgv(distro, deb.path), installed);
+      output = lastLines(`${installed.stdout}\n${installed.stderr}`) || describeWslFailure(installArgv(distro, size), installed);
+    } else {
+      output ||= `The server package is empty: ${carriedServerDeb}`;
+      console.error(`Orbital could not hand its server package to WSL: ${output}`);
     }
-    const answer = await showLaunchState({ kind: 'install-failed', output });
-    if (answer !== 'retry') return false;
+    const answer = await showLaunchState({ kind: 'install-failed', output, canSwitch: wslCandidateCount > 1 });
+    if (answer.kind === 'other-distro') {
+      writeRememberedDistro(null);
+      forceChoice = true;
+      continue;
+    }
+    if (answer.kind !== 'retry') return false;
   }
-}
-
-/**
- * The carried `.deb` as a path inside WSL: `/mnt/<drive>/…`. An install
- * that is not on a lettered drive (a network share) cannot be reached from
- * WSL, so the file is copied to the temp directory first. The error says
- * what went wrong otherwise.
- */
-function carriedDebInWsl(path: string): { path: string } | { error: string } {
-  if (!wslDistro) return { error: 'No WSL distribution was chosen.' };
-  if (!existsSync(path)) return { error: `The server package is missing from this install: ${path}` };
-  const direct = windowsToWsl(path, wslDistro);
-  if (direct) return { path: direct };
-  const copy = join(app.getPath('temp'), `orbital_${app.getVersion()}.deb`);
-  try {
-    copyFileSync(path, copy);
-  } catch (err) {
-    return { error: `Could not copy the server package to ${copy}: ${err instanceof Error ? err.message : String(err)}` };
-  }
-  const translated = windowsToWsl(copy, wslDistro);
-  return translated ? { path: translated } : { error: `WSL cannot reach the temp directory ${copy}.` };
 }
 
 /** The main window and every detached one run the same renderer and bridge. */
@@ -1303,6 +1478,8 @@ function openWindow(url: string, page: string = url): void {
   main.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     setMainWindowButtons(true);
+    // The page that replaces the map shows no session until it says so.
+    mainOpenSession = null;
   });
   main.on('enter-full-screen', () => sendFullScreenChanged());
   main.on('leave-full-screen', () => {
@@ -1565,6 +1742,11 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Orbital', click: () => showWindow() },
+      // Windows, with more than one distribution to run in: the way to move
+      // that is not a failure screen.
+      ...(behaviour.distributions && !DEV && wslCandidateCount > 1
+        ? [{ label: 'Choose Linux distribution…', click: () => void switchDistribution().catch(failHard) }]
+        : []),
       { type: 'separator' },
       // `app.quit()` rather than a teardown of our own, so this meets the same
       // guard ⌘Q does.
@@ -1598,6 +1780,7 @@ async function loadSettings(): Promise<void> {
     if (!res.ok) return;
     const body: unknown = await res.json();
     notifier.setSettings(parseNotificationSettings(body));
+    alertSoundSetting = parseAlertSoundSetting(body);
     applyUpdateStep(updates.setAutoDownload(parseAutoDownload(body)));
     applyChannel(parseChannelSetting(body));
   } catch {
@@ -1686,8 +1869,71 @@ function startNotifications(): void {
       // What it reports arrives at `showNotification` — a stop only once it
       // has settled (ADR a-finished-turn-is-done-not-needs-input).
       notifier.onEvent(frame);
+      // An armed alert the server already decided on: played here, once,
+      // whatever the windows (spec 2026-12-21-armed-alert-design § 6).
+      ringArmedAlert(frame);
     },
   });
+}
+
+/** What the focused Orbital window shows, judged now. */
+function focusedView(): FocusedView {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (!focused || focused.isDestroyed()) return { kind: 'none' };
+  if (focused === win) return { kind: 'main', openSessionId: mainOpenSession };
+  for (const [sessionId, detached] of sessionWindows) {
+    if (detached === focused) return { kind: 'session-window', sessionId };
+  }
+  return { kind: 'none' };
+}
+
+/** The system sounds an armed alert can play, by name; none where the platform has no list. */
+function listAlertSounds(): string[] {
+  const sound = traits.alertSound;
+  if (sound.kind !== 'system-sounds') return [];
+  try {
+    return soundNamesOf(readdirSync(sound.dir), sound.ext);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Plays one system sound by name, once. The name is matched against the
+ * folder's listing first and the file handed to the player as its one
+ * argument, never through a shell. Resolves when it finished, false when
+ * nothing could play.
+ */
+function playAlertSound(asked: unknown): { child: ChildProcess; done: Promise<boolean> } | null {
+  const sound = traits.alertSound;
+  if (sound.kind !== 'system-sounds') return null;
+  const name = alertSoundName(asked, listAlertSounds(), sound.fallback);
+  if (name === null) return null;
+  let child: ChildProcess;
+  const done = new Promise<boolean>((resolve) => {
+    child = execFile(sound.player, [join(sound.dir, `${name}${sound.ext}`)], (err) => resolve(!err));
+  });
+  return { child: child!, done };
+}
+
+/**
+ * One armed alert's ring: the sound and one notification, unless the session
+ * is open in the focused window. It ignores the ordinary notification
+ * settings — arming it was the ask (ADR an-armed-alert-may-be-loud).
+ */
+function ringArmedAlert(frame: unknown): void {
+  const alert = parseAlertFrame(frame);
+  if (!alert || !rungAlerts.first(alert.id)) return;
+  if (!shouldRing(alert.sessionId, focusedView())) return;
+  if (ringReplaces.rang(alert.sessionId, Date.now())) ordinaryShown.get(alert.sessionId)?.close();
+  ordinaryShown.delete(alert.sessionId);
+  // Where Orbital plays the sound itself, the notification stays silent so
+  // it is not heard twice; elsewhere the notification's own sound is it.
+  // A Mac with no system sound to play leaves the sound to the notification.
+  const ownSound = playAlertSound(alertSoundSetting) !== null;
+  const n = new Notification({ title: alert.title, body: alert.body, silent: ownSound });
+  n.on('click', () => openSessionFromNotification(alert.sessionId));
+  n.show();
 }
 
 /**
@@ -1701,34 +1947,47 @@ function showNotification(d: SessionNotification): void {
   // detached window already shows its session's state, as the map would
   // (spec: 2026-09-23-detached-session-windows-design § "Edge cases").
   if (notifier.current.onlyWhenBackground && BrowserWindow.getFocusedWindow()) return;
+  // An armed alert just rang for this session: it already said so.
+  if (ringReplaces.covered(d.sessionId, Date.now())) return;
 
   const n = new Notification({
     title: d.title,
     body: d.body,
     silent: !notifier.current.sound,
   });
-  n.on('click', () => {
-    // Decided here, not by the renderer's `select`: a detached session's
-    // window comes forward without a round trip through the map.
-    const click = decideNotificationClick(d.sessionId, sessionWindows);
-    if (click.kind === 'session-window') {
-      focusSessionWindow(click.sessionId);
-      return;
-    }
-    // The window the notification was raised over may be gone by the
-    // click (a crashed renderer), so it is looked up now, rebuilt if need
-    // be, and brought back from the Dock if it was minimized.
-    const main = showWindow();
-    if (!main || !click.select) return;
-    const select = click.select;
-    // A rebuilt window has no renderer to hear it yet.
-    if (main.webContents.isLoading()) {
-      main.webContents.once('did-finish-load', () => main.webContents.send('select-session', select));
-    } else {
-      main.webContents.send('select-session', select);
-    }
-  });
+  n.on('click', () => openSessionFromNotification(d.sessionId));
   n.show();
+  if (d.sessionId) {
+    const sessionId = d.sessionId;
+    ringReplaces.showed(sessionId, Date.now());
+    ordinaryShown.set(sessionId, n);
+    n.on('close', () => {
+      if (ordinaryShown.get(sessionId) === n) ordinaryShown.delete(sessionId);
+    });
+  }
+}
+
+/** A notification clicked: its session comes forward, in its own window or on the map. */
+function openSessionFromNotification(sessionId: string | null | undefined): void {
+  // Decided here, not by the renderer's `select`: a detached session's
+  // window comes forward without a round trip through the map.
+  const click = decideNotificationClick(sessionId, sessionWindows);
+  if (click.kind === 'session-window') {
+    focusSessionWindow(click.sessionId);
+    return;
+  }
+  // The window the notification was raised over may be gone by the
+  // click (a crashed renderer), so it is looked up now, rebuilt if need
+  // be, and brought back from the Dock if it was minimized.
+  const main = showWindow();
+  if (!main || !click.select) return;
+  const select = click.select;
+  // A rebuilt window has no renderer to hear it yet.
+  if (main.webContents.isLoading()) {
+    main.webContents.once('did-finish-load', () => main.webContents.send('select-session', select));
+  } else {
+    main.webContents.send('select-session', select);
+  }
 }
 
 /** True once `startUpdates` found a build that updates itself. */
@@ -2133,7 +2392,10 @@ async function start(): Promise<void> {
   // Development attaches to the user's own dev server, and only needs the
   // distribution to read the token from.
   if (host === 'wsl') {
-    if (DEV) await resolveWslDistro(true);
+    // Where a server a previous run left behind lives: its pid means
+    // something only there.
+    wslServerDistro = readDistroFile(SERVER_DISTRO_FILE);
+    if (DEV) await resolveWslDistro({ quiet: true });
     else if (!(await prepareWsl())) return;
   }
   await refreshApiToken();
@@ -2198,7 +2460,13 @@ async function start(): Promise<void> {
         return;
       }
       forked = true;
-      const up = await bringServerUp();
+      let up = await bringServerUp({ canSwitch: behaviour.distributions && wslCandidateCount > 1 });
+      // "Use another distribution": forget the choice, ask, and start there instead.
+      while (up === 'other-distro') {
+        writeRememberedDistro(null);
+        if (!(await prepareWsl({ forceChoice: true }))) return;
+        up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+      }
       if (!up || quitting) {
         app.quit();
         return;
@@ -2434,28 +2702,33 @@ ipcMain.on('desktop-info', (event) => {
 ipcMain.on('wsl-path-from-windows', (event, payload: unknown) => {
   event.returnValue =
     behaviour.paths === 'wsl' && wslDistro && typeof payload === 'string' && fromOrbitalWindow(event.sender)
-      ? (windowsToWsl(payload, wslDistro) ?? '')
+      ? (windowsToWsl(payload, wslDistro, wslDistroFacts.driveRoot) ?? '')
       : '';
 });
 // The launch window's one button (`lib/launchState`): copy its command, or try again.
-ipcMain.handle('launch-action', (event): LaunchActionResult => {
+ipcMain.handle('launch-action', (event, payload: unknown): LaunchActionResult => {
   if (!launchWindow || BrowserWindow.fromWebContents(event.sender) !== launchWindow) return null;
-  switch (launchAction?.kind) {
+  const request = parseLaunchRequest(payload, launchShown);
+  if (!request) return null;
+  const answer = (value: LaunchAnswer) => {
+    const waiting = launchAnswer;
+    if (!waiting) return false;
+    launchAnswer = null;
+    waiting(value);
+    return true;
+  };
+  if (request.kind === 'choose') return answer({ kind: 'choose', distro: request.distro }) ? 'chosen' : null;
+  switch (request.action.kind) {
     case 'copy':
-      void clipboard.writeText(launchAction.text);
+      void clipboard.writeText(request.action.text);
       return 'copied';
     case 'quit':
       quitFromLaunch();
       return 'quit';
-    case 'retry': {
-      const answer = launchAnswer;
-      if (!answer) return null;
-      launchAnswer = null;
-      answer('retry');
-      return 'retry';
-    }
-    default:
-      return null;
+    case 'retry':
+      return answer({ kind: 'retry' }) ? 'retry' : null;
+    case 'other-distro':
+      return answer({ kind: 'other-distro' }) ? 'other-distro' : null;
   }
 });
 // The subagent panel opening or closing inside a detached window. Only a
@@ -2471,19 +2744,81 @@ ipcMain.handle('session-window-subagent', (event, payload: unknown) => {
 // The New session dialog's Browse… (canvas 1d): the native folder picker,
 // sheet-attached to the window that asked. Only Orbital's own windows are
 // heard. Resolves to the chosen directory, or null when the user cancels.
-ipcMain.handle('choose-directory', async (event, payload: unknown) => {
-  const sender = BrowserWindow.fromWebContents(event.sender);
-  if (!sender || (sender !== win && ![...sessionWindows.values()].includes(sender))) return null;
-  // Under WSL the dialog would return a Windows path; the web app uses its
-  // own chooser there and should never ask.
-  if (!behaviour.chooseDirectory) return null;
+/** How long a path inside WSL may take to answer whether it exists before it counts as not there. */
+const UNC_CHECK_TIMEOUT_MS = 1_500;
+
+/**
+ * The first of these paths that exists, or null — asked asynchronously and
+ * within a bound: a `\\wsl.localhost\…` path is answered by the
+ * distribution, and a stopped or busy one would block every window if asked
+ * synchronously.
+ */
+async function firstReachable(paths: string[]): Promise<string | null> {
+  for (const candidate of paths) {
+    const found = await Promise.race([
+      access(candidate).then(
+        () => true,
+        () => false,
+      ),
+      delay(UNC_CHECK_TIMEOUT_MS).then(() => false),
+    ]);
+    if (found) return candidate;
+  }
+  return null;
+}
+
+/** What a Browse… press came to: a folder the server can use, a cancel, or one in WSL's blind spot. */
+type DirectoryPick = WslPick | { kind: 'cancelled' };
+
+/**
+ * The system folder dialog, sheet-attached to the window that asked. Under
+ * WSL the field's Linux path is translated for it, it opens at the Windows
+ * home when the field names nothing, and its answer is translated back
+ * (`lib/chooseDirectory`); a folder WSL cannot reach is never handed on as a
+ * Windows path.
+ */
+async function pickDirectory(sender: BrowserWindow, payload: unknown): Promise<DirectoryPick> {
+  const ctx = behaviour.paths === 'wsl' && wslDistro ? { distro: wslDistro, ...wslDistroFacts } : null;
+  let defaultPath = pickerStartPath(payload, homedir());
+  if (ctx) {
+    const start = wslPickerStart(payload, ctx);
+    defaultPath = (start !== null ? await firstReachable(wslUncAlternatives(start)) : null) ?? homedir();
+  }
   const picked = await dialog.showOpenDialog(sender, {
     title: 'Choose the project directory',
     buttonLabel: 'Choose',
-    defaultPath: pickerStartPath(payload, homedir()),
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
-  return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  const chosen = picked.canceled ? undefined : picked.filePaths[0];
+  if (!chosen) return { kind: 'cancelled' };
+  if (!ctx) return { kind: 'chosen', path: chosen };
+  const pick = wslPickedPath(chosen, ctx);
+  if (pick.kind === 'unreachable') console.error(`Orbital: WSL (${ctx.distro}) cannot reach the folder chosen: ${chosen}`);
+  return pick;
+}
+
+function pickingWindow(sender: WebContents): BrowserWindow | null {
+  const from = BrowserWindow.fromWebContents(sender);
+  return from && (from === win || [...sessionWindows.values()].includes(from)) ? from : null;
+}
+
+// The New session dialog's and Profiles' Browse… (canvas 1d): the folder
+// chosen, or null — for a cancel, and for a folder WSL cannot reach, so a web
+// app older than `choose-directory-result` keeps working as it did.
+ipcMain.handle('choose-directory', async (event, payload: unknown) => {
+  const sender = pickingWindow(event.sender);
+  if (!sender) return null;
+  const pick = await pickDirectory(sender, payload);
+  return pick.kind === 'chosen' ? pick.path : null;
+});
+// The same, saying which: `{ kind: 'chosen', path }`, `{ kind: 'cancelled' }`
+// or `{ kind: 'unreachable' }`, so the web can tell a cancel from a folder it
+// cannot use.
+ipcMain.handle('choose-directory-result', async (event, payload: unknown): Promise<DirectoryPick> => {
+  const sender = pickingWindow(event.sender);
+  if (!sender) return { kind: 'cancelled' };
+  return pickDirectory(sender, payload);
 });
 
 // The notifications tip's Turn on (spec
@@ -2527,6 +2862,28 @@ ipcMain.on('terminal-focus', (event, payload: unknown) => {
   else terminalFocused.delete(event.sender.id);
 });
 ipcMain.on('settings-changed', () => void loadSettings());
+// The session the main window's panel shows (spec
+// 2026-12-21-armed-alert-design § 6): an armed alert stays quiet for it while
+// that window has focus. A detached window's own session is known here
+// already, so only the main window's is heard.
+ipcMain.on('open-session', (event, payload: unknown) => {
+  if (!win || BrowserWindow.fromWebContents(event.sender) !== win) return;
+  mainOpenSession = parseOpenSession(payload);
+});
+// Settings → Notifications → ARMED ALERT (canvas `Feature - Armed alert`
+// 81i): the system sounds to pick from, and Play, which resolves once the
+// sound has finished. A new Play stops the one before it.
+ipcMain.handle('alert-sounds', (event) => (fromOrbitalWindow(event.sender) ? listAlertSounds() : []));
+ipcMain.handle('play-alert-sound', async (event, payload: unknown) => {
+  if (!fromOrbitalWindow(event.sender)) return false;
+  alertPreview?.kill();
+  const playing = playAlertSound(payload);
+  if (!playing) return false;
+  alertPreview = playing.child;
+  const played = await playing.done;
+  if (alertPreview === playing.child) alertPreview = null;
+  return played;
+});
 // The refused tip's one way out (canvas 1d): System Settings → Notifications.
 // Windows: Settings → Notifications; Linux has no such page.
 ipcMain.on('open-notification-settings', () => {
@@ -2538,12 +2895,37 @@ ipcMain.on('show-in-folder', (event, payload: unknown) => {
   if (!fromOrbitalWindow(event.sender)) return;
   if (behaviour.paths === 'wsl') {
     const linuxPath = parseRevealPath(payload, 'posix');
-    const windowsPath = linuxPath !== null && wslDistro ? wslToWindows(linuxPath, wslDistro) : null;
-    if (windowsPath !== null) shell.showItemInFolder(windowsPath);
+    const windowsPath = linuxPath !== null && wslDistro ? wslToWindows(linuxPath, wslDistro, wslDistroFacts.driveRoot) : null;
+    if (windowsPath === null) return;
+    // `\\wsl$\…` where a Windows 10 build has no `\\wsl.localhost\…`.
+    void firstReachable(wslUncAlternatives(windowsPath)).then((reachable) => shell.showItemInFolder(reachable ?? windowsPath));
     return;
   }
   const path = parseRevealPath(payload);
   if (path !== null) shell.showItemInFolder(path);
+});
+// The where-row's Open in ‹editor›: the editors installed here, and a
+// session's folder opened in one (spec 2026-12-10-where-row-popup-and-menu-design).
+ipcMain.handle('installed-editors', (event) =>
+  fromOrbitalWindow(event.sender) && traits.openInEditor
+    ? installedEditors((protocol) => app.getApplicationNameForProtocol(protocol))
+    : [],
+);
+// Answers true, or what went wrong, which the page puts in its error log.
+ipcMain.handle('open-in-editor', (event, payload: unknown) => {
+  if (!fromOrbitalWindow(event.sender)) return 'Not an Orbital window';
+  if (!traits.openInEditor) return 'Opening a folder in an editor is not available on this system';
+  const request = parseOpenInEditor(payload);
+  if (request === null) return 'Not an editor and a folder Orbital can open';
+  if (!existsSync(request.path)) return `The folder is gone: ${request.path}`;
+  return new Promise<true | string>((done) => {
+    execFile('open', ['-b', request.bundleId, '--', request.path], (error, _stdout, stderr) => {
+      if (error === null) return done(true);
+      const why = String(stderr).trim() || error.message;
+      console.error(`orbital: open -b ${request.bundleId} failed: ${why}`);
+      done(why);
+    });
+  });
 });
 // Settings → Labs → Browser bridge: the extension's folder, for Load unpacked.
 // Opened rather than revealed, so Finder shows what is in it; from the
@@ -2580,6 +2962,61 @@ app.on('activate', () => showWindow());
  */
 /** True while the quit dialog is up — a second ⌘Q must not stack another. */
 let confirmInFlight = false;
+
+/** True while a switch of distribution runs; a second one waits for it. */
+let switchingDistribution = false;
+
+/**
+ * The tray's Choose Linux distribution…: asks first when sessions are
+ * working (stopping the server ends their turns, as quitting does), stops
+ * the server in the distribution it runs in and waits for the port, forgets
+ * the pick, shows the chooser, and starts the server where the user points.
+ * Closing the chooser, with no server left, quits.
+ */
+async function switchDistribution(): Promise<void> {
+  if (switchingDistribution || quitting) return;
+  if (decideQuit({ forked, workingCount: working.count }) === 'confirm') {
+    const count = working.count;
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: `${count} ${count === 1 ? 'session' : 'sessions'} still working — switch anyway?`,
+      detail:
+        'Switching stops Orbital’s server, and the turns it is running end where they are. Sessions you started in a terminal are not affected.',
+      buttons: ['Switch', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+  }
+  switchingDistribution = true;
+  try {
+    await discardChild();
+    writeRememberedDistro(null);
+    if (!(await prepareWsl({ forceChoice: true }))) {
+      quitConfirmed = true;
+      app.quit();
+      return;
+    }
+    let up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+    while (up === 'other-distro') {
+      writeRememberedDistro(null);
+      if (!(await prepareWsl({ forceChoice: true }))) break;
+      up = await bringServerUp({ canSwitch: wslCandidateCount > 1 });
+    }
+    if (!up || up === 'other-distro') {
+      quitConfirmed = true;
+      app.quit();
+      return;
+    }
+    forked = true;
+    await installAuthCookies();
+    void win?.loadURL(windowTargetUrl);
+    closeLaunchWindow();
+    showWindow();
+  } finally {
+    switchingDistribution = false;
+  }
+}
 
 async function confirmQuit(): Promise<void> {
   if (confirmInFlight) return;

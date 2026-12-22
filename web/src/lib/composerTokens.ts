@@ -7,9 +7,12 @@
  * re-join to the input VERBATIM — a tokenizer that trimmed, normalised or
  * dropped a single character would slide every paint after it off its text.
  *
- * Two token kinds, per canvas 9a/9e: a command slug (an exact catalog match
- * wherever a `/` starts a word) and a mention (`@path` with an optional
- * `:line[:col]`). Everything else is prose, including an unrecognised slug
+ * Three token kinds, per canvas 9a/9e and `Feature - Mention list` 79d: a
+ * command slug (an exact catalog match wherever a `/` starts a word), a
+ * mention (`@path` with an optional `:line[:col]`) and a mention of what
+ * Orbital knows (`#session:…`, `#tag:…`; `findOrbitalMentions` decides what
+ * counts, and whether one resolves is the paint's question, not this
+ * function's). Everything else is prose, including an unrecognised slug
  * (9e UNKNOWN), which stays plain ink and is reported through
  * `unknownCommand` for the hint line.
  *
@@ -19,9 +22,16 @@
  * canvas is the one still to catch up.
  */
 
+import { findOrbitalMentions, orbitalCompletion, type OrbitalKind, type OrbitalMention } from './orbitalMentions'
 import type { SlashCommand } from './types'
 
-export type ComposerToken =
+/** A `#` mention, read by `findOrbitalMentions`. Tokenized only when asked for (`{ orbital: true }`): the composer's paint and the sent message's tint (`sentTokens`) both ask. */
+export type OrbitalToken = { kind: 'orbital'; text: string; mention: OrbitalMention }
+
+export type ComposerToken = PlainComposerToken | OrbitalToken
+
+/** The tokens every reader knows, without `#` mentions: what a reader that does not ask for them gets. */
+export type PlainComposerToken =
   | { kind: 'text'; text: string }
   /** `name` is the slug without its leading slash — the catalog's own key. */
   | { kind: 'command'; text: string; name: string }
@@ -77,10 +87,21 @@ function positionZeroSlug(text: string): string | null {
   return name
 }
 
-/** Splits `text` into prose / command / mention runs that re-join to `text`. */
+/**
+ * Splits `text` into prose / command / mention runs that re-join to `text`;
+ * with `orbital`, `#` mentions too — the composer's paint and the sent
+ * message's tint both ask for them.
+ */
+export function tokenizeComposer(text: string, knownCommands: ReadonlySet<string>): PlainComposerToken[]
 export function tokenizeComposer(
   text: string,
   knownCommands: ReadonlySet<string>,
+  options: { orbital: true },
+): ComposerToken[]
+export function tokenizeComposer(
+  text: string,
+  knownCommands: ReadonlySet<string>,
+  options?: { orbital: true },
 ): ComposerToken[] {
   if (text === '') return []
 
@@ -125,13 +146,17 @@ export function tokenizeComposer(
     MENTION.lastIndex = at + 1 + path.length + suffix.length
   }
 
+  for (const mention of options?.orbital ? findOrbitalMentions(text) : []) {
+    hits.push({ start: mention.start, token: { kind: 'orbital', text: mention.text, mention } })
+  }
+
   hits.sort((a, b) => a.start - b.start)
 
   const tokens: ComposerToken[] = []
   let cursor = 0
   for (const hit of hits) {
-    // Both scans require a word start, so an overlap needs one run to contain
-    // the other; the earlier one keeps it and the prose between is emitted
+    // Every scan requires a word start, so an overlap needs one run to contain
+    // the other (an `@path` inside a session's title); the earlier one keeps it and the prose between is emitted
     // verbatim, which is the invariant the paint rests on.
     if (hit.start < cursor) continue
     if (hit.start > cursor) tokens.push({ kind: 'text', text: text.slice(cursor, hit.start) })
@@ -168,16 +193,21 @@ export function unknownCommand(text: string, knownCommands: ReadonlySet<string>)
 }
 
 export interface CompletionContext {
-  kind: 'command' | 'file'
-  /** Offset of the trigger character (`/` or `@`) in the field. */
+  kind: 'command' | 'file' | 'mention'
+  /** Offset of the trigger character (`/`, `@` or `#`) in the field. */
   start: number
-  /** What sits between the trigger and the caret — the filter. */
+  /**
+   * What sits between the trigger and the caret — the filter. For a `#`
+   * mention, what follows the kind's colon when a kind is typed.
+   */
   prefix: string
+  /** A `#` mention narrowed to one kind (`#tag:`); null or absent for every kind. */
+  of?: OrbitalKind | null
 }
 
 /**
- * What the popup would be completing with the caret where it is: a `/` or an
- * `@` starting a word, anywhere in the field (spec § Completion popup).
+ * What the popup would be completing with the caret where it is: a `/`, an
+ * `@` or a `#` starting a word, anywhere in the field (spec § Completion popup).
  * Null once the caret leaves the token — which is also what makes ⌫ past the
  * trigger, and a click elsewhere in the field, close the popup.
  *
@@ -199,5 +229,11 @@ export function completionContext(text: string, caret: number): CompletionContex
     return { kind: 'command', start, prefix }
   }
   if (run.startsWith('@')) return { kind: 'file', start, prefix: run.slice(1) }
+  if (run.startsWith('#')) {
+    // The `#` list's own rule (`orbitalCompletion`): `##` is a heading.
+    const mention = orbitalCompletion(run, run.length)
+    if (mention === null) return null
+    return { kind: 'mention', start, prefix: mention.prefix, of: mention.kind }
+  }
   return null
 }

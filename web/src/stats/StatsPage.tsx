@@ -6,7 +6,6 @@ import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { PageBar } from '../ui/PageBar'
 import { BusyPerDayChart } from './BusyPerDayChart'
 import { CacheRatioChart } from './CacheRatioChart'
-import { FindingsFeed } from './FindingsFeed'
 import { StatsEmpty } from './StatsEmpty'
 import { StatsFilterBar } from './StatsFilterBar'
 import { StatsShell } from './StatsShell'
@@ -14,7 +13,6 @@ import { StatsTiles } from './StatsTiles'
 import { SessionDrilldown } from './SessionDrilldown'
 import { ToolLeaderboard } from './ToolLeaderboard'
 import { readStatsFilters, statsUrl, type StatsFilters } from './filters'
-import { projectLabeller } from './projects'
 import type { StatsRoute } from './route'
 import { fillDaySeries } from './series'
 import { useShowHumanWait } from './WaitParts'
@@ -90,7 +88,6 @@ function StatsDashboard() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
-  const projectLabel = projectLabeller(projects)
   // The empty state is its own artboard, sky included: 10c lights one soft
   // radial behind the middle of the page, where the unmeasured planet sits,
   // instead of 10a's two off-centre washes behind panels that are not there.
@@ -136,7 +133,7 @@ function StatsDashboard() {
           <StatsEmpty onStartSession={() => window.location.assign(`/?${NEW_SESSION_PARAM}=1`)} />
         ) : (
           <ErrorBoundary label="Stats">
-            <Dashboard overview={overview} projectLabel={projectLabel} showWaits={showWaits} />
+            <Dashboard overview={overview} showWaits={showWaits} />
           </ErrorBoundary>
         ))}
     </StatsShell>
@@ -144,18 +141,11 @@ function StatsDashboard() {
 }
 
 /**
- * The 10a grid: a left column of charts and a right column of findings, in
- * the canvas's own 880 / 448 proportion over its 1360px content width.
+ * The 80a grid: the busy chart and the cache trend side by side in the
+ * canvas's own 880 / 448 proportion over its 1360px content width, and the
+ * tool leaderboard across the full width under them.
  */
-function Dashboard({
-  overview,
-  projectLabel,
-  showWaits,
-}: {
-  overview: StatsOverview
-  projectLabel: (projectDir: string | null) => string | null
-  showWaits: boolean
-}) {
+function Dashboard({ overview, showWaits }: { overview: StatsOverview; showWaits: boolean }) {
   const days = fillDaySeries(overview.daySeries, overview.windowStart, overview.windowEnd)
 
   return (
@@ -167,24 +157,20 @@ function Dashboard({
         showWaits={showWaits}
       />
 
-      <div className="flex min-h-0 flex-1 gap-8">
-        <div className="flex min-w-0 flex-col gap-4" style={{ flex: '880 1 0' }}>
+      <div className="flex gap-8">
+        <div className="flex min-w-0 flex-col" style={{ flex: '880 1 0' }}>
           <BusyPerDayChart days={days} showWaits={showWaits} />
-          <CacheRatioChart series={overview.cacheRatioSeries} ratio={overview.totals.cachedRatio} />
-          <ToolLeaderboard
-            leaderboard={overview.toolLeaderboard}
-            totals={overview.totals}
-            showWaits={showWaits}
-          />
         </div>
         <div className="flex min-w-0 flex-col" style={{ flex: '448 1 0' }}>
-          <FindingsFeed
-            findings={overview.findings}
-            sessionCount={overview.sessionCount}
-            projectLabel={projectLabel}
-          />
+          <CacheRatioChart series={overview.cacheRatioSeries} ratio={overview.totals.cachedRatio} />
         </div>
       </div>
+
+      <ToolLeaderboard
+        leaderboard={overview.toolLeaderboard}
+        totals={overview.totals}
+        showWaits={showWaits}
+      />
     </div>
   )
 }

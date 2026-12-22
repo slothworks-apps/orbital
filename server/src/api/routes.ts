@@ -29,10 +29,13 @@ import { createDirectory, directoryState, listDirs } from '../files/directory.js
 import { locateOnDisk } from '../media/items.js';
 import { SubagentMedia, sessionMedia, type SessionMediaContext } from '../media/sessionMedia.js';
 import { VIEWS_CDN_HOSTS_KEY, VIEWS_ENABLED_KEY, VIEW_SEND_MAX_BYTES, readCdnHosts, viewValueBytes } from '@orbital/shared/views';
+import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts';
 import { viewMediaItems, type ViewsService } from '../views/service.js';
 import { registerViewRoutes } from '../views/routes.js';
 import { registerNoteRoutes } from '../notes/routes.js';
 import type { NotesService } from '../notes/service.js';
+import { mergeAlertRows, type AlertsService } from '../alerts/service.js';
+import { registerAlertRoutes } from '../alerts/routes.js';
 import { OpenTabsReader } from '../files/openTabs.js';
 import { collectCommands, findCommandFile, type CatalogCommand } from '../commands/catalog.js';
 import type { OrbitalDb } from '../db/database.js';
@@ -55,7 +58,8 @@ import {
   type SimulatedCompactionOutcome,
 } from '../runner/runner.js';
 import type { ArchiveOutcome, ListedSession } from '../runner/sessionsTools.js';
-import { mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
+import { memberSpawnNote, unknownTagMessage, type SpawnApplied } from '../runner/spawnTool.js';
+import { beforeCut, mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
 import { RETENTION_KEY, deleteSessions } from '../retention.js';
 import { keepContextReport, keptContextReport } from '../contextReport/store.js';
 import type { LiveSessions } from '../watcher/registry.js';
@@ -273,6 +277,11 @@ export interface RouteContext {
    */
   notes?: NotesService;
   /**
+   * Armed alerts (spec 2026-12-21-armed-alert-design). Absent, their routes
+   * are not registered and no session carries a bell.
+   */
+  alerts?: AlertsService;
+  /**
    * The settings the group shares (spec 2026-10-24-group-shared-settings-design):
    * a local change of one is stamped and pushed, and members read and push
    * them on `/api/settings/shared`. Absent, nothing is shared and those routes do not exist.
@@ -331,9 +340,12 @@ export function settingsChangedEffects(
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
+    alerts?: Pick<AlertsService, 'settingsChanged'>;
   },
 ): void {
   const changed = new Set(keys);
+  // Turned off, every armed set is cleared without ringing (spec 2026-12-21-armed-alert-design § 11).
+  if (changed.has(ARMED_ALERTS_ENABLED_KEY)) ctx.alerts?.settingsChanged();
   // A headless server points its apt source at the group's channel (spec
   // 2026-11-02-experimental-release-channel-design § On the Linux server).
   if (changed.has(UPDATE_CHANNEL_KEY)) ctx.updateChannelChanged?.();
@@ -671,6 +683,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.get(ctx.claudeDirs.defaultId()))?.path ?? '';
   /** A session's own directory while it is configured, else the default — what a launch runs under. */
   const launchDirOf = (id: number): number => (ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.defaultId());
+  /** Tags by their exact names, or the first name no tag has. */
+  const tagsByName = (names: string[]):
+    { ok: true; ids: number[]; names: string[] } | { ok: false; unknown: string } => {
+    const wanted = [...new Set(names)];
+    const found = wanted.length === 0 ? [] : db.select({ id: tags.id, name: tags.name }).from(tags)
+      .where(inArray(tags.name, wanted)).all();
+    const byName = new Map(found.map((t) => [t.name, t.id]));
+    const unknown = wanted.find((n) => !byName.has(n));
+    if (unknown !== undefined) return { ok: false, unknown };
+    return { ok: true, ids: wanted.map((n) => byName.get(n)!), names: wanted };
+  };
+  /** A configured profile by its exact name; `id` is absent when none has it. */
+  const profileByName = (name: string): { id?: number } => {
+    const dir = ctx.claudeDirs.list().find((d) => d.name === name);
+    return dir ? { id: dir.id } : {};
+  };
   /**
    * The hand-picked tags of `from` on `to`, and the rule tags taken off by
    * hand kept off; the rule tags themselves follow from the folder. What
@@ -778,7 +806,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function discardSession(id: string): boolean {
     if (!setups.discard(id)) return false;
     // The harness a launch attached before its setup: the session never ran it.
-    if (ctx.harness.get(id)) harnessLaunch?.discard(id);
+    if (ctx.harness.get(id)) {
+      ctx.alerts?.forgetLaunch(id);
+      harnessLaunch?.discard(id);
+    }
     // What `endSession` lets go of for the user's End, for a session that never ran.
     ctx.harness.sessionEnded(id);
     ctx.limits?.drop(id);
@@ -916,13 +947,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * a rewind's cut went with the turns it hid.
    */
   function withCompactionFailures(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
-    let failures = db
-      .select()
-      .from(compactionFailures)
-      .where(eq(compactionFailures.sessionId, id))
-      .all() as CompactionFailureRecord[];
-    const cut = cutAt === null ? NaN : Date.parse(cutAt);
-    if (!Number.isNaN(cut)) failures = failures.filter((f) => f.at < cut);
+    const failures = beforeCut(
+      db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[],
+      cutAt,
+    );
     return failures.length ? mergeCompactionFailures(messages, failures) : messages;
   }
 
@@ -946,7 +974,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
     });
-    return withHarnessMessages(id, withCompactionFailures(id, messages, cutAt));
+    return withHarnessMessages(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
+  }
+
+  /**
+   * The armed alerts' ORBITAL rows live in the database, merged in at their
+   * time on every read like failed compactions (spec 2026-12-21-armed-alert-design
+   * § 10). Those at or past a rewind's cut went with the turns it hid.
+   */
+  function withAlertRows(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
+    if (!ctx.alerts) return messages;
+    const entries = beforeCut(ctx.alerts.log(id), cutAt);
+    return entries.length ? mergeAlertRows(messages, entries) : messages;
   }
 
   /**
@@ -1682,16 +1721,50 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       harness?: unknown;
       /**
+       * Step ids of the harness template the user left lit to ring (spec
+       * 2026-12-21-armed-alert-design § 1): armed with the harness. Read
+       * only from the user's own request, never from a session's.
+       */
+      ringSteps?: unknown;
+      /**
        * Start with a progress list (spec 2026-11-09-progress-list-design):
        * only while `progress_list_enabled` is on, and never on a resume — a
        * resume keeps what its session was started with.
        */
       progressList?: unknown;
+      /**
+       * Tag names and a profile name, from another member's `spawn_session`
+       * (spec 2026-12-16-orbital-mentions-in-the-composer-design §
+       * `spawn_session`): looked up here by name. An unknown tag is refused;
+       * an unknown profile starts the session under the default one. Either
+       * sent, the answer says what was applied, as `applied`.
+       */
+      tags?: unknown;
+      profile?: unknown;
     };
     if (invalidAttachments(body.attachments)) {
       return reply.code(400).send({ error: 'invalid_attachment' });
     }
-    const { mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList, ...launch } = body;
+    const {
+      mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
+      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps, ...launch
+    } = body;
+    if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
+      return reply.code(400).send({ error: 'invalid_tags' });
+    }
+    if (rawProfile !== undefined && typeof rawProfile !== 'string') {
+      return reply.code(400).send({ error: 'invalid_profile' });
+    }
+    const named = rawTags === undefined ? undefined : tagsByName(rawTags);
+    if (named && !named.ok) return reply.code(400).send({ error: 'unknown_tag', tag: named.unknown });
+    if (rawRingSteps !== undefined && rawRingSteps !== null
+      && !(Array.isArray(rawRingSteps) && rawRingSteps.every((id) => typeof id === 'string'))) {
+      return reply.code(400).send({ error: 'invalid_ring_steps' });
+    }
+    // An agent launching a session arms nothing (ADR an-armed-alert-may-be-loud).
+    const ringSteps = Array.isArray(rawRingSteps) && !isControlRequest(req.headers, ctx.controlKey)
+      ? rawRingSteps
+      : [];
     if (rawProgressList !== undefined && rawProgressList !== null && typeof rawProgressList !== 'boolean') {
       return reply.code(400).send({ error: 'invalid_progress_list' });
     }
@@ -1718,8 +1791,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const resumed = body.resume
       ? db.select({ claudeDirId: sessions.claudeDirId }).from(sessions).where(eq(sessions.id, body.resume)).get()
       : undefined;
-    const claudeDirId = resumed ? launchDirOf(resumed.claudeDirId) : ctx.claudeDirs.resolveId(body.claudeDirId);
+    const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile);
+    const claudeDirId = resumed
+      ? launchDirOf(resumed.claudeDirId)
+      : profile ? profile.id ?? ctx.claudeDirs.defaultId() : ctx.claudeDirs.resolveId(body.claudeDirId);
     if (claudeDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
+    const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];
+    // What the caller asked by name, confirmed: an older Orbital answers without it.
+    const applied: SpawnApplied | undefined = named || rawProfile !== undefined
+      ? {
+        tags: named?.names ?? [],
+        profile: ctx.claudeDirs.get(claudeDirId)?.name ?? '',
+        // Also when a resume kept its own profile: the one named was not used.
+        profileFallback: rawProfile !== undefined && ctx.claudeDirs.get(claudeDirId)?.name !== rawProfile,
+      }
+      : undefined;
     // The one door an unexpanded path comes through: every other cwd in this
     // file is read back from a row this line already wrote. Expanding before
     // both the runner and the insert keeps the spawn working *and* keeps one
@@ -1792,6 +1879,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         const attached = harnessLaunch!.attach(launchId!, harnessPlan, userPrompt);
         if (!attached.ok) return { status: attached.status, body: { error: attached.error } };
         harness = { plan: harnessPlan, text: attached.text };
+        if (ringSteps.length > 0) ctx.alerts?.armAtLaunch(launchId!, ringSteps);
       }
       let sessionId: string;
       try {
@@ -1799,14 +1887,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The setup keeps the user's own words, which name the branch and
           // prefill Without a worktree; the harness's first turn goes with it.
           ? beginWorktreeLaunch(check, {
-            ...launch, cwd, sessionId: launchId!, claudeDirId, mcpjson: mcpjson ?? null, progressList, progressListChoice,
+            ...launch, cwd, sessionId: launchId!, claudeDirId, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
             ...(harness ? { harness: { ...harness.plan, text: harness.text } } : {}),
           })
-          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, progressList, progressListChoice, harness });
+          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, progressList, progressListChoice, harness, tagIds });
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
-        if (harness && !setupStore.get(launchId!)) harnessLaunch!.discard(launchId!);
+        if (harness && !setupStore.get(launchId!)) {
+          ctx.alerts?.forgetLaunch(launchId!);
+          harnessLaunch!.discard(launchId!);
+        }
         throw err;
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored
@@ -1814,7 +1905,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (body.claudeDirId !== undefined && body.claudeDirId !== null) {
         ctx.settings.set(LAST_CLAUDE_DIR_KEY, String(claudeDirId));
       }
-      return { status: 201, body: { sessionId } };
+      return { status: 201, body: { sessionId, ...(applied ? { applied } : {}) } };
     };
     const answer = await (clientId !== undefined ? launchReplays.track(clientId, req.body, run()) : run());
     return reply.code(answer.status).send(answer.body);
@@ -1919,7 +2010,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * The back end of the `spawn_session` tool a running session calls (spec
    * 2026-09-30-a-session-spawns-sessions-design). The new session takes the
    * parent's permission mode as it stands now, and its model unless the tool
-   * named one. A rejection's message is what the model reads.
+   * named one. A rejection's message is what the model reads. Tags and a
+   * profile asked by name (spec
+   * 2026-12-16-orbital-mentions-in-the-composer-design § `spawn_session`)
+   * take the place of the parent's; here, an unknown one of either is
+   * refused before anything starts.
    */
   ctx.runner.spawner = async (parentId, input) => {
     const permissionMode = ctx.runner.permissionModeOf(parentId);
@@ -1932,17 +2027,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (!input.cwd) throw new Error('cwd is required on another device: a path on that device');
       if (!ctx.spawnOnMember) throw new Error('this device is not in a group, or spawning on other devices is not available');
       const model = input.model?.trim() || parent.model || undefined;
+      // The names go as they are: the member has its own tags and profiles.
       const res = await ctx.spawnOnMember(input.machine, {
         cwd: input.cwd, prompt: input.prompt, permissionMode, requireDirectory: true, ...(model ? { model } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.profile !== undefined ? { profile: input.profile } : {}),
       });
-      const answer = res.body as { sessionId?: unknown; error?: unknown; grant?: unknown } | null;
+      const answer = res.body as { sessionId?: unknown; error?: unknown; grant?: unknown; tag?: unknown; applied?: unknown } | null;
       if (res.status >= 300 || typeof answer?.sessionId !== 'string') {
         const name = ctx.remote.status().group.members.find((m) => m.id === input.machine)?.name ?? null;
         const refusal = memberRefusal(res.status, answer, name, input.machine);
         if (refusal) throw new Error(refusal);
+        if (answer?.error === 'unknown_tag' && typeof answer.tag === 'string') {
+          throw new Error(`${unknownTagMessage(answer.tag)} on that device`);
+        }
         throw new Error(`the other device did not start it: ${typeof answer?.error === 'string' ? answer.error : `HTTP ${res.status}`}`);
       }
-      return { sessionId: answer.sessionId, cwd: input.cwd };
+      const note = memberSpawnNote(input, answer.applied);
+      return { sessionId: answer.sessionId, cwd: input.cwd, ...(note ? { note } : {}) };
     }
     const cwd = input.cwd ? expandHome(input.cwd) : parent.cwd;
     if (!isAbsolute(cwd)) throw new Error(`cwd must be an absolute path: ${input.cwd}`);
@@ -1950,21 +2052,26 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       throw new Error(`no such directory: ${cwd}`);
     }
     const model = input.model?.trim() || parent.model || undefined;
-    // The child joins the parent's hand-picked tag: a session spawned from
-    // one under a tag belongs to the same work. A rule-derived tag needs no
-    // copy — the rules tag the child on their own.
-    const parentTag = db
+    const named = input.tags === undefined ? undefined : tagsByName(input.tags);
+    if (named && !named.ok) throw new Error(unknownTagMessage(named.unknown));
+    const profile = input.profile === undefined ? undefined : profileByName(input.profile);
+    if (profile && profile.id === undefined) throw new Error(`no profile named "${input.profile}" on this device`);
+    // Without tags named, the child joins the parent's hand-picked tag: a
+    // session spawned from one under a tag belongs to the same work. A
+    // rule-derived tag needs no copy — the rules tag the child on their own.
+    const parentTag = named ? undefined : db
       .select({ tagId: sessionTags.tagId })
       .from(sessionTags)
       .where(and(eq(sessionTags.sessionId, parentId), eq(sessionTags.origin, 'manual')))
       .orderBy(sessionTags.tagId)
       .get();
     const sessionId = await launchSession({
-      cwd, prompt: input.prompt, permissionMode, model, spawnedBy: parentId, tagId: parentTag?.tagId,
-      // The child runs under the parent's account (spec
+      cwd, prompt: input.prompt, permissionMode, model, spawnedBy: parentId,
+      tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
+      // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
-      claudeDirId: launchDirOf(parent.claude_dir_id),
+      claudeDirId: profile?.id ?? launchDirOf(parent.claude_dir_id),
     });
     return { sessionId, cwd };
   };
@@ -2045,11 +2152,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * `launchSession` once the worktree is ready.
    */
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
-    cwd: string; prompt: string; permissionMode: PermissionMode; tagId?: number; model?: string;
+    cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string;
     sessionId: string; attachments?: string[]; claudeDirId: number; mcpjson: McpjsonDecisions | null;
     progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
   }): string {
-    const { sessionId: id, tagId } = opts;
+    const { sessionId: id, tagIds = [] } = opts;
+    // The setup remembers one tag, as the launch that follows it re-applies it.
+    const tagId = tagIds[0];
     const now = Date.now();
     const launch: SetupLaunchSettings = {
       cwd: opts.cwd, base: check.base, ...(check.branch ? { branch: check.branch } : {}),
@@ -2068,8 +2177,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           permissionMode: opts.permissionMode, model: opts.model ?? null, lastAt: now,
         })
         .run();
-      if (tagId != null) {
-        tx.insert(sessionTags).values({ sessionId: id, tagId, origin: 'manual' }).onConflictDoNothing().run();
+      for (const one of tagIds) {
+        tx.insert(sessionTags).values({ sessionId: id, tagId: one, origin: 'manual' }).onConflictDoNothing().run();
       }
       setupStore.insert({
         sessionId: id, ...firstPhaseOf(launch), path: null, repoRoot: check.repoRoot, made: 'none', title: null,
@@ -2111,7 +2220,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   async function launchSession(opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode;
-    tagId?: number; model?: string; resume?: string;
+    model?: string; resume?: string;
+    /** The session's hand-picked tags: the dialog's one, a spawn's named ones, the parent's. */
+    tagIds?: number[];
     sessionId?: string; attachments?: string[]; spawnedBy?: string; purpose?: SessionPurpose;
     /**
      * Start on a harness already attached under `sessionId`: `text`, its
@@ -2132,7 +2243,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
   }): Promise<string> {
-    const { cwd, spawnedBy, tagId, purpose, title, launched, progressListChoice, harness, ...start } = opts;
+    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
     // The uuid the kickoff's entry is written under, which the harness records it by.
     const promptUuid = harness ? randomUUID() : undefined;
@@ -2187,9 +2298,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .onConflictDoNothing()
       .run();
-    if (tagId != null) {
+    for (const id of tagIds) {
       db.insert(sessionTags)
-        .values({ sessionId, tagId, origin: 'manual' })
+        .values({ sessionId, tagId: id, origin: 'manual' })
         .onConflictDoNothing()
         .run();
     }
@@ -3886,6 +3997,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings });
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
+  if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);

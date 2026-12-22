@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from 'react'
-import { Html } from '@react-three/drei'
+import { MapHtml } from './MapHtml'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type * as THREE from 'three'
@@ -293,7 +293,7 @@ function LimitSun({
       <mesh visible={false} onPointerOver={handleOver} onPointerOut={handleOut} onPointerDown={handleDown}>
         <circleGeometry args={[SUN_REACH, 32]} />
       </mesh>
-      <Html portal={layerRef as MutableRefObject<HTMLElement>} zIndexRange={[0, 0]} style={{ pointerEvents: 'none' }}>
+      <MapHtml portal={layerRef as MutableRefObject<HTMLElement>} zIndexRange={[0, 0]} style={{ pointerEvents: 'none' }}>
         <div style={{ position: 'relative', width: 0, height: 0 }}>
           <div
             ref={setBody}
@@ -408,7 +408,7 @@ function LimitSun({
             {sun.stale ? `last read ${sun.readClock}` : sun.reading.label}
           </div>
         </div>
-      </Html>
+      </MapHtml>
     </group>
   )
 }

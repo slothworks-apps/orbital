@@ -13,6 +13,7 @@
 
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork';
 import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
+import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from '@orbital/shared/alerts';
 
 export type ControlArea =
   | 'sessions' | 'conversation' | 'decisions' | 'harness' | 'tags' | 'tag_rules' | 'settings'
@@ -62,7 +63,11 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     does: 'How many sessions a retention of this many days would delete. Deletes nothing.', params: ['days: string — a positive integer or never'] },
   { name: 'start_session', area: 'sessions', method: 'POST', path: '/api/sessions',
     does: 'Starts a new session (a new planet) with its first message, or resumes one by id.',
-    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'] },
+    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'],
+    // The steps a launch arms to ring are the user's to pick (ADR
+    // an-armed-alert-may-be-loud): refused here, because a launch forwarded
+    // to another device of the group no longer says it came from a session.
+    deniedKeys: (key) => key === 'ringSteps' },
   { name: 'create_directory', area: 'sessions', method: 'POST', path: '/api/directory',
     does: 'Creates a project directory and its parents.', params: ['path: string — absolute'] },
   { name: 'rename_session', area: 'sessions', method: 'PATCH', path: '/api/sessions/:id',
@@ -183,11 +188,14 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   // settings
   { name: 'get_settings', area: 'settings', method: 'GET', path: '/api/settings', does: 'Every setting, as strings.' },
   { name: 'update_settings', area: 'settings', method: 'PATCH', path: '/api/settings',
-    does: 'Writes settings, values as strings. Known keys: default_permission_mode, default_model, remember_model_per_project, default_project_dir, confirm_before_clear, name_sessions_automatically, session_name_rules (your own rules for the names Orbital writes), end_closes_panel, questions_review_before_send, map_theme (planets | archipelago | desk), map_show_model, map_show_trash, map_show_context, map_show_compact_badge, map_scale_labels, map_state_pills (dot | label), planet_scale (0.7–1.6), context_threshold_warn, context_threshold_critical, transcript_edit_diffs (collapsed | expanded), permission_guard_gesture (hold | confirm | single), header_session_stats (bar | button), header_pull_request, header_line_changes (off | branch | split), default_claude_dir, notify_needs_input, notify_session_ended, notify_session_failed, notify_sound, notify_only_when_background, session_instructions_tips, session_instructions_custom, session_instructions_custom_text, limits_auto_continue, limits_continue_text, update_auto_download, delete_sessions_older_than_days (a number or never — deletes old sessions at once), harness_enabled, progress_list_enabled, views_enabled, session_notes_enabled, fork_enabled, fork_instructions, handoff_instructions (empty: the built-in text), walkthrough_enabled, terminal_enabled, archipelago_enabled, colour_theme (deep-field | event-horizon | solar-dark | molten | velvet | arctic | ember | slate | albedo | solar-light), colour_theme_follow_system, colour_theme_light (albedo | solar-light; light mode while following the system), colour_theme_dark (one of the dark colour_theme values; dark mode while following the system), narrate_model. The phone relay settings, the browser bridge switch and the CLI path are not writable here. A change applies on this Mac only, never to the rest of its device group.',
+    does: 'Writes settings, values as strings. Known keys: default_permission_mode, default_model, remember_model_per_project, default_project_dir, confirm_before_clear, name_sessions_automatically, session_name_rules (your own rules for the names Orbital writes), end_closes_panel, questions_review_before_send, map_theme (planets | archipelago | desk), map_show_model, map_show_trash, map_show_context, map_show_compact_badge, map_scale_labels, map_state_pills (dot | label), planet_scale (0.7–1.6), context_threshold_warn, context_threshold_critical, transcript_edit_diffs (collapsed | expanded), permission_guard_gesture (hold | confirm | single), header_session_stats (bar | button), header_pull_request, header_line_changes (off | branch | split), default_claude_dir, notify_needs_input, notify_session_ended, notify_session_failed, notify_sound, notify_only_when_background, session_instructions_tips, session_instructions_custom, session_instructions_custom_text, limits_auto_continue, limits_continue_text, update_auto_download, delete_sessions_older_than_days (a number or never — deletes old sessions at once), harness_enabled, progress_list_enabled, views_enabled, session_notes_enabled, fork_enabled, fork_instructions, handoff_instructions (empty: the built-in text), walkthrough_enabled, terminal_enabled, archipelago_enabled, colour_theme (deep-field | event-horizon | solar-dark | molten | velvet | arctic | ember | slate | albedo | solar-light), colour_theme_follow_system, colour_theme_light (albedo | solar-light; light mode while following the system), colour_theme_dark (one of the dark colour_theme values; dark mode while following the system), narrate_model. The phone relay settings, the browser bridge switch, the armed alert switch and its sound, and the CLI path are not writable here. A change applies on this Mac only, never to the rest of its device group.',
     params: ['<key>: string — one per setting'],
     // The browser bridge switch is the user's too: an agent that turned it on
-    // would hand itself, or a session in bypass mode, the user's browser.
-    deniedKeys: (key) => key.startsWith('remote_') || key === 'claude_executable_path' || key === BROWSER_BRIDGE_SETTING },
+    // would hand itself, or a session in bypass mode, the user's browser. So
+    // are the armed alert's switch and sound: a loud sound is the user's to
+    // ask for (spec 2026-12-21-armed-alert-design § 7).
+    deniedKeys: (key) => key.startsWith('remote_') || key === 'claude_executable_path' || key === BROWSER_BRIDGE_SETTING
+      || key === ARMED_ALERTS_ENABLED_KEY || key === ARMED_ALERT_SOUND_KEY },
   { name: 'session_instruction_tips', area: 'settings', method: 'GET', path: '/api/session-instructions/tips', does: 'The tips Orbital adds to every session\'s instructions.' },
 
   // mcp
@@ -239,8 +247,8 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
 
   // stats, limits, git
   { name: 'stats_overview', area: 'stats', method: 'GET', path: '/api/stats/overview',
-    does: 'Usage and cost over sessions, with findings.', params: ['window?: 24h | 7d | 30d | all', 'project?: string', 'model?: string'] },
-  { name: 'session_stats', area: 'stats', method: 'GET', path: '/api/stats/sessions/:id', does: 'One session\'s usage, cost and findings.', params: [ID, 'timeline?: 1'] },
+    does: 'Usage and cost over sessions.', params: ['window?: 24h | 7d | 30d | all', 'project?: string', 'model?: string'] },
+  { name: 'session_stats', area: 'stats', method: 'GET', path: '/api/stats/sessions/:id', does: 'One session\'s usage and cost; with timeline=1 also its messages and subagent runs.', params: [ID, 'timeline?: 1 | summary'] },
   { name: 'get_limits', area: 'limits', method: 'GET', path: '/api/limits', does: 'The plan\'s usage limits per Claude directory.' },
   { name: 'refresh_limits', area: 'limits', method: 'POST', path: '/api/limits/refresh', does: 'Reads the usage limits again.' },
   { name: 'cancel_limit_wait', area: 'limits', method: 'POST', path: '/api/sessions/:id/limit-wait/cancel', does: 'Cancels a session\'s automatic continue at the limit reset.', params: [ID] },

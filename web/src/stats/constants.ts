@@ -1,5 +1,4 @@
 import { swatch } from '../lib/palette'
-import type { FindingSeverity } from '../lib/types'
 
 /**
  * Every value the stats screens share, transcribed from canvas 10e's tables.
@@ -40,61 +39,6 @@ export const TRACK_COLOR = swatch('line', 0.07)
 export const MCP_COLOR = swatch('warning')
 export const LOCAL_TOOL_COLOR = '#b18cff'
 
-export interface SeverityStyle {
-  /** The chip's ink, and the card's 2px inset stripe. */
-  ink: string
-  stripe: string
-  cardBorder: string
-  /** The card's own fill — RESOLVED sits back further than the other three (10d). */
-  cardFill: string
-  chipFill: string
-  chipBorder: string
-  /** RESOLVED alone is dimmed as a whole (10d). */
-  opacity?: number
-}
-
-/** The fill the three live treatments share (10d). */
-const CARD_FILL = swatch('space', 0.45)
-
-/** 10e's severity table, value for value. */
-export const SEVERITY_STYLES: Record<FindingSeverity, SeverityStyle> = {
-  critical: {
-    ink: swatch('danger-soft'),
-    stripe: swatch('danger-soft'),
-    cardBorder: swatch('danger-soft', 0.35),
-    cardFill: CARD_FILL,
-    chipFill: swatch('danger-soft', 0.16),
-    chipBorder: swatch('danger-soft', 0.5),
-  },
-  warning: {
-    ink: swatch('warning'),
-    stripe: swatch('warning'),
-    cardBorder: swatch('warning', 0.3),
-    cardFill: CARD_FILL,
-    chipFill: swatch('warning', 0.14),
-    chipBorder: swatch('warning', 0.45),
-  },
-  info: {
-    ink: swatch('ink-900'),
-    stripe: swatch('line', 0.35),
-    cardBorder: swatch('line', 0.14),
-    cardFill: CARD_FILL,
-    chipFill: swatch('line', 0.08),
-    chipBorder: swatch('line', 0.28),
-  },
-  resolved: {
-    ink: swatch('ink-900', 0.6),
-    stripe: swatch('line', 0.18),
-    cardBorder: swatch('line', 0.1),
-    // Thinner than the other three, on top of the .55 opacity: a resolved
-    // finding is a record, not a thing to act on (10d).
-    cardFill: swatch('space', 0.3),
-    chipFill: 'transparent',
-    chipBorder: swatch('line', 0.18),
-    opacity: 0.55,
-  },
-}
-
 /** Panel chrome shared by every card on the dashboard (10a). */
 export const PANEL_CLASS =
   'rounded-[14px] border border-line/14 bg-[linear-gradient(180deg,color-mix(in_oklab,_var(--color-panel-solid)_72%,_transparent),color-mix(in_oklab,_var(--color-space-deep)_80%,_transparent))]'
@@ -109,29 +53,29 @@ export const DAY_BAR_MAX_WIDTH = 46
 export const DAY_BAR_MIN_GAP = 8
 /** Plot height of the per-day chart, above the axis (10e). */
 export const DAY_PLOT_HEIGHT = 170
-/** Plot height of the cache-ratio trend (10a). */
-export const CACHE_PLOT_HEIGHT = 78
+/** Plot height of the cache-ratio trend (80a). */
+export const CACHE_PLOT_HEIGHT = 140
 
 /** The cache-hit target the trend draws its guide at (10a: "target ≥ 80%"). */
 export const CACHE_TARGET_RATIO = 0.8
 
 /**
  * One leaderboard row plus the gap under it, in px — what the visible-row cap
- * is multiplied by to bound the scroller (Ruling 16). Derived from 10a's own
- * panel: four rows and their gaps fill its plot, and a cap of exactly that
- * many rows would hide the scroll rather than hint at it, so the extra pixels
- * let the fifth row show under the fade.
+ * is multiplied by to bound the scroller (Ruling 16). Derived from 80a's own
+ * panel, whose rows are parted by an 11px gap: a cap of exactly the visible
+ * rows would hide the scroll rather than hint at it, so the extra pixels let
+ * the next row show under the fade.
  */
-export const LEADERBOARD_ROW_PITCH = 26
+export const LEADERBOARD_ROW_PITCH = 28
+
+/** The padding between the leaderboard's column heads and its first row. */
+export const LEADERBOARD_TOP_PAD_PX = 11
 
 /**
- * Mirrors of `server/src/stats/constants.ts`, which the browser cannot
- * import. Only the two the RESOLVED card states in words, and the estimator
- * the leaderboard's "most expensive" column prints — every other threshold
- * stays server-side. They must move together with the server's.
+ * Mirror of `server/src/stats/constants.ts`, which the browser cannot
+ * import: the estimator the leaderboard's "most expensive" column prints.
+ * It must move together with the server's.
  */
-export const RESOLVED_CLEAN_SESSIONS = 5
-export const RESOLVED_TTL_DAYS = 7
 export const CHARS_PER_TOKEN = 4
 
 /**

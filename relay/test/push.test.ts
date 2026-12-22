@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { FcmPushSender, wakeHook } from '../src/push.js';
+import { FLAG_ALERT, FLAG_STATE, FLAG_WAKE } from '@orbital/shared/remote/frame';
+import { ARMED_ALERT_CHANNEL_ID } from '@orbital/shared/remote/push';
+import { ALERT_PUSH_TEXT, FcmPushSender, PUSH_TEXT, fcmMessage, wakeHook } from '../src/push.js';
 import { openRelayStore } from '../src/store.js';
 
 describe('wakeHook', () => {
@@ -11,14 +13,57 @@ describe('wakeHook', () => {
     await store.upsertDevice({ id: 'mute', kind: 'phone' });
     const sender = { send: vi.fn(async () => {}) };
     const hook = wakeHook(store, sender);
-    await hook('mac', 'phone', new Uint8Array(16).fill(1));
-    await hook('mac', 'phone', new Uint8Array(16).fill(2));
-    await hook('mac', 'mute', new Uint8Array(16).fill(1));
+    await hook('mac', 'phone', new Uint8Array(16).fill(1), FLAG_WAKE | FLAG_STATE);
+    await hook('mac', 'phone', new Uint8Array(16).fill(2), FLAG_WAKE);
+    await hook('mac', 'mute', new Uint8Array(16).fill(1), FLAG_WAKE | FLAG_ALERT);
     await new Promise((r) => setTimeout(r, 0));
     expect(sender.send.mock.calls).toEqual([
       ['fcm-1', { tag: '01'.repeat(16) }],
       ['fcm-1', { tag: '02'.repeat(16) }],
     ]);
+  });
+
+  it('marks the push an alert only when the wake carries FLAG_ALERT, whatever else is set', async () => {
+    const store = await openRelayStore(':memory:');
+    await store.upsertDevice({ id: 'phone', kind: 'phone' });
+    await store.setPushToken('phone', 'fcm-1');
+    const sender = { send: vi.fn(async () => {}) };
+    const hook = wakeHook(store, sender);
+    const wake = new Uint8Array(16).fill(3);
+    await hook('mac', 'phone', wake, FLAG_WAKE | FLAG_STATE | FLAG_ALERT);
+    // Bits no flag names yet are not read as an alert.
+    await hook('mac', 'phone', wake, FLAG_WAKE | FLAG_STATE | 0xf8);
+    expect(sender.send.mock.calls).toEqual([
+      ['fcm-1', { tag: '03'.repeat(16), alert: true }],
+      ['fcm-1', { tag: '03'.repeat(16) }],
+    ]);
+  });
+});
+
+describe('fcmMessage', () => {
+  const tag = 'ab'.repeat(16);
+
+  it('an ordinary wake: the silent channel, no sound, the token as tag and collapse id', () => {
+    expect(fcmMessage('fcm-1', { tag })).toEqual({
+      token: 'fcm-1',
+      notification: PUSH_TEXT,
+      data: { tag },
+      android: { collapse_key: 'needs-input', priority: 'high', notification: { channel_id: 'needs_input', tag } },
+      apns: { headers: { 'apns-collapse-id': tag } },
+    });
+  });
+
+  it('an alert: its own channel and collapse key, the system sound, and a tag an ordinary push cannot replace', () => {
+    const message = fcmMessage('fcm-1', { tag, alert: true });
+    expect(message.notification).toEqual(ALERT_PUSH_TEXT);
+    expect(message.android.notification.channel_id).toBe(ARMED_ALERT_CHANNEL_ID);
+    expect(message.android.collapse_key).not.toBe(fcmMessage('fcm-1', { tag }).android.collapse_key);
+    expect(message.apns).toMatchObject({ payload: { aps: { sound: 'default' } } });
+    const ordinary = fcmMessage('fcm-1', { tag });
+    expect(message.android.notification.tag).not.toBe(ordinary.android.notification.tag);
+    expect(message.apns.headers['apns-collapse-id']).not.toBe(ordinary.apns.headers['apns-collapse-id']);
+    // The tap still reads the bare token.
+    expect(message.data).toEqual({ tag });
   });
 });
 

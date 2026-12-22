@@ -55,6 +55,11 @@ export function markPhone(on = true): void {
   phone = on
 }
 
+/** Whether this page is the phone app (`markPhone`). */
+export function isPhone(): boolean {
+  return phone
+}
+
 /**
  * The answer, given where the page runs: the phone and the website's demos
  * (which show the Mac app, whatever the visitor's browser) are a Mac; a desktop

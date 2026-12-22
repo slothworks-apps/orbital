@@ -32,6 +32,18 @@ session's cwd (`new RegExp(pattern).test(cwd)`).
 - A leading `~/` (also directly after `^`) still expands to the home
   directory, regex-escaped, matching how paths are typed everywhere else in
   Orbital ([[tilde-expands-at-the-api-boundary]]).
+- Slashes around the whole pattern are a regex literal's **delimiters**:
+  `/orbital/` is the regex `orbital`. The regex change alone did not finish
+  the fix above — read as a regex, `/orbital/` still demanded a slash after
+  the name, so it caught the folders inside the project and never the
+  project's own directory, and the dialog's tag preselection missed it.
+  Every path the literal reading matched still matches, but the rule also
+  gets wider: `/src/` now catches `srcery`, and as rules are tried in order,
+  such a rule can take sessions a later rule used to tag. Accepted — the
+  slash-wrapped spelling was meant as a regex by the one person who wrote
+  it, and anchoring a folder name is `/(^|\/)src(\/|$)/`. No flags after the closing slash — `/projects/vim` is a path, not
+  `projects` with the flags `vim`. The server's matcher and the field's
+  inline validation share the one reading (`shared/src/tagRules.ts`).
 - An **empty** pattern matches nothing — a freshly added rule (created with
   `pattern: ''`) must not grab every session. Under the anchored glob this
   fell out for free (`^$`); under an unanchored regex it has to be a rule,

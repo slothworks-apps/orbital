@@ -31,6 +31,12 @@ export interface UtilityButtonProps extends ButtonHTMLAttributes<HTMLButtonEleme
    * the control, not a reading in the session's hue.
    */
   open?: boolean
+  /**
+   * The bright ink at rest, with no fill or border: a glyph that reads
+   * something switched on in its own shape (the armed bell, canvas
+   * `Feature - Armed alert` 81b), never in a hue.
+   */
+  lit?: boolean
   /** Layout only, per web/CLAUDE.md — the chrome is this component's. */
   className?: string
   ref?: Ref<HTMLButtonElement>
@@ -49,6 +55,7 @@ export function UtilityButton({
   variant = 'strip',
   active = false,
   open = false,
+  lit = false,
   className,
   children,
   ...rest
@@ -71,7 +78,7 @@ export function UtilityButton({
               // here, and the ring is how a keyboard user sees it land.
               'bg-line/14 text-ink-100 focus-visible:border-accent/70'
             : [
-              v.ink,
+              lit ? 'text-ink-100' : v.ink,
               // The dim of a button that has nothing to open — canvas
               // `Feature - Header gauges` 11c draws NO DATA at
               // rgba(200,220,245,.28), which is the strip's own resting ink
@@ -475,6 +482,37 @@ export function CopyGlyph() {
         className="absolute bottom-0 left-0 box-border block rounded-[2px]"
         style={{ width: '8px', height: '8px', border: `${STROKE} solid currentColor` }}
       />
+    </span>
+  )
+}
+
+/**
+ * Copy session ID: an ID card — an outline with a dot and two lines (canvas
+ * `Feature - Mention list` 79f). It says "the session's identity" where
+ * `CopyGlyph` says "a path": two of the same glyph in one group read as one
+ * thing twice.
+ */
+export type IdCardGlyphSize = 'menu' | 'sheet'
+
+/** The menu's geometry and the phone's session sheet's (79f), verbatim. */
+const ID_CARD = {
+  menu: { w: 13, h: 10, stroke: STROKE, dot: { left: 1.6, top: 2.3, size: 3.2 }, lineLeft: 6, lines: [{ top: 2.2, right: 1.6 }, { top: 4.8, right: 3 }] },
+  sheet: { w: 16, h: 12, stroke: '1.2px', dot: { left: 1.6, top: 3, size: 4 }, lineLeft: 7.5, lines: [{ top: 3, right: 2 }, { top: 6.2, right: 4 }] },
+} as const satisfies Record<IdCardGlyphSize, unknown>
+
+export function IdCardGlyph({ size = 'menu' }: { size?: IdCardGlyphSize }) {
+  const g = ID_CARD[size]
+  const mark = 'absolute block bg-current'
+  return (
+    <span
+      aria-hidden
+      className="relative box-border block rounded-[2px]"
+      style={{ width: `${g.w}px`, height: `${g.h}px`, border: `${g.stroke} solid currentColor` }}
+    >
+      <span className={`${mark} rounded-full`} style={{ left: `${g.dot.left}px`, top: `${g.dot.top}px`, width: `${g.dot.size}px`, height: `${g.dot.size}px` }} />
+      {g.lines.map((line) => (
+        <span key={line.top} className={mark} style={{ left: `${g.lineLeft}px`, right: `${line.right}px`, top: `${line.top}px`, height: g.stroke }} />
+      ))}
     </span>
   )
 }

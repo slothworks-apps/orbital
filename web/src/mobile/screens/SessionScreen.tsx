@@ -21,6 +21,7 @@
  *   harness rows               session/harnessRows.ts            F2 (T1.3 adds the cached copy)
  *   progress list rows         progress/progressRows.ts          67g, the desktop's rows (67d)
  *   header row 2, right end    notes/NotesSheet.tsx              77e: "3 notes ›", its sheet, and a save row opening it
+ *   header row 1, before ⋯     alert/AlertSheet.tsx              81f: the bell, what still waits at row 2's right end, the sheet
  *   tool rows: chips, images   session/TranscriptChip.tsx        Z1, through `PhoneToolRowContext`
  *   path and image presses     files/open.ts (`installFileOpen`) T2.1
  *   composer focus + hint      `focusComposer` (state)           T1.1 calls it on Reopen
@@ -56,6 +57,8 @@ import { MoonsChip } from '../session/MoonsChip'
 import { ProgressReadout } from '../progress/ProgressReadout'
 import { ProgressSheetHost } from '../progress/ProgressSheet'
 import { NotesReadout, NotesSheetHost, openNotesSheet } from '../notes/NotesSheet'
+import { AlertBell, AlertSheetHost, ArmedReadout } from '../alert/AlertSheet'
+import { alertNotificationId } from '../alert/ring'
 import { NoteRowPhoneContext } from '../../panels/NoteTranscriptRow'
 import { useProgressRows } from '../progress/progressRows'
 import { SessionMenuButton } from '../session/SessionMenuButton'
@@ -125,6 +128,7 @@ function SessionView({ id }: { id: string }) {
     clientRef.seen(id)
     // Its notification, if the shade still holds one, has been read now.
     void removeDeliveredNotification(notificationId(id))
+    void removeDeliveredNotification(alertNotificationId(id))
     return () => {
       live = false
       // A subagent, a task or a file pushed over this session keeps it selected:
@@ -219,6 +223,7 @@ function SessionView({ id }: { id: string }) {
           )}
         </div>
         {session && <ContextReadout session={session} offline={offline} />}
+        {session && <AlertBell session={session} offline={offline} />}
         {session && <SessionMenuButton session={session} offline={offline} />}
       </div>
       {session && (
@@ -231,6 +236,7 @@ function SessionView({ id }: { id: string }) {
           <ModelSwitch session={session} offline={offline} />
           <ModeSwitch session={session} offline={offline} />
           <NotesReadout session={session} offline={offline} />
+          <ArmedReadout session={session} offline={offline} />
         </div>
       )}
     </div>
@@ -304,6 +310,7 @@ function SessionView({ id }: { id: string }) {
       <SheetPresence>{cleanup.sheet && <WorktreeCleanupSheet cleanup={cleanup} />}</SheetPresence>
       {session && <ProgressSheetHost session={session} />}
       {session && <NotesSheetHost session={session} />}
+      {session && <AlertSheetHost session={session} />}
       <ContextReportSheetHost sessionId={id} />
     </MobileScreen>
   )

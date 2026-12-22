@@ -6,11 +6,13 @@ import { resyncRules, resyncSessions } from '../store/sharedTags'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { tagColor } from '../lib/types'
+import { pathPatternSource } from '@orbital/shared/tagRules'
 import type { Tag, TagRule } from '../lib/types'
 import { EscapeBoundary, useEscapeLayer } from '../ui/escapeLayer'
 import { Select } from '../ui/Select'
 import { Toggle } from '../ui/Checkbox'
 import { Input } from '../ui/Input'
+import { usePathPatternTokens } from '../lib/useRegexTokens'
 import { Chip } from '../ui/Chip'
 import { DragGhost } from '../ui/DragGhost'
 import { DropBar } from '../ui/DropBar'
@@ -102,13 +104,13 @@ function conditionLabel(condition: TagRule['condition']): string {
  * it doesn't compile, so this is the only place the user learns why a rule
  * never fires. Empty is fine (a fresh rule); the leading `~` the server
  * expands is an ordinary character to the regex engine, so validity of the
- * raw text is validity of what the server runs.
+ * text the delimiters leave is validity of what the server runs.
  */
 function patternError(pattern: string): string | null {
-  const trimmed = pattern.trim()
-  if (!trimmed) return null
+  const source = pathPatternSource(pattern)
+  if (!source) return null
   try {
-    new RegExp(trimmed)
+    new RegExp(source)
     return null
   } catch (err) {
     return err instanceof Error ? err.message : String(err)
@@ -363,6 +365,16 @@ export function TagsRulesSection({ active, onSaved }: TagsRulesSectionProps) {
   // Settings' `EscapeBoundary`, so it outranks the dialog; a select popup
   // opened inside a row registers deeper still and is peeled before either.
   useEscapeLayer(active && editingRuleId != null, () => closeRule(true))
+
+  // The open row's pattern, coloured as a regex. Only one row is open at a
+  // time, so one hook covers the table; a pattern that does not compile
+  // stays plain, its red edge saying why.
+  const editingRule = rules.find((r) => r.id === editingRuleId)
+  const editingPattern = editingRule ? (patternDrafts[editingRule.id] ?? editingRule.pattern) : ''
+  const editingTokens = usePathPatternTokens(
+    editingPattern,
+    editingRule?.condition === 'path_matches' && patternError(editingPattern) == null,
+  )
 
   // Sample-path preview, debounced.
   useEffect(() => {
@@ -1142,6 +1154,7 @@ export function TagsRulesSection({ active, onSaved }: TagsRulesSectionProps) {
                           title={regexError ?? undefined}
                           placeholder={rule.condition === 'path_matches' ? 'regex, e.g. slothworks/orbital' : undefined}
                           value={pattern}
+                          highlight={editingTokens}
                           onChange={(e) => handlePatternDraft(rule, e.target.value)}
                           onKeyDown={(e) => {
                             // Enter commits and returns the row to the table.

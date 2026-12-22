@@ -3,6 +3,7 @@ import type { RecentTool } from './transcript/recentTools.js';
 import type { HarnessMessageKind } from './harness/types.js';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ContextReport } from '@orbital/shared/contextReport';
+import type { AlertLogEntry } from '@orbital/shared/alerts';
 export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
@@ -194,11 +195,16 @@ export interface ChatMessage {
   notice?: {
     level: NoticeLevel;
     command?: string;
-    /** `move_failed`: a scheduled move to another folder did not happen (spec 2026-12-08-move-a-session-to-another-folder-design). */
-    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed';
+    /**
+     * `move_failed`: a scheduled move to another folder did not happen (spec 2026-12-08-move-a-session-to-another-folder-design).
+     * `alert`: an armed alert rang, or its moments were dropped without ringing (spec 2026-12-21-armed-alert-design § 10), its facts in `alert`.
+     */
+    kind?: 'limit_reset' | 'login_lost' | 'login_restored' | 'move_failed' | 'alert';
     limitReset?: LimitResetNotice;
     /** `login_lost` and `login_restored` rows only. */
     login?: LoginLostNotice | LoginRestoredNotice;
+    /** `alert` rows only: the row as the Mac logged it. */
+    alert?: AlertLogEntry;
     /**
      * The live row while hooks hold the session (`live_notice`), drawn from
      * this; `text` says the same for a client that predates it.

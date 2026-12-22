@@ -8,6 +8,7 @@
 
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
+import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
 
 /**
  * The hello capability of a device that takes part: it answers
@@ -47,6 +48,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY,
   // Labs (spec 2026-12-12-session-notes-design).
   SESSION_NOTES_ENABLED_KEY,
+  // Labs (spec 2026-12-21-armed-alert-design).
+  ARMED_ALERTS_ENABLED_KEY,
 ];
 
 /**
@@ -68,6 +71,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   // Desktop notifications: each Mac sets its own.
   'notify_needs_input', 'notify_session_ended', 'notify_session_failed', 'notify_sound',
   'notify_only_when_background', 'notify_tip',
+  // The armed alert's sound is a sound of this Mac (spec 2026-12-21-armed-alert-design § 8).
+  ARMED_ALERT_SOUND_KEY,
   // Bookkeeping.
   'whats_new_seen', 'models_catalog', 'model_context_windows', 'cli_built_in_commands',
   // The tips this Mac has shown (web `lib/tips` `TIPS_SEEN_KEY`): its dot is about this Mac, as WHAT'S NEW's is.

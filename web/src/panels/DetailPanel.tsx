@@ -85,6 +85,7 @@ import {
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
+import { AlertChip } from './AlertBell'
 import { PIN_TOOLTIP_DELAY_MS, UtilityStrip } from './UtilityStrip'
 import { endedFootnote, formatContextWindow, formatTokens } from '../lib/format'
 import { contextWindowFor } from '../lib/models'
@@ -1137,6 +1138,11 @@ export function DetailPanel({
                   asOf={stateAsOf(session.machine, deviceNow)}
                 />
               )}
+              {/* The armed alert (canvas `Feature - Armed alert` 81b): what
+                  still waits, in words, beside the state it waits on; only
+                  while anything is armed. The one chip that shrinks, so a
+                  narrow row cuts it before the others. */}
+              <AlertChip session={session} />
               {/* Subagent list spec § 1: the chip is as tall as the badge,
                   so the row does not grow; none at all without subagents.
                   The ▣ chip follows it on the same terms (26a). */}
@@ -1446,7 +1452,8 @@ export function DetailPanel({
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
                   : (setupWords?.hint ??
-                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline${pasteImageHint()}`)
+                    // `Feature - Mention list` 79a/79b: the resting hint names `#`.
+                    `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline · # mention${pasteImageHint()}`)
             }
             answering={
               !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)
