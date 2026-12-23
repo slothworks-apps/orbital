@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.56.1] — 2026-12-23
+### Fixed
+- The `#` mention list no longer jumps back to its top while you scroll it.
+
 ## [0.56.0] — 2026-12-21
 ### Added
 - Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list. The mention stays ordinary text the agent can act on, so a session asked to start others can be handed the exact tag, device, profile and model.

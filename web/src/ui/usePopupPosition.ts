@@ -91,6 +91,12 @@ export function usePopupPosition(
     const rect = anchor.getBoundingClientRect()
     // Measure unconstrained first, so the flip decision is made against the
     // height the list actually wants rather than against last frame's cap.
+    // Without its cap the popup is as tall as its content, so a list that
+    // scrolls inside it has nothing left to scroll and the browser puts it
+    // back at the top: where each one was is kept and put back below.
+    const scrolled: Array<[Element, number]> = []
+    // The popup too: some scroll themselves (the harness popover).
+    for (const el of [popup, ...popup.querySelectorAll('*')]) if (el.scrollTop > 0) scrolled.push([el, el.scrollTop])
     popup.style.maxHeight = ''
     const natural = popup.offsetHeight
 
@@ -107,6 +113,7 @@ export function usePopupPosition(
     const room = Math.max(MIN_POPUP_HEIGHT, placeAbove ? above : below)
     const maxHeight = cap === undefined ? room : Math.min(cap, room)
     popup.style.maxHeight = `${maxHeight}px`
+    for (const [el, top] of scrolled) el.scrollTop = top
 
     const height = Math.min(natural, maxHeight)
     popup.style.top = placeAbove ? `${rect.top - gap - height}px` : `${rect.bottom + gap}px`
@@ -133,12 +140,16 @@ export function usePopupPosition(
   // settings body must not yank the popup away mid-interaction.
   useEffect(() => {
     if (!open) return
-    const onViewportChange = () => reposition()
+    // The popup's own list scrolling moves neither the anchor nor the popup.
+    const onViewportChange = (e: Event) => {
+      if (e.target instanceof Node && popupRef.current?.contains(e.target)) return
+      reposition()
+    }
     window.addEventListener('scroll', onViewportChange, true)
     window.addEventListener('resize', onViewportChange)
     return () => {
       window.removeEventListener('scroll', onViewportChange, true)
       window.removeEventListener('resize', onViewportChange)
     }
-  }, [open, reposition])
+  }, [open, reposition, popupRef])
 }

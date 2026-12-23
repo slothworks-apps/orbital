@@ -140,6 +140,14 @@ describe('usePopupPosition', () => {
     fireEvent(window, new Event('resize'))
     expect(el.style.top).toBe('624px')
   })
+
+  it('leaves the popup alone while its own list scrolls', () => {
+    render(<Harness anchor={LOW} natural={100} gap={4} />)
+    const el = popup()
+    el.style.top = '0px'
+    fireEvent.scroll(el)
+    expect(el.style.top).toBe('0px')
+  })
 })
 
 /** The subagent chip on the detail header's state row, 120px in from the left. */

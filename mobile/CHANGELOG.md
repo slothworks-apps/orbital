@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-12-23
+### Fixed
+- The `#` mention list no longer jumps back to its top while you scroll it.
+
 ## [0.32.0] — 2026-12-21
 ### Added
 - Type `#` in the composer to mention a session, a tag, a device, a profile or a model, picked from a list above the keyboard. A session mention in a sent message opens that session on a tap. Needs a Mac that has mentions too.
