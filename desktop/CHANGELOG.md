@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.56.1] — 2026-12-23
 ### Fixed
 - The `#` mention list no longer jumps back to its top while you scroll it.
 
