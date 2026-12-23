@@ -95,7 +95,8 @@ export function usePopupPosition(
     // scrolls inside it has nothing left to scroll and the browser puts it
     // back at the top: where each one was is kept and put back below.
     const scrolled: Array<[Element, number]> = []
-    for (const el of popup.querySelectorAll('*')) if (el.scrollTop > 0) scrolled.push([el, el.scrollTop])
+    // The popup too: some scroll themselves (the harness popover).
+    for (const el of [popup, ...popup.querySelectorAll('*')]) if (el.scrollTop > 0) scrolled.push([el, el.scrollTop])
     popup.style.maxHeight = ''
     const natural = popup.offsetHeight
 
