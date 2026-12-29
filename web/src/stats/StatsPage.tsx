@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { DEFAULT_PROVIDER, type ApiProvider } from '@orbital/shared/providers'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
+import { providerCatalog } from '../lib/providers'
 import type { OrbitalModel, StatsOverview } from '../lib/types'
 import { NEW_SESSION_PARAM } from '../lib/sessionUrl'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
@@ -44,6 +46,7 @@ function StatsDashboard() {
   const [error, setError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{ cwd: string }>>([])
   const [models, setModels] = useState<OrbitalModel[]>([])
+  const [providers, setProviders] = useState<ApiProvider[]>([])
   const [showWaits, setShowWaits] = useShowHumanWait()
 
   // Only the newest request may write: filters can change faster than the
@@ -74,6 +77,22 @@ function StatsDashboard() {
     void api.listModels().then((r) => setModels(r.models)).catch(() => setModels([]))
   }, [])
 
+  // Another provider's models are only wanted once it has sessions here.
+  const byProvider = overview?.byProvider
+  const several = filters.provider !== null || (byProvider ?? []).some((p) => p.provider !== DEFAULT_PROVIDER)
+  useEffect(() => {
+    if (several) void api.listProviders().then(setProviders).catch(() => setProviders([]))
+  }, [several])
+  const modelChoices = useMemo(
+    () => [
+      ...(filters.provider === null || filters.provider === DEFAULT_PROVIDER ? models : []),
+      ...providers
+        .filter((p) => filters.provider === null || p.id === filters.provider)
+        .flatMap((p) => providerCatalog(p) ?? []),
+    ],
+    [models, providers, filters.provider],
+  )
+
   // Filters live in the URL (10e): a filtered dashboard survives a reload and
   // can be pasted. Pushed rather than replaced, so Back undoes a filter change
   // the way it undoes any other step.
@@ -101,7 +120,8 @@ function StatsDashboard() {
       <StatsFilterBar
         filters={filters}
         projects={projects}
-        models={models}
+        models={modelChoices}
+        byProvider={byProvider ?? []}
         summary={
           overview === null
             ? null
@@ -154,6 +174,7 @@ function Dashboard({ overview, showWaits }: { overview: StatsOverview; showWaits
         totals={overview.totals}
         costDeltaPct={overview.costDeltaPct}
         window={overview.filters.window}
+        byProvider={overview.byProvider}
         showWaits={showWaits}
       />
 

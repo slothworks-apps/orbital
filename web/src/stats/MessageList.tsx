@@ -53,6 +53,7 @@ export function MessageList({
   offMessageCost,
   unmatchedSubagentCost,
   live,
+  unlisted = null,
 }: {
   messages: StatsMessage[]
   offMessageCost: number
@@ -60,6 +61,8 @@ export function MessageList({
   unmatchedSubagentCost: number
   /** The session is running: its last message is still in flight (80c). */
   live: boolean
+  /** The provider's name, where what was measured does not say which message it was for. */
+  unlisted?: string | null
 }) {
   const [order, setOrder] = useState<MessageOrder>('chronological')
   // Chronological indexes, so a re-sort keeps open messages open (80c).
@@ -138,9 +141,9 @@ export function MessageList({
       {messages.length === 0 ? (
         <div className="grid flex-1 place-items-center text-center">
           <div>
-            <div className="fs-14 font-semibold">No messages yet</div>
+            <div className="fs-14 font-semibold">{unlisted ? 'No split by message' : 'No messages yet'}</div>
             <div className="mt-1.5 font-mono fs-10.5 text-ink-900/55">
-              a row appears for each message you send
+              {unlisted ? `${unlisted} sessions are measured as a whole` : 'a row appears for each message you send'}
             </div>
           </div>
         </div>

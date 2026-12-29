@@ -17,7 +17,7 @@ import {
   SCRIM_OPEN,
 } from '../ui/motion'
 import { TIME_CATEGORIES, TRACK_COLOR } from './constants'
-import { NO_PRICE, formatCostAmount, formatPercent, formatStatsDuration, splitTokens } from './format'
+import { ESTIMATE_NOTE, NO_PRICE, costUnit, formatCostAmount, formatPercent, formatStatsDuration, splitTokens } from './format'
 import { busyMsOf, spanOf } from './rollup'
 import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { WaitSwatch } from './WaitParts'
@@ -185,7 +185,7 @@ export function QuickStatsDialog({
               {cost.known === false ? (
                 <Tile label="COST">{NO_PRICE}</Tile>
               ) : (
-                <Tile label="COST" unit="$" unitLeading>
+                <Tile label="COST" unit={costUnit(cost)} unitLeading title={cost.estimated ? ESTIMATE_NOTE : undefined}>
                   {formatCostAmount(cost.total)}
                 </Tile>
               )}
@@ -227,11 +227,14 @@ function Tile({
   label,
   unit,
   unitLeading = false,
+  title,
   children,
 }: {
   label: string
   unit?: string
   unitLeading?: boolean
+  /** The number, explained. Native: the number's own box clips. */
+  title?: string
   children: ReactNode
 }) {
   const unitSpan = unit ? (
@@ -245,7 +248,7 @@ function Tile({
       <div className="font-mono fs-9.5 tracking-[0.18em] text-ink-900/60">
         {label}
       </div>
-      <div className="mt-[7px] truncate font-mono fs-24 leading-none tracking-[-0.02em]">
+      <div title={title} className="mt-[7px] truncate font-mono fs-24 leading-none tracking-[-0.02em]">
         {unitLeading && unitSpan}
         {children}
         {!unitLeading && unitSpan}

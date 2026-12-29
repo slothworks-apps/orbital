@@ -17,11 +17,12 @@ describe('readStatsFilters', () => {
     })
   })
 
-  it('reads the three filters the overview endpoint takes', () => {
-    expect(readStatsFilters('?window=30d&project=/w/api&model=claude-opus-5')).toEqual({
+  it('reads the filters the overview endpoint takes', () => {
+    expect(readStatsFilters('?window=30d&project=/w/api&model=claude-opus-5&provider=codex')).toEqual({
       window: '30d',
       project: '/w/api',
       model: 'claude-opus-5',
+      provider: 'codex',
     })
   })
 
@@ -34,10 +35,11 @@ describe('readStatsFilters', () => {
 
 describe('statsFiltersSearch', () => {
   const cases: StatsFilters[] = [
-    { window: '24h', project: null, model: null },
-    { window: 'all', project: '/w/orbital', model: null },
-    { window: '7d', project: null, model: 'claude-opus-5' },
-    { window: '30d', project: '/Users/t/w/a b', model: 'claude-haiku-4-5' },
+    { window: '24h', project: null, model: null, provider: null },
+    { window: '7d', project: null, model: null, provider: 'codex' },
+    { window: 'all', project: '/w/orbital', model: null, provider: null },
+    { window: '7d', project: null, model: 'claude-opus-5', provider: null },
+    { window: '30d', project: '/Users/t/w/a b', model: 'claude-haiku-4-5', provider: null },
   ]
 
   it('round-trips every filter combination through the URL', () => {
@@ -47,14 +49,14 @@ describe('statsFiltersSearch', () => {
   })
 
   it('names only the filters that are set', () => {
-    expect(statsFiltersSearch({ window: '24h', project: null, model: null })).toBe('?window=24h')
-    expect(statsFiltersSearch({ window: '7d', project: '/w/a', model: null })).toBe(
+    expect(statsFiltersSearch({ window: '24h', project: null, model: null, provider: null })).toBe('?window=24h')
+    expect(statsFiltersSearch({ window: '7d', project: '/w/a', model: null, provider: null })).toBe(
       '?window=7d&project=%2Fw%2Fa'
     )
   })
 
   it('builds the dashboard URL the address bar carries', () => {
-    expect(statsUrl({ window: 'all', project: null, model: null })).toBe('/stats?window=all')
+    expect(statsUrl({ window: 'all', project: null, model: null, provider: null })).toBe('/stats?window=all')
   })
 })
 

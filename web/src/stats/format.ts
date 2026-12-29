@@ -99,10 +99,17 @@ export interface CostReading {
 
 export const NO_PRICE = 'no price'
 
+/** Where an estimate comes from (canvas 84f), under the pointer on its `~`. */
+export const ESTIMATE_NOTE = 'tokens × the public price list, not what the subscription costs you'
+
+/** What stands before a cost's digits: `$`, `~$` with an estimate in it, `≥ ~$` with a part missing too. */
+export function costUnit({ estimated, partial }: Pick<CostReading, 'estimated' | 'partial'>): string {
+  return `${partial ? '≥ ' : ''}${estimated ? '~' : ''}$`
+}
+
 /** A cost as a reader may take it: `$1.40`, `~$1.40`, `≥ ~$148.20`, or `no price`, never `$0.00` for an unknown one. */
-export function formatCostReading({ total, known, estimated, partial }: CostReading): string {
-  if (known === false) return NO_PRICE
-  return `${partial ? '≥ ' : ''}${estimated ? '~' : ''}${formatCost(total)}`
+export function formatCostReading(cost: CostReading): string {
+  return cost.known === false ? NO_PRICE : `${costUnit(cost)}${formatCostAmount(cost.total)}`
 }
 
 /** A 0–1 ratio as a whole percent (10e: "ratios whole %"). */

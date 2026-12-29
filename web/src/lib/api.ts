@@ -1378,18 +1378,20 @@ export const api = {
   // this single response, because the filters apply to all of them and two
   // requests could answer from two different windows.
   //
-  // `project` and `model` are omitted when they are null: the server reads an
+  // The filters are omitted when they are null: the server reads an
   // empty string as "no filter" too, but sending one puts a parameter in the
   // request that names nothing.
   async statsOverview(params: {
     window: StatsWindow
     project?: string | null
     model?: string | null
+    provider?: string | null
   }): Promise<StatsOverview> {
     const url = new URL('/api/stats/overview', window.location.origin)
     url.searchParams.set('window', params.window)
     if (params.project) url.searchParams.set('project', params.project)
     if (params.model) url.searchParams.set('model', params.model)
+    if (params.provider) url.searchParams.set('provider', params.provider)
     return request<StatsOverview>('GET', url.pathname + url.search)
   },
 
