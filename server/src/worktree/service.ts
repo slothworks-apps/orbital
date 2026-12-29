@@ -117,6 +117,8 @@ export interface WorktreeServiceDeps {
    * it works nowhere yet, so it occupies no checkout and has no worktree.
    */
   inSetup?: (sessionId: string) => boolean;
+  /** Whether the session is one nobody is told of: it still keeps its worktree from being removed under it. */
+  isHidden?: (row: SessionRow) => boolean;
 }
 
 /** A directory's linked-worktree reading, or null when it is in the main checkout or no repository. */
@@ -256,7 +258,7 @@ export class WorktreeService {
     const repoRoot = await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir);
     const branches = await this.cmd.branches(dirs.root);
     const currentBranch = location && !location.detached ? location.ref : null;
-    const occupants = this.occupantsOf(dirs.root).map((row) => {
+    const occupants = this.occupantsOf(dirs.root).filter((row) => this.deps.isHidden?.(row) !== true).map((row) => {
       const tagIds = effectiveTagIds(this.deps.ctx.db, row.id);
       return {
         sessionId: row.id, title: row.title,

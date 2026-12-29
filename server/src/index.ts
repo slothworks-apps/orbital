@@ -752,6 +752,7 @@ export async function buildServer(overrides: {
   const harness: HarnessService = new HarnessService({
     db,
     isEnabled: () => settingsStore.get('harness_enabled') === 'true',
+    hiddenProviders: () => hidden.providers(),
     cwdOf: (sessionId) =>
       db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, sessionId)).get()?.cwd,
     decisionPending: (sessionId): boolean => runner.pendingDecision(sessionId) !== null,

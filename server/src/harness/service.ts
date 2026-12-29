@@ -10,7 +10,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { verifyShell } from '../env/shell.js';
-import { and, desc, eq, gte, isNull, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeliveryOutcome } from '../api/delivery.js';
 import type { OrbitalDb } from '../db/database.js';
@@ -98,6 +98,8 @@ export interface HarnessDeps {
   db: OrbitalDb;
   /** The `harness_enabled` setting, read at the point of use. */
   isEnabled(): boolean;
+  /** The providers whose sessions nobody is told of now. */
+  hiddenProviders?(): string[];
   /** The session's working directory, for verify commands. */
   cwdOf(sessionId: string): string | undefined;
   /** The session's model — the one asked for, else the one that ran — or null. The reviewer's default. */
@@ -406,7 +408,7 @@ export class HarnessService {
     const cwds = this.deps.db
       .select({ cwd: sessions.cwd, lastAt: sessions.lastAt })
       .from(sessions)
-      .where(ne(sessions.cwd, ''))
+      .where(and(ne(sessions.cwd, ''), notInArray(sessions.provider, this.deps.hiddenProviders?.() ?? [])))
       .orderBy(desc(sessions.lastAt))
       .limit(PROJECTS_SCAN_ROWS)
       .all();

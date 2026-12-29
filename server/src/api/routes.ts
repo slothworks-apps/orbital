@@ -806,6 +806,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const worktrees = ctx.worktrees ?? new WorktreeService({
     ctx, trees: ctx.trees, settings: ctx.settings, nameBranch: ctx.nameBranch, errors: ctx.errors,
     inSetup: (id) => setupStore.pending(id),
+    isHidden: (row) => ctx.hidden?.providers().includes(row.provider) === true,
   });
   // A removal End left running finishes before the server goes: `preClose`,
   // since `onClose` hooks run last-registered-first, after the db is closed.

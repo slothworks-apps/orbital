@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -23,6 +24,7 @@ beforeEach(async () => {
   const dir = makeTmpDir('hidden');
   work = makeTmpDir('hidden-work');
   mkdirSync(join(dir, 'projects'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: work });
   off = false;
   other = Object.assign(fakeDriver('other'), { off: () => (off ? 'Other is switched off.' : null) });
   app = await buildServer({
@@ -51,7 +53,12 @@ it('takes its sessions out of everything, tells nothing of them, and brings them
   for (const topic of ['sessions', 'errors', `session:${id}`]) socket.emit('message', JSON.stringify({ type: 'subscribe', topic }));
   frames.length = 0;
 
+  const occupants = async () => (await call('GET', `/api/worktree/options?cwd=${work}`)).body.occupants.length;
+  expect(await occupants()).toBe(1);
+
   await turn(false);
+  expect(await occupants()).toBe(0);
+  expect((await call('GET', '/api/harness/projects')).body.projects).toEqual([]);
   expect(frames).toEqual([{ topic: 'sessions', event: 'remove', sessionId: id }]);
   expect(await listed()).toEqual([]);
   expect((await call('GET', '/api/sessions/count')).body.total).toBe(0);

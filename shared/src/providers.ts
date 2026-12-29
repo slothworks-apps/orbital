@@ -99,6 +99,8 @@ export interface PermissionModeInfo {
   asksFor: string | null;
   /** Nothing is ever asked in it. The one meaning that looks the same for every provider. */
   neverAsks: boolean;
+  /** An agent of the provider's answers what it asks, in the user's place. Absent: the user does. */
+  reviewed?: boolean;
   family: PermissionModeFamily;
 }
 

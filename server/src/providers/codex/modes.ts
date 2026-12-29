@@ -24,7 +24,7 @@ const ASK: Mode = {
   description: 'Works in this folder without asking.', asksFor: 'Asks outside it.',
 };
 const REVIEW: Mode = {
-  id: REVIEWED, name: 'Approve for me', family: 'sandbox', neverAsks: false,
+  id: REVIEWED, name: 'Approve for me', family: 'sandbox', neverAsks: false, reviewed: true,
   description: 'Works in this folder without asking.', asksFor: 'Outside it, a reviewer agent answers most requests.',
 };
 const FULL: Mode = {
