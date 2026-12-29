@@ -1,3 +1,4 @@
+import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import { toolKind, type StatsRollup } from './compute.js';
 import { costOf, costOfSubagentUsage } from './pricing.js';
 import {
@@ -28,7 +29,7 @@ export interface WindowRow {
   permissionTimed?: boolean;
 }
 
-/** `AskUserQuestion` and `ExitPlanMode` — the two `HUMAN_WAIT_TOOLS`, by name. */
+/** `AskUserQuestion` and `ExitPlanMode` — the tools of a `HumanWaitRow`, by the names a rollup keeps them under. */
 const QUESTION_TOOL = 'AskUserQuestion';
 const PLAN_TOOL = 'ExitPlanMode';
 
@@ -279,9 +280,12 @@ export interface WindowTotals {
   timedSessionCount: number;
 }
 
-function breakdownCalls(breakdown: StatsRollup['toolBreakdown'], name?: string): number {
-  if (name !== undefined) return breakdown[name]?.calls ?? 0;
-  return Object.values(breakdown).reduce((sum, stat) => sum + stat.calls, 0);
+function breakdownCalls(breakdown: StatsRollup['toolBreakdown'], kind?: ToolActionKind): number {
+  let calls = 0;
+  for (const [name, stat] of Object.entries(breakdown)) {
+    if (kind === undefined || toolActionOf(name).kind === kind) calls += stat.calls;
+  }
+  return calls;
 }
 
 /** The overview's stat tiles: tokens, busy split, wall clock and cost, each session priced by its own model. */
@@ -304,8 +308,8 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
 
   for (const row of rows) {
     humanWaitMs += row.rollup.humanWaitMs;
-    questionCount += breakdownCalls(row.rollup.humanBreakdown, QUESTION_TOOL);
-    planCount += breakdownCalls(row.rollup.humanBreakdown, PLAN_TOOL);
+    questionCount += breakdownCalls(row.rollup.humanBreakdown, 'question');
+    planCount += breakdownCalls(row.rollup.humanBreakdown, 'plan');
     if (row.permissionTimed) {
       timedSessionCount++;
       permissionCount += breakdownCalls(row.rollup.permissionBreakdown);

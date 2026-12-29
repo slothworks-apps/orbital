@@ -1,12 +1,10 @@
+import { shellCommandOf, toolActionOf } from '@orbital/shared/toolActions';
 import { foldedUserEntry, type TranscriptEntry, type TranscriptUsage } from '../transcript/parser.js';
-import { SUBAGENT_TOOLS } from '../transcript/subagents.js';
 import { isHumanPrompt, liveBranch } from '../transcript/liveBranch.js';
 import type { RawUsage } from './pricing.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
-  HUMAN_WAIT_TOOLS,
-  MCP_TOOL_PREFIX,
   TOOL_LABEL_MAX_CHARS,
 } from './constants.js';
 
@@ -79,11 +77,11 @@ export interface StatsRollup {
   toolBreakdown: Record<string, ToolStat>;
   /**
    * Time the session sat waiting on the user inside tool calls: the
-   * `HUMAN_WAIT_TOOLS` runs plus every recorded permission wait. Never part of
-   * the four work categories above (spec 2026-09-30-human-wait-tools-design).
+   * `human` tools' runs (`toolKind`) plus every recorded permission wait.
+   * Never part of the four work categories above (spec 2026-09-30-human-wait-tools-design).
    */
   humanWaitMs: number;
-  /** The `HUMAN_WAIT_TOOLS` runs, which `toolBreakdown` and `toolCalls` never see. */
+  /** The `human` tools' runs, which `toolBreakdown` and `toolCalls` never see. */
   humanBreakdown: Record<string, ToolStat>;
   /**
    * Permission waits keyed by the prompted tool's name; `ms` and `buckets` are
@@ -224,15 +222,6 @@ export function cutLine(text: string, max: number): string {
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** The tools whose input names one file, and the field that holds it. */
-const FILE_TOOL_PATH: Record<string, string> = {
-  Read: 'file_path',
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
-};
-
 /**
  * A tool call's short label (spec 2026-12-21-session-stats-by-message-design
  * § A step's label): `Bash` its description, else the start of its command; a
@@ -242,12 +231,12 @@ const FILE_TOOL_PATH: Record<string, string> = {
  */
 export function toolLabel(name: string, input: unknown): string {
   if (typeof input !== 'object' || input === null) return '';
-  const args = input as Record<string, unknown>;
-  const str = (key: string) => (typeof args[key] === 'string' ? (args[key]) : '');
+  const { description } = input as Record<string, unknown>;
+  const action = toolActionOf(name, input);
   let raw = '';
-  if (name === 'Bash') raw = str('description') || str('command');
-  else if (FILE_TOOL_PATH[name]) raw = str(FILE_TOOL_PATH[name]).split(/[\\/]/).pop() ?? '';
-  else if (SUBAGENT_TOOLS.has(name)) raw = str('description');
+  if (action.kind === 'shell') raw = (typeof description === 'string' && description) || (shellCommandOf(input) ?? '');
+  else if (action.kind === 'read' || action.kind === 'edit') raw = action.path?.split(/[\\/]/).pop() ?? '';
+  else if (action.kind === 'subagent') raw = action.description ?? '';
   return cutLine(raw, TOOL_LABEL_MAX_CHARS);
 }
 
@@ -264,13 +253,15 @@ function addUsage(to: RawUsage, u: ReturnType<typeof usageTokens>): void {
   to.cacheCreation1h += u.creation1h;
 }
 
+/**
+ * How a tool's time is counted. `human` is a question or a plan approval: the
+ * gap to its result is the user answering, not work, so it is human wait and
+ * never tool time (spec 2026-09-30-human-wait-tools-design).
+ */
 export function toolKind(name: string): ToolKind {
-  // SUBAGENT_TOOLS, not a local copy: the CLI has renamed this tool once
-  // already and both names are on disk.
-  if (SUBAGENT_TOOLS.has(name)) return 'subagent';
-  if (HUMAN_WAIT_TOOLS.has(name)) return 'human';
-  if (name.startsWith(MCP_TOOL_PREFIX)) return 'mcp';
-  return 'local';
+  const { kind } = toolActionOf(name);
+  if (kind === 'subagent' || kind === 'mcp') return kind;
+  return kind === 'question' || kind === 'plan' ? 'human' : 'local';
 }
 
 /** Index of the bucket a duration falls in: each bound opens the bucket above it. */
@@ -314,7 +305,7 @@ function usageTokens(usage: TranscriptUsage | undefined) {
  * 2026-09-29-rewind-design § After a rewind is sent).
  *
  * Human wait stays out of work time (spec 2026-09-30-human-wait-tools-design).
- * A `HUMAN_WAIT_TOOLS` run is the user answering, so it goes to `humanWaitMs`
+ * A `human` tool's run is the user answering, so it goes to `humanWaitMs`
  * and `humanBreakdown` and nowhere else. Each of `permissionWaits` is cut out
  * of the prompted tool's run, or for a subagent's prompt out of the
  * dispatching `Agent` run — the run a sidechain tool's time is counted in.
@@ -555,13 +546,13 @@ export function computeStats(
       // matched to it, and no name means no lane and no leaderboard row.
       if (!id || !name) continue;
       pending.set(id, { name, label: rollupOnly ? '' : toolLabel(name, block.input), ts, turnIndex });
-      if (SUBAGENT_TOOLS.has(name)) {
-        const args = (typeof block.input === 'object' && block.input !== null ? block.input : {}) as Record<string, unknown>;
+      const action = toolActionOf(name, block.input);
+      if (action.kind === 'subagent') {
         trace.dispatches.push({
           useId: id,
           turnIndex,
-          description: typeof args.description === 'string' ? args.description : '',
-          agentType: typeof args.subagent_type === 'string' ? args.subagent_type : '',
+          description: action.description ?? '',
+          agentType: action.agentType ?? '',
         });
       }
     }
