@@ -186,11 +186,17 @@ known; use it when Settings or New session opens.
 | `checking` | still being asked; ask again in a moment |
 
 `message` is null where there is nothing to say. `models` have `id`, `name`,
-`description`, `isDefault`, `efforts` (`id`, `description`), `defaultEffort` and
-`takesImages`; null for Claude, whose models go by the profile (`GET /api/models`).
+`description`, `isDefault`, `efforts` (`id`, `description`), `defaultEffort`,
+`takesImages` and `contextWindow`; null for Claude, whose models go by the profile
+(`GET /api/models`). Codex does not list a context window, so it is null until a session
+has run on the model.
 `modes` have `list`, `default` and `mostCareful`; each in the list has `id`, `name`,
 `description` (what happens without asking), `asksFor` (null where there is nothing to
 add), `neverAsks` and `family` (`action`, `sandbox`, `plan`).
+
+`program` is the Codex that was found, `path` and `version`, also when it is too old or
+failed; null when none was found. `version` is null where it did not get to say.
+`lowestVersion` is the one Orbital needs, whatever the status.
 
 Settings: `codex_enabled` (`'true'` is on; shared by the group) and
 `codex_executable_path` (this device's; empty takes the one on the `PATH`).
@@ -213,9 +219,10 @@ Beside what it takes today: `provider` (absent: Claude), `effort`, and
 ### A session
 
 `provider`, `providerName`, `capabilities` and `effort` (null where nobody chose one, and for
-Claude). `claudeDirId` is 0 for a session without a profile: show none. The cost in
-stats is unknown.
+Claude). `claudeDirId` is 0 for a session without a profile: show none.
 
+- A failed call whose words are Orbital's, because Codex gave none, has
+  `saidBy: 'orbital'` on its result. Such a text is not quoted as Codex's.
 - `POST …/model` takes `effort` beside `model`. Without it the session keeps its
   own while the new model has it, else it gets the model's default.
 - `GET …/messages` pages as before: `limit`, and `before` with the id of the oldest
@@ -235,6 +242,19 @@ newest session there. `lastModel` stays the last one of Claude's, for clients th
 know no other. `lastUsed` has the last `{ model, effort, permissionMode }` of each
 provider by its id, for New session to preselect; a provider without a session there
 is missing.
+
+### Stats
+
+`GET /api/stats/sessions/:id`: `cost` has, beside `known`, `estimated`, `partial` (an
+answer has no price, so `total` is the least it can be) and `split` (false: only the
+totals are known, not input, cache and output apart). `messages` is empty for Codex.
+
+`GET /api/stats/overview` takes `provider` too. `totals` have `costEstimated` in USD and
+`unpricedSessions`, those whose cost is unknown or known only in part. `byProvider` has
+`provider`, `name`, `sessionCount`, `tokens`, `cost` (null where nothing is known, never
+0), `costEstimated` and `unpricedSessions`, the provider with the most sessions first. The
+provider filter does not apply to it, so it also says what there is to filter by.
+How the cost is kept: [[another-providers-cost-is-stored-as-its-driver-counted-it]].
 
 ### Messages between sessions
 

@@ -183,8 +183,8 @@ What the routes and services still have to do.
 - **Helper questions:** the titler, handoff, narrator, reviewers, watcher, harness
   drafter and worktree names ask the session's driver. `helperQueries` is switched on
   with them.
-- **Stats:** `history.usage` for what is over, `onUsage` for what runs, one row per
-  response `id`. An estimated price is shown as one.
+- **Stats:** done, but for the messages of a session (`cost` per message)
+  ([[another-providers-cost-is-stored-as-its-driver-counted-it]]).
 - **Terminal sessions:** one whose `providerSessionId` Orbital already has is not listed
   twice. An id from `watch` that `list` does not know is a subagent's or was deleted.
 - **Login:** ask `check` again after it. The sentence for a missing login still points
