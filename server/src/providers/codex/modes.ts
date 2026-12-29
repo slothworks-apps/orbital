@@ -2,7 +2,7 @@ import type { DriverModes } from '../modes.js';
 import { PLAN_COLLABORATION, everyPage, feature, listPage, permissionProfile, record, requirements, type Requirements } from './protocol.js';
 import { RpcError, type RpcClient } from './rpc.js';
 
-const READ_ONLY = ':read-only';
+export const READ_ONLY = ':read-only';
 const WORKSPACE = ':workspace';
 const FULL_ACCESS = ':danger-full-access';
 

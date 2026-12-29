@@ -94,6 +94,7 @@ export class Stage {
         backgroundTasks.endAll(sessionId);
       }),
       onTurnUsage: logged('onTurnUsage'),
+      onUsage: logged('onUsage'),
       onContextUsed: logged('onContextUsed', (sessionId, used) => void contextUsed.set(sessionId, used)),
       onInit: logged('onInit'),
       onEntries: logged('onEntries'),

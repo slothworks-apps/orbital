@@ -373,10 +373,14 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
 
   console.log('Switched off again');
   await orbital.ok('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
-  await until('its sessions to stop', async () => (await second.shape()).alive !== true);
+  const listed = async () => ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as { id: string }[]).map(({ id }) => id);
+  check('its sessions are listed nowhere', (await listed()).length === 0, await listed());
   const refused = await second.refused('POST', '/messages', { text: 'hello?' });
   check('a message is refused by the name of the switch', refused.status === 422 && /Experimental/.test(refused.body.message), refused);
-  check('the conversation is still read', isDeepStrictEqual(idsOf(await again.pages(100)), idsOf(after)));
+  await orbital.ok('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'true' });
+  check('and are back with the switch', (await listed()).includes(second.id), await listed());
+  check('the one that ran still runs', (await second.shape()).status !== 'ended', await second.shape());
+  check('with its conversation', isDeepStrictEqual(idsOf(await again.pages(100)), idsOf(after)));
   const errors = (await orbital.ok('GET', '/api/errors')).errors as unknown[];
   check('nothing was recorded as an error', errors.length === 0, errors);
   check('Claude was never asked for anything but its version',

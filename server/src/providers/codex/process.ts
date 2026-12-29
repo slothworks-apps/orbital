@@ -65,6 +65,10 @@ export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string): NodeJS.Pro
   return { ...Object.fromEntries(kept), ...(codexHome ? { CODEX_HOME: codexHome } : {}) };
 }
 
+/** The Codex directory a process gets: the one named, or the one Codex takes by itself. */
+export const codexHomeOf = (env: NodeJS.ProcessEnv, codexHome = '', home = homedir()): string =>
+  codexHome || env.CODEX_HOME || join(home, '.codex');
+
 export function startAppServer({ path, env }: { path: string; env: NodeJS.ProcessEnv }): StartAppServer {
   return (onLine) => {
     // A group of its own: `codex` from npm is a script that runs the real one,

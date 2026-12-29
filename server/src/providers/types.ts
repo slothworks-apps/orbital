@@ -66,9 +66,37 @@ export interface ProviderDriver {
   readonly modes: DriverModes;
   /** The conversations of its sessions, where the provider keeps them itself. Absent: Orbital reads the transcript file. */
   readonly history?: DriverHistory;
+  /**
+   * Asks the provider's model something on Orbital's own account: a name, a
+   * summary, a review. It is written down nowhere, and what is asked reaches
+   * no other provider. Never rejects.
+   */
+  helperQuery?(query: HelperQuery): Promise<HelperAnswer>;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
 }
+
+export interface HelperQuery {
+  prompt: string;
+  /** In place of the agent's own. */
+  systemPrompt?: string;
+  /** Asks a copy of this conversation, by the provider's own id of it, which gains nothing itself. */
+  copyOf?: string;
+  /** Needs little: without a `model`, the provider's cheapest answers it, thinking as little as it can. */
+  small?: boolean;
+  model?: string;
+  effort?: string;
+  /** The folder it is about. Without `looksAround` nothing in it is read. */
+  cwd?: string;
+  /** It may run commands that change nothing and reach no network. Otherwise it has no tools at all. */
+  looksAround?: boolean;
+  /** The profile (`claude_dirs.id`) whose login it uses; absent, the provider's default. */
+  claudeDirId?: number;
+  signal?: AbortSignal;
+}
+
+/** The last thing the model said, or why there is no answer. */
+export type HelperAnswer = { ok: true; text: string } | { ok: false; error: string };
 
 export type ProviderCheck =
   | { status: 'ready'; models: ProviderModel[] | null }
@@ -84,6 +112,33 @@ export interface DriverHistory {
   page(of: ConversationRef, opts: { before?: string; turns: number; until?: string }): Promise<HistoryPage>;
   /** Where a rewind to the user message `uuid` cuts, or null for one that cannot be picked: a page marks those that can `rewindable`. */
   rewindPlace?(of: ConversationRef, uuid: string): Promise<RewindPlace | null>;
+  /**
+   * What every answer took, oldest first: what the `usage` events told, and
+   * all that ran where Orbital did not see it. What a rewind or a fork left
+   * behind was paid for and is in it; what a fork came with is the
+   * original's. Null where the provider did not write it down.
+   */
+  usage?(of: ConversationRef): Promise<ResponseUsage[] | null>;
+}
+
+/** What one answer of a model took. */
+export interface ResponseUsage {
+  /** The same live and later, so an answer that comes twice counts once. */
+  id: string;
+  /** Who asked: the session itself, a subagent of it, or an agent of the provider's own that decides about its approvals. */
+  by: 'session' | 'subagent' | 'reviewer';
+  /** The provider's id of the turn. */
+  turn: string | null;
+  /** ISO. */
+  at: string | null;
+  model: string;
+  /** Each token once, but for the reasoning, which is a part of the output. */
+  tokens: { input: number; cachedInput: number; cacheWrite: number; output: number; reasoning: number };
+  /**
+   * USD, or null for a model without a price: then it is not known, and not
+   * zero. `estimated`: counted from a public price list, not what is billed.
+   */
+  cost: { usd: number; estimated: boolean } | null;
 }
 
 /** A conversation the provider keeps, under both its names. */
@@ -319,6 +374,8 @@ export type DriverEvent =
   /** Where the task a call launched writes its output. */
   | { type: 'taskOutput'; toolUseId: string; path: string }
   | { type: 'contextUsed'; tokens: number }
+  /** What answers took that were not told of before; `DriverHistory.usage` has the same. */
+  | { type: 'usage'; responses: ResponseUsage[] }
   | CompactionStep
   /** The plan's usage limits were reported; `rejected` when one of them stopped the turn, `usage` when the report says how much is used. */
   | { type: 'limit'; rejected: RejectedLimit | null; usage: EventUsage | null }

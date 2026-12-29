@@ -21,6 +21,8 @@ export type Part =
   | { wait: number }
   /** What the answer says the context holds, instead of the usual number. */
   | { tokens: number }
+  /** The same with everything that is counted apart, the output included. */
+  | { took: { input: number; cached: number; written: number; output: number; reasoning: number } }
   /** Instead of an answer: the server refuses. */
   | { refuse: number; body: unknown };
 
@@ -34,6 +36,10 @@ export interface Asked {
   images: number;
   /** The subagent that asks, by its path; undefined for the main loop. */
   agent: string | undefined;
+  /** What it could call, by name. */
+  tools: string[];
+  /** All of the request, for what it must not hold. */
+  whole: string;
 }
 
 export type Model = (asked: Asked) => Part[];
@@ -54,6 +60,9 @@ function textIn(value: unknown): string {
   return typeof value === 'object' && value !== null && 'text' in value ? String(value.text) : '';
 }
 
+const toolNames = (tools: any[], within = ''): string[] => tools.flatMap((tool) =>
+  (tool.type === 'namespace' ? toolNames(tool.tools, `${tool.name}.`) : [`${within}${tool.name ?? tool.type}`]));
+
 function readRequest(body: any): Asked {
   const input = body.input as any[];
   const at = input.map((item) => item.role === 'user').lastIndexOf(true);
@@ -65,6 +74,8 @@ function readRequest(body: any): Asked {
     results: input.slice(at + 1).filter((item) => /_output$/.test(String(item.type))).map((item) => textIn(item.output)),
     model: String(body.model),
     effort: body.reasoning?.effort,
+    tools: toolNames(body.tools ?? []),
+    whole: JSON.stringify(body),
   };
 }
 
@@ -79,14 +90,18 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   send('response.created', { response });
   let index = 0;
-  let input = TOKENS.input * n;
+  let took = { input: TOKENS.input * n, cached: 0, written: 0, output: TOKENS.output, reasoning: 0 };
   for (const part of parts) {
     if ('wait' in part) {
       await pause(part.wait);
       continue;
     }
     if ('tokens' in part) {
-      input = part.tokens;
+      took = { ...took, input: part.tokens };
+      continue;
+    }
+    if ('took' in part) {
+      took = part.took;
       continue;
     }
     const at = { output_index: index };
@@ -128,8 +143,8 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
     response: {
       ...response,
       usage: {
-        input_tokens: input, input_tokens_details: { cached_tokens: 0 }, output_tokens: TOKENS.output,
-        output_tokens_details: { reasoning_tokens: 0 }, total_tokens: input + TOKENS.output,
+        input_tokens: took.input, input_tokens_details: { cached_tokens: took.cached, cache_write_tokens: took.written },
+        output_tokens: took.output, output_tokens_details: { reasoning_tokens: took.reasoning }, total_tokens: took.input + took.output,
       },
     },
   });

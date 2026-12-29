@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codexEnv, connect, greet, startAppServer, type AppServer, type StartAppServer } from '../../src/providers/codex/process.js';
+import { UsageFiles, type UsageSource } from '../../src/providers/codex/usage.js';
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
 import { OutputLog } from '../recordings/output.js';
 import type { Wait } from '../recordings/stage.js';
@@ -24,9 +25,21 @@ class Live implements CodexSide {
   /** Writes down what the last process has to do with. */
   private note: (entry: Unnumbered) => void = () => {};
 
+  readonly usage: UsageSource;
+
   constructor(
     private readonly start: StartAppServer, private readonly model: ModelServer, private readonly log: OutputLog, private readonly began: number,
-  ) {}
+    codexHome: string,
+  ) {
+    const files = new UsageFiles();
+    this.usage = {
+      of: async (_home, thread) => {
+        const responses = await files.of(codexHome, thread);
+        this.note({ from: 'codex', took: { thread, responses } });
+        return responses;
+      },
+    };
+  }
 
   issueToolServer: IssueToolServer = (_sessionId, { tools }, opts) => {
     const { note } = this;
@@ -155,7 +168,7 @@ export async function playLive(scenario: Scenario, path: string): Promise<{ file
   if (scenario.hooks) await trustHooks(startAppServer({ path, env }), codexHome, cwd, scenario.hooks);
   const log = new OutputLog();
   const began = Date.now();
-  const live = new Live(startAppServer({ path, env }), model, log, began);
+  const live = new Live(startAppServer({ path, env }), model, log, began, codexHome);
   try {
     await play(scenario, live, log, cwd);
   } finally {

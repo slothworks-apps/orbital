@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Hub } from '../../src/api/hub.js';
 import type { ImageStore } from '../../src/images/store.js';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
 import type { StartAppServer } from '../../src/providers/codex/process.js';
+import type { UsageSource } from '../../src/providers/codex/usage.js';
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
-import type { RewindPlace } from '../../src/providers/types.js';
+import type { HelperQuery, ResponseUsage, RewindPlace } from '../../src/providers/types.js';
 import { Runner, type PendingDecision } from '../../src/runner/runner.js';
 import { readOutputTail } from '../../src/files/taskOutput.js';
 import { BackgroundTaskStore } from '../../src/transcript/backgroundTasks.js';
@@ -26,6 +28,7 @@ import { PNG, type Model } from './model.js';
 export interface CodexSide {
   startAppServer(): StartAppServer;
   issueToolServer: IssueToolServer;
+  usage: UsageSource;
   /** Resolves when the scenario may do `what`. `unheard`: nothing of it reaches Codex. */
   ready(what: string, unheard: boolean): Promise<void>;
   until<T>(wait: Wait<T>): Promise<T>;
@@ -69,6 +72,8 @@ export class Stage {
   private readonly tasks = new BackgroundTaskStore();
   private threadId: string | undefined;
   private mode = ':workspace';
+  /** What the session told of that its answers took. */
+  private readonly taken: ResponseUsage[] = [];
   /** How far each kind of wait has looked into the log. */
   private readonly seen = new Map<string, number>();
 
@@ -78,6 +83,10 @@ export class Stage {
     const logged = (name: string) => (...args: unknown[]): void => { log.push({ callback: name, args: shownArgs(args) }); };
     const callbacks: Callbacks = {
       onStatus: logged('onStatus'), onOwnership: logged('onOwnership'), onTurnUsage: logged('onTurnUsage'),
+      onUsage: (sessionId, responses) => {
+        this.taken.push(...responses);
+        logged('onUsage')(sessionId, responses);
+      },
       onContextUsed: logged('onContextUsed'), onInit: logged('onInit'), onEntries: logged('onEntries'),
       onTaskEvent: (sessionId, event) => {
         this.agents.feedTask(sessionId, event);
@@ -92,7 +101,7 @@ export class Stage {
         logged('onProviderSession')(sessionId, threadId);
       },
     };
-    this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images, outputDir: this.outputDir });
+    this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images, outputDir: this.outputDir, usage: codex.usage });
     this.runner = new Runner({
       ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => this.id, cwdOf: () => cwd,
       hasLiveBackgroundWork: (id) => this.agents.running(id).length > 0 || this.tasks.awaited(id).length > 0,
@@ -234,6 +243,23 @@ export class Stage {
           refused: (message) => { this.log.push({ callback: 'rewindRefused', args: [message] }); },
         },
       });
+    });
+  }
+
+  /** Asks something on Orbital's own account; `ofIt`: of a copy of the conversation. */
+  async ask(query: HelperQuery, ofIt = false): Promise<void> {
+    await this.act(`ask "${query.prompt}"`, async () => {
+      const answer = await this.driver.helperQuery({ cwd: this.cwd, ...query, ...(ofIt ? { copyOf: this.threadId } : {}) });
+      this.log.push({ callback: 'helper', args: [answer] });
+    });
+  }
+
+  /** Everything told of so far has to be in what is read afterwards, as it was told. */
+  async usage(): Promise<void> {
+    await this.act('read what it took', async () => {
+      const all = await this.driver.history.usage!(this.conversation);
+      this.log.push({ callback: 'usage', args: [all] });
+      if (this.taken.some((live) => !all?.some((it) => isDeepStrictEqual(it, live)))) throw new Error('what it took came out differently live');
     });
   }
 

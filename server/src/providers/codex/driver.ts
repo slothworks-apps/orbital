@@ -2,16 +2,19 @@ import { NO_CAPABILITIES, type Capabilities, type ProviderId } from '@orbital/sh
 import type { ImageWriter } from '../../images/store.js';
 import type { DriverModes } from '../modes.js';
 import type {
-  ConversationRef, DriverHistory, DriverHost, DriverSession, DriverStart, ProviderCheck, ProviderDriver,
+  ConversationRef, DriverHistory, DriverHost, DriverSession, DriverStart, HelperAnswer, HelperQuery, ProviderCheck,
+  ProviderDriver, ResponseUsage,
 } from '../types.js';
+import { askCodex } from './helper.js';
 import { CodexReader, historyPage, rewindPlace } from './history.js';
 import { lacksLogin, readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { OutputFiles } from './outputs.js';
 import { ASK_USER_TOOL } from './questions.js';
-import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
+import { CodexUnavailableError, codexEnv, codexHomeOf, findCodex, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError, type RpcClient } from './rpc.js';
 import { CodexSession } from './session.js';
+import { UsageFiles, type UsageSource } from './usage.js';
 
 /** What `sessions.provider` says of a session on Codex. */
 export const CODEX_PROVIDER: ProviderId = 'codex';
@@ -34,6 +37,8 @@ export interface CodexDriverDeps {
    * output is kept.
    */
   outputDir?: string;
+  /** Reads what answers took: a recording in tests. */
+  usage?: UsageSource;
   /** Starts the process: a recording in tests. */
   startAppServer?: () => StartAppServer;
 }
@@ -51,9 +56,11 @@ export class CodexDriver implements ProviderDriver {
   private readonly readers = new Map<string, CodexReader>();
 
   private readonly outputs: OutputFiles | null;
+  private readonly usage: UsageSource;
 
   constructor(private readonly deps: CodexDriverDeps = {}) {
     this.outputs = deps.outputDir !== undefined ? new OutputFiles(deps.outputDir) : null;
+    this.usage = deps.usage ?? new UsageFiles();
     this.history = {
       page: async (of, request) => {
         const running = [...this.sessions].find((session) => session.holds(of.providerSessionId));
@@ -67,13 +74,19 @@ export class CodexDriver implements ProviderDriver {
         }
         return this.about(of, (rpc) => historyPage(rpc, of.providerSessionId, request, deps.images));
       },
+      usage: ({ providerSessionId, claudeDirId }) => this.taken(providerSessionId, claudeDirId),
       rewindPlace: (of, uuid) => this.about(of, (rpc) => rewindPlace(rpc, of.providerSessionId, uuid)),
     };
   }
 
-  /** What the driver has (spec 2026-12-29-codex-control-design § Capabilities), as far as the installed Codex does (`check`). */
+  /**
+   * What the driver has, as far as the installed Codex does (`check`). A
+   * client offers what is named here, so a member of the driver that no route
+   * leads to yet is not: `history.rewindPlace` and `helperQuery`
+   * (spec 2026-12-29-codex-history-and-account-design § Wiring).
+   */
   get capabilities(): Capabilities {
-    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts, rewind: true, fork: true };
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts, fork: true };
   }
 
   /** The last modes Codex told of (`check`), or the ones every Codex has. */
@@ -82,10 +95,22 @@ export class CodexDriver implements ProviderDriver {
   }
 
   start(start: DriverStart, host: DriverHost): DriverSession {
-    const session = new CodexSession(start, host, () => this.appServer(this.homeOf(start.claudeDirId)), () => this.modes, this.outputs);
+    const { claudeDirId } = start;
+    const session = new CodexSession(start, host, {
+      appServer: () => this.appServer(this.homeOf(claudeDirId)), modes: () => this.modes, outputs: this.outputs,
+      taken: (threadId) => this.taken(threadId, claudeDirId),
+    });
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
     return session;
+  }
+
+  async helperQuery(query: HelperQuery): Promise<HelperAnswer> {
+    try {
+      return await askCodex(this.appServer(this.homeOf(query.claudeDirId)), query);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   off(): string | null {
@@ -122,6 +147,10 @@ export class CodexDriver implements ProviderDriver {
   /** Asks about a conversation, in the profile it is in. */
   private about<T>({ claudeDirId }: ConversationRef, question: (rpc: RpcClient) => Promise<T>): Promise<T> {
     return this.reader(claudeDirId).ask(question);
+  }
+
+  private taken(threadId: string, claudeDirId?: number): Promise<ResponseUsage[] | null> {
+    return this.usage.of(codexHomeOf(process.env, this.homeOf(claudeDirId)), threadId);
   }
 
   private homeOf(claudeDirId?: number): string {

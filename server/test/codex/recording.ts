@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { ResponseUsage } from '../../src/providers/types.js';
 import { Cleaner } from '../recordings/clean.js';
 
 /**
@@ -17,6 +18,8 @@ export type Entry = { n: number; t: number } & (
   /** A tool of the driver's own that Codex called over HTTP, and what Orbital answered. */
   | { from: 'codex'; call: { name: string; args: unknown; meta?: Message } }
   | { from: 'orbital'; answer: unknown }
+  /** What Codex had written down of what a thread took, when the driver looked. Not said, so it has no moment of its own. */
+  | { from: 'codex'; took: { thread: string; responses: ResponseUsage[] | null } }
   /** Something the scenario did that Codex heard nothing of, so that the replay does it at the same moment. */
   | { from: 'scenario'; does: string }
   | { from: 'orbital'; message: Message }
@@ -65,6 +68,8 @@ function reduceAnswer(method: string, result: Message): Message {
   if (method === 'thread/start' || method === 'thread/resume') {
     return { thread: { id: result.thread.id }, ...pick(result, ['model', 'reasoningEffort', 'approvalPolicy', 'activePermissionProfile', 'collaborationMode']) };
   }
+  // The driver reads the names of the user's MCP servers off it, and nothing else.
+  if (method === 'config/read') return { config: pick(result.config, ['mcp_servers']) };
   return result;
 }
 
@@ -88,6 +93,7 @@ export function cleaned(files: Entry[][], place: RecordedPlace): Entry[][] {
   const cleaner = new Cleaner({ paths: [{ path: place.codexHome, as: REPLAY_HOME }, { path: place.cwd, as: REPLAY_CWD }, { path: dirname(place.cwd), as: REPLAY_FOLDER }], words: [] });
   const shift = BEGIN - place.began;
   const value = (it: unknown, key = ''): unknown => {
+    if (typeof it === 'string' && key === 'at') return new Date(Date.parse(it) + shift).toISOString();
     if (typeof it === 'string') return cleaner.text(it.replaceAll(place.origin, REPLAY_ORIGIN));
     if (typeof it === 'number' && MILLISECONDS.test(key)) return it + shift;
     if (typeof it === 'number' && SECONDS.has(key)) return Math.floor(it + shift / 1000);

@@ -33,7 +33,8 @@ import type { SessionTools } from '../providers/tools.js';
 import type { IssuedToolServer, IssueToolServer } from '../providers/toolServer.js';
 import type {
   CompactionStep, DecisionKind, DecisionRequest, DecisionResult, DriverDelta, DriverEvent, DriverSession,
-  DriverStart, Hold, McpControls, ProviderDriver, SessionCommand, SimulatedCompactionOutcome, TakenContextReport, UserTurn,
+  DriverStart, Hold, McpControls, ProviderDriver, ResponseUsage, SessionCommand, SimulatedCompactionOutcome,
+  TakenContextReport, UserTurn,
 } from '../providers/types.js';
 import { DeltaPacer } from './deltaPacer.js';
 
@@ -466,6 +467,7 @@ export class Runner {
   private onStatus?: (sessionId: string, status: SessionStatus) => void;
   private onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
   private onTurnUsage?: (modelUsage: unknown) => void;
+  private onUsage?: (sessionId: string, responses: ResponseUsage[]) => void;
   private onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
   private onInit?: (sessionId: string, model: string | null) => void;
   private onEntries?: (sessionId: string, entries: TranscriptEntry[]) => void;
@@ -586,6 +588,8 @@ export class Runner {
     onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
     /** Receives each turn result's `modelUsage`, which is where context-window sizes come from. */
     onTurnUsage?: (modelUsage: unknown) => void;
+    /** What answers took, from a provider that tells it apart from its messages; each comes once in a run of the session. */
+    onUsage?: (sessionId: string, responses: ResponseUsage[]) => void;
     /**
      * How full this session's context is after a turn, or after a compaction
      * reset it — the arc's numerator (spec `context-fill-arc`). Separate from
@@ -841,6 +845,7 @@ export class Runner {
     this.onStatus = deps.onStatus;
     this.onOwnership = deps.onOwnership;
     this.onTurnUsage = deps.onTurnUsage;
+    this.onUsage = deps.onUsage;
     this.onContextUsed = deps.onContextUsed;
     this.onInit = deps.onInit;
     this.onEntries = deps.onEntries;
@@ -1318,6 +1323,9 @@ export class Runner {
         return;
       case 'contextUsed':
         this.onContextUsed?.(sessionId, event.tokens);
+        return;
+      case 'usage':
+        this.onUsage?.(sessionId, event.responses);
         return;
       case 'compaction':
         this.onCompactionStep(sessionId, state, event);

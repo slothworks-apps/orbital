@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { findCodex } from '../../src/providers/codex/process.js';
+import type { ResponseUsage } from '../../src/providers/types.js';
 import type { Output } from '../recordings/output.js';
 import { playLive } from './live.js';
 import { REPLAY_CWD, REPLAY_FOLDER, REPLAY_HOME, recordedDir } from './recording.js';
@@ -34,6 +35,8 @@ function noticed(entries: Output[]): string[] {
     const { callback, args } = entry;
     if (callback === 'history') return [...args[0].map((row: unknown) => line('history', row)), line('history page', args[1])];
     if (callback === 'models') return args.map((model) => line('model', model));
+    if (callback === 'usage') return args[0].map((it: ResponseUsage) => line('took', { ...it, turn: undefined, at: undefined }));
+    if (callback === 'helper' || callback === 'rewindRefused') return [line(callback, args[0])];
     if (callback === 'modes') return [line('modes', args[0])];
     return callback === 'onError' ? [line('error', args[1])] : [];
   });

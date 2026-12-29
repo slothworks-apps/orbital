@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AppServer, StartAppServer } from '../../src/providers/codex/process.js';
+import type { UsageSource } from '../../src/providers/codex/usage.js';
 import type { IssueToolServer, ToolServerCall } from '../../src/providers/toolServer.js';
+import type { ResponseUsage } from '../../src/providers/types.js';
 import { OutputLog, isPlaceholderUuid, serialise } from '../recordings/output.js';
 import type { Clock } from '../recordings/replay.js';
 import { tick, type Wait } from '../recordings/stage.js';
@@ -33,6 +35,7 @@ class Replay implements CodexSide {
   /** The ids Orbital minted this time, and what the recording calls them. */
   readonly recordedIds = new Map<string, string>();
   private readonly entries: { process: number; line: number; entry: Entry }[];
+  private readonly took: { thread: string; responses: ResponseUsage[] | null }[];
   private cursor = 0;
   private readonly processes: { onLine: (line: string) => void; exit: (how: { why: string }) => void }[] = [];
   private readonly written: Written[] = [];
@@ -45,11 +48,20 @@ class Replay implements CodexSide {
   private call: (call: ToolServerCall) => Promise<object> = () => Promise.reject(new Error('no tools were given'));
 
   constructor(files: Entry[][], private readonly clock: Clock, private readonly log: OutputLog) {
-    this.entries = files
-      .flatMap((entries, process) => entries.map((entry, i) => ({ process, line: i + 1, entry })))
+    const all = files.flatMap((entries, process) => entries.map((entry, i) => ({ process, line: i + 1, entry })));
+    this.took = all.flatMap(({ entry }) => ('took' in entry ? [entry.took] : []));
+    this.entries = all.filter(({ entry }) => !('took' in entry))
       .sort((a, b) => a.entry.n - b.entry.n);
     log.onChange(() => { this.activity += 1; });
   }
+
+  /** Each look finds what the recorded one did, by the thread and in their order. */
+  usage: UsageSource = {
+    of: (_home, thread) => {
+      const at = this.took.findIndex((it) => it.thread === this.asRecorded(thread));
+      return Promise.resolve(at < 0 ? [] : JSON.parse(this.asMinted(JSON.stringify(this.took.splice(at, 1)[0].responses))));
+    },
+  };
 
   issueToolServer: IssueToolServer = (_sessionId, { tools }, opts) => {
     this.call = (call) => callTool(tools, opts, call);
@@ -103,7 +115,7 @@ class Replay implements CodexSide {
             this.written.push({ process, answer });
             this.activity += 1;
           });
-        } else {
+        } else if ('message' in entry) {
           this.processes[process].onLine(this.asMinted(JSON.stringify(entry.message)));
         }
       }

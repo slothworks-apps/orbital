@@ -547,4 +547,62 @@ export const SCENARIOS: Scenario[] = [
       await s.history();
     },
   },
+  {
+    name: 'helper-queries',
+    files: { 'AGENTS.md': 'Always answer in verse.\n', 'notes.txt': 'the notes\n' },
+    config: 'web_search = "live"',
+    model: ({ user, results, tools, whole, model, effort }) => {
+      if (user.includes('look')) return results.length > 0 ? [{ say: `It says: ${results[0].trim().split('\n').at(-1)}` }] : [{ say: 'Looking.' }, run('cat notes.txt; echo more >> notes.txt; tail -1 notes.txt', 10_000)];
+      if (user.includes('fail')) return [{ refuse: 400, body: { error: { message: 'Not this one.' } } }];
+      if (user.includes('session')) return [{ say: 'I am the session.' }];
+      return [{ say: [
+        `${model} at ${effort}, with ${tools.length === 0 ? 'no tools' : tools.join(', ')}`,
+        `the project's instructions: ${whole.includes('in verse')}`, `the asker's: ${whole.includes('You name things')}`,
+        `the conversation: ${whole.includes('I am the session')}`,
+      ].join('; ') }];
+    },
+    async run(s) {
+      await s.ask({ prompt: 'a name, please', systemPrompt: 'You name things.', small: true });
+      await s.ask({ prompt: 'look around', systemPrompt: 'You review.', looksAround: true });
+      await s.ask({ prompt: 'fail', systemPrompt: 'You name things.' });
+      await s.start('a session');
+      await s.turnEnd();
+      await s.ask({ prompt: 'a handoff, please', model: 'gpt-6-sol' }, true);
+      // Nothing of it is in the conversation.
+      await s.history();
+    },
+  },
+  {
+    name: 'usage',
+    model: ({ user, results, agent, whole }) => {
+      const took = { input: 4000, cached: 3000, written: 500, output: 200, reasoning: 150 };
+      if (REVIEWING.test(user)) return [{ say: JSON.stringify({ risk_level: 'low', user_authorization: 'high', outcome: 'allow', rationale: 'Fine.' }) }];
+      if (agent !== undefined) return [{ took: { ...took, input: 3600 } }, { say: 'I looked.' }];
+      if (COMPACTING.test(whole.slice(-2000))) return [{ tokens: 5000 }, { say: 'The summary.' }];
+      if (user.includes('long')) return [{ took: { ...took, input: 300_000 } }, { say: 'It was long.' }];
+      if (user.includes('agent') && results.length === 0) return [spawn('reader', 'look')];
+      if (user.includes('agent') && results.length === 1) return [{ call: 'wait_agent', namespace: 'collaboration', args: { timeout_ms: 20_000 } }];
+      if (user.includes('reviewed') && results.length === 0) return [askFor('fine')];
+      return [{ took }, { say: 'That is done.' }];
+    },
+    async run(s) {
+      await s.start('a cached one', { mode: 'approve-for-me' });
+      await s.turnEnd();
+      await s.send('a long one');
+      await s.turnEnd();
+      await s.send('have an agent look');
+      await s.turnEnd();
+      await s.send('something reviewed');
+      await s.turnEnd();
+      await s.setModel('no-such-model', 'high');
+      await s.send('a model without a price');
+      await s.turnEnd();
+      await s.send('/compact');
+      await s.turnEnd();
+      await s.stop();
+      await s.goOnFrom(await s.place('a long one'), 'after going back');
+      await s.turnEnd();
+      await s.usage();
+    },
+  },
 ];

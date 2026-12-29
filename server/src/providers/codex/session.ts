@@ -5,7 +5,7 @@ import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
 import type { ChatMessage } from '../../types.js';
 import type { DriverModes } from '../modes.js';
 import type {
-  DecisionResult, DriverEvent, DriverHost, DriverSession, DriverStart, HistoryPage, UserTurn,
+  DecisionResult, DriverEvent, DriverHost, DriverSession, DriverStart, HistoryPage, ResponseUsage, UserTurn,
 } from '../types.js';
 import { Agents, type Agent } from './agents.js';
 import { NO_FORM, answerTo, questionOf, type Approval } from './approvals.js';
@@ -62,6 +62,15 @@ type Asking<T extends Ask> = {
   answered: Promise<unknown>;
   withdrawn: AbortController;
 };
+
+export interface CodexSessionDeps {
+  /** Finds the process to run; throws the reason there is none. */
+  appServer(): StartAppServer;
+  modes(): DriverModes;
+  outputs: OutputFiles | null;
+  /** What the answers of a thread took, its subagents' included. */
+  taken(threadId: string): Promise<ResponseUsage[] | null>;
+}
 
 /** One `codex app-server` with one thread in it, told to the Runner as events. */
 export class CodexSession implements DriverSession {
@@ -121,10 +130,11 @@ export class CodexSession implements DriverSession {
   private readonly askedItems = new Set<string>();
   private toolServer: SessionToolServer | null = null;
 
-  constructor(
-    private readonly start: DriverStart, private readonly host: DriverHost, private readonly appServer: () => StartAppServer,
-    private readonly modes: () => DriverModes, outputs: OutputFiles | null = null,
-  ) {
+  /** When this process began, and what it was already told of that answers took. */
+  private readonly began = now();
+  private readonly toldTaken = new Set<string>();
+
+  constructor(private readonly start: DriverStart, private readonly host: DriverHost, private readonly deps: CodexSessionDeps) {
     this.model = start.model ?? null;
     this.effort = start.effort ?? null;
     // The model goes with the thread; the effort only with a turn.
@@ -137,7 +147,7 @@ export class CodexSession implements DriverSession {
     this.agents = new Agents(start.sessionId, {
       ...loop, emitTask: (event) => this.emit({ type: 'task', event }), registered: () => this.moved(),
     });
-    this.terminals = new Terminals(start.sessionId, (event) => this.emit({ type: 'task', event }), outputs);
+    this.terminals = new Terminals(start.sessionId, (event) => this.emit({ type: 'task', event }), deps.outputs);
     this.hooks = new Hooks(emit, () => this.newId(), now);
     this.compactions = new Compactions(emit);
     this.exited = this.live();
@@ -191,7 +201,7 @@ export class CodexSession implements DriverSession {
     if (mode === this.mode) return Promise.resolve();
     this.mode = mode;
     if (this.turnMode !== null) {
-      const { neverAsks } = this.modes();
+      const { neverAsks } = this.deps.modes();
       const text = mode === this.turnMode
         ? `This turn runs in ${modeName(mode)}, and so will the next.`
         : `${modeName(mode)} holds from the next turn. This one keeps ${modeName(this.turnMode)}` +
@@ -287,7 +297,7 @@ export class CodexSession implements DriverSession {
     let why = 'Codex could not be started';
     try {
       if (this.closed) return;
-      this.connection = connect(this.appServer(), {
+      this.connection = connect(this.deps.appServer(), {
         notification: (method, params) => this.onNotification(method, params),
         request: (method, params, id) => this.onRequest(method, params, id),
       });
@@ -637,8 +647,18 @@ export class CodexSession implements DriverSession {
     this.usedTold = true;
   }
 
+  /** Tells what the answers since the last time took. Codex has written it down by the time it ends a turn. */
+  private async tellTaken(): Promise<void> {
+    const all = await this.deps.taken(this.threadId!) ?? [];
+    const fresh = all.filter(({ id, at }) => !this.toldTaken.has(id) && (at === null || at >= this.began));
+    if (fresh.length === 0) return;
+    for (const { id } of fresh) this.toldTaken.add(id);
+    this.emit({ type: 'usage', responses: fresh });
+  }
+
   private async turnCompleted(turn: Turn): Promise<void> {
     this.endedTurn = turn.id;
+    void this.tellTaken();
     this.main.cutStreams();
     this.parking.drop(this.threadId);
     this.hooks.clear();
@@ -666,6 +686,7 @@ export class CodexSession implements DriverSession {
   }
 
   private async agentTurnCompleted(agent: Agent, turn: Turn): Promise<void> {
+    void this.tellTaken();
     agent.loop.cutStreams();
     this.parking.drop(agent.threadId);
     // First: what it leaves running keeps the session from being put to sleep.
