@@ -97,6 +97,15 @@ describe('dictation control', () => {
     expect(retried.types).not.toContain('start-window')
   })
 
+  it('a recording kept from before (the phone, after a restart) is taken back as failed: Try again transcribes it and never sends', () => {
+    const restored = run([{ type: 'restore' }, { type: 'retry' }, { type: 'heard', text: 'x' }], SEND)
+    expect(restored.types).toEqual(['retranscribe', 'insert'])
+    expect(restored.state.phase).toBe('inserted')
+    // Only from rest: a take under way is not replaced by an old one.
+    const busy = run([{ type: 'press', ready: true }, { type: 'restore' }])
+    expect(busy.state.phase).toBe('listening')
+  })
+
   it('a pause or the length limit ends a take the way a tap does', () => {
     const paused = run([{ type: 'press', ready: true }, { type: 'ended', reason: 'pause' }, { type: 'heard', text: 'x' }], SEND)
     expect(paused.types).toContain('stop-mic')

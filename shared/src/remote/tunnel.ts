@@ -11,7 +11,7 @@ import type { RelayTooOld } from './version.js';
 
 export { TunnelError, HANDSHAKE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, TUNNEL_SILENCE_TIMEOUT_MS } from './channel.js';
 export type {
-  HttpMethod, ByeReason, TunnelResponse, BlobResult, FileResult, GetFileOptions, PutBlobResult, TunnelFailure,
+  HttpMethod, ByeReason, TunnelResponse, BlobResult, FileResult, GetFileOptions, PutBlobResult, DictationResult, TunnelFailure,
 } from './channel.js';
 export { CONNECT_TIMEOUT_MS } from './relayLink.js';
 export type { LinkStatus } from './relayLink.js';

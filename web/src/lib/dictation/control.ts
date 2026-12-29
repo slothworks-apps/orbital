@@ -49,6 +49,8 @@ export type DictationEvent =
   | { type: 'heard'; text: string | null }
   | { type: 'failed'; reason: 'not_ready' | 'failed' }
   | { type: 'retry' }
+  /** A recording kept from before is waiting (the phone's, through a restart): Try again can take it. */
+  | { type: 'restore' }
   /** Cancel in send when done's window. */
   | { type: 'cancel' }
   | { type: 'window-elapsed' }
@@ -147,6 +149,9 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
 
     case 'retry':
       return phase === 'failed' ? to('transcribing', fx('retranscribe'), true) : stay
+
+    case 'restore':
+      return phase === 'idle' || phase === 'nothing' || phase === 'denied' || phase === 'nomodel' ? to('failed') : stay
 
     case 'cancel':
       return phase === 'cancel' ? to('inserted', fx('clear-window')) : stay

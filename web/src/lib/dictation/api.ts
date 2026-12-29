@@ -6,8 +6,12 @@
 import type { DictationStatus } from '@orbital/shared/dictation'
 import { ApiError, apiFetch } from '../api'
 
-/** Why the Mac did not transcribe: not ready here (off, no model, not a Mac), or it tried and failed. */
-export type TranscribeAnswer = { kind: 'text'; text: string } | { kind: 'not_ready' } | { kind: 'failed' }
+/**
+ * Why the Mac did not transcribe: not ready here (off, no model, not a Mac),
+ * or it tried and failed. `keep: false` on a failure that sending the same
+ * recording again cannot mend; otherwise it is kept for Try again.
+ */
+export type TranscribeAnswer = { kind: 'text'; text: string } | { kind: 'not_ready' } | { kind: 'failed'; keep?: false }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(url, init)

@@ -1,5 +1,5 @@
 import {
-  TunnelError, type BlobResult, type FileResult, type GetFileOptions, type HttpMethod, type PutBlobResult,
+  TunnelError, type BlobResult, type DictationResult, type FileResult, type GetFileOptions, type HttpMethod, type PutBlobResult,
   type TunnelEvent, type TunnelResponse,
 } from '@orbital/shared/remote/tunnel'
 import { bytesMatchRef, type Channel } from '@orbital/shared/remote/channel'
@@ -14,7 +14,7 @@ import { LIMITS_TOPIC } from '@orbital/shared/limits'
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins'
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings'
 import { mergeMemberLimits, ownLimitDirs } from '../limits/members'
-import type { SwappableClient } from './clientRef'
+import type { DictationTarget, SwappableClient } from './clientRef'
 import { mediaTypeOf } from './imageResolver'
 
 export type FederationOptions = {
@@ -43,7 +43,7 @@ export type FederatedGroup = Pick<GroupClient, 'on' | 'peers' | 'channel' | 'sto
 /** The asking half of one peer's channel. */
 type PeerChannel = Pick<
   Channel,
-  'ready' | 'serves' | 'peer' | 'request' | 'getBlob' | 'getFile' | 'putBlob' | 'getNotifications' | 'setNotifications' | 'seen' | 'subscribe' | 'unsubscribe'
+  'ready' | 'serves' | 'peer' | 'request' | 'getBlob' | 'getFile' | 'putBlob' | 'putDictation' | 'getNotifications' | 'setNotifications' | 'seen' | 'subscribe' | 'unsubscribe'
 >
 
 /** A device whose sessions the phone shows, as task 6's screens read it. */
@@ -376,6 +376,24 @@ export class GroupFederation implements SwappableClient {
     const res = await channel.putBlob(bytes, mediaType)
     if (res.kind === 'ok') this.addHome(res.entry.ref, source.id)
     return res
+  }
+
+  /**
+   * To the member that runs the session, or the one named; never the default
+   * member in their place: only the session's own Mac transcribes for it
+   * (spec 2026-12-29-voice-dictation-design § Phone).
+   */
+  async putDictation(wav: Uint8Array, to: DictationTarget): Promise<DictationResult> {
+    let source: Source | undefined
+    if ('machine' in to) {
+      source = this.sourcesById.get(to.machine)
+    } else {
+      const found = await this.ownerLookup(to.sessionId)
+      if ('source' in found) source = found.source
+    }
+    const channel = source ? this.channelOf(source.id) : null
+    if (!channel) throw new TunnelError('offline')
+    return channel.putDictation(wav)
   }
 
   subscribe(topic: string): void {
