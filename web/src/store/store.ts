@@ -1311,7 +1311,10 @@ function followProviderOf(session: ApiSession, state: Pick<OrbitalState, 'provid
   if (provider === DEFAULT_PROVIDER) return
   const machine = session.machine?.id
   const key = machine ?? ''
-  if (gone) return rereadProviders(machine)
+  if (gone) {
+    stillUnlisted.get(key)?.delete(provider)
+    return rereadProviders(machine)
+  }
   if (!outdatesProviders(session, machine === undefined ? state.providers : state.machineProviders[machine])) {
     stillUnlisted.get(key)?.delete(provider)
     return
@@ -1856,6 +1859,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     try {
       const providers = await api.listProviders({ machine, refresh })
       if (!Array.isArray(providers) || providerReads.get(key)?.ticket !== ticket) return
+      for (const { id, status } of providers) if (status !== 'off') stillUnlisted.get(key)?.delete(id)
       const held = machine === undefined ? get().providers : get().machineProviders[machine]
       // Asked again, one that was ready stays so until the answer is in: New session must not take back a choice meanwhile.
       const shown = providers.map((p) =>

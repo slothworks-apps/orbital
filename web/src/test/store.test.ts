@@ -3244,3 +3244,34 @@ describe('refreshRemote', () => {
     expect(useOrbital.getState().remote?.macName).toBe('published')
   })
 })
+
+describe('a session on a provider its device does not list', () => {
+  it('has the device asked once, and once more each time the provider went and came back', async () => {
+    vi.useFakeTimers()
+    try {
+      const codex = (status: string) => [{ id: 'codex', name: 'Codex', status }] as unknown as Awaited<ReturnType<typeof api.listProviders>>
+      const session = makeSession({ id: 'c', provider: 'codex' })
+      const apply = (msg: Parameters<ReturnType<typeof useOrbital.getState>['applySessionsEvent']>[0]) => useOrbital.getState().applySessionsEvent(msg)
+      const reads = async (act: () => void) => {
+        vi.mocked(api.listProviders).mockClear()
+        act()
+        await vi.advanceTimersByTimeAsync(1000)
+        return vi.mocked(api.listProviders).mock.calls.length
+      }
+      vi.mocked(api.listProviders).mockResolvedValue(codex('off'))
+      await useOrbital.getState().loadProviders()
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(0)
+      // Read as ready, then switched off: the next session tells of it again.
+      vi.mocked(api.listProviders).mockResolvedValue(codex('ready'))
+      await useOrbital.getState().loadProviders()
+      vi.mocked(api.listProviders).mockResolvedValue(codex('off'))
+      await useOrbital.getState().loadProviders()
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+      expect(await reads(() => apply({ event: 'remove', sessionId: 'c' }))).toBe(1)
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
