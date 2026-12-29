@@ -19,7 +19,7 @@ import { isExecutableFile } from './env/shell.js';
 import { startupLines } from './startupLog.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
 import { ClaudeDirsService, isClaudes, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
-import type { ProviderDriver } from './providers/types.js';
+import type { ProviderDriver, TerminalSession } from './providers/types.js';
 import {
   countSweepable,
   parseRetentionDays,
@@ -31,10 +31,12 @@ import { openDb } from './db/database.js';
 import { compactionFailures, pendingRewinds, sessionColumns, sessions, settings as settingsTable, tags as tagsTable } from './db/schema.js';
 import { indexPaths, indexProjectsSliced, type IndexOwner } from './indexer/indexer.js';
 import { batchSessionIds, watchProjects } from './watcher/projects.js';
+import { ProviderTerminals } from './watcher/providerTerminals.js';
+import { indexProviderSessions, orphansOf } from './indexer/providerSessions.js';
 import { LiveRegistries, SessionRegistry, type LiveSession } from './watcher/registry.js';
 import { TranscriptTail } from './watcher/tail.js';
 import { LiveSessionStats } from './watcher/liveStats.js';
-import { conversationSources } from './conversation/provider.js';
+import { ProviderConversations, conversationSources } from './conversation/provider.js';
 import { KeptSessionStats } from './stats/keptStats.js';
 import { recordPermissionWait } from './stats/store.js';
 import { Hub } from './api/hub.js';
@@ -135,6 +137,9 @@ import type { SessionRow } from './types.js';
 
 /** How many sessions of a provider switched on again go out at once, the open ones first; the lists hold the rest. */
 const SESSIONS_BACK_MAX = 200;
+
+/** How often a conversation another program writes into is read again, at most, by whoever has it open. */
+const REREAD_EVERY_MS = 1_500;
 
 /** How long a server with no window of its own waits before it rings what came while it was down. */
 const ALERT_RECOVERY_WAIT_MS = 30_000;
@@ -1471,9 +1476,15 @@ export async function buildServer(overrides: {
   // The same for the sessions whose provider keeps the conversation.
   const keptStats: KeptSessionStats = new KeptSessionStats({
     db, sourceOf: conversationSources(db, runner.providers), onStats: statsWritten,
+    // Orbital counts the messages it sends itself; those of a terminal's session only the conversation has.
+    onRead: (id, rows) => {
+      const messageCount = rows.filter(({ role }) => role === 'user' || role === 'assistant').length;
+      db.update(sessions).set({ messageCount }).where(and(eq(sessions.id, id), eq(sessions.source, 'terminal'))).run();
+    },
     providers: () => runner.providers.list().filter((driver) => driver.history && (driver.off?.() ?? null) === null).map(({ id }) => id),
   });
   void keptStats.fill();
+  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
 
   // The live feed for a session the Runner does not own: a transcript tail
   // per subscribed `session:<id>` topic, publishing whatever a CLI appends to
@@ -1742,6 +1753,73 @@ export async function buildServer(overrides: {
     };
   };
 
+  /** The sessions whose readers were told to read again, and whether more was written since. */
+  const rereads = new Map<string, { again: boolean; timer: NodeJS.Timeout }>();
+  /**
+   * What another program writes into a conversation is told of by no stream:
+   * whoever has the session open reads it again, not more often than
+   * `REREAD_EVERY_MS` while it is being written.
+   */
+  const reread = (id: string): void => {
+    conversations.changed(id);
+    const told = rereads.get(id);
+    if (told) {
+      told.again = true;
+      return;
+    }
+    hub.publish(`session:${id}`, { event: 'transcript_reset' });
+    const timer = setTimeout(() => {
+      const again = rereads.get(id)?.again;
+      rereads.delete(id);
+      if (again) reread(id);
+    }, REREAD_EVERY_MS);
+    timer.unref();
+    rereads.set(id, { again: false, timer });
+  };
+
+  /** What runs for a profile of another provider: the sessions people have in its own programs are found and followed. */
+  const startProfile = ({ id: claudeDirId, provider }: ClaudeDir): { stop(): void } => {
+    void logins.readStatus(claudeDirId);
+    const found = runner.providers.list().find(({ id }) => id === provider)?.terminalSessions;
+    if (found) {
+      const index = (listed: TerminalSession[]) =>
+        indexProviderSessions(db, listed, { provider, claudeDirId, isConfigured: (id) => claudeDirs.has(id) });
+      let failed = false;
+      registry.add(claudeDirId, new ProviderTerminals({
+        sessions: found, claudeDirId, index,
+        changed: (ids) => {
+          for (const id of ids) {
+            reread(id);
+            if (registry.get(id)?.status !== 'working') void keptStats.recompute(id).then(() => republish(id));
+          }
+          const rows = db.select(sessionColumns).from(sessions).where(inArray(sessions.id, ids)).all() as SessionRow[];
+          branchStatus.transcriptActivity(rows.map((row) => trees.workingDir(row)));
+        },
+        // Those found for the first time have no stats yet.
+        onComplete: () => { void keptStats.fill(); },
+        // Said once: Codex that is not installed yet is asked again with every change.
+        onError: (err) => {
+          if (!failed) console.warn(`orbital: the sessions of ${provider} could not be listed:`, err);
+          failed = true;
+        },
+      }));
+      // Those of a profile that was removed, or moved, and is here now.
+      const orphans = orphansOf(db, provider, claudeDirs.list().map(({ id }) => id));
+      if (orphans.length > 0) {
+        found.list({ claudeDirId, ids: orphans }).then((listed) => {
+          for (const id of index(listed).values()) republish(id);
+        }).catch(() => {});
+      }
+    }
+    return {
+      stop: () => {
+        registry.remove(claudeDirId);
+        limits.forgetDir(claudeDirId);
+        logins.forgetDir(claudeDirId);
+      },
+    };
+  };
+
   // Live registry → 'sessions' topic, REST-shaped (final-review ruling).
   registry.on('upsert', (s) => {
     // A terminal took the session: the CLI there resumes the file's newest
@@ -1770,15 +1848,7 @@ export async function buildServer(overrides: {
     settings: settingsStore,
     override: overrides.claudeDir ?? process.env.ORBITAL_CLAUDE_DIR,
     startContext: startClaudeDir,
-    startProfile: ({ id }) => {
-      void logins.readStatus(id);
-      return {
-        stop: () => {
-          limits.forgetDir(id);
-          logins.forgetDir(id);
-        },
-      };
-    },
+    startProfile,
     // A removed directory's sessions leave the map; their rows stay.
     onHidden: (ids) => {
       for (const id of ids) hub.publish('sessions', { event: 'remove', sessionId: id });
@@ -2122,6 +2192,7 @@ export async function buildServer(overrides: {
     sharedSettings,
     updateChannelChanged,
     providersChanged,
+    conversations,
     mcpFor,
     limits,
     logins,

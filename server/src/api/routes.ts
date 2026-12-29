@@ -150,6 +150,8 @@ export interface RouteContext {
   senders?: MessageSenders;
   /** The sessions no client is shown; absent, there are none. */
   hidden?: Pick<HiddenSessions, 'providers'>;
+  /** The conversations providers keep; absent, the routes' own. */
+  conversations?: ProviderConversations;
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
@@ -978,7 +980,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   });
 
   /** The conversations with no transcript file: their provider is asked for them. */
-  const conversations = new ProviderConversations(conversationSources(db, ctx.runner.providers));
+  const conversations = ctx.conversations ?? new ProviderConversations(conversationSources(db, ctx.runner.providers));
   const keptBooks = keepBooks({
     db, hub: ctx.hub,
     keeps: (id) => conversations.keeps(id),
@@ -3526,10 +3528,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const row = db.select({ source: sessions.source, endedAt: sessions.endedAt })
       .from(sessions).where(eq(sessions.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not found' });
+    // Another provider's program is not Orbital's to end: the user closes it.
+    if (ctx.registry.get(id)?.pid === null) {
+      await ctx.registry.refresh?.(id);
+      if (ctx.registry.get(id)) {
+        return reply.code(409).send({ error: 'still_open', message: 'The session is still open in another program. Close it there first.' });
+      }
+    }
     db.update(sessions).set({ source: 'web', endedAt: null }).where(eq(sessions.id, id)).run();
     const restore = () => db.update(sessions).set(row).where(eq(sessions.id, id)).run();
     const live = ctx.registry.get(id);
-    if (live) {
+    if (live && live.pid !== null) {
       const reused = ctx.registry.all().some((other) => other.pid === live.pid && other.sessionId !== id);
       const outcome = reused ? 'not_claude' : await (ctx.endCli ?? endCli)(live.pid);
       if (outcome === 'still_running') {

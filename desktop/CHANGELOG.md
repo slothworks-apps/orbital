@@ -11,6 +11,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Sessions that run on Codex have stats: busy time, tokens, and a cost estimated from the public price list.
 - Sessions that run on Codex are named from what they are about, handed off, narrated and reviewed by Codex itself. Nothing of them is sent to Claude, nor the other way round.
 - Sessions that run on Codex can be rewound to one of your messages, and forked.
+- Codex sessions you have in a terminal or an editor are on the map too, to read while they are open there. Once closed there, take one over and go on in Orbital.
+- Codex has profiles, like Claude: each its own login and plan. Log in and out from Orbital, in the browser or with a code on another device, and see each plan's limits. A session stopped by a limit can go on by itself once it resets.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 

@@ -17,6 +17,8 @@ export interface KeptStatsOptions {
   /** The providers whose conversations can be asked for now. */
   providers: () => string[];
   onStats?: SessionStatsWritten;
+  /** The whole conversation, oldest first, as it was read for the stats. */
+  onRead?: (sessionId: string, rows: readonly ChatMessage[]) => void;
 }
 
 /**
@@ -94,6 +96,7 @@ export class KeptSessionStats {
     const responses = await history.usage?.(of) ?? null;
     // Closed, or deleted, while it was read.
     if (this.closed || !this.opts.sourceOf(sessionId)) return;
+    this.opts.onRead?.(sessionId, rows);
     const rollup = rollupOfRows(rows, responses, readPermissionWaits(this.opts.db, sessionId));
     upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(responses));
   }

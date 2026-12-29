@@ -9,6 +9,8 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 - Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
 - Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
 - Sessions that run on Codex can be rewound to one of your messages, forked and handed off. Needs a Mac that has this too.
+- Codex sessions of a terminal are listed too, to read, and to take over once they are closed there. Needs a Mac that has this too.
+- Codex profiles: log in with a code, and see each plan's limits. Needs a Mac that has this too.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 

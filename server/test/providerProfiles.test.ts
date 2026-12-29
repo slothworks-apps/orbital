@@ -6,7 +6,7 @@ import { CODEX_ENABLED_KEY } from '@orbital/shared/providers';
 import { openDb } from '../src/db/database.js';
 import { claudeDirs, sessions } from '../src/db/schema.js';
 import { buildServer } from '../src/index.js';
-import type { AccountState, LoginOutcome } from '../src/providers/types.js';
+import type { AccountState, LoginOutcome, TerminalSession } from '../src/providers/types.js';
 import { DEVICE_HEADER, remoteInjectOptions } from '../src/remote/inject.js';
 import { fakeDriver } from './fakeDriver.js';
 import { until } from './remoteHarness.js';
@@ -24,13 +24,22 @@ let work: string;
 let off: boolean;
 let accounts: Map<number, AccountState>;
 let logins: { claudeDirId?: number; elsewhere?: boolean; end: (outcome: LoginOutcome) => void }[];
+/** What people have in the provider's own programs, by the directory it is in. */
+let terminals: Map<string, TerminalSession[]>;
+let heard: ((ids: string[]) => void)[];
 let other: ReturnType<typeof fakeDriver>;
+const pathOf = (id?: number) => openDb(join(dir, 'index.db')).select().from(claudeDirs).all().find((d) => d.id === id)!.path;
 
 function driver() {
   const read = async (id?: number) => accounts.get(id!) ?? NOBODY;
   return Object.assign(fakeDriver('other'), {
     off: () => (off ? 'Other is switched off.' : null),
     defaultProfilePath: () => home,
+    terminalSessions: {
+      list: async ({ claudeDirId, ids }: { claudeDirId?: number; ids?: string[] } = {}) =>
+        (terminals.get(pathOf(claudeDirId)) ?? []).filter((s) => !ids || ids.includes(s.providerSessionId)),
+      watch: (_id: number | undefined, onChange: (ids: string[]) => void) => { heard.push(onChange); return () => { heard = heard.filter((h) => h !== onChange); }; },
+    },
     account: {
       read,
       login: async (how: { claudeDirId?: number; elsewhere?: boolean } = {}) => {
@@ -60,6 +69,8 @@ beforeEach(() => {
   off = false;
   accounts = new Map();
   logins = [];
+  terminals = new Map();
+  heard = [];
 });
 afterEach(() => app.close());
 
@@ -194,4 +205,61 @@ it('leaves a profile of Claude on the same path to Claude', async () => {
   expect(await theirs()).toEqual([]);
   const { sessionId } = (await call('POST', '/api/sessions', { cwd: work, prompt: 'x', provider: 'other' })).body;
   expect((await call('GET', '/api/sessions')).body.sessions.map((s: { id: string }) => s.id)).toEqual([sessionId]);
+});
+
+const terminalSession = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
+  providerSessionId: id, name: null, firstPrompt: 'Fix the footer', cwd: work, model: 'm-1', headless: false,
+  createdAt: '2026-01-01T10:00:00.000Z', updatedAt: '2026-01-01T11:00:00.000Z', state: 'closed', ...more,
+});
+const sessionOf = async (id: string) => (await call('GET', `/api/sessions/${id}`)).body.session;
+
+it('shows the sessions of the provider\'s own programs, to read while they are open and to take over once they are closed', async () => {
+  const [open, script] = [terminalSession('open', { state: 'working' }), terminalSession('script', { headless: true, state: 'working', name: 'nightly' })];
+  terminals.set(home, [open, script, terminalSession('old')]);
+  await start();
+  const [{ id: profile }] = await theirs();
+  await until(async () => (await call('GET', '/api/sessions')).body.sessions.length === 3);
+  expect(await sessionOf('open')).toMatchObject({ provider: 'other', source: 'terminal', status: 'working', title: 'Fix the footer', cwd: work, claudeDirId: profile });
+  expect(await sessionOf('script')).toMatchObject({ status: 'ended', title: 'nightly' });
+  expect((await call('POST', '/api/sessions/open/messages', { text: 'hello' })).status).toBe(409);
+  expect((await call('POST', '/api/sessions/open/take-over')).body.error).toBe('still_open');
+
+  open.state = 'open';
+  heard[0](['open']);
+  await until(async () => (await sessionOf('open')).status === 'idle');
+  // Closed without a word: asked again before it is refused.
+  open.state = 'closed';
+  expect((await call('POST', '/api/sessions/open/take-over')).status).toBe(200);
+  expect(await sessionOf('open')).toMatchObject({ source: 'web', status: 'idle' });
+  expect((await call('POST', '/api/sessions/open/messages', { text: 'go on' })).status).toBe(200);
+  expect(other.starts.at(-1)).toMatchObject({ providerSessionId: 'open', claudeDirId: profile });
+
+  off = true;
+  await call('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
+  expect((await call('GET', '/api/sessions')).body.sessions).toEqual([]);
+  expect(heard).toEqual([]);
+});
+
+it('knows a session of its own that is gone on with elsewhere, and finds those of a profile again where it is now', async () => {
+  await start();
+  const [{ id: profile }] = await theirs();
+  const { sessionId } = (await call('POST', '/api/sessions', { cwd: work, prompt: 'x', provider: 'other' })).body;
+  await other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
+  await other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
+  await call('POST', `/api/sessions/${sessionId}/end`);
+  terminals.set(home, [terminalSession('thread-1', { state: 'open' })]);
+  heard[0](['thread-1']);
+  await until(async () => (await sessionOf(sessionId)).source === 'terminal');
+  terminals.set(home, [terminalSession('thread-1')]);
+  heard[0](['thread-1']);
+  await until(async () => (await sessionOf(sessionId)).source === 'web');
+  expect((await call('GET', '/api/sessions')).body.sessions).toHaveLength(1);
+
+  const moved = makeTmpDir('profiles-moved');
+  await call('PATCH', `/api/claude-dirs/${profile}`, { path: moved });
+  expect((await call('GET', '/api/sessions')).body.sessions).toEqual([]);
+  terminals.set(moved, terminals.get(home)!);
+  const { body: { claudeDir } } = await call('POST', '/api/claude-dirs', { name: 'Old', path: home, provider: 'other' });
+  await until(async () => (await call('GET', '/api/sessions')).body.sessions.length === 1);
+  expect((await sessionOf(sessionId)).claudeDirId).toBe(claudeDir.id);
 });
