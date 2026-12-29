@@ -1,5 +1,6 @@
 import { sessionHas, type ApiProvider } from '@orbital/shared/providers'
 import { useEffect, useRef, useState } from 'react'
+import { patchSession } from '../store/patchSession'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
@@ -116,7 +117,7 @@ export function ModelSwitcher({
 
   if (inert) {
     return (
-      <span title={inertReason} data-model-badge>
+      <span title={inertReason} data-model-badge className="flex min-w-0">
         <Badge variant="model" provider={providerMark} value={label} />
       </span>
     )
@@ -131,15 +132,9 @@ export function ModelSwitcher({
   /** `level` only for a model that has levels. */
   function apply(value: string, level: string | null) {
     setPending(null)
-    const patch = (row: Partial<Pick<ApiSession, 'model' | 'effort'>>) =>
-      useOrbital.setState((state) => {
-        const held = state.sessions[session.id]
-        if (!held) return state
-        return { sessions: { ...state.sessions, [session.id]: { ...held, ...row } } }
-      })
-    patch({ model: value, effort: level })
+    patchSession(session.id, { model: value, effort: level })
     api.setSessionModel(session.id, value, level ?? undefined).catch((err) => {
-      patch({ model: session.model, effort: session.effort })
+      patchSession(session.id, { model: session.model, effort: session.effort })
       reportError(err, 'Failed to switch model')
     })
   }
@@ -148,7 +143,7 @@ export function ModelSwitcher({
     // `inline-flex`, not a bare `<span>`: this is the popover's containing
     // block, and `web/CLAUDE.md` warns that an inline box's geometry is not
     // its own.
-    <span className="relative inline-flex">
+    <span className="relative inline-flex min-w-0">
       <button
         ref={triggerRef}
         type="button"
@@ -157,7 +152,7 @@ export function ModelSwitcher({
         aria-label={`Change model (currently ${label})`}
         title={`Change model (from next turn) · ${shortcutLabel('session.model')}`}
         onClick={() => setOpen((v) => !v)}
-        className="rounded-[5px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        className="flex min-w-0 rounded-[5px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
       >
         <Badge variant="model" interactive provider={providerMark} value={label} />
       </button>

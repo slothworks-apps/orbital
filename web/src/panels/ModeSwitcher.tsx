@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useOrbital } from '../store/store'
+import { patchSession } from '../store/patchSession'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { modeSentence, modeShapeOf, providerModes } from '../lib/providers'
 import { useSessionProvider } from '../store/useProviders'
 import { ModeMark } from '../ui/ModeMark'
-import { ModeReadout } from '../ui/ModeReadout'
+import { ModeReadout, UnlistedMode } from '../ui/ModeReadout'
 import { Tooltip } from '../ui/Tooltip'
 import { EscapeBoundary, useEscapeLayer } from '../ui/escapeLayer'
 import type { ApiSession } from '../lib/types'
@@ -29,7 +29,8 @@ export function ModeSwitcher({ session, disabled }: { session: ApiSession; disab
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const current = session.permissionMode
-  const modes = providerModes(session.provider, useSessionProvider(session))?.list ?? []
+  const listed = providerModes(session.provider, useSessionProvider(session))?.list
+  const modes = listed ?? []
   const info = modes.find((m) => m.id === current)
 
   useEscapeLayer(open, () => setOpen(false))
@@ -50,6 +51,7 @@ export function ModeSwitcher({ session, disabled }: { session: ApiSession; disab
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [open])
 
+  if (current && !listed) return <UnlistedMode mode={current} />
   if (!current || !info) return null
   if (disabled) return <ModeReadout mode={current} modes={modes} />
 
@@ -57,15 +59,9 @@ export function ModeSwitcher({ session, disabled }: { session: ApiSession; disab
     setOpen(false)
     if (mode === current) return
     const previous = current
-    const patch = (value: string | null) =>
-      useOrbital.setState((state) => {
-        const row = state.sessions[session.id]
-        if (!row) return state
-        return { sessions: { ...state.sessions, [session.id]: { ...row, permissionMode: value } } }
-      })
-    patch(mode)
+    patchSession(session.id, { permissionMode: mode })
     api.setSessionPermissionMode(session.id, mode).catch((err) => {
-      patch(previous)
+      patchSession(session.id, { permissionMode: previous })
       reportError(err, 'Failed to switch permission mode')
     })
   }

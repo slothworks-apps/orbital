@@ -7,11 +7,11 @@ import { effortFor, providerModel, sessionCatalog } from '../../lib/providers'
 import { isReadOnly, type ApiSession, type OrbitalModel } from '../../lib/types'
 import { useClaudeDirModels } from '../../lib/useClaudeDirModels'
 import { useProviderMark, useSessionProvider } from '../../store/useProviders'
+import { patchSession } from '../../store/patchSession'
 import { EffortLevels } from '../../ui/EffortLevels'
 import { ProviderLine } from '../../ui/ProviderMark'
 import { SHEET_LABEL } from '../menu/TagSheet'
 import { BottomSheet, ConfirmBody, SheetPresence } from '../ui'
-import { patchSession } from './patchSession'
 import type { SlotProps } from './slot'
 
 /**

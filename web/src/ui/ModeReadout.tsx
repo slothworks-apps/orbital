@@ -48,3 +48,23 @@ export function ModeReadout({
     </Tooltip>
   )
 }
+
+/**
+ * In place of the mark, a mode whose provider's list this device was not
+ * given: its own word, since a mark would claim what it asks about.
+ */
+export function UnlistedMode({ mode, touch = false }: { mode: string; touch?: boolean }) {
+  const word = mode.replace(/^\W+/, '')
+  return (
+    <span
+      title={`Permission mode ${word}`}
+      aria-label={`permission mode: ${word}`}
+      role="img"
+      className={`inline-flex min-w-0 max-w-28 items-center border border-line/20 px-[7px] font-mono text-ink-200/85 ${
+        touch ? 'h-7 rounded-[6px] fs-11' : 'h-[22px] rounded-[5px] bg-space/50 fs-10.5'
+      }`}
+    >
+      <span className="truncate">{word}</span>
+    </span>
+  )
+}

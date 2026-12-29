@@ -1104,15 +1104,17 @@ export function DetailPanel({
         {session && known && (
           <>
             {/* Row 3 — meta (canvas 9d): tag dropdown left, model badge and
-                permission dot pushed right; one wrapping row, 6px gap, 14px
-                below the title block. The status lives in row 4. */}
-            <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                permission dot pushed right; one row, 6px gap, 14px below the
+                title block, where the model and the profile give way before the tag.
+                The status lives in row 4. */}
+            <div className="mt-3.5 flex items-center gap-1.5">
               {sessionTag && (
                 <Select
                   variant="tag"
                   font="sans"
                   aria-label="Change tag"
                   title="Change tag"
+                  className="max-w-2/5 flex-none"
                   value={sessionTag.id}
                   options={tags.map((tag) => ({
                     value: tag.id,

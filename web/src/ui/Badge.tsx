@@ -287,7 +287,7 @@ export function Badge(props: BadgeProps) {
     return (
       <span
         data-variant="model"
-        className={`${baseClass} ${
+        className={`${baseClass} min-w-0 max-w-full ${
           props.interactive
             ? 'border-accent/60 bg-accent/8 text-ink-100 shadow-[0_0_0_3px_color-mix(in_oklab,_var(--color-accent)_10%,_transparent)]'
             : // The canvas's quiet-chip literal — `border-line/14` is
@@ -298,17 +298,17 @@ export function Badge(props: BadgeProps) {
       >
         {props.provider && (
           <>
-            <span data-provider-mark className={PROVIDER_INK}>
+            <span data-provider-mark className={`flex-none ${PROVIDER_INK}`}>
               {props.provider}
             </span>
-            <span aria-hidden className="opacity-60">
+            <span aria-hidden className="flex-none opacity-60">
               ·
             </span>
           </>
         )}
-        {props.value}
+        <span className="min-w-0 truncate">{props.value}</span>
         {props.interactive && (
-          <span aria-hidden className="ml-[7px] fs-9 text-ink-900/60">
+          <span aria-hidden className="ml-[7px] flex-none fs-9 text-ink-900/60">
             ▾
           </span>
         )}
