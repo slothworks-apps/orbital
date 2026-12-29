@@ -54,8 +54,8 @@ export interface LimitsClaudeDirs {
   list(): { id: number; name: string }[];
   /** The environment a probe of this directory runs under (`claudeDirEnv`). */
   envFor(claudeDirId: number): Record<string, string> | undefined;
-  /** The directory a session belongs to. */
-  dirOf(sessionId: string): number;
+  /** The directory whose Claude plan a session uses; null for a session of another provider, which uses none. */
+  dirOf(sessionId: string): number | null;
   /**
    * The account the directory is signed in to (`readAccount`), or null when
    * there is no such directory. Absent, every directory's account is
@@ -464,6 +464,7 @@ export class LimitsService {
   rateLimitEvent(sessionId: string, usage: EventUsage | null = null): void {
     if (!this.deps.tracked) return;
     const dir = this.dirs.dirOf(sessionId);
+    if (dir === null) return;
     if (usage) {
       const key = this.readingKey(dir);
       const w = probeWindowFor(usage.rateLimitType, this.reading(key).windows);
@@ -498,7 +499,7 @@ export class LimitsService {
   /**
    * A main turn ended after a rejected event. Makes the wait when the turn
    * ended on the limit error and a reset time is known — from the event, else
-   * from a fresh probe read. A wait already standing keeps what the user
+   * from a fresh probe read, which only a session on a Claude plan has. A wait already standing keeps what the user
    * queued on it. True when a wait was made.
    */
   async limitHit(sessionId: string, rejected: RejectedLimit, turnError: string | null): Promise<boolean> {
@@ -506,8 +507,9 @@ export class LimitsService {
     // The session's own account's windows: a work session waits for the
     // work plan's reset, not the personal one's.
     const dir = this.dirs.dirOf(sessionId);
-    if (rejected.resetsAt === null) await this.refresh(dir);
-    const made = waitFromLimitHit(rejected, turnError, (type) => probeResetFor(type, this.reading(this.readingKey(dir)).windows));
+    if (rejected.resetsAt === null && dir !== null) await this.refresh(dir);
+    const made = waitFromLimitHit(rejected, turnError, (type) =>
+      dir === null ? null : probeResetFor(type, this.reading(this.readingKey(dir)).windows));
     if (!made) return false;
     const prior = this.waits.get(sessionId);
     this.store({

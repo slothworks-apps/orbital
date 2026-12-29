@@ -22,8 +22,10 @@ provider lacks. The browser, the phone, another member of the group and a
 session's own tools all reach a session through these routes, so all of them get
 the same answer. A member's session is refused by the member that has it.
 
-The answer is `409` with the error `unsupported_by_provider` and a `message`
-that names the operation.
+The answer is `422` with the error `unsupported_by_provider` and a `message`
+that names the operation. Not `409`: clients read a conflict as a session that
+has moved on, and the phones already out there say nothing of one when a task
+is stopped.
 
 A session whose provider has no driver here, as after a downgrade, can be read
 and labelled. Everything that would reach an agent is refused, and nothing
@@ -38,7 +40,13 @@ or outside a request. Starting a session asks the same registry in its route,
 and one resumed there needs what its first message needs. Orbital's own questions
 about a session (its name, a narration, a handoff, a harness's reviewer, a
 harness drafted from it) ask before they send anything, since these run on Claude and another
-provider's content must not go there.
+provider's content must not go there. A question about no session runs on Claude
+under a directory of Claude's, whatever the default directory is.
+
+A harness can start with its reviewer on by its template's default, which the
+request does not say. Attaching, launching and carrying one therefore ask in
+their own code, before anything is attached. Its watcher asks at the end of a
+turn, so on a session that lacks it the watcher stays silent.
 
 ## Ruled out
 

@@ -203,7 +203,7 @@ describe('federation: linked servers', () => {
     };
     setProvider('later');
     const lacking = await a.api('POST', `/api/sessions/${SESSION_ID}/messages`, { text: 'go on' });
-    expect([lacking.statusCode, lacking.json()]).toEqual([409, { error: 'unsupported_by_provider', message: expect.stringContaining('later') }]);
+    expect([lacking.statusCode, lacking.json()]).toEqual([422, { error: 'unsupported_by_provider', message: expect.stringContaining('later') }]);
     setProvider('claude');
 
     // A spawn naming C starts on C, under C's own tag of the same name.

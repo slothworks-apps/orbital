@@ -139,7 +139,7 @@ describe('the session routes', () => {
 describe('a question of Orbital\'s own', () => {
   it('is not asked about a session whose provider has none, whatever let the request through', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/sessions/acme/fork', payload: { mode: 'handoff', summary: '' } });
-    expect(res.statusCode).toBe(409);
+    expect(res.statusCode).toBe(422);
     expect(claude).not.toHaveBeenCalled();
   });
 });

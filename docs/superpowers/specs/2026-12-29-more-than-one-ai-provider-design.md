@@ -257,7 +257,7 @@ Settled while building it:
   provider.
 - **A session without the field**, or whose field does not name a capability,
   has it: it comes from an Orbital that offered it for every session.
-- **The refusal** is a `409` with `unsupported_by_provider`, given in one place
+- **The refusal** is a `422` with `unsupported_by_provider`, given in one place
   ([[operations-a-provider-lacks-are-refused-in-one-hook]]).
 - **A provider without a driver here** has no capabilities. Its sessions are
   read and labelled, and nothing starts Claude on them.
@@ -269,11 +269,23 @@ Settled while building it:
 - **`provider_session_id`** exists and nothing writes it yet: Claude runs under
   the id Orbital chose.
 - **A directory of another provider** is stored and listed, but Orbital reads no
-  Claude files in it and hands no Claude environment out for it.
+  Claude files in it and hands no Claude environment out for it. Whatever runs
+  on Claude without a session of its own (a harness draft, the duplicate check)
+  goes to the default directory while that is Claude's, else to the first one
+  that is.
+- **Usage limits** are read only for sessions and directories of Claude's.
+  Another provider's session waits for a reset only when its own report names
+  the time.
 
 Left to step 3, since it needs a second real provider: a new session's fallback
 to the default directory may land on one of another provider, and a fork or a
-spawn sent to another device does not say which provider it is for.
+spawn sent to another device does not say which provider it is for. Two places
+still speak Claude's words:
+
+- `turnEnded.error` carries Claude's name for a turn that ended on a usage
+  limit. It needs a neutral "limit reached" beside `loginLost`.
+- The walkthrough counts its folded calls by the tool's raw name. It needs the
+  kind of the action.
 
 ## Step 3: Codex, as complete as its agent allows
 

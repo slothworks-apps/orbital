@@ -83,7 +83,7 @@ import type { FileStore } from '../files/store.js';
 import { NAME_SESSIONS_KEY, type SessionTitler } from '../titler/titler.js';
 import type { HarnessService } from '../harness/service.js';
 import { PROGRESS_LIST_ENABLED_KEY, type ProgressService } from '../progress/service.js';
-import { registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
+import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerTerminalRoutes } from './terminals.js';
@@ -131,6 +131,7 @@ import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
+  isClaudes,
   type ClaudeDirContext,
   type ClaudeDirsService,
 } from '../claudeDirs/service.js';
@@ -320,7 +321,7 @@ export interface RouteContext {
    * member's transcript is staged.
    */
   fork?: {
-    writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; claudeDirId: number; instructions: string }) => Promise<HandoffOutcome>;
+    writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; instructions: string }) => Promise<HandoffOutcome>;
     forkOnMember?: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
     staging: TranscriptStaging;
   };
@@ -684,11 +685,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const workingDirOf = (row: SessionRow): string => ctx.trees?.workingDir(row) ?? row.cwd;
   /** The ids of the Claude directories configured now; a session of any other is hidden. */
   const configuredDirIds = () => ctx.claudeDirs.list().map((d) => d.id);
-  /** A directory's path; one no longer configured reads as the default's. */
-  const claudeDirPathOf = (id: number): string =>
-    (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.get(ctx.claudeDirs.defaultId()))?.path ?? '';
-  /** A session's own directory while it is configured, else the default — what a launch runs under. */
-  const launchDirOf = (id: number): number => (ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.defaultId());
+  /** A directory's path; one no longer configured reads as the one of Claude's that stands in for it. */
+  const claudeDirPathOf = (id: number): string => (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.claudesFor(id))?.path ?? '';
+  /** A session's own directory while it is configured, else the one of Claude's that stands in for it — what a launch runs under. */
+  const launchDirOf = (id: number): number =>
+    ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.claudesFor(id)?.id ?? ctx.claudeDirs.defaultId();
+  /** Where a Claude session of no directory of its own goes: the default one, while that is Claude's. */
+  const claudesDefaultId = (): number => ctx.claudeDirs.claudesFor(ctx.claudeDirs.defaultId())?.id ?? ctx.claudeDirs.defaultId();
   /** The provider of a session with a row. */
   const providerOf = (id: string | undefined): string | undefined =>
     id === undefined ? undefined : db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get()?.provider;
@@ -1421,22 +1424,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   /**
    * The Claude directory whose user and plugin commands are listed: a
    * session's own, else `?claudeDir=<id>` — the New Session dialog's choice —
-   * else the default. Its path, or the error to answer with.
+   * else the default. Its path and the provider asked about, or the error to answer with.
    */
   function catalogCwd(q: Record<string, string>):
-    { cwd: string; sessionId: string | null; claudeDir: string } | 'not_found' | 'missing_params' | 'unknown_claude_dir' {
+    { cwd: string; sessionId: string | null; claudeDir: string; provider: string } | 'not_found' | 'missing_params' | 'unknown_claude_dir' {
     if (q.session) {
       const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, q.session)).get() as
         | SessionRow
         | undefined;
       if (!row) return 'not_found';
-      return { cwd: row.cwd, sessionId: q.session, claudeDir: claudeDirPathOf(row.claude_dir_id) };
+      return { cwd: row.cwd, sessionId: q.session, claudeDir: claudeDirPathOf(row.claude_dir_id), provider: row.provider };
     }
     const dirId = ctx.claudeDirs.resolveId(q.claudeDir);
     if (dirId === null) return 'unknown_claude_dir';
     // The one door an unexpanded path comes through here, same as
     // `POST /api/sessions`: the dialog's directory field is hand-typed.
-    if (q.cwd) return { cwd: expandHome(q.cwd), sessionId: null, claudeDir: claudeDirPathOf(dirId) };
+    if (q.cwd) return { cwd: expandHome(q.cwd), sessionId: null, claudeDir: claudeDirPathOf(dirId), provider: providerOfDir(dirId) };
     return 'missing_params';
   }
 
@@ -1444,16 +1447,16 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const where = catalogCwd(req.query as Record<string, string>);
     if (where === 'not_found') return reply.code(404).send({ error: 'not_found' });
     if (where === 'missing_params' || where === 'unknown_claude_dir') return reply.code(400).send({ error: where });
-    const { cwd, sessionId, claudeDir } = where;
-    const capabilities = ctx.runner.providers.capabilitiesOf(providerOf(sessionId ?? undefined) ?? DEFAULT_PROVIDER);
-    // The files scanned below are Claude Code's, so they stand in for nobody else's list.
-    if (sessionId && !capabilities.commands) return { commands: withOrbitalCommands([], capabilities) };
-
-    const scanned = collectCommands({ claudeDir, cwd });
-    const live = sessionId ? await ctx.runner.commands(sessionId) : null;
+    const { cwd, sessionId, claudeDir, provider } = where;
+    const capabilities = ctx.runner.providers.capabilitiesOf(provider);
+    // The files and the remembered built-ins are Claude Code's, so they stand
+    // in for nobody else's list: another provider's is what a live session says.
+    const claudes = isClaudes({ provider });
+    const scanned = claudes ? collectCommands({ claudeDir, cwd }) : [];
+    const live = sessionId && capabilities.commands ? await ctx.runner.commands(sessionId) : null;
     if (!live) {
       const known = new Set(scanned.map((c) => c.name));
-      const merged = [...scanned, ...rememberedBuiltIns(ctx.settings).filter((c) => !known.has(c.name))]
+      const merged = [...scanned, ...(claudes ? rememberedBuiltIns(ctx.settings) : []).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
       return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
     }
@@ -1475,7 +1478,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-    rememberBuiltIns(ctx.settings, commands);
+    if (claudes) rememberBuiltIns(ctx.settings, commands);
     return { commands: withOrbitalCommands(commands, capabilities) };
   });
 
@@ -1491,7 +1494,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (where === 'not_found') return reply.code(404).send({ error: 'not_found' });
     if (where === 'unknown_claude_dir') return reply.code(400).send({ error: where });
     if (where === 'missing_params' || !q.name) return reply.code(400).send({ error: 'missing_params' });
-    const found = findCommandFile({ claudeDir: where.claudeDir, cwd: where.cwd }, q.name.replace(/^\//, ''));
+    const found = !isClaudes(where) ? null : findCommandFile({ claudeDir: where.claudeDir, cwd: where.cwd }, q.name.replace(/^\//, ''));
     if (!found) return reply.code(404).send({ error: 'not_found' });
     return {
       name: found.name,
@@ -1865,8 +1868,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (rawHarness !== undefined && rawHarness !== null) {
       // A resumed session has a conversation already; its panel attaches one.
       if (body.resume) return reply.code(400).send({ error: 'a resumed session cannot start on a harness' });
-      const checked = harnessLaunch?.check(rawHarness, cwd) ?? { ok: false as const, status: 501, error: 'not available' };
-      if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
+      const checked = harnessLaunch?.check(rawHarness, cwd, provider) ?? { ok: false as const, status: 501, error: 'not available' };
+      if (!checked.ok) return reply.code(checked.status).send(refusedBody(checked));
       harnessPlan = checked.plan;
     }
     const userPrompt = typeof body.prompt === 'string' ? body.prompt : '';
@@ -3346,7 +3349,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       launchImported: async ({ sessionId, ...opts }) => {
         // What a member stages is a Claude Code transcript.
         const started = await launchSession({
-          ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId(), provider: DEFAULT_PROVIDER,
+          ...opts, resume: sessionId, claudeDirId: claudesDefaultId(), provider: DEFAULT_PROVIDER,
         });
         claimRow(started, opts);
         publishSession(started);
@@ -3369,12 +3372,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         return findTranscript(join(claudeDirPathOf(launchDirOf(row.claudeDirId)), 'projects'), id);
       },
       writeHandoff: (id, source, instructions) =>
-        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, claudeDirId: source.claudeDirId, instructions }),
+        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, instructions }),
       uncommittedFiles: (cwd) => gitCommands.uncommittedFiles(cwd),
       ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
       ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
       staging: fork.staging,
-      importProjectsDir: () => join(claudeDirPathOf(ctx.claudeDirs.defaultId()), 'projects'),
+      importProjectsDir: () => join(claudeDirPathOf(claudesDefaultId()), 'projects'),
     });
   }
 

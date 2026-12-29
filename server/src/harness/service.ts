@@ -119,6 +119,8 @@ export interface HarnessDeps {
    * session's Claude directory; returns the raw reply.
    */
   askWatcher(prompt: string, sessionId: string): Promise<string>;
+  /** Whether the watcher may be asked about the session at all; absent, it may. */
+  canAskWatcher?(sessionId: string): boolean;
   /** The template drafter's one-shot model call on `model`; returns the raw reply. */
   askDrafter(prompt: string, model: string): Promise<string>;
   /**
@@ -1386,6 +1388,8 @@ export class HarnessService {
       return;
     }
 
+    // Nobody to ask: the checklist waits for the agent's next tick or the user.
+    if (this.deps.canAskWatcher?.(sessionId) === false) return;
     const step = h.steps[decision.index];
     const lastText = this.lastAgentText.get(sessionId) ?? '';
     let verdict;

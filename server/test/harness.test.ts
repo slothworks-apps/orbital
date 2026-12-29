@@ -490,6 +490,7 @@ describe('drafting routes and the save tool', () => {
     registerHarnessRoutes(app, {
       // `known` is a session with no row yet, so nothing says it lacks anything.
       db: made.db,
+      runner: { providers: { refusal: () => null } },
       harness: made.service, errors, settings: { get: () => 'true', set: () => {} },
     } as never, vi.fn(), (id) => (id === 'known' ? [{ id: 'u', role: 'user', text: 'build the Input' } as never] : null));
     return { ...made, app, errors };

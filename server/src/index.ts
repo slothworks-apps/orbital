@@ -48,6 +48,7 @@ import { BranchStatusStore } from './git/branchStatusStore.js';
 import { IdeStore } from './ide/store.js';
 import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
+import { sessionRefusal } from './api/providerGuard.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
@@ -449,12 +450,11 @@ export async function buildServer(overrides: {
     registry.dirOf(sessionId) ??
     claudeDirs.defaultId();
   /**
-   * The environment for a CLI under this directory. One no longer configured
-   * runs under the default's: the env is always built, so the server's own
-   * `CLAUDE_CONFIG_DIR` can never reach a spawn.
+   * The environment for Claude's CLI under this directory, or under the
+   * directory of Claude's that stands in for one no longer configured and for
+   * another provider's.
    */
-  const envForDir = (claudeDirId: number): Record<string, string> | undefined =>
-    claudeDirs.envFor(claudeDirId) ?? claudeDirs.envFor(claudeDirs.defaultId());
+  const envForDir = (claudeDirId: number): Record<string, string> => claudeDirs.envFor(claudeDirId);
   /**
    * The environment of Orbital's own question about a session. The question
    * carries the session's content and is asked of Claude, so a session whose
@@ -466,10 +466,8 @@ export async function buildServer(overrides: {
     if (refusal) throw refusal;
     return envForDir(dirOfSession(sessionId));
   };
-  const helperRefusal = (sessionId: string) => {
-    const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    return row ? runner.providers.refusal(row.provider, 'A question of Orbital\'s own', 'helperQueries') : null;
-  };
+  const helperRefusal = (sessionId: string) =>
+    sessionRefusal(db, runner.providers, sessionId, { operation: 'A question of Orbital\'s own', capability: 'helperQueries' });
 
   // Usage limits (spec 2026-10-03-usage-limits-design): the probe behind the
   // limits view, and the waits that continue a session after a reset. With an
@@ -487,7 +485,13 @@ export async function buildServer(overrides: {
     claudeDirs: {
       list: () => claudeDirs.list().filter(isClaudes).map(({ id, name }) => ({ id, name })),
       envFor: envForDir,
-      dirOf: dirOfSession,
+      dirOf: (sessionId) => {
+        const provider = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
+        if (provider !== undefined && !isClaudes({ provider })) return null;
+        const id = dirOfSession(sessionId);
+        const dir = claudeDirs.get(id);
+        return dir && !isClaudes(dir) ? null : id;
+      },
       // Directories of one account share one plan, and one probe reads it.
       accountOf: (claudeDirId) => claudeDirs.accountOf(claudeDirId),
     },
@@ -727,6 +731,7 @@ export async function buildServer(overrides: {
       askWatcher(overrides.titleQueryFn ?? query, prompt, {
         claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
       }),
+    canAskWatcher: (sessionId) => helperRefusal(sessionId) === null,
     askReviewer: (prompt, cwd, { model, abortController, sessionId }) =>
       askReviewer(overrides.titleQueryFn ?? query, prompt, {
         cwd, model, abortController, claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
@@ -875,10 +880,9 @@ export async function buildServer(overrides: {
   // 2026-10-04-multiple-claude-directories-design § 4).
   const mcpCliPath = claudeCli.path ?? (claudeCli.source === 'bundled' ? sdkBundledCliPath() : null);
   const mcpFor = (claudeDirId: number): McpConfig => {
-    const dir = claudeDirs.get(claudeDirId) ?? claudeDirs.get(claudeDirs.defaultId());
     return new McpConfig({
       cliPath: mcpCliPath,
-      claudeJsonPath: claudeJsonPath(dir?.path ?? cliDefaultDir()),
+      claudeJsonPath: claudeJsonPath(claudeDirs.claudesFor(claudeDirId)?.path ?? cliDefaultDir()),
       env: envForDir(claudeDirId),
     });
   };
@@ -952,8 +956,8 @@ export async function buildServer(overrides: {
     // 2026-10-04-multiple-claude-directories-design § 3).
     envFor: envForDir,
     // And under its directory's `.mcp.json` decisions, with the same
-    // fallback to the default directory `envForDir` makes.
-    claudeDirPath: (claudeDirId) => (claudeDirs.get(claudeDirId) ?? claudeDirs.get(claudeDirs.defaultId()))?.path,
+    // directory standing in as `envForDir` has.
+    claudeDirPath: (claudeDirId) => claudeDirs.claudesFor(claudeDirId)?.path,
     mcpjsonFingerprints: dbFingerprints(db),
     // Read per start, never captured: every switch and the text hold for a
     // session from its next spawn or revive (spec
