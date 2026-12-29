@@ -78,7 +78,10 @@ export class ProviderTerminals extends EventEmitter implements Registry {
   /** Whether a program has the session open now, asked anew. */
   async refresh(sessionId: string): Promise<void> {
     const id = this.theirs.get(sessionId);
-    if (id !== undefined) await this.look([id]);
+    if (id === undefined) return;
+    // A listing trusts the last known holder of the lock; this looks at the lock itself.
+    await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: [id] });
+    await this.look([id]);
   }
 
   get(sessionId: string): LiveSession | undefined {
