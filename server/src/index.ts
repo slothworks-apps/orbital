@@ -1294,6 +1294,7 @@ export async function buildServer(overrides: {
   const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
   hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
   errors.isHidden = (sessionId) => hidden.has(sessionId);
+  limits.isHidden = (sessionId) => hidden.has(sessionId);
 
   /** The profile everybody has of a provider that is switched on; one never switched on leaves no trace. */
   const seedProfiles = (): void => {
@@ -1335,6 +1336,7 @@ export async function buildServer(overrides: {
     }
     if (changed.shown.length > 0) {
       void keptStats.fill();
+      limits.shownAgain();
       alerts.shownAgain((sessionId) => changed.shown.includes(rowOf(sessionId)?.provider ?? ''));
     }
   };

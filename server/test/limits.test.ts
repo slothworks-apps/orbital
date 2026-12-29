@@ -255,6 +255,27 @@ describe('LimitsService — waits', () => {
     expect(published.at(-1)).toMatchObject({ topic: LIMITS_TOPIC, event: 'limits', limits: { dirs: [{ waits: [] }] } });
   });
 
+  it('holds the wait of a hidden session, and fires it once when it is shown', async () => {
+    let now = 0;
+    const { db, limits, delivered } = service(undefined, { now: () => now });
+    addSession(db, 'h');
+    await limits.limitHit('h', REJECTED, 'rate_limit');
+    limits.queue('h', 'and then this');
+    let hidden = true;
+    limits.isHidden = () => hidden;
+    now = 10_000_000 + RESET_GRACE_MS;
+    limits.start();
+    await limits.fireDue();
+    expect(delivered).toEqual([]);
+    expect(limits.isWaiting('h')).toBe(true);
+    hidden = false;
+    limits.shownAgain();
+    await vi.waitFor(() => expect(delivered.map(({ text }) => text)).toEqual(['and then this']));
+    await limits.fireDue();
+    expect(delivered).toHaveLength(1);
+    limits.dispose();
+  });
+
   it('records a session whose folder is gone, and says no "continued" of it', async () => {
     let now = 0;
     const errors: { err: unknown; sessionId?: string }[] = [];

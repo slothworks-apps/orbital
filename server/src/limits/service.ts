@@ -170,6 +170,11 @@ export interface LimitsServiceDeps {
  */
 export class LimitsService {
   deliver?: (sessionId: string, text: string, attachments: string[], from?: SenderSession) => Promise<DeliveryResult>;
+  /**
+   * Whether a session is hidden, its provider being switched off: its wait is
+   * held, and fires once it is shown (`shownAgain`). Assigned once that is known.
+   */
+  isHidden: ((sessionId: string) => boolean) | null = null;
   /** The other members' limits, merged into this device's answer; assigned once the federation exists. */
   members?: LimitsMembers;
 
@@ -620,12 +625,18 @@ export class LimitsService {
     this.firing = (async () => {
       const now = this.now();
       const due = [...this.waits.values()].filter((w) => w.resetsAt + RESET_GRACE_MS <= now);
-      for (const w of due) await this.fire(w);
+      // Asked as each one's turn comes: the switch can go off while another is delivered.
+      for (const w of due) if (!this.isHidden?.(w.sessionId)) await this.fire(w);
     })().finally(() => {
       this.firing = null;
       this.schedule();
     });
     return this.firing;
+  }
+
+  /** Sessions that were hidden are shown: what came due meanwhile fires now. */
+  shownAgain(): void {
+    this.schedule();
   }
 
   // ---- Internals --------------------------------------------------------
@@ -675,9 +686,10 @@ export class LimitsService {
   private schedule(): void {
     if (this.waitTimer) clearTimeout(this.waitTimer);
     this.waitTimer = null;
-    if (!this.started || this.disposed || this.waits.size === 0) return;
+    if (!this.started || this.disposed) return;
     let earliest = Infinity;
-    for (const w of this.waits.values()) earliest = Math.min(earliest, w.resetsAt + RESET_GRACE_MS);
+    for (const w of this.waits.values()) if (!this.isHidden?.(w.sessionId)) earliest = Math.min(earliest, w.resetsAt + RESET_GRACE_MS);
+    if (earliest === Infinity) return;
     const delay = Math.max(0, Math.min(earliest - this.now(), WAIT_CHECK_INTERVAL_MS));
     this.waitTimer = setTimeout(() => {
       this.waitTimer = null;
