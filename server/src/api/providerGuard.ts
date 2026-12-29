@@ -73,6 +73,9 @@ export const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
 const MCP_ROUTE = '/api/sessions/:id/mcp';
 const isMcpRoute = (route: string): boolean => route === MCP_ROUTE || route.startsWith(`${MCP_ROUTE}/`);
 const MCP: Need = { operation: 'Managing MCP servers', capability: 'mcp' };
+/** Those of them that read or write what a server is, rather than ask the session about it. */
+const MCP_CONFIG_ROUTES = new Set([`POST ${MCP_ROUTE}`, `GET ${MCP_ROUTE}/:name/config`, `PUT ${MCP_ROUTE}/:name`, `DELETE ${MCP_ROUTE}/:name`]);
+const MCP_CONFIG: Need = { operation: 'Changing which MCP servers there are', capability: 'mcpConfig' };
 
 /** Whether the table says what a route needs. */
 export function isGuarded(method: string, route: string): boolean {
@@ -80,9 +83,10 @@ export function isGuarded(method: string, route: string): boolean {
 }
 
 function needOf(method: string, route: string, body: unknown): Need | null {
-  if (isMcpRoute(route)) return MCP;
   // Fastify runs a GET's handler for a HEAD too.
-  const need = NEEDS[`${method === 'HEAD' ? 'GET' : method} ${route}`] ?? null;
+  const key = `${method === 'HEAD' ? 'GET' : method} ${route}`;
+  if (isMcpRoute(route)) return MCP_CONFIG_ROUTES.has(key) ? MCP_CONFIG : MCP;
+  const need = NEEDS[key] ?? null;
   return typeof need === 'function' ? need(typeof body === 'object' && body !== null ? (body as Body) : {}) : need;
 }
 

@@ -53,7 +53,7 @@ beforeEach(async () => {
   ]).run();
   db.insert(settings).values([{ key: 'fork_enabled', value: 'true' }, { key: 'harness_enabled', value: 'true' }]).run();
   db.$client.close();
-  acme = fakeDriver('acme', ['setModel', 'contextReport', 'mcp', 'rewind', 'fork', 'compact', 'helperQueries', 'commands']);
+  acme = fakeDriver('acme', ['setModel', 'contextReport', 'mcp', 'mcpConfig', 'rewind', 'fork', 'compact', 'helperQueries', 'commands']);
   full = fakeDriver('full');
   claude = vi.fn(() => { throw new Error('Claude was asked'); });
   app = await buildServer({
@@ -89,6 +89,10 @@ const LACKED: [string, string, string, unknown?][] = [
   ['Narrating the walkthrough', 'POST', 'walkthrough/narrate', {}],
   ['Managing MCP servers', 'GET', 'mcp'],
   ['Managing MCP servers', 'POST', 'mcp/github/enabled', { enabled: false }],
+  // Orbital would write them into Claude's configuration, whoever's session it is.
+  ['Changing which MCP servers there are', 'POST', 'mcp', { name: 'github' }],
+  ['Changing which MCP servers there are', 'PUT', 'mcp/github', {}],
+  ['Changing which MCP servers there are', 'DELETE', 'mcp/github'],
 ];
 
 describe('an operation the session\'s provider lacks', () => {

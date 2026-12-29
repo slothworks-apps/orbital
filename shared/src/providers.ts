@@ -62,6 +62,8 @@ export const CAPABILITIES = [
   'stopTask',
   /** Listing, logging in, switching and restarting MCP servers. */
   'mcp',
+  /** Adding, changing and removing them, which Orbital does in Claude's own configuration. */
+  'mcpConfig',
   /** Taking the conversation back to before a message. */
   'rewind',
   /** A new session from a copy of the conversation. */
