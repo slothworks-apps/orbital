@@ -1,3 +1,4 @@
+import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ContextReport } from '../types.js';
 
 /**
@@ -38,3 +39,26 @@ export type TakenContextReport =
   | { report: ContextReport }
   | { error: 'not_running' | 'unsupported' | 'timeout' }
   | { error: 'failed'; message: string; detail: string | null };
+
+/**
+ * Something beside the answer itself runs in the session, and may keep its
+ * turn open after the answer is finished: a *held turn*. The driver says what
+ * runs; what follows from it — the message that waits behind, the hand-over to
+ * its turn, the status — is the runner's.
+ */
+export interface Hold {
+  /**
+   * It runs after the answer, so the turn's end waits for it and a message
+   * sent now waits behind it. False for what runs inside the turn.
+   */
+  turn: boolean;
+  /** The row that names it, or null while it has not run long enough to show. */
+  notice: HoldNotice | null;
+}
+
+export interface HoldNotice {
+  /** The one id every change of the row goes out under. */
+  id: string;
+  /** What runs, and whether the user can cancel it. The messages waiting are the runner's to add. */
+  hook: Omit<LiveHookNotice, 'messagesWaiting' | 'waiting'>;
+}
