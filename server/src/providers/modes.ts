@@ -6,6 +6,8 @@ import type { PermissionModes } from '@orbital/shared/providers';
  * has no such meaning in a provider is left out.
  */
 export interface DriverModes extends PermissionModes {
+  /** Modes the provider has and Orbital does not offer: a session stored with one starts in it. */
+  notOffered?: readonly string[];
   /** The mode in which nothing is asked: a permission ask that still arrives is allowed. */
   neverAsks?: string;
   /** The mode that only plans, and the one the session goes on in once its plan is approved. */
@@ -18,7 +20,8 @@ export interface DriverModes extends PermissionModes {
  * written by another version or for another provider: what it allowed is not
  * known, so the session gets the most careful mode, never a freer one.
  */
-export function startMode(modes: PermissionModes, word: string | null | undefined): string {
+export function startMode(modes: DriverModes, word: string | null | undefined): string {
   if (word === null || word === undefined || word === '') return modes.default;
-  return modes.list.some((mode) => mode.id === word) ? word : modes.mostCareful;
+  const has = modes.list.some((mode) => mode.id === word) || modes.notOffered?.includes(word) === true;
+  return has ? word : modes.mostCareful;
 }

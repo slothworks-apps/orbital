@@ -1,6 +1,7 @@
 import {
-  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type ApiProvider, type Capabilities, type Capability, type PermissionModes,
+  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type ApiProvider, type Capabilities, type Capability,
 } from '@orbital/shared/providers';
+import type { DriverModes } from './modes.js';
 import type { ProviderDriver } from './types.js';
 
 /** What a provider can do, as whoever only asks about it needs it. */
@@ -52,7 +53,7 @@ export class ProviderRegistry {
   }
 
   /** The provider's permission modes, or null where there is no driver. */
-  modesOf(provider: string): PermissionModes | null {
+  modesOf(provider: string): DriverModes | null {
     return this.drivers.get(provider)?.modes ?? null;
   }
 

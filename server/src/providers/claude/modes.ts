@@ -15,6 +15,7 @@ export const CLAUDE_MODES = {
   ],
   default: 'acceptEdits',
   mostCareful: 'plan',
+  notOffered: ['default', 'dontAsk'],
   neverAsks: 'bypassPermissions',
   /**
    * `acceptEdits` rather than a choice between it and "keep asking": Orbital

@@ -26,7 +26,9 @@ beforeEach(async () => {
   db.insert(sessions).values([
     { ...row, id: 'known', permissionMode: 'auto' },
     { ...row, id: 'none', permissionMode: null },
-    { ...row, id: 'unknown', permissionMode: 'dontAsk' },
+    { ...row, id: 'unknown', permissionMode: 'yolo' },
+    { ...row, id: 'cli-default', permissionMode: 'default' },
+    { ...row, id: 'cli-dont-ask', permissionMode: 'dontAsk' },
     { ...row, id: 'theirs', permissionMode: 'look', provider: 'acme' },
     { ...row, id: 'theirs-none', permissionMode: null, provider: 'acme' },
     { ...row, id: 'theirs-claudes', permissionMode: 'bypassPermissions', provider: 'acme' },
@@ -58,10 +60,13 @@ describe('the mode a stored word starts a session in', () => {
     // No mode recorded: the user's default, as always.
     ['none', 'bypassPermissions'],
     ['unknown', 'plan'],
+    // The CLI's own, which Orbital does not offer.
+    ['cli-default', 'default'],
+    ['cli-dont-ask', 'dontAsk'],
   ])('Claude\'s: %s → %s', async (id, mode) => {
     expect((await post(id, 'messages', { text: 'go on' })).statusCode).toBeLessThan(300);
     expect(claude.mock.calls[0][0].options.permissionMode).toBe(mode);
-    if (id === 'unknown') expect(storedMode(id)).toBe(mode);
+    if (id !== 'none') expect(storedMode(id)).toBe(mode);
   });
 
   it.each([

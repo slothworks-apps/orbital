@@ -50,5 +50,7 @@ sandbox policy requires it.
 - Orbital's list and the web app's copy of Claude's modes
   (`web/src/lib/permissionModes.ts`, which adds the colours) have to move
   together until the pickers read the list.
-- The CLI's `default` and `dontAsk`, which Orbital does not offer, now start as
-  `plan` where a stored row or a request names them.
+- A provider can have modes Orbital does not offer: the CLI's `default` and
+  `dontAsk`. A stored row or a request that names one starts in it, and the row
+  keeps it (`DriverModes.notOffered`). The list does not send them, and a running
+  session cannot be switched to one.
