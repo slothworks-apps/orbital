@@ -128,6 +128,12 @@ export const Sizes: Story = {
         </Button>
         <span className="font-mono fs-10.5 text-ink-900/60">icon</span>
       </div>
+      <div className="flex flex-col items-start gap-1.5">
+        <Button {...args} variant="outline-quiet" size="icon-touch" aria-label="Longer">
+          +
+        </Button>
+        <span className="font-mono fs-10.5 text-ink-900/60">icon-touch</span>
+      </div>
     </div>
   ),
 }

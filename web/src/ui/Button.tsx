@@ -35,7 +35,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-quiet'
     | 'primary-choice'
     | 'outline-choice'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play' | 'icon-touch'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -154,6 +154,8 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   strip: 'px-[9px] py-[3px] fs-10.5',
   // 27a's ↶: a 30px square, Send's height at `sm`.
   icon: 'h-[30px] w-[30px] p-0',
+  // `Feature - Voice dictation` 83f's − and + of the pause length: a 44px square for a finger, the glyph at 16px, 9px radius.
+  'icon-touch': 'h-11 w-11 p-0 fs-16',
   // 44a's in-row buttons (Done, Browse…, Cancel, Remove): 6px/12px at 12px.
   row: 'px-3 py-1.5 fs-12 leading-(--text-xs--line-height)',
   // 47a/47b's Allow / Don't allow: 34px tall at 12.5px, the width the grid gives.
@@ -259,7 +261,7 @@ export function Button({
             ? 'rounded-[7px]'
             : size === 'answer-touch'
               ? 'rounded-[10px]'
-            : size === 'touch'
+            : size === 'touch' || size === 'icon-touch'
               ? 'rounded-[9px]'
             : size === 'row-action'
               ? 'rounded-[5px]'

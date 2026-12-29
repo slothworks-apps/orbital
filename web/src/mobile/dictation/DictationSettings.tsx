@@ -3,6 +3,8 @@ import {
   DICTATION_PAUSE_MS_MAX, DICTATION_PAUSE_MS_MIN, DICTATION_PAUSE_MS_STEP, DICTATION_SETTING,
 } from '@orbital/shared/dictation'
 import { useOrbital } from '../../store/store'
+import { Button } from '../../ui/Button'
+import { Segmented } from '../../ui/Segmented'
 import { CARD, SectionLabel, Toggle } from '../ui'
 import { loadPhoneDictationSettings, setPhoneDictationSettings, usePhoneDictationSettings } from './settings'
 
@@ -28,38 +30,52 @@ export function DictationSettings() {
         <div className="flex flex-col gap-2.5 px-3.5 pb-3.5 pt-[13px]">
           <span className="fs-14 font-semibold">After speaking</span>
           <Segmented
+            label="After speaking"
+            size="steps-touch"
             value={s.after}
-            options={[['insert', 'Into the composer'], ['send', 'Send when done']]}
-            onPick={(after) => setPhoneDictationSettings({ after })}
+            options={[
+              { value: 'insert', label: 'Into the composer' },
+              { value: 'send', label: 'Send when done' },
+            ]}
+            onChange={(after) => setPhoneDictationSettings({ after })}
           />
         </div>
         <div className={`flex flex-col gap-2.5 px-3.5 pb-3.5 pt-[13px] ${row}`}>
           <span className="fs-14 font-semibold">Ends with</span>
           <Segmented
+            label="Ends with"
+            size="steps-touch"
             value={s.endsWith}
-            options={[['tap', 'A tap'], ['pause', 'A pause']]}
-            onPick={(endsWith) => setPhoneDictationSettings({ endsWith })}
+            options={[
+              { value: 'tap', label: 'A tap' },
+              { value: 'pause', label: 'A pause' },
+            ]}
+            onChange={(endsWith) => setPhoneDictationSettings({ endsWith })}
           />
         </div>
         {s.endsWith === 'pause' && (
           <div className={`flex min-h-15 items-center px-3.5 ${row}`}>
             <span className="flex-1 fs-14 font-semibold">Pause length</span>
             <div className="flex items-center gap-1">
-              <StepButton
-                label="Shorter"
+              <Button
+                variant="outline-quiet"
+                size="icon-touch"
+                aria-label="Shorter"
                 disabled={s.pauseMs <= DICTATION_PAUSE_MS_MIN}
                 onClick={() => setPhoneDictationSettings({ pauseMs: Math.max(DICTATION_PAUSE_MS_MIN, s.pauseMs - DICTATION_PAUSE_MS_STEP) })}
               >
                 −
-              </StepButton>
+              </Button>
               <span className="min-w-13 text-center font-mono fs-13">{(s.pauseMs / 1000).toFixed(1)} s</span>
-              <StepButton
-                label="Longer"
+              <Button
+                variant="outline-quiet"
+                size="icon-touch"
+                aria-label="Longer"
                 disabled={s.pauseMs >= DICTATION_PAUSE_MS_MAX}
                 onClick={() => setPhoneDictationSettings({ pauseMs: Math.min(DICTATION_PAUSE_MS_MAX, s.pauseMs + DICTATION_PAUSE_MS_STEP) })}
               >
                 +
-              </StepButton>
+              </Button>
             </div>
           </div>
         )}
@@ -72,43 +88,5 @@ export function DictationSettings() {
         Just for this phone. Speech is turned into text on your Mac; language and vocabulary are set there.
       </p>
     </>
-  )
-}
-
-function Segmented<T extends string>({ value, options, onPick }: { value: T; options: [T, string][]; onPick(value: T): void }) {
-  return (
-    <div className="flex gap-[3px] rounded-[11px] border border-line/14 bg-space/50 p-[3px]">
-      {options.map(([key, label]) => {
-        const on = key === value
-        return (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onPick(key)}
-            className={[
-              'h-11 flex-1 whitespace-nowrap rounded-[8px] border px-2.5 fs-13.5 font-semibold',
-              on ? 'border-line/30 bg-line/14 text-ink-100' : 'border-transparent bg-transparent text-ink-500/70',
-            ].join(' ')}
-          >
-            {label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-function StepButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick(): void; children: string }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="h-11 w-11 rounded-[9px] border border-line/16 bg-transparent p-0 fs-16 text-ink-100 disabled:opacity-40"
-    >
-      {children}
-    </button>
   )
 }

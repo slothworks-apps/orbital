@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
  * the reverse. They are separate canvas measurements, not steps of one scale,
  * so a t-shirt name would be a lie the next person has to discover.
  */
-export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps'
+export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps' | 'steps-touch'
 
 /** Selection is a tint, an ink and a weight (see the ADR); hover is neutral underneath it. */
 const ACCENT_ON = 'bg-accent/10 font-semibold text-accent'
@@ -60,6 +60,17 @@ const SIZES = {
     item: 'group flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[7px] border px-1 py-1.5',
     on: 'border-line/30 bg-line/14 text-ink-100',
     off: 'border-transparent bg-transparent text-ink-900/75 hover:border-line/26',
+  },
+  /**
+   * `Feature - Voice dictation` 83f — the phone's settings card: `steps` for a
+   * finger, each chip 44px tall with its name on one line at 13.5px, in the
+   * phone's sans.
+   */
+  'steps-touch': {
+    shell: 'flex gap-[3px] rounded-[11px] border-line/14 p-[3px]',
+    item: 'flex h-11 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-[8px] border px-2.5 fs-13.5 font-semibold',
+    on: 'border-line/30 bg-line/14 text-ink-100',
+    off: 'border-transparent bg-transparent text-ink-500/70',
   },
 } as const satisfies Record<SegmentedSize, { shell: string; item: string; on: string; off: string }>
 
@@ -134,11 +145,12 @@ export function Segmented<T extends string>({
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
             className={[
-              'cursor-pointer text-center font-mono transition-colors disabled:cursor-default disabled:opacity-50',
+              // One family per size: two font utilities would be settled by stylesheet order.
+              `cursor-pointer text-center ${size === 'steps-touch' ? 'font-sans' : 'font-mono'} transition-colors disabled:cursor-default disabled:opacity-50`,
               s.item,
               // The divider belongs to the segment on its right, so the
               // shell's own border is never doubled at either end.
-              index > 0 && size !== 'steps' ? 'border-l border-line/12' : '',
+              index > 0 && size !== 'steps' && size !== 'steps-touch' ? 'border-l border-line/12' : '',
               // Selection is a tint, an ink and a weight — three channels, so
               // it survives both colour blindness and the neutral hover
               // underneath it. NOT the accent as a fill: 1h and 10a draw this
