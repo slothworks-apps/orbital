@@ -1,5 +1,6 @@
 import type { LimitsAccountGroup } from '@orbital/shared/limits'
-import { accountViews, sunAccountKeys } from '../limits/accounts'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { accountLabel, accountViews, sunAccountKeys } from '../limits/accounts'
 import { formatResetShort } from '../lib/limits'
 import {
   sunColors,
@@ -77,7 +78,7 @@ export interface MapSun {
   /** The account key (`limitsAccountKey`): what its position and colour are stored under. */
   key: string
   group: LimitsAccountGroup<ClaudeDirLimits>
-  /** The card's heading: the e-mail, else the directory's name. */
+  /** The card's heading: the e-mail, else the directory's name, after its provider's name where that is told apart. */
   title: string
   color: SunColor
   reading: SunReading
@@ -123,9 +124,9 @@ export function mapSuns(
     return {
       key: group.key,
       group,
-      title: view.title,
+      title: accountLabel(view),
       color: one ? 'yellow' : (colors.get(group.key) ?? 'yellow'),
-      reading: sunReading(group.reading.windows, now, group.reading.extraUsage),
+      reading: sunReading(group.reading.windows, now, group.reading.extraUsage, view.provider !== DEFAULT_PROVIDER),
       stale: view.stale,
       readClock: formatResetShort(group.reading.readAt, now),
       tiles: one ? [] : [...tiles.tiles, ...(tiles.more > 0 ? [`+${tiles.more}`] : [])],

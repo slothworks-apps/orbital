@@ -27,6 +27,7 @@ import { compactionOrdinals, newestFailedCompactionId } from '../lib/compaction'
 import { QuestionCard } from './QuestionCard'
 import { AskCard } from './AskCard'
 import { DeniedRow, wasDeclined } from './DeniedRow'
+import { sessionProfile } from '../limits/usedUp'
 import { PictureBlock } from './PictureBlock'
 import { SentMessageRow, type SessionMessageAction } from './SentMessageRow'
 import { ToolRow, salientInput, toolDurationMs } from './ToolRow'
@@ -905,6 +906,7 @@ export function TranscriptView({
   const views = useMemo(() => (viewsOn ? foldTranscriptViews(pairedAll) : undefined), [viewsOn, pairedAll])
   const notesOn = useOrbital((s) => sessionNotesShown(s.settings, s.sessions[sessionId]?.noteCount))
   const providerName = useOrbital((s) => sessionProviderName(s.sessions[sessionId] ?? {}))
+  const profile = useOrbital((s) => sessionProfile(s.sessions[sessionId]))
   const alertsOn = useOrbital((s) => armedAlertShown(s.settings, s.sessions[sessionId]?.alert))
   // Denied, with the agent's word for it still on its way.
   const deniedId = useDenial((s) => s.asked[sessionId])
@@ -1421,6 +1423,7 @@ export function TranscriptView({
             // Stopped on the user or out of reach, it may still be going on.
             live={isWorking || pendingDecisionId !== undefined || offline}
             providerName={providerName}
+            profile={profile}
           />
         ) : group.kind === 'sent' ? (
           <SentMessageRow action={group.action} toolUse={group.item.toolUse} toolResult={group.item.toolResult!} />
