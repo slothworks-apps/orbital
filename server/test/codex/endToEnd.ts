@@ -294,6 +294,12 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   await session.settled();
   const child = (await orbital.ok('GET', '/api/sessions')).sessions.find((s: { title: string }) => s.title === 'I am the child');
   check('a session it starts is a Codex session of its model and effort', child?.provider === 'codex' && child.model === first.id && child.effort === effort, child);
+  const begun = (await session.pages(100)).find((row) => row.action?.kind === 'sessionMessage');
+  check('the call is a message to another session', begun?.toolName === 'mcp__orbital__spawn_session', begun);
+  const firstWords = async () => (await orbital.ok('GET', `/api/sessions/${child.id}/messages`) as { messages: ChatMessage[] })
+    .messages.find((row) => row.role === 'user');
+  const begunWith = await until('the child to have its first message', firstWords);
+  check('and what it says there is its own, not the user\'s', begunWith.fromSession?.id === session.id, begunWith);
 
   console.log('The conversation');
   const pages = await session.pages(100);
@@ -331,6 +337,8 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   await orbital.start();
   const again = new Session(orbital, session.id);
   check('after a restart it is the same', isDeepStrictEqual(await again.pages(100), pages));
+  const told = await firstWords();
+  check('and so is who spoke in the one it started', told?.fromSession?.id === session.id, told);
   await again.send('are you there?');
   await again.settled();
   const after = await again.pages(100);
@@ -373,12 +381,12 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
 
   console.log('Switched off again');
   await orbital.ok('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
-  const listed = async () => ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as { id: string }[]).map(({ id }) => id);
-  check('its sessions are listed nowhere', (await listed()).length === 0, await listed());
+  const shownNow = async () => ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as { id: string }[]).map(({ id }) => id);
+  check('its sessions are listed nowhere', (await shownNow()).length === 0, await shownNow());
   const refused = await second.refused('POST', '/messages', { text: 'hello?' });
   check('a message is refused by the name of the switch', refused.status === 422 && /Experimental/.test(refused.body.message), refused);
   await orbital.ok('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'true' });
-  check('and are back with the switch', (await listed()).includes(second.id), await listed());
+  check('and are back with the switch', (await shownNow()).includes(second.id), await shownNow());
   check('the one that ran still runs', (await second.shape()).status !== 'ended', await second.shape());
   check('with its conversation', isDeepStrictEqual(idsOf(await again.pages(100)), idsOf(after)));
   const errors = (await orbital.ok('GET', '/api/errors')).errors as unknown[];
@@ -397,7 +405,7 @@ async function main(): Promise<void> {
   const [home, dataDir, claudeDir, codexHome, work] = ['home', 'data', 'claude', 'codex', 'work'].map(dir);
   const made = await startModel(model);
   // A server of the user's own under the name Orbital's has everywhere else, and nothing Codex would fetch.
-  writeFileSync(join(codexHome, 'config.toml'), `${configFor(made.port)}\n[mcp_servers.orbital]\nurl = "http://127.0.0.1:${made.port}/mcp"\n\n[features]\nplugins = false\nremote_plugin = false\napps = false\n`);
+  writeFileSync(join(codexHome, 'config.toml'), `${configFor(made.port).replace('plugins = false\n', 'plugins = false\nremote_plugin = false\napps = false\n')}\n[mcp_servers.orbital]\nurl = "http://127.0.0.1:${made.port}/mcp"\n`);
   // A repository, for a worktree to be made of.
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Nobody', '-c', 'user.email=nobody@localhost', ...args], { cwd: work, stdio: 'ignore' });
   git('init', '-b', 'main');
