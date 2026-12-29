@@ -12,6 +12,7 @@ import {
   inputSummary,
   planText,
 } from '../lib/decisionCard'
+import { sessionProviderName } from '../lib/providers'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isReadOnly } from '../lib/types'
 import type { ChatMessage, PendingVerdictDecision } from '../lib/types'
@@ -179,6 +180,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
   )
   const summary = change ? null : inputSummary(decision.input)
   const detail = plan || change ? null : inputDetail(decision.input)
+  const headline = decisionHeadline(decision, sessionProviderName(session ?? {}))
   const live = mode === 'interactive'
   // Canvas 20b C: the bridge asked us to default to "no" on this one. The
   // guard is neutral, not hue — a brighter ink border and one double hairline
@@ -195,7 +197,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
       data-kind={decision.kind}
       data-mode={mode}
       role="group"
-      aria-label={decisionHeadline(decision)}
+      aria-label={headline}
       className={[
         CARD_SHELL,
         live ? CARD_PENDING : mode === 'terminal' ? CARD_READONLY : CARD_ANSWERED,
@@ -230,7 +232,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
             live ? 'text-ink-100' : 'text-ink-100/82',
           ].join(' ')}
         >
-          {decisionHeadline(decision)}
+          {headline}
         </div>
 
         {decision.description && (
