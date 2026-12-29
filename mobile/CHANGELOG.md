@@ -5,6 +5,8 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [Unreleased]
 ### Added
 - A message that another session sent says which session it is from, instead of looking like your own. Needs a Mac that has this too.
+- Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
+- Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 
