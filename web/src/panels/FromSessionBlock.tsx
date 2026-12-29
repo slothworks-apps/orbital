@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { providerNameOf } from '@orbital/shared/providers'
 import type { SenderSession } from '@orbital/shared/sessionMessages'
 import { openSession } from '../lib/openSession'
 import { isPhone } from '../lib/platform'
 import { useOrbital } from '../store/store'
+import { useProviderMark } from '../store/useProviders'
 import { TagDot } from '../ui/TagDot'
 
 /**
@@ -28,6 +28,7 @@ export function FromSessionBlock({
   const title = useOrbital((s) => s.sessions[sender.id]?.title) ?? sender.title
   // As the client sees it: the sender may run on the very device this is.
   const device = useOrbital((s) => s.sessions[sender.id]?.machine?.name) ?? (held ? undefined : sender.machine?.name)
+  const provider = useProviderMark(sender)
   return (
     <div
       data-from-session={sender.id}
@@ -49,7 +50,7 @@ export function FromSessionBlock({
         <span className="flex-none">from</span>
         <TagDot hue={sender.tag?.hue ?? null} />
         <span className="min-w-0 truncate text-ink-100">{title}</span>
-        <span className="flex-none">{providerNameOf(sender.provider, sender.providerName)}</span>
+        {provider && <span className="flex-none">{provider}</span>}
         {device && <span className="min-w-0 truncate">on {device}</span>}
         <span aria-hidden className="flex-1" />
         <span className="flex-none text-sky">open ↗</span>
