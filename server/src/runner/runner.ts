@@ -1155,8 +1155,9 @@ export class Runner {
   /**
    * What the driver tells about a session, acted on before it returns. The
    * driver stops telling once the session is released (`DriverSession.close`),
-   * so an event is about the session this id holds — except across the two
-   * waits of a turn's end, which guard themselves.
+   * so an event is about the session this id holds — except after a wait at a
+   * turn's end. The limit's wait checks for that, the context measurement does
+   * not (fix a-stopped-process-can-still-touch-the-session-that-followed-it).
    */
   private onEvent(sessionId: string, state: ManagedSession, event: DriverEvent): void | Promise<void> {
     const topic = `session:${sessionId}`;
