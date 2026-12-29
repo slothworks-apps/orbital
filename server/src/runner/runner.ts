@@ -830,6 +830,8 @@ export class Runner {
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
     labsOn?: (key: string) => boolean;
+    /** The context windows turns were measured to have (`onTurnUsage`), by the model's id. */
+    contextWindows?: () => Record<string, number>;
     /** Serves a session's tools over HTTP, for the drivers whose agent takes none in-process. */
     issueToolServer?: IssueToolServer;
     /** Drivers beside Claude's. */
@@ -837,7 +839,7 @@ export class Runner {
   }) {
     this.hub = deps.hub;
     this.providers = new ProviderRegistry([new ClaudeDriver(deps), ...(deps.drivers ?? [])]);
-    this.availability = new ProviderAvailability(this.providers);
+    this.availability = new ProviderAvailability(this.providers, { contextWindows: deps.contextWindows });
     this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;

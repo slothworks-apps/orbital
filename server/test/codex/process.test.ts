@@ -98,8 +98,8 @@ describe('greeting Codex', () => {
 
   it('refuses one too old, by number and not by letters', async () => {
     await expect(greeted('0.99.9')).rejects.toThrow('0.99.9 is too old');
-    await expect(greeted('0.180.0')).resolves.toBeUndefined();
-    await expect(greeted('1.0.0')).resolves.toBeUndefined();
+    await expect(greeted('0.180.0')).resolves.toBe('0.180.0');
+    await expect(greeted('1.0.0')).resolves.toBe('1.0.0');
   });
 });
 

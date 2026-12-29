@@ -12,7 +12,7 @@ import { readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { OutputFiles } from './outputs.js';
 import { ASK_USER_TOOL } from './questions.js';
-import { CodexUnavailableError, codexEnv, codexHomeOf, findCodex, startAppServer, type StartAppServer } from './process.js';
+import { CodexUnavailableError, codexEnv, codexHomeOf, findCodex, LOWEST_CODEX_VERSION, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError, type RpcClient } from './rpc.js';
 import { CodexSession } from './session.js';
 import { TerminalThreads } from './terminalThreads.js';
@@ -50,6 +50,7 @@ export class CodexDriver implements ProviderDriver {
   readonly id = CODEX_PROVIDER;
   readonly name = 'Codex';
   readonly questionTool = ASK_USER_TOOL;
+  readonly lowestVersion = LOWEST_CODEX_VERSION;
   readonly history: DriverHistory;
   readonly terminalSessions: TerminalThreads;
   readonly account: Accounts;
@@ -133,19 +134,23 @@ export class CodexDriver implements ProviderDriver {
 
   /** Asks the installed Codex what it has, and offers the modes its settings allow from here on. */
   async check(claudeDirId?: number): Promise<ProviderCheck> {
+    const path = this.deps.startAppServer ? null : this.programPath();
+    const program = (version: string | null) => (path === null ? null : { path, version });
     try {
-      return await this.reader(claudeDirId).ask(async (rpc) => {
+      return await this.reader(claudeDirId).ask(async (rpc, version) => {
         const [models, modes, { needed, loggedIn }, compacts] = await Promise.all([
           readModels(rpc), readModes(rpc), readAccount(rpc), hasMethod(rpc, 'thread/compact/start'),
         ]);
         // What a session may start in is one list for all profiles: the default one's.
         if (claudeDirId === undefined) this.known = modes;
         this.compacts = compacts;
-        return needed && !loggedIn ? { status: 'not_logged_in', message: NOT_LOGGED_IN } : { status: 'ready', models };
+        return needed && !loggedIn
+          ? { status: 'not_logged_in', message: NOT_LOGGED_IN, program: program(version) }
+          : { status: 'ready', models, program: program(version) };
       });
     } catch (error) {
-      const status = error instanceof CodexUnavailableError ? error.status : 'failed';
-      return { status, message: error instanceof Error ? error.message : String(error) };
+      const [status, version] = error instanceof CodexUnavailableError ? [error.status, error.version] as const : ['failed', null] as const;
+      return { status, message: error instanceof Error ? error.message : String(error), program: program(version) };
     }
   }
 
@@ -187,11 +192,15 @@ export class CodexDriver implements ProviderDriver {
     return reader;
   }
 
+  private programPath(): string | null {
+    return findCodex({ override: this.deps.codexPath?.() ?? '' });
+  }
+
   private appServer(home: string): StartAppServer {
     if (this.deps.startAppServer) return this.deps.startAppServer();
-    const override = this.deps.codexPath?.() ?? '';
-    const path = findCodex({ override });
+    const path = this.programPath();
     if (path === null) {
+      const override = this.deps.codexPath?.() ?? '';
       throw new CodexUnavailableError(override.trim()
         ? `There is no Codex to run at ${override.trim()}.`
         : 'Codex was not found on this computer.', 'not_found');

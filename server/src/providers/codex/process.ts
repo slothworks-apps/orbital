@@ -20,7 +20,12 @@ const STDERR_KEPT = 2000;
 
 /** Codex cannot run here, said so that the user can do something about it. */
 export class CodexUnavailableError extends Error {
-  constructor(message: string, readonly status: 'not_found' | 'too_old' | 'failed' = 'failed') {
+  constructor(
+    message: string,
+    readonly status: 'not_found' | 'too_old' | 'failed' = 'failed',
+    /** Of the Codex that was found, where it is why. */
+    readonly version: string | null = null,
+  ) {
     super(message);
   }
 }
@@ -142,8 +147,8 @@ export function connect(start: StartAppServer, handlers: RpcHandlers): Connectio
   return { rpc, server };
 }
 
-/** The handshake. Rejects for a Codex too old to be worked with, saying which one is needed. */
-export async function greet(rpc: RpcClient): Promise<void> {
+/** The handshake, which answers with Codex's version. Rejects for one too old to be worked with, saying which one is needed. */
+export async function greet(rpc: RpcClient): Promise<string | null> {
   const answer = await whileStarting('initialize', rpc.call('initialize', {
     clientInfo: { name: 'orbital', title: 'Orbital', version: '1' },
     // The permission profiles, the MCP approvals and the history pages are behind this.
@@ -151,7 +156,8 @@ export async function greet(rpc: RpcClient): Promise<void> {
   }));
   const version = versionOf(answer);
   if (version !== null && isOlder(version, LOWEST_CODEX_VERSION)) {
-    throw new CodexUnavailableError(`Codex ${version} is too old for Orbital, which needs ${LOWEST_CODEX_VERSION} or newer.`, 'too_old');
+    throw new CodexUnavailableError(`Codex ${version} is too old for Orbital, which needs ${LOWEST_CODEX_VERSION} or newer.`, 'too_old', version);
   }
   rpc.notify('initialized');
+  return version;
 }

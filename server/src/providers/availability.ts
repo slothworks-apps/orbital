@@ -1,4 +1,5 @@
 import type { ApiProvider } from '@orbital/shared/providers';
+import { learnedContextWindow } from '../models/catalog.js';
 import type { ProviderRegistry } from './registry.js';
 import type { ProviderCheck, ProviderDriver } from './types.js';
 
@@ -28,7 +29,12 @@ export class ProviderAvailability {
 
   constructor(
     private readonly registry: Pick<ProviderRegistry, 'list'>,
-    private readonly opts: { now?: () => number; listWaitMs?: number } = {},
+    private readonly opts: {
+      now?: () => number;
+      listWaitMs?: number;
+      /** The context windows turns were measured to have, by the model's id: a provider's list can leave them out. */
+      contextWindows?: () => Record<string, number>;
+    } = {},
   ) {}
 
   /** Every provider; `refresh` asks again whatever is known. */
@@ -39,9 +45,9 @@ export class ProviderAvailability {
     try {
       return await Promise.all(this.registry.list().map(async (driver) => {
         const off = driver.off?.() ?? null;
-        if (off !== null) return described(driver, { status: 'off', message: off });
+        if (off !== null) return this.described(driver, { status: 'off', message: off });
         const check = await Promise.race([this.checkOf(driver), late]);
-        return described(driver, check ?? { status: 'checking' });
+        return this.described(driver, check ?? { status: 'checking' });
       }));
     } finally {
       clearTimeout(timer);
@@ -53,7 +59,7 @@ export class ProviderAvailability {
     const driver = this.registry.list().find((d) => d.id === id);
     if (!driver) return null;
     const off = driver.off?.() ?? null;
-    return described(driver, off !== null ? { status: 'off', message: off } : await this.checkOf(driver));
+    return this.described(driver, off !== null ? { status: 'off', message: off } : await this.checkOf(driver));
   }
 
   /**
@@ -70,6 +76,23 @@ export class ProviderAvailability {
   forget(): void {
     this.known.clear();
     this.asking.clear();
+  }
+
+  private described(
+    { id, name, capabilities, modes, lowestVersion }: ProviderDriver,
+    check: ProviderCheck | { status: 'off'; message: string } | { status: 'checking' },
+  ): ApiProvider {
+    const measured = this.opts.contextWindows?.() ?? {};
+    return {
+      id, name, status: check.status,
+      message: 'message' in check ? check.message : null,
+      program: ('program' in check ? check.program : null) ?? null,
+      lowestVersion: lowestVersion ?? null,
+      models: 'models' in check
+        ? check.models?.map((model) => ({ ...model, contextWindow: model.contextWindow ?? learnedContextWindow(model.id, measured) })) ?? null
+        : null,
+      capabilities, modes: { list: modes.list, default: modes.default, mostCareful: modes.mostCareful },
+    };
   }
 
   private checkOf(driver: ProviderDriver): Promise<ProviderCheck> | ProviderCheck {
@@ -94,15 +117,3 @@ export class ProviderAvailability {
 
 /** A provider that is never asked. Its models are not told here either. */
 const READY: ProviderCheck = { status: 'ready', models: null };
-
-function described(
-  { id, name, capabilities, modes }: ProviderDriver,
-  check: ProviderCheck | { status: 'off'; message: string } | { status: 'checking' },
-): ApiProvider {
-  return {
-    id, name, status: check.status,
-    message: 'message' in check ? check.message : null,
-    models: 'models' in check ? check.models : null,
-    capabilities, modes: { list: modes.list, default: modes.default, mostCareful: modes.mostCareful },
-  };
-}

@@ -401,7 +401,8 @@
             "defaultEffort": "medium",
             "takesImages": true
           }
-        ]
+        ],
+        "program": null
       }
     ]
   },

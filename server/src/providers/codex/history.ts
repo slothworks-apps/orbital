@@ -153,6 +153,12 @@ export async function rewindPlace(rpc: RpcClient, threadId: string, uuid: string
 /** How long the reader stays up after the last page it was asked for. */
 export const READER_REST_MS = 60_000;
 
+/** A Codex that answers, and its version where it says one. */
+interface Greeted {
+  rpc: RpcClient;
+  version: string | null;
+}
+
 /**
  * The one process that reads the conversations nothing runs, for one Codex
  * directory. Started by the first question and ended after a rest: a list of
@@ -160,19 +166,20 @@ export const READER_REST_MS = 60_000;
  * answer. It opens no thread and starts no turn, so it changes nothing.
  */
 export class CodexReader {
-  private running: { rpc: Promise<RpcClient>; server: AppServer } | null = null;
+  private running: { greeted: Promise<Greeted>; server: AppServer } | null = null;
   private asked = 0;
   private rest: NodeJS.Timeout | null = null;
 
   constructor(private readonly start: () => StartAppServer, private readonly restMs = READER_REST_MS) {}
 
   /** Runs one question, on a process that stays up at least until it is answered. */
-  async ask<T>(question: (rpc: RpcClient) => Promise<T>): Promise<T> {
+  async ask<T>(question: (rpc: RpcClient, version: string | null) => Promise<T>): Promise<T> {
     this.asked += 1;
     if (this.rest) clearTimeout(this.rest);
     this.rest = null;
     try {
-      return await question(await this.up().rpc);
+      const { rpc, version } = await this.up().greeted;
+      return await question(rpc, version);
     } finally {
       this.asked -= 1;
       if (this.asked === 0) {
@@ -203,12 +210,12 @@ export class CodexReader {
     if (this.running) return this.running;
     // Nothing here runs a turn, so nothing Codex asks could be meant for anyone.
     const { rpc, server } = connect(this.start(), { notification: () => {}, request: () => null });
-    const running = { rpc: greet(rpc).then(() => rpc), server };
+    const running = { greeted: greet(rpc).then((version) => ({ rpc, version })), server };
     this.running = running;
     // Gone, or not good enough: the next question starts another.
     const forget = () => { if (this.running === running) this.running = null; };
     void server.exited.then(forget);
-    running.rpc.catch(() => {
+    running.greeted.catch(() => {
       forget();
       server.kill();
     });

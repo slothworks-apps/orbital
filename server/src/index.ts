@@ -1039,6 +1039,7 @@ export async function buildServer(overrides: {
       else if (hub.subscriberCount(topic) > 0) startTail(topic);
     },
     onTurnUsage: (modelUsage) => recordContextWindows(settingsStore, modelUsage),
+    contextWindows,
     // How full the session's context is, stored on the row and republished on
     // the `sessions` topic — the map subscribes to `session:<id>` only for the
     // selected session, so a map-wide indicator has to ride the `ApiSession`

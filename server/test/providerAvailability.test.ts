@@ -60,3 +60,15 @@ it('one switched off is not asked, and an answer from before a change is not kep
   expect((await of.list())[1]).toMatchObject({ status: 'off', message: 'It is off.' });
   expect(s.asked).toBe(2);
 });
+
+it('says what program was found, also of one too old, and how large a context a model was measured to have', async () => {
+  const MODEL = { id: 'm', name: 'M', description: '', isDefault: true, efforts: [], defaultEffort: null, takesImages: false };
+  let check: ProviderCheck = { status: 'too_old', message: 'Too old.', program: { path: '/bin/x', version: '0.9.0' } };
+  const of = new ProviderAvailability(
+    { list: () => [{ ...fakeDriver('x'), lowestVersion: '1.0.0', check: async () => check }] },
+    { contextWindows: () => ({ m: 1000 }) },
+  );
+  expect(await of.of('x')).toMatchObject({ status: 'too_old', program: { path: '/bin/x', version: '0.9.0' }, lowestVersion: '1.0.0', models: null });
+  check = { status: 'ready', models: [MODEL, { ...MODEL, id: 'n' }] };
+  expect((await of.list({ refresh: true }))[0]).toMatchObject({ program: null, models: [{ id: 'm', contextWindow: 1000 }, { id: 'n', contextWindow: null }] });
+});

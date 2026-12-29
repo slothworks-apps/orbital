@@ -1,6 +1,6 @@
 import type { Crossing } from '@orbital/shared/crossing';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
-import type { Capabilities, ProviderModel, ProviderStatus } from '@orbital/shared/providers';
+import type { Capabilities, ProviderModel, ProviderProgram, ProviderStatus } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
 import type { EventUsage, LimitWindow, RejectedLimit } from '../limits/logic.js';
@@ -41,6 +41,8 @@ export interface ProviderDriver {
   readonly name: string;
   /** The tool its agent asks the user with, for the tip that names it; absent, it has none. */
   readonly questionTool?: string;
+  /** The oldest version of the provider's program it works with; absent, it needs none. */
+  readonly lowestVersion?: string;
   /**
    * Why nothing may be started on it, in a sentence for the user, or null
    * when it may. Switched off, its sessions are hidden (`HiddenSessions`). Absent: it cannot be.
@@ -193,8 +195,9 @@ export interface HelperQuery {
 export type HelperAnswer = { ok: true; text: string } | { ok: false; error: string };
 
 export type ProviderCheck =
-  | { status: 'ready'; models: ProviderModel[] | null }
-  | { status: Exclude<ProviderStatus, 'ready' | 'off' | 'checking'>; message: string };
+  & ({ status: 'ready'; models: ProviderModel[] | null } | { status: Exclude<ProviderStatus, 'ready' | 'off' | 'checking'>; message: string })
+  /** The program that was asked, or found and not asked; absent or null, there is none. */
+  & { program?: ProviderProgram | null };
 
 export interface DriverHistory {
   /**
