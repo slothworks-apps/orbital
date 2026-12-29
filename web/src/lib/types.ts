@@ -14,7 +14,9 @@ import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended'
 export type SessionSource = 'terminal' | 'web'
 /** Ordered by escalating autonomy; `lib/permissionModes.ts` carries the copy
- * and the dot colour for each. Mirrored in `server/src/types.ts`. */
+ * and the dot colour for each. Claude's modes, which the pickers offer; a
+ * session's own `permissionMode` can be any word of its provider's. The
+ * server's list is `server/src/providers/claude/modes.ts`. */
 export type PermissionMode = 'plan' | 'acceptEdits' | 'auto' | 'bypassPermissions'
 
 /**
@@ -103,7 +105,8 @@ export interface ApiSession {
   lastAt: number | null
   messageCount: number
   source: SessionSource
-  permissionMode: PermissionMode | null
+  /** The provider's own word for it. */
+  permissionMode: string | null
   model: string | null
   resolvedModel: string | null
   /**

@@ -23,6 +23,7 @@ import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/view
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
 import { ClaudeDriver } from '../providers/claude/driver.js';
+import { startMode, type DriverModes } from '../providers/modes.js';
 import { ProviderRegistry } from '../providers/registry.js';
 import type { QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/claude/sessionTools.js';
@@ -276,18 +277,6 @@ function viewIdOfPending(pending: PendingDecision): string {
 const DENIED_MESSAGE = 'The user declined this action.';
 
 /**
- * The mode a session continues in once its plan is approved.
- *
- * `acceptEdits` rather than a choice between it and "keep asking": Orbital's
- * `PermissionMode` has no ask-about-everything member (see `types.ts`), and
- * adding one changes the launch picker, its artboard and the lists pinned to
- * it. `acceptEdits` still routes every shell command through the permission
- * card this same change adds, so an approved plan is not a blank cheque
- * (adr: an-approved-plan-continues-in-acceptedits).
- */
-export const APPROVED_PLAN_MODE: PermissionMode = 'acceptEdits';
-
-/**
  * The question texts of a decision's input, which are the keys its `answers`
  * map is keyed by. Total: anything that is not a question with text is not
  * something an answer could be missing for.
@@ -304,6 +293,8 @@ interface ManagedSession {
   status: SessionStatus;
   /** The running agent, null only while it is being started. */
   agent: DriverSession | null;
+  /** The permission modes of its provider. */
+  modes: DriverModes;
   /** The text streamed since its last publish. */
   deltas: DeltaPacer;
   /** The main loop has begun a message and not finished it. */
@@ -703,9 +694,11 @@ export class Runner {
     /** The e-mail of a profile's account, for the `login_lost` notice. */
     accountEmailOf?: (claudeDirId: number) => string | null;
     /**
-     * The session's permission mode changed mid-run — which today happens on
-     * exactly one edge, an approved plan leaving plan mode
-     * (spec 2026-09-23-permission-and-plan-decisions-design). Whoever stores
+     * The session's permission mode is not the one it was given: an approved
+     * plan left plan mode
+     * (spec 2026-09-23-permission-and-plan-decisions-design), or the provider
+     * does not have the mode asked for and the session started in its most
+     * careful one. Whoever stores
      * the sessions row writes it, so the panel's readout and the next
      * revive both see the mode the CLI is actually in rather than the one
      * the session was launched with.
@@ -1089,12 +1082,13 @@ export class Runner {
     if (this.sessions.has(sessionId)) {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
+    const permissionMode = startMode(driver.modes, opts.permissionMode);
     const state: ManagedSession = {
-      status: 'working', agent: null, sleepTimer: null,
+      status: 'working', agent: null, modes: driver.modes, sleepTimer: null,
       deltas: new DeltaPacer((delta) => this.publishDelta(sessionId, delta)),
       streaming: false,
       turnEnded: false, agentBusy: false,
-      attempt: { cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model ?? null },
+      attempt: { cwd: opts.cwd, permissionMode, model: opts.model ?? null },
       decision: null, viewWait: null,
       compacting: null, lastCompacted: null,
       turnPrompt: opts.prompt,
@@ -1115,10 +1109,12 @@ export class Runner {
     // fire on, and a session killed before its first turn ended would look
     // to the next boot like one that was never running.
     this.onOwnership?.(sessionId, state.status);
+    // The row must not go on claiming a mode the session does not run in.
+    if (permissionMode !== opts.permissionMode) this.onPermissionMode?.(sessionId, permissionMode);
 
     const facts: StartFacts = { progressList: opts.progressList === true };
     state.agent = driver.start({
-      sessionId, cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model,
+      sessionId, cwd: opts.cwd, permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
       ...(opts.resume && opts.resumeSessionAt
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
@@ -1578,13 +1574,13 @@ export class Runner {
     if (kind === 'question' && request.agent) {
       return Promise.resolve({ allowed: false, message: SUBAGENT_QUESTION_REFUSAL });
     }
-    // `bypassPermissions` is the user saying "do not ask me". The CLI normally
+    // A mode that never asks is the user saying "do not ask me". The agent normally
     // honours that before the callback is reached, but a rule or a safety
     // check can still route one here — and a session launched to run
     // unattended must not stop on a card nobody is watching for. Questions and
     // plan approvals are not permission prompts and are unaffected: the model
     // asked the human something, and no mode answers that on their behalf.
-    if (kind === 'permission' && s.attempt.permissionMode === 'bypassPermissions') {
+    if (kind === 'permission' && s.attempt.permissionMode === s.modes.neverAsks) {
       return Promise.resolve({ allowed: true });
     }
     if (kind === 'permission' && this.autoAllow?.(sessionId, toolName, input) === true) {
@@ -2018,10 +2014,11 @@ export class Runner {
    */
   private leavePlanMode(sessionId: string): void {
     const s = this.sessions.get(sessionId);
-    if (!s || s.attempt.permissionMode !== 'plan') return;
-    void s.agent?.setMode?.(APPROVED_PLAN_MODE).catch(() => {});
-    s.attempt.permissionMode = APPROVED_PLAN_MODE;
-    this.onPermissionMode?.(sessionId, APPROVED_PLAN_MODE);
+    if (!s?.modes.plan || s.attempt.permissionMode !== s.modes.plan.mode) return;
+    const { approvedInto } = s.modes.plan;
+    void s.agent?.setMode?.(approvedInto).catch(() => {});
+    s.attempt.permissionMode = approvedInto;
+    this.onPermissionMode?.(sessionId, approvedInto);
   }
 
   /**
@@ -2269,7 +2266,7 @@ export class Runner {
    * Changes the permission mode of a running session. Unlike a model switch
    * it applies at once — the CLI consults the mode on the next tool call,
    * mid-turn included. `attempt.permissionMode` follows, because `decide()`
-   * reads it to wave permission asks through under `bypassPermissions`.
+   * reads it to wave permission asks through under a mode that never asks.
    */
   async setPermissionMode(sessionId: string, mode: PermissionMode): Promise<void> {
     const s = this.sessions.get(sessionId);

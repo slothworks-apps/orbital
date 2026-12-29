@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hub } from '../src/api/hub.js';
 import {
-  APPROVED_PLAN_MODE,
   Runner,
   contextUsedFromAssistantUsage,
   contextUsedFromContextUsage,
   decisionKindFor,
   sdkToChatMessages,
 } from '../src/runner/runner.js';
+import { CLAUDE_MODES } from '../src/providers/claude/modes.js';
 import type { ChatMessage, PermissionMode, SessionRow, SessionStatus } from '../src/types.js';
 import type { PermissionWait } from '../src/stats/compute.js';
 import { statusOf, type ShapeContext } from '../src/api/shape.js';
@@ -18,6 +18,8 @@ import { MAX_SUBAGENT_MESSAGES, SubagentTranscripts } from '../src/transcript/su
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTmpDir } from './tmp.js';
+
+const APPROVED_PLAN_MODE = CLAUDE_MODES.plan.approvedInto;
 
 /**
  * The id the real CLI runs the session under: the one the caller pinned via

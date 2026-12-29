@@ -11,6 +11,7 @@ import type { LaunchingCall } from '../transcript/backgroundTasks.js';
 import type { TranscriptEntry } from '../transcript/parser.js';
 import type { TaskEvent } from '../transcript/subagents.js';
 import type { ChatMessage, ContextReport, LoginKind, McpServerRow, PermissionMode } from '../types.js';
+import type { DriverModes } from './modes.js';
 // The one SDK type that crosses, until the tools get a plain definition (spec
 // 2026-12-29-more-than-one-ai-provider-design § 2a, Tools given to sessions).
 import type { SessionTools } from './claude/sessionTools.js';
@@ -42,6 +43,8 @@ export interface ProviderDriver {
    * have that member.
    */
   readonly capabilities: Capabilities;
+  /** The permission modes its sessions run in. */
+  readonly modes: DriverModes;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
 }
@@ -106,6 +109,7 @@ export interface DriverSession extends Partial<SessionControls> {
 export interface DriverStart {
   sessionId: string;
   cwd: string;
+  /** One of the driver's own `modes`. */
   permissionMode: PermissionMode;
   model?: string;
   /** The conversation to continue: `sessionId` itself, or with `fork` another one, copied. */

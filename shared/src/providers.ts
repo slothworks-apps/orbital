@@ -47,6 +47,35 @@ export type Capability = (typeof CAPABILITIES)[number];
 
 export type Capabilities = Readonly<Record<Capability, boolean>>;
 
+/**
+ * One permission mode, in the provider's own words: a borrowed name would
+ * promise a check that does not happen (adr
+ * a-permission-mode-is-the-providers-own-word).
+ */
+export interface PermissionModeInfo {
+  /** What is stored and sent. It means something only together with the provider. */
+  id: string;
+  name: string;
+  /** One line. */
+  description: string;
+}
+
+/** The modes a provider's sessions can run in. */
+export interface PermissionModes {
+  list: readonly PermissionModeInfo[];
+  /** The id of the one a session starts in when nobody chose. */
+  default: string;
+  /** The id of the one that allows the least. */
+  mostCareful: string;
+}
+
+/** A provider sessions can run on, as `GET /api/providers` lists it. */
+export interface ApiProvider {
+  id: string;
+  capabilities: Capabilities;
+  modes: PermissionModes;
+}
+
 /** A provider this Orbital has no driver for: its sessions can be read, and nothing can be asked of them. */
 export const NO_CAPABILITIES = Object.fromEntries(CAPABILITIES.map((c) => [c, false])) as Capabilities;
 

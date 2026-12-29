@@ -11,14 +11,12 @@ export type SessionSource = 'terminal' | 'web';
 /** Why Orbital started a session: `harness_draft` is a harness template's drafting conversation. */
 export type SessionPurpose = 'harness_draft';
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended';
-/** Ordered by escalating autonomy. Mirrored in `web/src/lib/types.ts` — this
- * repo has no shared types package, so the two must move together. The SDK
- * also ships `default` and `dontAsk`; Orbital offers neither, see
- * `docs/superpowers/specs/2026-09-17-permission-mode-dots-design.md`. */
-export const PERMISSION_MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'] as const;
-export type PermissionMode = (typeof PERMISSION_MODES)[number];
-export const isPermissionMode = (value: unknown): value is PermissionMode =>
-  (PERMISSION_MODES as readonly unknown[]).includes(value);
+/**
+ * A permission mode, as the session's provider names it. Any word can be
+ * stored: which ones a provider has is in its driver's `modes`, and what
+ * becomes of one it lacks is `startMode`'s to say.
+ */
+export type PermissionMode = string;
 export type SubagentState = 'materializing' | 'working' | 'idle' | 'needs_input' | 'ended';
 
 // Re-export RecentTool for API use

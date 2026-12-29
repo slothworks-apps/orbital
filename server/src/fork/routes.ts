@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from '@orbital/shared/fork';
 import { isExistingDirectory } from '../paths.js';
 import { DEVICE_HEADER } from '../remote/inject.js';
-import { isPermissionMode, type PermissionMode } from '../types.js';
+import type { PermissionMode } from '../types.js';
 import {
   DEFAULT_FORK_INSTRUCTIONS, DEFAULT_HANDOFF_INSTRUCTIONS, FORK_TEXT_MAX_CHARS, forkPrompt, handoffPrompt, instructionsOf,
 } from './prompts.js';
@@ -40,6 +40,8 @@ export interface ForkRouteDeps {
     from: string; cwd: string; prompt: string; permissionMode: PermissionMode; model?: string;
     claudeDirId: number; title?: string; resume?: string; forkSession?: boolean;
   }): Promise<string>;
+  /** Whether the provider a member's transcript starts on has this permission mode. */
+  isImportedMode(mode: unknown): mode is string;
   /** Starts a session in this device's default directory from a transcript already written there. */
   launchImported(opts: { sessionId: string; cwd: string; prompt: string; permissionMode: PermissionMode; model?: string; title?: string }): Promise<string>;
   end(id: string): Promise<void>;
@@ -189,7 +191,7 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     const raw = (req.body ?? {}) as Record<string, unknown>;
     const { ref, sourceId, cwd, prompt, permissionMode, model, title } = raw;
     if (typeof ref !== 'string' || typeof sourceId !== 'string' || typeof cwd !== 'string' || typeof prompt !== 'string'
-      || !isPermissionMode(permissionMode)
+      || !deps.isImportedMode(permissionMode)
       || (model !== undefined && typeof model !== 'string') || (title !== undefined && typeof title !== 'string')
       || prompt.length > FORK_TEXT_MAX_CHARS * 3) {
       return reply.code(400).send({ error: 'invalid_fork' });

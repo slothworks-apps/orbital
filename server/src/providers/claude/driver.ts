@@ -3,6 +3,7 @@ import { DEFAULT_PROVIDER, type Capabilities } from '@orbital/shared/providers';
 import { CLAUDE_CONFIG_DIR, cliDefaultDir } from '../../claudeDirs/paths.js';
 import type { McpjsonFingerprints } from '../../mcp/mcpjson.js';
 import type { DriverHost, DriverSession, DriverStart, ProviderDriver } from '../types.js';
+import { CLAUDE_MODES } from './modes.js';
 import type { QueryFn } from './sdk.js';
 import { ClaudeSession } from './session.js';
 
@@ -24,6 +25,7 @@ export class ClaudeDriver implements ProviderDriver {
     setModel: true, setMode: true, commands: true, contextReport: true, stopTask: true, mcp: true,
     rewind: true, fork: true, compact: true, helperQueries: true,
   };
+  readonly modes = CLAUDE_MODES;
 
   constructor(private deps: ClaudeDriverDeps) {}
 

@@ -3,7 +3,7 @@ import type { PermissionMode } from '../lib/types'
 import { ModeDot } from './ModeDot'
 
 export interface ModeCardsProps {
-  value: PermissionMode
+  value: string
   onChange: (mode: PermissionMode) => void
   disabled?: boolean
   /** Settings variant (canvas 2f): short copy, `bypass` short label, tighter card, no selection pip. */

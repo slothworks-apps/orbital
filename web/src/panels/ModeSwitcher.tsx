@@ -53,7 +53,7 @@ export function ModeSwitcher({ session, disabled }: { session: ApiSession; disab
     setOpen(false)
     if (mode === current) return
     const previous = current
-    const patch = (value: PermissionMode | null) =>
+    const patch = (value: string | null) =>
       useOrbital.setState((state) => {
         const row = state.sessions[session.id]
         if (!row) return state

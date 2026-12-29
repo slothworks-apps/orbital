@@ -1,5 +1,5 @@
 import {
-  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type Capabilities, type Capability,
+  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type ApiProvider, type Capabilities, type Capability, type PermissionModes,
 } from '@orbital/shared/providers';
 import type { ProviderDriver } from './types.js';
 
@@ -42,6 +42,23 @@ export class ProviderRegistry {
     const driver = this.drivers.get(provider);
     if (!driver) throw new ProviderRefusal(provider, operation, false);
     return driver;
+  }
+
+  /** The providers sessions can run on. */
+  list(): ApiProvider[] {
+    return [...this.drivers.values()].map(({ id, capabilities, modes }) => ({
+      id, capabilities, modes: { list: modes.list, default: modes.default, mostCareful: modes.mostCareful },
+    }));
+  }
+
+  /** The provider's permission modes, or null where there is no driver. */
+  modesOf(provider: string): PermissionModes | null {
+    return this.drivers.get(provider)?.modes ?? null;
+  }
+
+  /** Whether a value names one of the provider's permission modes. */
+  hasMode(provider: string, mode: unknown): mode is string {
+    return this.modesOf(provider)?.list.some(({ id }) => id === mode) === true;
   }
 
   capabilitiesOf(provider: string): Capabilities {

@@ -26,7 +26,7 @@ import type { LaunchHarnessPlan } from '@orbital/shared/worktree';
  * `sessionId` included. Handed over by `registerRoutes`.
  */
 export type LaunchSession = (opts: {
-  cwd: string; prompt: string; permissionMode: PermissionMode; model?: string; purpose?: SessionPurpose; sessionId?: string;
+  cwd: string; prompt: string; permissionMode?: PermissionMode; model?: string; purpose?: SessionPurpose; sessionId?: string;
 }) => Promise<{ ok: true; sessionId: string } | { ok: false; status: number; error: string }>;
 
 /** Moves a session's harness into another and sends it the current step. */
@@ -231,8 +231,7 @@ export function registerHarnessRoutes(
     const model = isDraftModel(body.model) ? body.model : DEFAULT_DRAFT_MODEL;
     const cwd = typeof body.cwd === 'string' && body.cwd ? body.cwd : scope.kind === 'project' ? scope.root : null;
     if (!cwd) return reply.code(400).send({ error: 'cwd is required for a global template' });
-    const permissionMode = (typeof body.permissionMode === 'string' ? body.permissionMode
-      : ctx.settings.get('default_permission_mode') || 'default') as PermissionMode;
+    const permissionMode = typeof body.permissionMode === 'string' ? body.permissionMode : undefined;
     // What the user already typed in the popover opens the interview, so it does not ask it again.
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const prompt = description ? `${INTERVIEW_PROMPT}\n\nWhat the user has said about the work so far:\n\n${description}` : INTERVIEW_PROMPT;

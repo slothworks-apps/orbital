@@ -75,7 +75,6 @@ import type { BackgroundTaskStore } from '../transcript/backgroundTasks.js';
 import { OUTPUT_TAIL_BYTES, readOutputTail } from '../files/taskOutput.js';
 import { SESSION_TIPS } from '../runner/sessionInstructions.js';
 import type { ChatMessage, ErrorKind, PermissionMode, SessionPurpose, SessionRow, TagRule } from '../types.js';
-import { isPermissionMode } from '../types.js';
 import type { ModelCatalog, SettingsStore } from '../models/catalog.js';
 import type { ErrorLog } from '../errors/log.js';
 import type { ImageStore } from '../images/store.js';
@@ -127,6 +126,7 @@ import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
 import {
   NOTIFICATION_SETTING_KEYS, NOTIFICATIONS_TIP_ENDED, NOTIFICATIONS_TIP_KEY,
 } from '@orbital/shared/notifications';
+import { launchMode } from './launchMode.js';
 import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
 import {
   DEFAULT_CLAUDE_DIR_KEY,
@@ -697,6 +697,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     id === undefined ? undefined : db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get()?.provider;
   /** The provider a new session under this directory runs on. */
   const providerOfDir = (id: number): string => ctx.claudeDirs.get(id)?.provider ?? DEFAULT_PROVIDER;
+  /** The mode a sleeping session goes on in: its row's word, which the Runner checks and corrects on the row. */
+  const modeOfRow = (row: SessionRow): PermissionMode => row.permission_mode ?? launchMode(ctx, row.provider, null);
   /** Tags by their exact names, or the first name no tag has. */
   const tagsByName = (names: string[]):
     { ok: true; ids: number[]; names: string[] } | { ok: false; unknown: string } => {
@@ -775,7 +777,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       try {
         await launchSession({
           cwd, prompt: rec.prompt,
-          permissionMode: (row?.permissionMode ?? rec.launch.permissionMode) as PermissionMode,
+          permissionMode: row?.permissionMode ?? rec.launch.permissionMode,
           model: row?.model ?? rec.launch.model, sessionId: rec.sessionId, claudeDirId: rec.launch.claudeDirId,
           ...(rec.attachments.length ? { attachments: rec.attachments } : {}),
           ...(rec.title ? { title: rec.title } : {}),
@@ -1765,10 +1767,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const {
       mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
       tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps,
-      prompt, permissionMode, model, resume, attachments,
+      prompt, model, resume, attachments,
     } = body;
     // Named one by one: `launchSession` takes more than a client may ask for (a fork, a rewind).
-    const launch = { prompt, permissionMode, model, resume, attachments };
+    const launch = { prompt, model, resume, attachments };
     if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
       return reply.code(400).send({ error: 'invalid_tags' });
     }
@@ -1821,6 +1823,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const need = body.resume ? turnNeed(prompt) : { operation: 'Starting a session' };
     const refusal = ctx.runner.providers.refusal(provider, need.operation, need.capability);
     if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+    const permissionMode = launchMode(ctx, provider, body.permissionMode);
     // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
     const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];
     // What the caller asked by name, confirmed: an older Orbital answers without it.
@@ -1912,10 +1915,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The setup keeps the user's own words, which name the branch and
           // prefill Without a worktree; the harness's first turn goes with it.
           ? beginWorktreeLaunch(check, {
-            ...launch, cwd, sessionId: launchId!, claudeDirId, provider, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
+            ...launch, permissionMode, cwd, sessionId: launchId!, claudeDirId, provider, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
             ...(harness ? { harness: { ...harness.plan, text: harness.text } } : {}),
           })
-          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, tagIds });
+          : await launchSession({ ...launch, permissionMode, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, tagIds });
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
@@ -2090,14 +2093,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .where(and(eq(sessionTags.sessionId, parentId), eq(sessionTags.origin, 'manual')))
       .orderBy(sessionTags.tagId)
       .get();
+    const provider = profile?.id === undefined ? parent.provider : providerOfDir(profile.id);
     const sessionId = await launchSession({
-      cwd, prompt: input.prompt, permissionMode, model, spawnedBy: parentId,
+      cwd, prompt: input.prompt, model, spawnedBy: parentId,
       tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
       // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
       claudeDirId: profile?.id ?? launchDirOf(parent.claude_dir_id),
-      provider: profile?.id === undefined ? parent.provider : providerOfDir(profile.id),
+      provider,
+      // The parent's word means nothing to another provider, even where it has one of the same name.
+      permissionMode: provider === parent.provider ? permissionMode : ctx.runner.providers.modesOf(provider)?.mostCareful,
     });
     return { sessionId, cwd };
   };
@@ -2245,7 +2251,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * from. Shared by the new-session dialog's route and `spawn_session`.
    */
   async function launchSession(opts: {
-    cwd: string; prompt: string; permissionMode: PermissionMode;
+    cwd: string; prompt: string;
+    /** Absent: the user's default, or the provider's. One the provider lacks starts it in its most careful mode. */
+    permissionMode?: PermissionMode;
     model?: string; resume?: string;
     /** The session's hand-picked tags: the dialog's one, a spawn's named ones, the parent's. */
     tagIds?: number[];
@@ -2271,9 +2279,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
   }): Promise<string> {
-    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, ...start } = opts;
+    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, permissionMode: askedMode, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
     const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(claudeDirId);
+    const permissionMode = launchMode(ctx, provider, askedMode);
     // The uuid the kickoff's entry is written under, which the harness records it by.
     const promptUuid = harness ? randomUUID() : undefined;
     if (harness) {
@@ -2294,7 +2303,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (before) db.update(sessions).set({ cwd }).where(eq(sessions.id, opts.sessionId!)).run();
     let sessionId: string;
     try {
-      sessionId = await ctx.runner.start({ ...start, cwd, claudeDirId, provider, progressList });
+      sessionId = await ctx.runner.start({ ...start, cwd, permissionMode, claudeDirId, provider, progressList });
     } catch (err) {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
@@ -2310,7 +2319,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     } else db.insert(sessions)
       .values({
         id: sessionId, projectDir: '', cwd, source: 'web', claudeDirId, provider,
-        permissionMode: opts.permissionMode, model: opts.model ?? null,
+        permissionMode, model: opts.model ?? null,
         spawnedBy: spawnedBy ?? null,
         purpose: purpose ?? null,
         progressList,
@@ -2509,8 +2518,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     extra: Pick<Parameters<Runner['start']>[0], 'promptUuid' | 'resumeSessionAt' | 'resumeDropsTurn' | 'rewind'>,
   ): Promise<void> {
     const id = row.id;
-    const permissionMode = (row.permission_mode ??
-      ctx.settings.get('default_permission_mode')) as PermissionMode;
+    const permissionMode = modeOfRow(row);
     // Reopened ahead of the start, not after it: the Runner announces the
     // revived session as it starts, and it reads the row for that.
     reopen();
@@ -3025,13 +3033,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   app.post('/api/sessions/:id/permission-mode', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { mode } = (req.body ?? {}) as { mode?: unknown };
-    if (!isPermissionMode(mode)) {
-      return reply.code(400).send({ error: 'mode must be a permission mode' });
-    }
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
       | undefined;
     if (!row) return reply.code(404).send({ error: 'not found' });
+    if (!ctx.runner.providers.hasMode(row.provider, mode)) {
+      return reply.code(400).send({ error: 'mode must be a permission mode' });
+    }
     // Same rule as the model switch: a terminal-owned session is not ours.
     if (ctx.registry.get(id)) {
       return reply.code(409).send({ error: 'session is live in a terminal' });
@@ -3276,7 +3284,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // § 4 Server, Decision 7). A session that ran on the default model stays
     // on it; one with no mode recorded gets the default mode, as a new
     // session would.
-    const permissionMode = (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as any;
+    const permissionMode = launchMode(ctx, row.provider, row.permission_mode);
     const model = row.model ?? undefined;
     // The fresh session stays under the cleared one's directory.
     const claudeDirId = launchDirOf(row.claude_dir_id);
@@ -3332,7 +3340,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (!row) return null;
         return {
           cwd: row.cwd, title: row.title ?? '', model: row.model ?? null,
-          permissionMode: (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as PermissionMode,
+          permissionMode: launchMode(ctx, row.provider, row.permission_mode),
           claudeDirId: launchDirOf(row.claude_dir_id), source: row.source,
         };
       },
@@ -3346,6 +3354,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         publishSession(sessionId);
         return sessionId;
       },
+      isImportedMode: (mode): mode is string => ctx.runner.providers.hasMode(DEFAULT_PROVIDER, mode),
       launchImported: async ({ sessionId, ...opts }) => {
         // What a member stages is a Claude Code transcript.
         const started = await launchSession({
@@ -3676,7 +3685,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   app.get('/api/sessions/defaults', () => {
     const last = Number(ctx.settings.get(LAST_CLAUDE_DIR_KEY) || NaN);
     return {
-      permissionMode: (ctx.settings.get('default_permission_mode') || 'acceptEdits') as PermissionMode,
+      permissionMode: launchMode(ctx, DEFAULT_PROVIDER, null),
       model: ctx.settings.get('default_model') || null,
       rememberModelPerProject: ctx.settings.get('remember_model_per_project') !== 'false',
       // Whether New session offers the progress list switch: the phone cannot read the setting.
@@ -3716,6 +3725,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     return recent;
   }
+
+  // What each provider can do and the permission modes it has, in its own words.
+  app.get('/api/providers', () => ({ providers: ctx.runner.providers.list() }));
 
   app.get('/api/models', async (req, reply) => {
     const dirId = ctx.claudeDirs.resolveId((req.query as Record<string, string>).claudeDir);

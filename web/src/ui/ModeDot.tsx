@@ -1,5 +1,4 @@
 import { permissionMode } from '../lib/permissionModes'
-import type { PermissionMode } from '../lib/types'
 import { Tooltip } from './Tooltip'
 
 /**
@@ -14,7 +13,7 @@ export function ModeDot({
   size = 7,
   className = '',
 }: {
-  mode: PermissionMode
+  mode: string
   size?: number
   className?: string
 }) {
@@ -49,7 +48,7 @@ export function ModeDot({
  * what it says; the `aria-label` carries the mode name and the tooltip
  * supplies the description through `aria-describedby`.
  */
-export function ModeReadout({ mode }: { mode: PermissionMode }) {
+export function ModeReadout({ mode }: { mode: string }) {
   const descriptor = permissionMode(mode)
   if (!descriptor) return null
   return (

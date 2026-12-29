@@ -77,5 +77,5 @@ export const PERMISSION_MODES: readonly PermissionModeDescriptor[] = [
 ]
 
 /** The descriptor for a mode, or `undefined` for a value Orbital does not offer. */
-export const permissionMode = (value: PermissionMode | null | undefined) =>
+export const permissionMode = (value: string | null | undefined) =>
   PERMISSION_MODES.find((mode) => mode.value === value)

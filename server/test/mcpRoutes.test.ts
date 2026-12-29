@@ -1,3 +1,5 @@
+import { ClaudeDriver } from '../src/providers/claude/driver.js';
+import { ProviderRegistry } from '../src/providers/registry.js';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import { sessions } from '../src/db/schema.js';
@@ -48,6 +50,7 @@ function makeApp(opts: { cliPath?: string | null; cli?: Array<{ ok: boolean; out
     realpath: (p) => p,
   });
   const runner = {
+    providers: new ProviderRegistry([new ClaudeDriver({})]),
     status: vi.fn((id: string): SessionStatus | undefined => (id === 'run' ? 'needs_input' : undefined)),
     pendingDecision: vi.fn((_id: string): any => null),
     mcpServers: vi.fn(async (_id: string): Promise<McpServerRow[]> => ROWS),
