@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
@@ -48,6 +48,15 @@ describe('what Codex wrote down of what its answers took', () => {
       zstdCompressSync(Buffer.from(meta({ source: { subagent: { thread_spawn: { parent_thread_id: MAIN } } } }) + took(CHILD, '2'))));
     writeFileSync(join(day, `rollout-2026-12-29T11-00-02-${OTHER}.jsonl`), meta({ source: 'cli' }) + took(OTHER, '4'));
     expect(await ids(new UsageFiles())).toEqual([['1', 'session'], ['2', 'subagent'], ['3', 'session']]);
+  });
+
+  it('does without a compressed file that cannot be read', async () => {
+    writeFileSync(join(day, `rollout-2026-12-29T11-00-00-${MAIN}.jsonl`), meta({}) + took(MAIN, '1'));
+    // Opening it fails, as it does for one removed since it was listed.
+    const broken = join(day, `rollout-2026-12-29T11-00-01-${CHILD}.jsonl.zst`);
+    symlinkSync(join(home, 'gone'), broken);
+    mkdirSync(join(day, `rollout-2026-12-29T11-00-02-${MAIN}_${OTHER}.jsonl.zst`));
+    expect(await ids(new UsageFiles())).toEqual([['1', 'session']]);
   });
 
   const opens = (turn: string, model: string) => `${JSON.stringify({ timestamp: '2026-12-29T10:00:00.000Z', type: 'turn_context', payload: { turn_id: turn, model } })}\n`;

@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { pipeline, type Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 import type { ResponseUsage } from '../types.js';
 import { costOfRequest } from './prices.js';
@@ -32,6 +32,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** More of a file's first line than any was seen to have. */
 const FIRST_LINE_BYTES = 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
+
+/** How many files are open at once, whoever asks. */
+const OPEN_AT_ONCE = 16;
+
+/** What was read is kept for this long after it was last asked for, and of so many files. */
+const KEPT_MS = 30 * 60_000;
+const KEPT_FILES = 500;
 
 interface ThreadFile {
   path: string;
@@ -77,9 +84,31 @@ async function filesSince(home: string, since: number): Promise<ThreadFile[]> {
   return found.flat();
 }
 
+/** The text of a file. Whatever goes wrong with it, reading it throws, as with one stream alone. */
+function contentOf(path: string, end = Infinity): Readable {
+  const plain = createReadStream(path, { end, highWaterMark: CHUNK_BYTES });
+  return path.endsWith(COMPRESSED) ? pipeline(plain, createZstdDecompress(), () => {}) : plain;
+}
+
+/** Runs what it is given, no more than `most` at a time. */
+function atMost(most: number) {
+  let free = most;
+  const waiting: (() => void)[] = [];
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (free > 0) free -= 1;
+    else await new Promise<void>((resolve) => { waiting.push(resolve); });
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+}
+
 async function firstLine(path: string): Promise<string> {
-  const plain = createReadStream(path, { end: FIRST_LINE_BYTES, highWaterMark: CHUNK_BYTES });
-  const input: Readable = path.endsWith(COMPRESSED) ? plain.pipe(createZstdDecompress()) : plain;
+  const input = contentOf(path, FIRST_LINE_BYTES);
   let text = '';
   try {
     for await (const chunk of input) {
@@ -91,7 +120,7 @@ async function firstLine(path: string): Promise<string> {
   } catch {
     // Being written, compressed or removed: nothing is known of it yet.
   } finally {
-    plain.destroy();
+    input.destroy();
   }
   return '';
 }
@@ -173,9 +202,13 @@ export interface UsageSource {
 
 export class UsageFiles implements UsageSource {
   private readonly origins = new Map<string, Origin>();
+  /** The one asked for last is the last. */
   private readonly read = new Map<string, Read>();
+  private readonly limited = atMost(OPEN_AT_ONCE);
+  private rest: NodeJS.Timeout | null = null;
 
   async of(home: string, thread: string): Promise<ResponseUsage[] | null> {
+    this.inUse();
     const since = startOf(thread);
     const files = await filesSince(home, Number.isNaN(since) ? 0 : since);
     if (!files.some((file) => file.thread === thread)) return null;
@@ -195,26 +228,52 @@ export class UsageFiles implements UsageSource {
   }
 
   async modelsOf(home: string, thread: string): Promise<ReadonlyMap<string, string>> {
+    this.inUse();
     const since = startOf(thread);
     const files = (await filesSince(home, Number.isNaN(since) ? 0 : since)).filter((file) => file.thread === thread);
     const read = await Promise.all(files.map(({ path }) => this.readFile(path, 'session')));
     return new Map([...read.flatMap(({ started }) => [...started]), ...modelsByTurn(read.flatMap(({ responses }) => responses))]);
   }
 
+  /** Nothing is kept once nobody has asked for a while, as when Codex was switched off. */
+  private inUse(): void {
+    if (this.rest) clearTimeout(this.rest);
+    this.rest = setTimeout(() => {
+      this.rest = null;
+      this.read.clear();
+      this.origins.clear();
+    }, KEPT_MS);
+    this.rest.unref();
+  }
+
+  private keep(path: string, read: Read): Read {
+    this.read.delete(path);
+    this.read.set(path, read);
+    for (const oldest of this.read.keys()) {
+      if (this.read.size <= KEPT_FILES) break;
+      this.read.delete(oldest);
+    }
+    return read;
+  }
+
   private async originOf({ path, thread }: ThreadFile): Promise<Origin | null> {
     const known = this.origins.get(thread);
     if (known) return known;
-    const origin = originIn(await firstLine(path));
+    const origin = originIn(await this.limited(() => firstLine(path)));
     if (origin) this.origins.set(thread, origin);
     return origin;
   }
 
   /** Only what was added since the last time: a session's file grows with every turn, pictures and all. */
-  private async readFile(path: string, by: ResponseUsage['by']): Promise<Read> {
+  private readFile(path: string, by: ResponseUsage['by']): Promise<Read> {
+    return this.limited(() => this.readOn(path, by));
+  }
+
+  private async readOn(path: string, by: ResponseUsage['by']): Promise<Read> {
     const compressed = path.endsWith(COMPRESSED);
     const size = (await stat(path).catch(() => null))?.size ?? 0;
     const known = this.read.get(path) ?? { bytes: 0, responses: [], started: new Map(), answered: false };
-    if (size <= known.bytes) return known;
+    if (size <= known.bytes) return known.bytes > 0 ? this.keep(path, known) : known;
     const next: Read = { bytes: known.bytes, responses: [...known.responses], started: new Map(known.started), answered: known.answered };
     const split = lineSplitter((line) => {
       const response = responseIn(line, by);
@@ -225,7 +284,7 @@ export class UsageFiles implements UsageSource {
     });
     try {
       if (compressed) {
-        for await (const chunk of createReadStream(path).pipe(createZstdDecompress())) split(chunk as Buffer);
+        for await (const chunk of contentOf(path)) split(chunk as Buffer);
         next.bytes = size;
       } else {
         // Up to the last whole line: the rest is still being written.
@@ -249,7 +308,6 @@ export class UsageFiles implements UsageSource {
       // Compressed or removed meanwhile. The next time finds what became of it.
       return known;
     }
-    this.read.set(path, next);
-    return next;
+    return this.keep(path, next);
   }
 }
