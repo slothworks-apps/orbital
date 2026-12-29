@@ -7,6 +7,8 @@ import { matchModel, modelByAnyId } from './models'
 import { PERMISSION_MODES } from './permissionModes'
 import type { ApiSession, OrbitalModel } from './types'
 
+export { effortFor } from '@orbital/shared/providers'
+
 /**
  * What the desktop and the phone say about the provider a session runs on,
  * and what New session offers of each. A control goes by a capability or by
@@ -120,16 +122,6 @@ export function mapModelName(session: ApiSession, known: KnownProviders, claudeM
   const row = matchModel(session, sessionCatalog(session, providerOfSession(session, known), claudeModels))
   if (row) return row.family
   return sessionProvider(session) === DEFAULT_PROVIDER ? null : (session.resolvedModel ?? session.model ?? null)
-}
-
-/** The effort to run a model at: the wanted one while the model has it, else its own default; null for a model without levels. */
-export function effortFor(
-  model: { efforts: readonly ProviderEffort[]; defaultEffort: string | null } | undefined,
-  wanted: string | null | undefined,
-): string | null {
-  if (!model || model.efforts.length === 0) return null
-  if (wanted && model.efforts.some((e) => e.id === wanted)) return wanted
-  return model.defaultEffort ?? model.efforts[0].id
 }
 
 // --- Permission modes ---------------------------------------------------

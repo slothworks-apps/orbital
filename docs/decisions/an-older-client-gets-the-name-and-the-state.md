@@ -30,7 +30,8 @@ something else there.
 - Its conversation is one message that says to update. No frame of the real one is
   sent.
 - Every request that would change something is refused with 422 `client_too_old` and
-  the same sentence.
+  the same sentence. For a phone the sentence is in `error` and the code in `code`:
+  those out there print `error` as it is.
 - A provider that a newer client does not know either is that client's to say:
   the session carries `provider` and `providerName`, and the client compares.
 

@@ -342,7 +342,7 @@ Built for the phone too: following, writing, approving and starting a session. T
 phone learns the providers and their modes from the Mac; an older Mac sends none,
 and only Claude is offered (`MAC_FEATURES`, `providers`). A phone older than this
 gets the name and state of a Codex session, and one message to update. `GET /api/providers` is
-open to whoever may start sessions; the switch and the path are not the phone's.
+open to whoever may see sessions, since the modes of one that runs are read from it; the switch and the path are not the phone's.
 
 ## Design
 

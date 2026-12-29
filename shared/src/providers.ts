@@ -184,6 +184,15 @@ export interface ApiProvider {
   modes: PermissionModes;
 }
 
+/** The effort to run a model at: the wanted one while the model has it, else its own default; null for a model without levels. */
+export function effortFor(
+  model: Pick<ProviderModel, 'efforts' | 'defaultEffort'> | undefined, wanted: string | null | undefined,
+): string | null {
+  if (!model || model.efforts.length === 0) return null;
+  if (wanted && model.efforts.some(({ id }) => id === wanted)) return wanted;
+  return model.defaultEffort ?? model.efforts[0].id;
+}
+
 /** A provider this Orbital has no driver for: its sessions can be read, and nothing can be asked of them. */
 export const NO_CAPABILITIES = Object.fromEntries(CAPABILITIES.map((c) => [c, false])) as Capabilities;
 
@@ -202,6 +211,16 @@ export function sessionHas(
 
 /** The `error` of a launch on a provider that is not ready; the answer's `message` says why. */
 export const PROVIDER_UNAVAILABLE = 'provider_unavailable';
+
+/** The `error` of a choice the provider does not have; the answer's `message` says what there is. */
+export const UNKNOWN_MODEL = 'unknown_model';
+export const INVALID_EFFORT = 'invalid_effort';
+
+/** The `error` of taking over a session whose program Orbital cannot end: the user closes it there. */
+export const STILL_OPEN = 'still_open';
+
+/** The `error` of a conversation the session's provider did not hand over. */
+export const HISTORY_UNAVAILABLE = 'history_unavailable';
 
 /** The `error` of a refused operation; the answer's `message` names the operation. */
 export const UNSUPPORTED_BY_PROVIDER = 'unsupported_by_provider';

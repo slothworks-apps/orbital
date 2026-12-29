@@ -1,4 +1,6 @@
-import { CLIENT_TOO_OLD, PROVIDER_UNAVAILABLE, UNSUPPORTED_BY_PROVIDER } from '@orbital/shared/providers'
+import {
+  CLIENT_TOO_OLD, HISTORY_UNAVAILABLE, INVALID_EFFORT, PROVIDER_UNAVAILABLE, STILL_OPEN, UNKNOWN_MODEL, UNSUPPORTED_BY_PROVIDER,
+} from '@orbital/shared/providers'
 
 /** What a command says in a session whose provider lacks what it does. */
 export const NO_REWIND_LINE = 'Rewinding the conversation is not available in this session.'
@@ -6,10 +8,7 @@ export const NO_MCP_LINE = 'Managing MCP servers is not available in this sessio
 export const NO_COMPACT_LINE = 'Compacting the context is not available in this session.'
 
 /** The refusals that say in a sentence what the provider cannot do, or why it cannot run. */
-/** Taking over a session whose program Orbital cannot end: the user closes it there. */
-const STILL_OPEN = 'still_open'
-
-const REFUSALS = [UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, 'unknown_model', 'invalid_effort', CLIENT_TOO_OLD, STILL_OPEN]
+const REFUSALS = [UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, UNKNOWN_MODEL, INVALID_EFFORT, CLIENT_TOO_OLD, STILL_OPEN]
 
 /**
  * The server's sentence for an operation the session's provider lacks, or for
@@ -24,9 +23,6 @@ export function providerRefusalIn(message: string): string | null {
   }
   return null
 }
-
-/** The `error` of a conversation the session's provider did not hand over. */
-const HISTORY_UNAVAILABLE = 'history_unavailable'
 
 /** The server's sentence for a conversation that could not be read, out of a failed request's message; null for any other. */
 export function historyUnavailableIn(message: string): string | null {

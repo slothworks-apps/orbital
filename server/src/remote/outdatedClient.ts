@@ -76,13 +76,15 @@ export class OutdatedClient {
     const id = sessionOfRequest(path) ?? (typeof resumed === 'string' ? resumed : null);
     const notice = id === null ? null : this.notice(id);
     if (notice === null) return null;
-    if (method !== 'GET') return { status: 422, body: { error: CLIENT_TOO_OLD, message: notice } };
+    // The phone that shipped before prints `error` as it is, and reads no `message`.
+    const refusal = this.client === 'phone' ? { error: notice, code: CLIENT_TOO_OLD } : { error: CLIENT_TOO_OLD, message: notice };
+    if (method !== 'GET') return { status: 422, body: refusal };
     if (MESSAGES.test(path)) {
       const row: ChatMessage = { id: `${id}:outdated-client`, role: 'assistant', text: notice };
       return { status: 200, body: { messages: new URLSearchParams(path.split('?')[1]).has('before') ? [] : [row] } };
     }
     if (HARNESS.test(path)) return { status: 200, body: { harness: null, removed: null, events: [] } };
-    return SESSION.test(path) ? null : { status: 404, body: { error: CLIENT_TOO_OLD, message: notice } };
+    return SESSION.test(path) ? null : { status: 404, body: refusal };
   }
 
   /** The body of an answer, its sessions as this client can draw them, and only the profiles and plans of Claude: it would launch Claude in another's. */

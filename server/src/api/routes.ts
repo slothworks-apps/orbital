@@ -3,7 +3,10 @@ import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
-import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, PROVIDER_UNAVAILABLE, type Capabilities, type Capability, type LastUsed } from '@orbital/shared/providers';
+import {
+  CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, HISTORY_UNAVAILABLE, INVALID_EFFORT, PROVIDER_UNAVAILABLE, STILL_OPEN,
+  type Capabilities, type Capability, type LastUsed,
+} from '@orbital/shared/providers';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -1001,7 +1004,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   /** A provider that did not hand over a conversation: not an empty one. */
   const historyUnavailable = (err: unknown) => ({
-    error: 'history_unavailable',
+    error: HISTORY_UNAVAILABLE,
     message: `The conversation could not be read: ${err instanceof Error ? err.message : String(err)}`,
   });
 
@@ -1927,7 +1930,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const effort = rawEffort ?? undefined;
     if (effort !== undefined && (typeof effort !== 'string' || !effort)) {
-      return reply.code(400).send({ error: 'invalid_effort' });
+      return reply.code(400).send({ error: INVALID_EFFORT });
     }
     // Named one by one: `launchSession` takes more than a client may ask for (a fork, a rewind).
     const launch = { prompt, model, resume, attachments, ...(effort !== undefined ? { effort } : {}) };
@@ -3330,7 +3333,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const asked = rawEffort ?? undefined;
     if (asked !== undefined && (typeof asked !== 'string' || !asked)) {
-      return reply.code(400).send({ error: 'invalid_effort' });
+      return reply.code(400).send({ error: INVALID_EFFORT });
     }
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
@@ -3565,7 +3568,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (ctx.registry.get(id)?.pid === null) {
       await ctx.registry.refresh?.(id);
       if (ctx.registry.get(id)) {
-        return reply.code(409).send({ error: 'still_open', message: 'The session is still open in another program. Close it there first.' });
+        return reply.code(409).send({ error: STILL_OPEN, message: 'The session is still open in another program. Close it there first.' });
       }
     }
     db.update(sessions).set({ source: 'web', endedAt: null }).where(eq(sessions.id, id)).run();

@@ -50,6 +50,8 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions', 'sessions'],
   ['GET', '/api/sessions/count', 'sessions'],
   ['GET', '/api/sessions/defaults', 'sessions'],
+  // The agents sessions run on, with the models and modes a session is switched between. Starting one is `POST /api/sessions`.
+  ['GET', '/api/providers', 'sessions'],
   ['GET', '/api/sessions/:id', 'sessions'],
   // The session a tapped relay push stands for (spec 2026-11-26-push-tap-opens-the-session-design).
   ['GET', '/api/wake/:tag', 'sessions'],
@@ -161,8 +163,6 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // included: only for who may launch (spec 2026-11-09-harness-from-new-session-design).
   ['GET', '/api/sessions/harness-templates', 'spawn'],
   ['GET', '/api/models', 'spawn'],
-  // The agents a session can be started on, with their models and modes.
-  ['GET', '/api/providers', 'spawn'],
   // New session's Custom ID…: one stripped turn, less than the session the
   // same grant may start (spec 2026-11-27-recent-model-cards-design § Phone).
   ['POST', '/api/models/validate', 'spawn'],

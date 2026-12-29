@@ -1,7 +1,7 @@
-import type { ApiProvider } from '@orbital/shared/providers';
+import { INVALID_EFFORT, UNKNOWN_MODEL, effortFor, type ApiProvider } from '@orbital/shared/providers';
 
 export interface ChoiceRefusal {
-  error: 'unknown_model' | 'invalid_effort';
+  error: typeof UNKNOWN_MODEL | typeof INVALID_EFFORT;
   message: string;
 }
 
@@ -16,24 +16,24 @@ export function choiceRefusal(
 ): ChoiceRefusal | null {
   const chosen = models?.find(({ id }) => id === model);
   if (models && model !== undefined && !chosen) {
-    return { error: 'unknown_model', message: `${name} has no model "${model}". It has: ${models.map(({ id }) => id).join(', ')}.` };
+    return { error: UNKNOWN_MODEL, message: `${name} has no model "${model}". It has: ${models.map(({ id }) => id).join(', ')}.` };
   }
   if (effort === undefined) return null;
   const efforts = new Set((chosen ? [chosen] : models ?? []).flatMap((m) => m.efforts.map(({ id }) => id)));
   if (efforts.has(effort)) return null;
   const has = efforts.size > 0 ? `It has: ${[...efforts].join(', ')}.` : 'It has none.';
-  return { error: 'invalid_effort', message: `${chosen ? chosen.name : name} has no effort "${effort}". ${has}` };
+  return { error: INVALID_EFFORT, message: `${chosen ? chosen.name : name} has no effort "${effort}". ${has}` };
 }
 
 /**
  * The effort a session goes on with after its model changed: the one asked
- * for, else its own while the new model has it, else the new model's default.
+ * for, else what its own is on the new model (`effortFor`). One nobody chose
+ * stays the provider's to choose.
  */
 export function effortOn(
   { models }: Pick<ApiProvider, 'models'>, model: string, asked: string | undefined, current: string | null,
 ): string | undefined {
   if (asked !== undefined) return asked;
-  const chosen = models?.find(({ id }) => id === model);
-  if (!chosen || current === null) return undefined;
-  return chosen.efforts.some(({ id }) => id === current) ? current : chosen.defaultEffort ?? undefined;
+  if (current === null) return undefined;
+  return effortFor(models?.find(({ id }) => id === model), current) ?? undefined;
 }

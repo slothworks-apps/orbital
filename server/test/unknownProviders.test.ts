@@ -73,7 +73,7 @@ it('a phone from before there were providers gets the name, the state and a word
   expect((await http('GET', `/api/sessions/${id}/media`)).status).toBe(404);
 
   for (const [path, body] of [[`/api/sessions/${id}/messages`, { text: 'hello' }], [`/api/sessions/${id}/interrupt`, {}], ['/api/sessions', { resume: id, prompt: 'go on' }]] as const) {
-    expect(await http('POST', path, body)).toMatchObject({ status: 422, body: { error: 'client_too_old' } });
+    expect(await http('POST', path, body)).toMatchObject({ status: 422, body: { error: expect.stringContaining('Update Orbital on this phone'), code: 'client_too_old' } });
   }
   // Its first prompt alone.
   expect(driver.sent).toHaveLength(1);
