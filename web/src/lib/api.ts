@@ -1,3 +1,4 @@
+import { providerRefusalIn } from './providerRefusal'
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
 import type { ForkMode } from '@orbital/shared/fork'
@@ -144,6 +145,8 @@ export interface SessionListPage {
  */
 export function errorSentence(err: unknown, fallback: string): string {
   if (err instanceof Error) {
+    const refusal = providerRefusalIn(err.message)
+    if (refusal) return refusal
     try {
       const body = JSON.parse(err.message) as { error?: unknown }
       if (typeof body.error === 'string' && body.error) return body.error
