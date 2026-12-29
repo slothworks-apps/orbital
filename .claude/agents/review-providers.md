@@ -42,16 +42,23 @@ a driver today; the matrix says what the planned ones can do.
    hook cannot see it: starting and resuming a session, a harness draft,
    work that begins outside a request. Check what the need is computed from:
    a blank or malformed body must not pass the guard and then be read
-   differently by the route.
+   differently by the route. Follow a feature past its start: one that starts
+   allowed and needs a capability later, as a harness's watcher does at the
+   end of a turn, has to ask again there and stop without an error each time.
 5. **No crossing of providers.** One provider's conversation, prompts or
    files never go to another provider's agent. Orbital's own questions
-   about a session go through `envForHelper`, not `envForDir`. A profile's
+   about a session go through `envForHelper`, not `envForDir`. A question
+   about no session may use `envForDir`, which must stay Claude's: never
+   another provider's directory, nor nothing at all, also when the default
+   directory is another provider's. A profile's
    directory, environment, login and API key reach only its own provider. A
    fork, clear, handoff, resume, move or spawn keeps the session's provider.
 6. **Cost, limits and models.** Price goes by provider: a model name never
    decides it, an unknown price is unknown and not zero, and a total that
    contains one is marked partial. A usage limit, a login state or a model
    list of one provider is not shown for or applied to another's sessions.
+   A list filtered by provider proves little: follow every directory that is
+   reached by its id, or through its session, past that list.
 7. **A provider this Orbital does not know.** After a downgrade, or from a
    newer member of the group, its sessions are listed and readable, nothing
    starts on them, and nothing starts Claude in their place. A `switch` on
@@ -83,7 +90,9 @@ finding, say what to try, on which provider, and what the right result is.
 - The transcript format and parity with the Claude CLI — `review-sessions`
   has them.
 - The phone's allowlist and version gates — `review-phone` has them.
-- A missing driver, or work the spec leaves for a later step.
+- A missing driver, or work the spec leaves for a later step. A rule the spec
+  writes for a later step is not a finding until that step. Code that step
+  would have to undo is a recommendation.
 
 ## Output
 

@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 
 ## [0.56.1] — 2026-12-23
 ### Fixed
