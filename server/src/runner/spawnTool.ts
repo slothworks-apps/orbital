@@ -1,9 +1,9 @@
-import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
+import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
-import { VIEW_TOOL_NAME } from '@orbital/shared/views';
-import { archiveSessionTool, listSessionsTool, type SessionKeeper } from './sessionsTools.js';
-import { controlTools, type ControlCall } from './controlTools.js';
-import type { SessionTools } from './runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
+
+// The server these tools are put on is the SDK's, so the Claude driver builds it.
+export { ORBITAL_TOOL_TIMEOUT_MS, orbitalMcpServer } from '../providers/claude/toolServer.js';
 
 /**
  * The in-process MCP server every Orbital session gets, holding the one tool
@@ -122,56 +122,12 @@ export function spawnSessionTool(parentId: string, spawn: Spawner) {
  * what a mention means). Kept short: every session with the tools they feed
  * pays for it.
  */
-const MENTIONS_INSTRUCTIONS = [
+export const MENTIONS_INSTRUCTIONS = [
   'The user\'s message may mention Orbital things:',
   '- `#session:<title> (<session id>)` or `#session:<title> (<session id> on <device id>)`: another Orbital session; its id, and the device id as `machine`, are what orbital_read and orbital_act take.',
   '- `#device:<name> (<device id>)`: a device of the group; its id is spawn_session\'s `machine`. `#device:<name> (this device)` means here: pass no `machine`.',
   '- `#tag:<name>`, `#profile:<name>`, `#model:<value>`: the values of spawn_session\'s `tags`, `profile` and `model`; a tag or profile name with whitespace is in double quotes.',
 ].join('\n');
-
-/**
- * The session's `orbital` server: `spawn_session` when the Runner can spawn,
- * `list_sessions` and `archive_session` when it can look after sessions,
- * `orbital_operations`, `orbital_read` and `orbital_act` when it can call
- * Orbital's own routes, and whatever else Orbital adds (the harness's tools, spec
- * 2026-09-30-session-harness-design § The agent's tools).
- */
-export function orbitalMcpServer(
-  parentId: string,
-  backs: { spawn?: Spawner; keeper?: SessionKeeper; control?: ControlCall },
-  extra?: {
-    tools?: SdkMcpToolDefinition<any>[]; instructions?: string; getDeviceName?: (id: string) => string | null;
-    /** Whether a Labs switch is on, read at each call: an operation of one that is off is not offered. */
-    labsOn?: (key: string) => boolean;
-  },
-) {
-  const { spawn, keeper, control } = backs;
-  const instructions = [spawn || control ? MENTIONS_INSTRUCTIONS : '', extra?.instructions ?? '']
-    .filter((part) => part !== '').join('\n');
-  const server = createSdkMcpServer({
-    name: ORBITAL_MCP_SERVER,
-    ...(instructions ? { instructions } : {}),
-    tools: [
-      ...(spawn ? [spawnSessionTool(parentId, spawn)] : []),
-      ...(keeper ? [listSessionsTool(parentId, keeper), archiveSessionTool(parentId, keeper)] : []),
-      ...(control ? controlTools(parentId, control, extra?.getDeviceName, extra?.labsOn) : []),
-      ...(extra?.tools ?? []),
-    ],
-  });
-  // A generated view that waits on the user may wait for hours, and the
-  // user's `MCP_TOOL_TIMEOUT` is for their own servers, so it must not cut
-  // it short. Only a session given `show_view` lifts it; every other keeps
-  // the CLI's timeout as before.
-  const waitsOnUser = extra?.tools?.some((t) => t.name === VIEW_TOOL_NAME) === true;
-  return waitsOnUser ? { ...server, timeout: ORBITAL_TOOL_TIMEOUT_MS } : server;
-}
-
-/**
- * The tool-call timeout of Orbital's own MCP server: the most the CLI takes
- * (a timer's limit, about 24 days), in place of `MCP_TOOL_TIMEOUT` or the
- * CLI's default.
- */
-export const ORBITAL_TOOL_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * Several features' extra tools as one: each part comes from a feature that

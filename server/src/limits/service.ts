@@ -3,7 +3,7 @@ import { LIMITS_TOPIC, isWeeklyAllKind, memberLimitsEntries } from '@orbital/sha
 import type { MachineRef } from '@orbital/shared/remote/device';
 import type { OrbitalDb } from '../db/database.js';
 import { limitWaits, sessions } from '../db/schema.js';
-import type { QueryFn } from '../runner/runner.js';
+import type { QueryFn } from '../providers/claude/sdk.js';
 import type { ChatMessage } from '../types.js';
 import { FOLDER_NOT_CONTINUED, deliverOwnTurn, startedTurn, type DeliveryResult } from '../api/delivery.js';
 import { FIRST_CLAUDE_DIR_ID, type ClaudeAccount } from '../claudeDirs/paths.js';

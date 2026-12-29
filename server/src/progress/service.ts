@@ -14,7 +14,7 @@ import { z } from 'zod';
 import {
   PROGRESS_TOOL, applyProgressCall, progressFigure, readProgressCall, type ProgressCall, type ProgressItem,
 } from '@orbital/shared/progress';
-import type { SessionTools } from '../runner/runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { liveBranch } from '../transcript/liveBranch.js';
 import { parseTranscript, type TranscriptEntry } from '../transcript/parser.js';
