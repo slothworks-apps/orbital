@@ -176,13 +176,19 @@ window is used.
 What the routes and services still have to do.
 
 - **Profiles:** the driver is given `codexHome(claudeDirId)`.
-- **Rewind:** the place is `rewindPlace().at`, a turn. The Runner's `forkUuid` is
-  `at`, and `dropsTurn` is `at` when the place is `newest`. A fork from a message is a
-  start with `forkSession` and `resumeSessionAt: at`. The `rewind` capability is
-  switched on with the route.
-- **Helper questions:** the titler, handoff, narrator, reviewers, watcher, harness
-  drafter and worktree names ask the session's driver. `helperQueries` is switched on
-  with them.
+- **Rewind:** done. The place is `rewindPlace().at`, a turn; the Runner's `forkUuid` is
+  `at`, and `dropsTurn` is `at` when the place is `newest`. While a pick is not sent, every
+  page is asked with `until`. Codex keeps nothing of what a rewind dropped, so the divider
+  stands where the conversation went on, by its time, with the count Orbital wrote down.
+  The guard `dropsTurn` can refuse the send, and all of it is then back.
+- **Fork from a message:** done, for Claude's sessions too: `before`, the uuid of a
+  `rewindable` message, in `POST /api/sessions/:id/fork`. Only on the same device, since a
+  whole transcript goes to another one. No client offers it yet.
+- **Helper questions:** done (`ownQuestions`). A session's row decides who is asked: one of
+  another provider goes to its driver or nowhere. The model a harness names for its
+  reviewer, the one a template is drafted on and the one that narrates are Claude's words,
+  so Codex answers those on the session's model or on its default. The check for duplicate
+  issues and a template about no session are asked of Claude.
 - **Stats:** done, but for the messages of a session (`cost` per message)
   ([[another-providers-cost-is-stored-as-its-driver-counted-it]]).
 - **Terminal sessions:** one whose `providerSessionId` Orbital already has is not listed

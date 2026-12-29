@@ -5,9 +5,9 @@
 
 import { eq } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
-import { sessions } from '../db/schema.js';
+import { pendingRewinds, sessions } from '../db/schema.js';
 import type { ProviderRegistry } from '../providers/registry.js';
-import type { DriverHistory } from '../providers/types.js';
+import type { DriverHistory, RewindPlace } from '../providers/types.js';
 import type { ChatMessage } from '../types.js';
 
 /** Where one session's conversation is asked for. */
@@ -15,6 +15,8 @@ export interface ConversationSource {
   history: DriverHistory;
   /** Null until the provider named the conversation: it has nothing of it yet. */
   providerSessionId: string | null;
+  /** Where a rewind that is picked and not sent yet cuts it (`RewindPlace.at`). */
+  until?: string;
 }
 
 export interface ConversationPage {
@@ -36,7 +38,9 @@ export function conversationSources(
     const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
       .from(sessions).where(eq(sessions.id, sessionId)).get();
     const history = row ? providers.historyOf(row.provider) : null;
-    return history && { history, providerSessionId: row!.providerSessionId };
+    if (!history) return null;
+    const cut = db.select({ at: pendingRewinds.forkUuid }).from(pendingRewinds).where(eq(pendingRewinds.sessionId, sessionId)).get();
+    return { history, providerSessionId: row!.providerSessionId, ...(cut ? { until: cut.at } : {}) };
   };
 }
 
@@ -140,7 +144,9 @@ export class ProviderConversations {
     const of = { sessionId, providerSessionId: source.providerSessionId };
     let asked = from;
     for (;;) {
-      const page = await source.history.page(of, { ...(asked !== undefined ? { before: asked } : {}), turns });
+      const page = await source.history.page(of, {
+        ...(asked !== undefined ? { before: asked } : source.until !== undefined ? { until: source.until } : {}), turns,
+      });
       yield { ...page, asked };
       if (page.before === null) return;
       if (page.before === asked) throw new Error('The same page of the conversation came again');
@@ -188,7 +194,14 @@ export class ProviderConversations {
     return this.wholes.get(sessionId) ?? { messages: [], stamp: '-' };
   }
 
-  /** The conversation went on: what is held whole is read again before it is used. */
+  /** Where a rewind to the user's message `uuid` cuts it; null for one that cannot be picked. */
+  async rewindPlace(sessionId: string, uuid: string): Promise<RewindPlace | null> {
+    const source = this.sourceOf(sessionId);
+    if (!source || source.providerSessionId === null) return null;
+    return await source.history.rewindPlace?.({ sessionId, providerSessionId: source.providerSessionId }, uuid) ?? null;
+  }
+
+  /** The conversation went on, or was cut: what is held whole is read again before it is used. */
   changed(sessionId: string): void {
     this.versions.set(sessionId, (this.versions.get(sessionId) ?? 0) + 1);
   }

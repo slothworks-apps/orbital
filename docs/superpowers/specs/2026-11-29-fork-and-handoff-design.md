@@ -60,6 +60,9 @@ then the note when there is one. The built-in instructions tell it that it is
 a fork, that the original still runs, and — without a note — to confirm in
 one line and wait.
 
+With `before`, the uuid of one of the user's messages that a rewind could pick, the copy
+ends just before that message. Only on the same device; no client offers it yet.
+
 ### Handoff
 
 1. A helper query writes the handoff: the session's transcript resumed with

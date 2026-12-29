@@ -39,7 +39,12 @@ const askFor = (what: string): Part => ({
 });
 
 /** Does what the user's last words name. */
-const model: Model = ({ user, results, agent, model: name, effort }) => {
+const model: Model = ({ user, results, agent, model: name, effort, whole }) => {
+  // Orbital's own question: the first message is as good a name as any.
+  if (whole.includes('You name work sessions. You are given the first message')) return [{ say: user }];
+  if (whole.includes('You name work sessions.')) return [{ say: 'A fitting name' }];
+  if (whole.includes('You name the git branch and the work session')) return [{ say: 'feat/where-it-is\nWhere it is' }];
+  if (whole.includes('You write a short narration')) return [{ say: 'No story of this one.' }];
   const said = results.at(-1) ?? '';
   if (agent !== undefined) return results.length > 0 ? [{ say: `Orbital said: ${said}` }] : [{ call: 'notes_add', args: { title: 'Mine', body: 'x', asked: false }, namespace: OURS }];
   const does: Record<string, () => Part[]> = {
@@ -315,13 +320,7 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   check('and every message that was sent', session.sent().length > 0 && session.sent().every(({ uuid }) => uuids.has(uuid)), session.sent());
   check('the row counts its messages and knows when it last spoke', stats.messageCount >= pages.filter(({ role }) => role === 'user' || role === 'assistant').length && stats.lastAt >= shape.lastAt, stats);
 
-  console.log('What it lacks, and what reads all of it');
-  for (const [method, rest, body] of [
-    ['POST', '/rewind', { uuid: 'x' }], ['POST', '/retitle', {}],
-  ] as const) {
-    const res = await session.refused(method, rest, body);
-    check(`${rest} is refused by capability`, res.status === 422 && res.body.error === 'unsupported_by_provider', res);
-  }
+  console.log('What reads all of it');
   for (const rest of ['/media?views=1', '/walkthrough', '/walkthrough/summary', '/progress-calls', '/harness', '/notes', '/mcp', '/context-report']) {
     const res = await session.refused('GET', rest);
     check(`${rest} answers`, res.status === 200, res);
@@ -333,6 +332,14 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   const all = byProvider.find((it: { provider: string }) => it.provider === 'codex');
   check('and are in those of all, by provider', all?.name === 'Codex' && all.tokens > 0 && all.cost >= cost.body.cost.total && all.cost === totals.costTotal, { all, totals });
   check('the context of a model it ran on is known', (await codex()).models!.find(({ id }) => id === first.id)!.contextWindow! > 0, await codex());
+
+  console.log('Orbital\'s own questions');
+  const renamed = await session.post('/retitle');
+  check('its name comes from its own model', renamed.title === 'A fitting name', renamed);
+  const before = idsOf(await session.pages(100));
+  const narrated = await session.post('/walkthrough/narrate');
+  await until('the narration', async () => !(await session.get('/walkthrough')).narrationPending);
+  check('and so does the story of its changes, with nothing added to it', narrated.ok && isDeepStrictEqual(idsOf(await session.pages(100)), before));
 
   console.log('Asleep, restarted and going on');
   await session.post('/end');
@@ -358,12 +365,49 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   check('a clear starts an empty one on the same model and effort, named by its first message', cleared.model === first.id && cleared.effort === effort
     && cleared.title === 'which model is this?' && (await second.pages(100)).length === 2, cleared);
 
+  console.log('Taken back, and forked from a message');
+  const back = new Session(orbital, (await launch({ prompt: 'one' })).body.sessionId);
+  await back.settled();
+  for (const text of ['two', 'three']) {
+    await back.send(text);
+    await back.turnEnd();
+    await back.settled();
+  }
+  const long = await back.pages(100);
+  const [oneOfIt, twoOfIt, threeOfIt] = long.filter((row) => row.role === 'user');
+  check('all but the first message can be picked', !oneOfIt.rewindable && !!twoOfIt.rewindable && !!threeOfIt.rewindable, long);
+  check('the first is refused', (await back.refused('POST', '/rewind', { uuid: oneOfIt.uuid, hiddenCount: 1 })).body.error === 'not_rewindable');
+  const wanted = await back.post('/rewind', { uuid: twoOfIt.uuid, hiddenCount: 4, draft: 'half a thought' });
+  check('a pick gives the text back and cuts what is shown', wanted.text === 'two' && isDeepStrictEqual(idsOf(await back.pages(1)), idsOf(long.slice(0, 2))), wanted);
+  const undone = await back.refused('DELETE', '/rewind');
+  check('undone, all of it is back', undone.body.draft === 'half a thought' && isDeepStrictEqual(idsOf(await back.pages(100)), idsOf(long)), undone);
+  await orbital.ok('PATCH', '/api/settings', { fork_enabled: 'true' });
+  const branch = new Session(orbital, (await back.post('/fork', { mode: 'fork', before: threeOfIt.uuid, note: 'the other way' })).sessionId);
+  await branch.settled();
+  const branched = textOf(await branch.pages(100));
+  check('a fork from a message has what came before it', branched.includes('You said: two') && !branched.includes('three') && branched.includes('the other way'), branched);
+  check('and the original is as it was', isDeepStrictEqual(idsOf(await back.pages(100)), idsOf(long)));
+  await back.post('/rewind', { uuid: threeOfIt.uuid, hiddenCount: 2 });
+  check('the newest is picked', (await back.shape()).rewindPending !== null, await back.shape());
+  await back.send('three, differently');
+  await back.settled();
+  const retold = await back.pages(100);
+  check('sent, it goes on from there behind a divider', isDeepStrictEqual(
+    retold.map((row) => (row.role === 'rewind' ? row.rewind!.hiddenCount : row.text)),
+    ['one', 'You said: one', 'two', 'You said: two', 2, 'three, differently', 'You said: three, differently'],
+  ), retold);
+  check('page by page as well', isDeepStrictEqual(idsOf(await back.pages(2)), idsOf(retold)), await back.pages(2));
+  const handoff = new Session(orbital, (await back.post('/fork', { mode: 'handoff' })).sessionId);
+  await handoff.settled();
+  check('a handoff is written by its own model, from a copy', (await handoff.shape()).provider === 'codex' && (await back.shape()).status === 'ended'
+    && isDeepStrictEqual(idsOf(await back.pages(100)), idsOf(retold)), await handoff.shape());
+
   console.log('A worktree, a harness and a move');
   const made = await launch({ prompt: 'where am I?', worktree: { base: 'main' } });
   check('it starts in a worktree', made.status === 201, made);
   const inTree = new Session(orbital, made.body.sessionId);
   const tree = await until('the worktree', async () => { const s = await inTree.shape(); return s.status === 'needs_input' && s; });
-  check('and works there', tree.workingDir !== folder.work && textOf(await inTree.pages(100)).includes(tree.workingDir), tree);
+  check('named by its own model, and works there', tree.title === 'Where it is' && tree.workingDir !== folder.work && textOf(await inTree.pages(100)).includes(tree.workingDir), tree);
   const step = { id: 'look', title: 'Look', instructions: 'Tick it at once.', doneWhen: 'It is ticked.', mode: 'auto' };
   const template = await orbital.ok('POST', '/api/harness/templates', { name: 'One step', tags: [], inputs: [], steps: [step], options: { commitPerStep: false } });
   const followed = await launch({ prompt: '', harness: { templateId: template.id, inputs: {} } });
@@ -374,7 +418,7 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
     return harness?.state[0].status === 'done' && harness;
   });
   await harnessed.settled();
-  check('its step is ticked, and the harness names it', ticked.state.length === 1 && (await harnessed.shape()).title === 'One step', await harnessed.shape());
+  check('its step is ticked, and the harness names it', ticked.state.length === 1 && (await harnessed.shape()).title.includes('One step'), await harnessed.shape());
   const elsewhere = join(folder.work, 'elsewhere');
   mkdirSync(elsewhere);
   const moved = await harnessed.refused('POST', '/move', { to: elsewhere });

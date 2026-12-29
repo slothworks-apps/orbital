@@ -98,7 +98,7 @@ export class CodexDriver implements ProviderDriver {
    * What the driver has, as far as the installed Codex does (`check`).
    */
   get capabilities(): Capabilities {
-    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, commands: true, contextReport: true, mcp: true, compact: this.compacts, fork: true, helperQueries: true };
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, commands: true, contextReport: true, mcp: true, compact: this.compacts, fork: true, rewind: true, helperQueries: true };
   }
 
   /** The last modes Codex told of (`check`), or the ones every Codex has. */

@@ -12,7 +12,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { derivedTitle, parseTranscript } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
-import { presentBranch, readTranscriptBranch, type BranchRead } from '../transcript/rewind.js';
+import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
 import { registerForkRoutes } from '../fork/routes.js';
@@ -1073,6 +1073,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function presentTranscript(id: string): ChatMessage[] | null {
     const read = readBranchOf(id);
     if (!read) return null;
+    if (conversations.keeps(id)) {
+      const shown = withSentRewinds(read.messages, rewindStore.sent(id), { from: -Infinity, until: Infinity });
+      return marked(id, withAlertRows(id, withCompactionFailures(id, shown, null), null));
+    }
     const { messages, cutAt } = presentBranch(read, {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
@@ -1120,7 +1124,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const from = page.start ? -Infinity : Date.parse(page.messages.find((m) => m.timestamp)?.timestamp ?? '');
     const until = page.until === null ? Infinity : Date.parse(page.until);
     const rung = page.messages.length ? (ctx.alerts?.log(id) ?? []).filter(({ at }) => at >= from && at < until) : [];
-    const messages = marked(id, rung.length ? mergeAlertRows(page.messages, rung) : page.messages);
+    const rows = withSentRewinds(page.messages, page.messages.length ? rewindStore.sent(id) : [], { from, until });
+    const messages = marked(id, rung.length ? mergeAlertRows(rows, rung) : rows);
     if (before) return { messages };
     return {
       messages,
@@ -2475,6 +2480,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     launched?: boolean;
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
+    /** With `forkSession`: the copy ends before this place, a `PickedMessage.forkUuid`. */
+    resumeSessionAt?: string;
+    /** Told when the agent did or did not take it. */
+    rewind?: Parameters<Runner['start']>[0]['rewind'];
   }): Promise<string> {
     const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, from, permissionMode: askedMode, ...start } = opts;
     const askedDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
@@ -2821,6 +2830,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   /** Tells every window on the session to read its transcript again. */
   function publishReset(id: string): void {
+    conversations.changed(id);
     ctx.hub.publish(`session:${id}`, { event: 'transcript_reset' });
   }
 
@@ -2866,7 +2876,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       source: 'server',
       kind: 'rewind_refused',
       sessionId: id,
-      message: `The CLI refused the rewind; ${restored}`,
+      message: `${conversations.keeps(id) ? ctx.runner.providers.nameOf(providerOf(id)!) : 'The CLI'} refused the rewind; ${restored}`,
       detail: message,
       context: pending
         ? {
@@ -2984,6 +2994,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   // ---- Rewind (spec: 2026-09-29-rewind-design) ---------------------------
 
+  /** A user's message as a place to go back to: where the conversation is cut, in the words of its provider. */
+  interface PickedMessage {
+    forkUuid: string;
+    /** The turn that is all a rewind here drops; null when more goes with it. */
+    dropsTurn: string | null;
+    text: string;
+  }
+
+  /** Null for a message that cannot be picked. Rejects where the provider cannot be asked. */
+  async function pickMessage(id: string, uuid: string): Promise<PickedMessage | null> {
+    if (conversations.keeps(id)) {
+      const place = await conversations.rewindPlace(id, uuid);
+      return place && { forkUuid: place.at, dropsTurn: place.newest ? place.at : null, text: place.text };
+    }
+    const target = readBranchOf(id)?.targets.get(uuid);
+    return target ? { forkUuid: target.forkUuid, dropsTurn: target.newest ? uuid : null, text: target.text } : null;
+  }
+
   /**
    * Picks a rewind: the conversation goes back to just before one of the
    * user's messages, pending until the next send. The client has already
@@ -3008,17 +3036,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return reply.code(400).send({ error: 'draft must be a string' });
     }
     const uuid = body.uuid;
-    const refused = () => {
-      if (ctx.registry.get(id)) return reply.code(409).send({ error: 'terminal_session' });
-      if (rewindStore.pending(id)) return reply.code(409).send({ error: 'rewind_pending' });
-      if (!readBranchOf(id)?.targets.has(uuid)) return reply.code(409).send({ error: 'not_rewindable' });
-      return null;
+    /** The place to cut at, or why there is none. */
+    const pick = async (): Promise<PickedMessage | { status: number; body: object }> => {
+      const conflict = (error: string) => ({ status: 409, body: { error } });
+      if (ctx.registry.get(id)) return conflict('terminal_session');
+      if (rewindStore.pending(id)) return conflict('rewind_pending');
+      try {
+        return await pickMessage(id, uuid) ?? conflict('not_rewindable');
+      } catch (err) {
+        return { status: 503, body: historyUnavailable(err) };
+      }
     };
     if (!db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get()) {
       return reply.code(404).send({ error: 'not found' });
     }
-    const early = refused();
-    if (early) return early;
+    const early = await pick();
+    if ('status' in early) return reply.code(early.status).send(early.body);
     try {
       await stopForRewind(id);
     } catch (err) {
@@ -3027,14 +3060,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // Asked again: the stopped turn may have written on, and another window
     // may have picked while this one waited.
-    const late = refused();
-    if (late) return late;
-    const target = readBranchOf(id)!.targets.get(uuid)!;
+    const target = await pick();
+    if ('status' in target) return reply.code(target.status).send(target.body);
     rewindStore.createPending({
       sessionId: id,
       targetUuid: uuid,
       forkUuid: target.forkUuid,
-      dropsTurn: target.newest ? uuid : null,
+      dropsTurn: target.dropsTurn,
       hiddenCount: body.hiddenCount,
       text: target.text,
       priorDraft: typeof body.draft === 'string' ? body.draft : '',
@@ -3580,6 +3612,16 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .where(eq(sessions.id, id))
         .run();
     };
+    /** Who hears that the copy could not be cut: the new session ended before it began. */
+    const forkFromMessage = (from: string) => ({
+      started: () => {},
+      refused: (message: string) => {
+        ctx.errors.record({
+          source: 'server', kind: 'session_failed', sessionId: from,
+          message: 'The fork from a message could not be started.', detail: message,
+        });
+      },
+    });
     registerForkRoutes(app, {
       settings: ctx.settings,
       selfId: () => ctx.remote.selfId(),
@@ -3593,10 +3635,20 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         };
       },
       inSetup: (id) => !!setupStore.pending(id),
-      launch: async ({ from, ...opts }) => {
+      forkPlace: async (id, uuid) => {
+        try {
+          return (await pickMessage(id, uuid))?.forkUuid ?? null;
+        } catch (err) {
+          throw Object.assign(new Error(historyUnavailable(err).message), { statusCode: 503 });
+        }
+      },
+      launch: async ({ from, before, ...opts }) => {
         // A fork or a handoff on this device takes the notes along, there
         // before its first turn runs (spec 2026-12-12-session-notes-design § Lifecycle).
-        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned, provider: providerOf(from) }));
+        const sessionId = await withNotesOf(from, (pinned) => launchSession({
+          ...opts, sessionId: pinned, provider: providerOf(from),
+          ...(before !== undefined ? { resumeSessionAt: before, rewind: forkFromMessage(from) } : {}),
+        }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
         senders.copy(from, sessionId);

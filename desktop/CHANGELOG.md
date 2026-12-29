@@ -9,6 +9,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
 - Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
 - Sessions that run on Codex have stats: busy time, tokens, and a cost estimated from the public price list.
+- Sessions that run on Codex are named from what they are about, handed off, narrated and reviewed by Codex itself. Nothing of them is sent to Claude, nor the other way round.
+- Sessions that run on Codex can be rewound to one of your messages, and forked.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 

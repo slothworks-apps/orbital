@@ -42,7 +42,11 @@ export interface ForkRouteDeps {
   launch(opts: {
     from: string; cwd: string; prompt: string; permissionMode: PermissionMode; model?: string;
     claudeDirId: number; title?: string; resume?: string; forkSession?: boolean; effort?: string;
+    /** A fork's copy ends before this place, from `forkPlace`. */
+    before?: string;
   }): Promise<string>;
+  /** The place just before one of the user's messages, or null for one a fork cannot start at. Rejects where the provider cannot be asked. */
+  forkPlace(id: string, uuid: string): Promise<string | null>;
   /** Whether the provider a member's transcript starts on has this permission mode. */
   isImportedMode(mode: unknown): mode is string;
   /** Starts a session in this device's default directory from a transcript already written there. */
@@ -102,12 +106,15 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     if (note === null || optionalText(raw.summary) === null || cwdAsked === null) return reply.code(400).send({ error: 'invalid_text' });
     const summary = handoffSummaryOf(raw);
     if (summary !== undefined && mode !== 'handoff') return reply.code(400).send({ error: 'invalid_text' });
+    if (raw.before !== undefined && (typeof raw.before !== 'string' || !raw.before || mode !== 'fork')) return reply.code(400).send({ error: 'invalid_message' });
     if (raw.to !== undefined && raw.to !== null && typeof raw.to !== 'string') return reply.code(400).send({ error: 'invalid_device' });
     const self = deps.selfId();
     const to = typeof raw.to === 'string' && raw.to !== '' && raw.to !== self ? raw.to : null;
     // Over a channel only to here or back to the asker: anything else would
     // spend this device's grant on a third member for someone else.
     if (to !== null && askedBy !== null && to !== askedBy) return reply.code(400).send({ error: 'not_forwarded' });
+    // What goes to another device is the whole transcript.
+    if (to !== null && raw.before !== undefined) return reply.code(400).send({ error: 'message_only_here' });
 
     const source = deps.source(id);
     if (!source) return reply.code(404).send({ error: 'not_found' });
@@ -126,9 +133,12 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
       });
       const title = titled ? `${titled} · fork` : undefined;
       if (to === null) {
+        const before = typeof raw.before === 'string' ? await deps.forkPlace(id, raw.before) : undefined;
+        if (before === null) return reply.code(409).send({ error: 'not_rewindable' });
         const sessionId = await deps.launch({
           from: id, cwd, prompt, permissionMode: source.permissionMode, model,
           claudeDirId: source.claudeDirId, title, resume: id, forkSession: true,
+          ...(before !== undefined ? { before } : {}),
         });
         return { ok: true, sessionId };
       }
