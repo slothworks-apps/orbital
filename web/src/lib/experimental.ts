@@ -72,6 +72,13 @@ export const PROGRESS_LIST_ENABLED_KEY = 'progress_list_enabled'
  * empty, the server's built-in ones.
  */
 export { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from '@orbital/shared/fork'
+/**
+ * Labs: dictation, a mic in the composers that Whisper on the Mac transcribes
+ * (spec 2026-12-29-voice-dictation-design). `DICTATION_SETTING.enabled` is
+ * the switch; off, no mic shows anywhere and nothing is downloaded. Its other
+ * keys are the group's language and vocabulary and this Mac's own choices.
+ */
+export { DICTATION_SETTING } from '@orbital/shared/dictation'
 /** Where each sun sits: JSON, account key to map coordinates. The server's default is `{}`. */
 export const LIMIT_SUN_POSITIONS_KEY = 'map_limit_sun_positions'
 /** The suns' style, `eclipse` (the server's default) or `dim` (canvas 60e). */
