@@ -152,8 +152,9 @@ the Mac not reachable (phone). Nothing is retried on its own.
 
 In the Labs row's own group once dictation is on. The Labs switch is a
 **shared setting** like every other Labs switch (`SHARED_SETTING_KEYS`), so
-the phone and every Mac of the group follow it; so are the model choice,
-language and vocabulary. **The downloaded model is each Mac's own**: turning
+the phone and every Mac of the group follow it; so are language and
+vocabulary. The model choice is **this Mac's**, as are After speaking, Ends
+with and the pause length (83g). **The downloaded model is each Mac's own**: turning
 dictation on downloads it on the Mac where it was turned on; another Mac of
 the group shows the switch on and offers "Download the model" in its row,
 and never starts a download by itself. How a recording ends, what happens
@@ -179,7 +180,7 @@ in its own settings screen.
   delete.
 - `POST /api/dictation/warm` — starts the transcriber for the chosen model.
 - `POST /api/dictation/transcribe` — multipart 16 kHz mono WAV, at most
-  `DICTATION_MAX_BYTES`; answers `{ text }`. Language and vocabulary are read
+  `DICTATION_PUT_MAX_BYTES`; answers `{ text }`. Language and vocabulary are read
   from the settings on the server, not from the request.
 
 All behind the API token, like every route.
@@ -319,7 +320,7 @@ visible; nothing new outside the composer.
 - Which whisper.cpp release is pinned: the first whose `whisper-server` has
   `--vad`. Built static (no dylibs, Metal library embedded). SHA-256 of every
   fetched file hard-coded beside its URL.
-- `IDLE_STOP_MS`, `MAX_RECORDING_MS`, `DICTATION_MAX_BYTES` and the pause
+- `IDLE_STOP_MS`, `MAX_RECORDING_MS`, `DICTATION_PUT_MAX_BYTES` and the pause
   length's range.
 - The exact phrases of the hallucination filter: matched after normalizing
   case and punctuation, on whisper-server's `verbose_json` segments.
