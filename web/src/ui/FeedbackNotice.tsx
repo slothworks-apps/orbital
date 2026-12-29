@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMapNotices } from '../store/mapNotices'
+import { providerRefusalIn } from '../lib/providerRefusal'
 import { useOrbital, type Toast } from '../store/store'
 
 /** The queue entry the store's toast rides as; there is never more than one. */
@@ -82,7 +83,7 @@ function FeedbackNotice() {
     >
       {/* 3c: the only mark of a failure. oklch(66% .2 25), the errors log's red. */}
       {failed && <span aria-hidden className="block h-[7px] w-[7px] flex-none rounded-full bg-[oklch(66%_.2_25)]" />}
-      <span className="min-w-0 overflow-hidden text-ellipsis">{shown.message}</span>
+      <span className="min-w-0 overflow-hidden text-ellipsis">{providerRefusalIn(shown.message) ?? shown.message}</span>
       {action && (
         <button
           type="button"

@@ -25,7 +25,7 @@ import {
 import { api } from '../lib/api'
 import { GLINT_ACCENT_HUE, TopGlint } from '../ui/TopGlint'
 import { composerHintFor, composerPlaceholderFor } from '../lib/decisionCard'
-import { reportError } from '../lib/errors'
+import { reportError, reportFailure } from '../lib/errors'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
 import { Panel, windowStripPadding } from '../ui/Panel'
@@ -659,7 +659,8 @@ export function DetailPanel({
     // `/rewind` is Orbital's, never the agent's: sent, it opens pick mode
     // (spec 2026-09-29-rewind-design § Behaviour 1). While a rewind is
     // pending it does nothing — Cancel rewind is the way back.
-    if (isRewindCommand(text) && !attachments.armed && canRewind) {
+    if (isRewindCommand(text) && !attachments.armed) {
+      if (!canRewind) return reportFailure('Rewinding the conversation is not available in this session.')
       if (rewindPending) return
       setPrompt('')
       if (!picking) togglePick(sessionId)
@@ -669,7 +670,8 @@ export function DetailPanel({
     // the CLI has no interactive `/mcp` under the SDK, and the server refuses
     // it as a message (spec 2026-10-01-mcp-servers-in-the-session-design
     // § Where it lives).
-    if (isMcpCommand(text) && !attachments.armed && canMcp) {
+    if (isMcpCommand(text) && !attachments.armed) {
+      if (!canMcp) return reportFailure('Managing MCP servers is not available in this session.')
       setPrompt('')
       useMcpUi.getState().open(sessionId)
       return
