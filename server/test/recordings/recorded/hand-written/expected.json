@@ -157,7 +157,10 @@
         "command": "rm -r build",
         "description": "Remove the build folder"
       },
-      1767225601300
+      1767225601300,
+      {
+        "kind": "shell"
+      }
     ]
   },
   {
@@ -171,6 +174,9 @@
         "toolInput": {
           "command": "rm -r build",
           "description": "Remove the build folder"
+        },
+        "action": {
+          "kind": "shell"
         },
         "toolUseId": "toolu_1",
         "model": "claude-haiku-4-5",
@@ -197,6 +203,9 @@
         },
         "createdAt": 1767225601320,
         "toolName": "Bash",
+        "action": {
+          "kind": "shell"
+        },
         "title": "Claude wants to run rm -r build",
         "displayName": "Run a command",
         "description": "Remove the build folder"
@@ -377,7 +386,10 @@
         "description": "[wait] build",
         "run_in_background": true
       },
-      1767225604000
+      1767225604000,
+      {
+        "kind": "shell"
+      }
     ]
   },
   {
@@ -392,6 +404,9 @@
           "command": "node build.js",
           "description": "[wait] build",
           "run_in_background": true
+        },
+        "action": {
+          "kind": "shell"
         },
         "toolUseId": "toolu_2",
         "model": "claude-haiku-4-5",
@@ -430,6 +445,9 @@
         },
         "createdAt": 1767225604020,
         "toolName": "Bash",
+        "action": {
+          "kind": "shell"
+        },
         "title": "Claude wants to run node build.js",
         "displayName": "Run a command",
         "description": "build"
@@ -632,7 +650,12 @@
         "subagent_type": "general-purpose",
         "prompt": "Read notes.txt."
       },
-      1767225605500
+      1767225605500,
+      {
+        "kind": "subagent",
+        "description": "Read the notes",
+        "agentType": "general-purpose"
+      }
     ]
   },
   {
@@ -647,6 +670,11 @@
           "description": "Read the notes",
           "subagent_type": "general-purpose",
           "prompt": "Read notes.txt."
+        },
+        "action": {
+          "kind": "subagent",
+          "description": "Read the notes",
+          "agentType": "general-purpose"
         },
         "toolUseId": "toolu_3",
         "model": "claude-haiku-4-5",
@@ -685,6 +713,10 @@
         "toolName": "Read",
         "toolInput": {
           "file_path": "/work/project/notes.txt"
+        },
+        "action": {
+          "kind": "read",
+          "path": "/work/project/notes.txt"
         },
         "toolUseId": "toolu_4",
         "model": "claude-haiku-4-5",

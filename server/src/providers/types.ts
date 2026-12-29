@@ -1,4 +1,5 @@
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
+import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
 import type { RejectedLimit } from '../limits/logic.js';
 import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
@@ -158,6 +159,8 @@ export interface DecisionRequest {
   kind: Exclude<DecisionKind, 'view'>;
   toolName: string;
   input: Record<string, unknown>;
+  /** What the call would do. */
+  action: ToolAction;
   /**
    * Set when a subagent asks. `call` is the main-chain call its time is
    * counted in, or null while unknown; asked when the answer comes, since

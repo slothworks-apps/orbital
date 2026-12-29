@@ -1029,8 +1029,8 @@ export async function buildServer(overrides: {
     },
     // Record tool calls for the recent-tools list. Fed from tool_use blocks
     // in the main loop (not subagent frames, only the session's own).
-    onToolUse: (sessionId, toolName, toolInput, at) => {
-      recentTools.record(sessionId, toolName, toolInput, at);
+    onToolUse: (sessionId, toolName, toolInput, at, action) => {
+      recentTools.record(sessionId, toolName, toolInput, at, action);
       republish(sessionId);
     },
     // The same stores, read back: a session whose turn ended with agents or

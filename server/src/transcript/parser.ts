@@ -1,4 +1,5 @@
 import type { ChatMessage, ImageRefEntry } from '../types.js';
+import { toolActionOf } from '@orbital/shared/toolActions';
 import { VIEW_MESSAGE_BLOCK } from '@orbital/shared/views';
 import type { ImageWriter } from '../images/store.js';
 import {
@@ -558,7 +559,7 @@ export function entriesToMessages(
       } else if (block.type === 'tool_use') {
         out.push({
           id, role: 'tool_use', toolName: stringField(block.name),
-          toolInput: block.input, toolUseId: stringField(block.id), ...base,
+          toolInput: block.input, action: toolActionOf(block.name, block.input), toolUseId: stringField(block.id), ...base,
         });
         if (isDesignSyncTool(block.name) && typeof block.id === 'string') designCalls.add(block.id);
       } else if (block.type === 'tool_result') {

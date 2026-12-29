@@ -1,3 +1,4 @@
+import { toolActionOf } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
 import { imageRefOf, questionAnswersOf, splitUserText, toolResultParts } from '../../transcript/parser.js';
 import type { ChatMessage } from '../../types.js';
@@ -72,7 +73,10 @@ export function sdkToChatMessages(
       // The model rides tool calls too, as it does on the indexed path: a
       // subagent that only reads and searches would otherwise name no model
       // until its closing text.
-      out.push({ id, role: 'tool_use', toolName: block.name, toolInput: block.input, toolUseId: block.id, model, timestamp, ...uuid });
+      out.push({
+        id, role: 'tool_use', toolName: block.name, toolInput: block.input, action: toolActionOf(block.name, block.input),
+        toolUseId: block.id, model, timestamp, ...uuid,
+      });
     } else if (block.type === 'tool_result') {
       const parts = toolResultParts(block.content ?? '', images);
       // The frame's `tool_use_result` is the transcript entry's

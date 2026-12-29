@@ -1,3 +1,7 @@
+import {
+  linePathOf, shellCommandOf, toolActionOf, type ToolAction, type ToolActionKind,
+} from '@orbital/shared/toolActions';
+
 /**
  * Tracks the most recent tool calls per session, for display on cards and
  * ships. Kept in memory only — dropped when a session ends — and fed from
@@ -6,6 +10,11 @@
 
 export interface RecentTool {
   name: string;
+  /**
+   * What kind of call it was. The kind alone, not the whole action: the
+   * summary says the rest, and the list rides on every session snapshot.
+   */
+  kind: ToolActionKind;
   summary: string | null;
   at: number;
 }
@@ -14,79 +23,39 @@ export interface RecentTool {
 const MAX_RECENT_TOOLS = 30;
 
 /**
- * Extracts a summary from a tool's input, tailored to each tool type.
- * File contents, edit strings, and command output are never included.
- * Collapses whitespace and caps at 80 characters with ellipsis.
+ * The one line that says what a call was about: its file, the start of its
+ * command, what it looks for. File contents, edit strings, and command output
+ * are never included. Null for a call with nothing of the kind to show, a
+ * tool this build does not know included.
  */
-function extractSummary(toolName: string, toolInput: unknown): string | null {
-  if (typeof toolInput !== 'object' || toolInput === null) return null;
+function summaryOf(action: ToolAction, toolInput: unknown): string | null {
+  const line = lineOf(action, toolInput);
+  return line === undefined ? null : truncate(line);
+}
 
-  const input = toolInput as Record<string, unknown>;
-
-  // File operations: prefer cwd-relative path if session cwd known
-  if (toolName === 'Edit' || toolName === 'Read' || toolName === 'Write') {
-    const path = input.file_path ?? input.path;
-    if (typeof path === 'string') return truncate(path);
-    return null;
+function lineOf(action: ToolAction, toolInput: unknown): string | undefined {
+  switch (action.kind) {
+    case 'edit':
+    case 'read':
+      return linePathOf(action);
+    case 'shell':
+      return shellCommandOf(toolInput)?.split('\n')[0];
+    case 'search':
+      return action.pattern;
+    case 'web':
+      return action.target;
+    case 'subagent':
+      return action.description ?? action.agentType;
+    case 'mcp':
+      // Its arguments are its own, so the first one that is a text stands for the call.
+      return typeof toolInput === 'object' && toolInput !== null
+        ? Object.values(toolInput).find((value) => typeof value === 'string')
+        : undefined;
+    case 'other':
+      return action.label;
+    default:
+      return undefined;
   }
-
-  // Bash: first line of command
-  if (toolName === 'Bash') {
-    const cmd = input.command;
-    if (typeof cmd === 'string') {
-      const firstLine = cmd.split('\n')[0];
-      return truncate(firstLine);
-    }
-    return null;
-  }
-
-  // Grep/Glob: search pattern
-  if (toolName === 'Grep' || toolName === 'Glob') {
-    const pattern = input.pattern;
-    if (typeof pattern === 'string') return truncate(pattern);
-    return null;
-  }
-
-  // WebFetch: URL
-  if (toolName === 'WebFetch') {
-    const url = input.url;
-    if (typeof url === 'string') return truncate(url);
-    return null;
-  }
-
-  // WebSearch: query
-  if (toolName === 'WebSearch') {
-    const query = input.query;
-    if (typeof query === 'string') return truncate(query);
-    return null;
-  }
-
-  // Agent/Task: description or subagent_type
-  if (toolName === 'Agent' || toolName === 'Task') {
-    const desc = input.description;
-    if (typeof desc === 'string') return truncate(desc);
-    const subType = input.subagent_type;
-    if (typeof subType === 'string') return truncate(subType);
-    return null;
-  }
-
-  // Skill: skill name
-  if (toolName === 'Skill') {
-    const skill = input.skill;
-    if (typeof skill === 'string') return truncate(skill);
-    return null;
-  }
-
-  // MCP tools: first short string argument
-  if (toolName.startsWith('mcp__')) {
-    for (const value of Object.values(input)) {
-      if (typeof value === 'string') return truncate(value);
-    }
-    return null;
-  }
-
-  // Unknown tool: return null
-  return null;
 }
 
 /** Truncate to 80 chars and collapse whitespace. */
@@ -105,12 +74,16 @@ export class RecentToolsStore {
 
   /**
    * Record a tool call. Returns true if this call was added (always true
-   * unless `toolName` extraction fails entirely).
+   * unless `toolName` extraction fails entirely). `action` is the driver's
+   * reading of the call; a transcript's raw block comes without one.
    */
-  record(sessionId: string, toolName: string, toolInput: unknown, at: number): boolean {
-    const summary = extractSummary(toolName, toolInput);
+  record(
+    sessionId: string, toolName: string, toolInput: unknown, at: number,
+    action: ToolAction = toolActionOf(toolName, toolInput),
+  ): boolean {
+    const summary = summaryOf(action, toolInput);
     // Still record even if summary is null — the tool was called
-    const tool: RecentTool = { name: toolName, summary, at };
+    const tool: RecentTool = { name: toolName, kind: action.kind, summary, at };
 
     let calls = this.tools.get(sessionId);
     if (!calls) {

@@ -17,6 +17,7 @@ import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, type Spawner } from './spawnTool.js';
 import type { SessionKeeper } from './sessionsTools.js';
 import type { ControlCall } from './controlTools.js';
+import type { ToolAction } from '@orbital/shared/toolActions';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
@@ -184,6 +185,8 @@ export interface PendingDecision {
   createdAt: number;
   /** The tool being asked about. Absent on `question`, where it is implied. */
   toolName?: string;
+  /** What the call would do. Beside `toolName`, for the same kinds, but for a `view`. */
+  action?: ToolAction;
   /** The bridge's full prompt sentence ("Claude wants to read foo.txt"). */
   title?: string;
   /** The bridge's short noun phrase for the action ("Read file"). */
@@ -455,7 +458,7 @@ export class Runner {
   private onInit?: (sessionId: string, model: string | null) => void;
   private onEntries?: (sessionId: string, entries: TranscriptEntry[]) => void;
   private onTaskEvent?: (sessionId: string, msg: TaskEvent) => void;
-  private onToolUse?: (sessionId: string, toolName: string, toolInput: unknown, at: number) => void;
+  private onToolUse?: (sessionId: string, toolName: string, toolInput: unknown, at: number, action?: ToolAction) => void;
   private hasLiveBackgroundWork?: (sessionId: string) => boolean;
   private keepsAwake?: (sessionId: string) => boolean;
   private sessionTools?: (sessionId: string, facts: StartFacts) => SessionTools | undefined;
@@ -605,7 +608,7 @@ export class Runner {
      * runner stream and transcript tails, for the recent-tools list (spec
      * 2026-10-01-map-themes-design § 5).
      */
-    onToolUse?: (sessionId: string, toolName: string, toolInput: unknown, at: number) => void;
+    onToolUse?: (sessionId: string, toolName: string, toolInput: unknown, at: number, action?: ToolAction) => void;
     /**
      * Whether anything this session launched is still running — a subagent
      * or a background task — read straight back out of the stores
@@ -1295,7 +1298,7 @@ export class Runner {
     const now = Date.now();
     for (const row of rows) {
       if (row.role === 'tool_use' && typeof row.toolName === 'string') {
-        this.onToolUse?.(sessionId, row.toolName, row.toolInput, now);
+        this.onToolUse?.(sessionId, row.toolName, row.toolInput, now, row.action);
       }
     }
     for (const message of this.withCwd(sessionId, null, rows)) {
@@ -1552,7 +1555,7 @@ export class Runner {
    * the settle-exactly-once guarantee are the same machinery for all three.
    */
   private decide(sessionId: string, request: DecisionRequest): Promise<DecisionResult> {
-    const { kind, toolName, input, signal } = request;
+    const { kind, toolName, input, action, signal } = request;
     const s = this.sessions.get(sessionId);
     if (!s) {
       return Promise.resolve({ allowed: false, message: `session ${sessionId} is not active` });
@@ -1599,6 +1602,7 @@ export class Runner {
         ? {}
         : {
             toolName,
+            action,
             ...(request.title !== undefined ? { title: request.title } : {}),
             ...(request.displayName !== undefined ? { displayName: request.displayName } : {}),
             ...(request.description !== undefined ? { description: request.description } : {}),
@@ -1633,7 +1637,7 @@ export class Runner {
       // decision, and the editor is offered as a second way to answer the
       // same one. Nothing below can stop the card from appearing, and
       // nothing here is awaited.
-      this.offerReview(sessionId, pending, toolName, input);
+      this.offerReview(sessionId, pending, request);
     });
   }
 
@@ -1650,8 +1654,7 @@ export class Runner {
   private offerReview(
     sessionId: string,
     pending: PendingDecision,
-    toolName: string,
-    input: Record<string, unknown>,
+    { toolName, action, input }: DecisionRequest,
   ): void {
     const ide = this.ide;
     const s = this.sessions.get(sessionId);
@@ -1659,7 +1662,7 @@ export class Runner {
     // human something and a plan is not a file, so neither is a diff.
     if (!ide || !s || pending.kind !== 'permission') return;
     const cwd = s.attempt.cwd;
-    if (!ide.offers(cwd, toolName, input)) return;
+    if (!ide.offers(cwd, action, input)) return;
 
     const controller = new AbortController();
     // Re-read rather than closing over `s.decision`: a settle may already
@@ -1670,7 +1673,7 @@ export class Runner {
     parked.review = controller;
 
     void ide
-      .review({ cwd, toolName, input, decisionId: pending.id, signal: controller.signal })
+      .review({ cwd, toolName, action, input, decisionId: pending.id, signal: controller.signal })
       .then((verdict) => {
         // Null is no verdict at all — an editor that quit, a tab closed
         // without an answer, a call that failed, or this review being
