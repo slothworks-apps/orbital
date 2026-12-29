@@ -470,6 +470,27 @@ describe('Runner — usage limits', () => {
     await runner.stop('web-1');
   });
 
+  it('a wait that takes a while to record still comes before the status settles', async () => {
+    const script = scripted();
+    const statuses: string[] = [];
+    let recorded = false;
+    let record = () => {};
+    const runner = new Runner({
+      hub: new Hub(), queryFn: script.fn as any, newSessionId: () => 'web-1',
+      onStatus: (_id, status) => { statuses.push(status); },
+      onLimitHit: () => new Promise<void>((resolve) => { record = () => { recorded = true; resolve(); }; }),
+      isLimitWaiting: () => recorded,
+    });
+    await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
+    script.push({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_791_000_000 } });
+    script.push({ type: 'result', subtype: 'success', is_error: true, usage: {} });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(statuses).toEqual([]);
+    record();
+    await vi.waitFor(() => expect(statuses).toEqual(['idle']));
+    await runner.stop('web-1');
+  });
+
   it('an allowed event asks nothing, and a rejection does not outlive its turn', async () => {
     const { runner, script, hits } = limitRunner();
     await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
