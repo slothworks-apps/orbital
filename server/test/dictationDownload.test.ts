@@ -39,6 +39,23 @@ vi.mock('../src/dictation/assets.js', () => ({
   assetsFor: (model: 'large-v3-turbo-q5_0' | 'large-v3-turbo') => [fake.TRANSCRIBER, fake.VAD_MODEL, fake.MODELS[model]],
 }));
 
+// A write into a `dictation-full` directory fails as a full disk does: with no path on the error.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { Writable } = await import('node:stream');
+  return {
+    ...actual,
+    createWriteStream: ((path: string, options?: unknown) => {
+      if (!String(path).includes('dictation-full')) return actual.createWriteStream(path, options as never);
+      return new Writable({
+        write(_chunk, _encoding, callback) {
+          callback(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC', syscall: 'write' }));
+        },
+      });
+    }) as typeof actual.createWriteStream,
+  };
+});
+
 const { AssetStore } = await import('../src/dictation/download.js');
 
 const MODEL = 'large-v3-turbo-q5_0' as const;
@@ -109,6 +126,25 @@ describe('AssetStore', () => {
     expect(existsSync(`${store.path(fake.VAD_MODEL)}.part`)).toBe(false);
   });
 
+  it('fails as the network when the fetch is refused or answered with an error', async () => {
+    const refused = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const notFound = (async () => new Response('gone', { status: 404 })) as typeof fetch;
+
+    for (const fetchImpl of [refused, notFound]) {
+      const store = new AssetStore(makeTmpDir('dictation'), fetchImpl);
+      store.start(MODEL);
+      expect(await settled(store)).toMatchObject({ state: 'failed', error: 'network' });
+    }
+  });
+
+  it('fails as the disk when the disk is full', async () => {
+    const store = new AssetStore(makeTmpDir('dictation-full'), serving());
+    store.start(MODEL);
+    expect(await settled(store)).toMatchObject({ state: 'failed', error: 'disk' });
+  });
+
   it('counts progress across every asset of the model', async () => {
     const store = new AssetStore(makeTmpDir('dictation'), stalling('small.bin', 120));
 
@@ -126,6 +162,25 @@ describe('AssetStore', () => {
     store.cancel();
     await vi.waitFor(() => expect(readdirSync(dir).filter((f) => f.endsWith('.part'))).toEqual([]));
     expect(store.state(MODEL).state).toBe('missing');
+  });
+
+  it('started again right after a cancel, finishes with no part left', async () => {
+    const dir = makeTmpDir('dictation');
+    const stallOnce = stalling('small.bin', 120);
+    let stalled = false;
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (nameOf(String(input)) !== 'small.bin' || stalled) return serving()(input, init);
+      stalled = true;
+      return stallOnce(input, init);
+    }) as typeof fetch;
+    const store = new AssetStore(dir, fetchImpl);
+
+    store.start(MODEL);
+    await vi.waitFor(() => expect(store.state(MODEL).received).toBe(300 + 200 + 120));
+    store.cancel();
+    store.start(MODEL);
+    expect(await settled(store)).toEqual({ state: 'present', received: TOTAL, total: TOTAL });
+    expect(readdirSync(dir).filter((f) => f.endsWith('.part'))).toEqual([]);
   });
 
   it('removes a stray part when it starts, and never counts it as present', () => {

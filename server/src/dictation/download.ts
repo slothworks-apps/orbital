@@ -124,7 +124,7 @@ export class AssetStore {
   private async download(run: Run): Promise<void> {
     const { signal } = run.controller;
     try {
-      mkdirSync(this.dir, { recursive: true });
+      asDiskError(() => mkdirSync(this.dir, { recursive: true }));
       for (const asset of this.needed(run.model)) {
         if (signal.aborted) return;
         if (this.onDisk(asset) === 'present') continue;
@@ -147,7 +147,10 @@ export class AssetStore {
       const response = await this.fetchImpl(asset.url, { signal }).catch(() => {
         throw new DownloadError('network');
       });
-      if (!response.ok || !response.body) throw new DownloadError('network');
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => {});
+        throw new DownloadError('network');
+      }
       const verify = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
           run.current += chunk.length;
@@ -157,14 +160,25 @@ export class AssetStore {
           callback(null, chunk);
         },
       });
-      await pipeline(Readable.fromWeb(response.body as WebReadableStream), verify, createWriteStream(part), { signal });
+      // A write error (ENOSPC, EACCES…) is the disk's, whatever pipeline rethrows it as.
+      let writeFailed = false;
+      const out = createWriteStream(part).once('error', () => {
+        writeFailed = true;
+      });
+      await pipeline(Readable.fromWeb(response.body as WebReadableStream), verify, out, { signal }).catch((err) => {
+        throw writeFailed ? new DownloadError('disk') : err;
+      });
       if (hash.digest('hex') !== asset.sha256) throw new DownloadError('checksum');
 
-      if (asset.executable) chmodSync(part, 0o755);
-      // Sidecar out first: a file left without one counts as missing, never as present.
-      rmSync(sidecar(file), { force: true });
-      renameSync(part, file);
-      writeFileSync(sidecar(file), asset.sha256);
+      asDiskError(() => {
+        if (asset.executable) chmodSync(part, 0o755);
+        // Sidecar out first: a file left without one counts as missing, never as present.
+        rmSync(sidecar(file), { force: true });
+        renameSync(part, file);
+        // Through a part of its own, so a sidecar is whole or absent.
+        writeFileSync(`${sidecar(file)}.part`, asset.sha256);
+        renameSync(`${sidecar(file)}.part`, sidecar(file));
+      });
       run.current = 0;
     } catch (err) {
       rmSync(part, { force: true });
@@ -188,9 +202,16 @@ function sidecar(file: string): string {
   return `${file}.sha256`;
 }
 
+/** Runs `write`, any error it throws reported as the disk's. */
+function asDiskError(write: () => void): void {
+  try {
+    write();
+  } catch {
+    throw new DownloadError('disk');
+  }
+}
+
+/** Errors from the disk are tagged where they arise; anything untagged broke the stream from the network. */
 function errorCode(err: unknown): DownloadErrorCode {
-  if (err instanceof DownloadError) return err.code;
-  // fs errors carry the path they failed on; anything else broke the stream from the network.
-  if (err instanceof Error && typeof (err as NodeJS.ErrnoException).path === 'string') return 'disk';
-  return 'network';
+  return err instanceof DownloadError ? err.code : 'network';
 }
