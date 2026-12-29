@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DictationStatus } from '@orbital/shared/dictation'
 import { TunnelError } from '@orbital/shared/remote/tunnel'
-import { IDLE, step, type DictationContext, type DictationEvent, type DictationState } from '../lib/dictation/control'
-import { leaveEvent, phoneAnswer, phoneFailure, phoneMic } from '../mobile/dictation/gate'
+import { phoneAnswer, phoneFailure, phoneMic } from '../mobile/dictation/gate'
 import { MAC_FEATURES, macSupports } from '../mobile/version'
 
 const status = (over: Partial<DictationStatus> = {}): DictationStatus => ({
@@ -75,28 +74,3 @@ describe("the Mac's answer to a recording", () => {
   })
 })
 
-describe('leaving the app', () => {
-  const SEND: DictationContext = { autoSend: true, hasField: true }
-  const run = (events: (DictationEvent | null)[], from: DictationState = IDLE) => {
-    let state = from
-    const effects: string[] = []
-    for (const event of events) {
-      if (!event) continue
-      const next = step(state, event, SEND)
-      state = next.state
-      effects.push(...next.effects.map((e) => e.type))
-    }
-    return { state, effects }
-  }
-
-  it('ends a take that listens and transcribes it, and the text is never sent on its own, even with send when done', () => {
-    const listening = run([{ type: 'press', ready: true }]).state
-    const left = run([leaveEvent(listening.phase), { type: 'heard', text: 'cut where you left' }], listening)
-    expect(left.effects).toEqual(['stop-mic', 'insert'])
-    expect(left.state.phase).toBe('inserted')
-  })
-
-  it('leaves everything else as it is', () => {
-    for (const phase of ['idle', 'transcribing', 'inserted', 'cancel', 'failed'] as const) expect(leaveEvent(phase)).toBeNull()
-  })
-})

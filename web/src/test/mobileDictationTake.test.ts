@@ -117,6 +117,25 @@ describe('a phone take', () => {
     }
   })
 
+  it('kept through a Try again the Mac is not ready for, and through one that cannot reach it', async () => {
+    const { io, files } = disk()
+    const kept = createKeptRecording(io)
+    const { hook } = mount([{ kind: 'failed' }, { kind: 'not_ready' }, { kind: 'failed' }], kept)
+    act(() => void hook.result.current.dispatch({ type: 'press', ready: true }))
+    await flush()
+    act(() => void hook.result.current.dispatch({ type: 'press', ready: true }))
+    await flush()
+    expect(files.size).toBe(1)
+    for (let i = 0; i < 2; i++) {
+      act(() => {
+        hook.result.current.dispatch({ type: 'restore' })
+        hook.result.current.dispatch({ type: 'retry' })
+      })
+      await flush()
+      expect(files.size).toBe(1)
+    }
+  })
+
   it('that ends because the app was left is inserted and not sent, even with send when done', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

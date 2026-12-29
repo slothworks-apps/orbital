@@ -110,6 +110,16 @@ export function createKeptRecording(io: KeptIO, now: () => number = Date.now) {
 
     discard,
 
+    /**
+     * The session list has been read: a recording whose session is not in it
+     * is dropped — only when the list is `complete` (every member listed,
+     * ended sessions too), since a partial one says nothing about the rest.
+     */
+    async prune(sessions: ReadonlySet<string>, complete: boolean): Promise<void> {
+      await this.load()
+      if (complete && meta !== null && !sessions.has(meta.sessionId)) await discard()
+    },
+
     subscribe(listener: (meta: KeptMeta | null) => void): () => void {
       listeners.add(listener)
       return () => {

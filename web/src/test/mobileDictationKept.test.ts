@@ -82,3 +82,18 @@ describe('the kept recording', () => {
     expect(seen).toEqual(['s1', null])
   })
 })
+
+describe('a kept recording whose session is gone', () => {
+  it('is dropped once a complete list no longer has its session, and kept while the list may be partial', async () => {
+    const { io, files } = disk()
+    const kept = createKeptRecording(io)
+    await kept.keep('gone', wav(100))
+    await kept.prune(new Set(['other']), false)
+    expect(files.size).toBe(1)
+    await kept.prune(new Set(['gone']), true)
+    expect(files.size).toBe(1)
+    await kept.prune(new Set(['other']), true)
+    expect(files.size).toBe(0)
+    expect(kept.current()).toBeNull()
+  })
+})

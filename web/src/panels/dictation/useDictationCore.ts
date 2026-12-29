@@ -36,7 +36,7 @@ export type DictationKeeper = {
   keep(wav: Blob): void
   /** The recording Try again transcribes; null when none waits. */
   take(): Blob | null | Promise<Blob | null>
-  /** It was transcribed: it goes. */
+  /** It was transcribed into text: it goes. The only answer that removes it. */
   done(): void
   /** The step function let it go: a new take, an edit, everything stopping. */
   release(): void
@@ -77,6 +77,8 @@ export type DictationCoreMount = {
   onMic?: (moment: 'start' | 'end') => void
   /** Why the recorder ended a take on its own. */
   onEnded?: (reason: RecordingEnd) => void
+  /** The text has just landed in the field. */
+  onInsert?: () => void
 }
 
 export type DictationCore = {
@@ -166,8 +168,10 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
         dispatch({ type: 'heard', text: answer.text })
         return
       }
+      // Only text lets a kept recording go. A Mac not ready, or a refusal sending again cannot
+      // mend, leaves whatever is kept where it is; the step function's `drop-recording` decides
+      // the rest (the desktop's keeper lets go there, the phone's never does).
       if (answer.kind === 'failed' && answer.keep !== false) keeper().keep(wav)
-      else keeper().done()
       dispatch({ type: 'failed', reason: answer.kind })
     })
   }
@@ -274,6 +278,7 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
       case 'insert':
         if (!field || field.isDestroyed) break
         insertAtLanding(field, effect.text)
+        live.current.onInsert?.()
         clearTimer('tint')
         timers.current.tint = setTimeout(() => {
           const now = live.current.editor

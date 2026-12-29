@@ -2,7 +2,6 @@ import type { DictationStatus } from '@orbital/shared/dictation'
 import type { DictationResult } from '@orbital/shared/remote/tunnel'
 import { osLabel } from '@orbital/shared/remote/groupWords'
 import type { TranscribeAnswer } from '../../lib/dictation/api'
-import type { DictationEvent, DictationPhase } from '../../lib/dictation/control'
 import type { KeptMeta } from './keptRecording'
 
 /**
@@ -75,12 +74,3 @@ export function phoneFailure(_err: unknown): TranscribeAnswer {
   return { kind: 'failed' }
 }
 
-/**
- * The app went to the background (the screen locked, another app, a call):
- * a take that listens ends as if interrupted — what was heard is
- * transcribed and inserted, and never sent on its own (83e CAME BACK TO THE
- * APP). The WebView cannot keep the microphone in the background anyway.
- */
-export function leaveEvent(phase: DictationPhase): DictationEvent | null {
-  return phase === 'listening' ? { type: 'ended', reason: 'interrupted' } : null
-}

@@ -7,8 +7,8 @@
  * What it guarantees, whatever arrives in whatever order:
  *
  * - Nothing is sent without the user's own send, except after send when
- *   done's window ran out; never for a take cut short by an interruption,
- *   and never after Try again.
+ *   done's window ran out; never for a take cut short by an interruption or
+ *   by leaving the app, and never after Try again.
  * - The mic is inert while transcribing and in the send window.
  * - Record again replaces the last dictation only while it is untouched:
  *   any edit makes the text the user's, and the control goes.
@@ -43,6 +43,12 @@ export type DictationEvent =
   | { type: 'escape' }
   /** The recorder asks for the take to end. */
   | { type: 'ended'; reason: RecordingEnd }
+  /**
+   * The app went to the background (the phone locked, another app): a take
+   * that listens ends cut, one being transcribed is marked cut, the send
+   * window is cancelled into the field. Nothing sends on its own after it.
+   */
+  | { type: 'left' }
   /** The microphone could not be opened. */
   | { type: 'refused' }
   /** The transcriber's answer: the text, or null when no speech was heard. */
@@ -128,6 +134,12 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
     case 'ended':
       if (phase !== 'listening') return stay
       return to('transcribing', fx('stop-mic'), event.reason === 'interrupted')
+
+    case 'left':
+      if (phase === 'listening') return to('transcribing', fx('stop-mic'), true)
+      if (phase === 'transcribing') return to('transcribing', [], true)
+      if (phase === 'cancel') return to('inserted', fx('clear-window'))
+      return stay
 
     case 'refused':
       // Also after Done: a press can come before the microphone has answered.

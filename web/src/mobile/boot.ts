@@ -12,6 +12,7 @@ import { configureTranscriptPages, useOrbital, type ErrorsEvent, type SessionsEv
 import { connect, recheckOnForeground } from './connect'
 import { wireCache } from './cacheWriter'
 import { markSummarized, wireEndedFold } from './endedFold'
+import { keptRecording } from './dictation/keptRecording'
 import { refreshQuestionSetting } from './questionSetting'
 import { PHONE_OUTPUT_TAIL_BYTES, PHONE_SUBAGENT_PAGE, TRANSCRIPT_PAGE_SIZE } from './constants'
 import { fileCache } from './files/fileCache'
@@ -259,6 +260,10 @@ export async function resync(): Promise<void> {
     seedNotifications(Object.values(useOrbital.getState().sessions))
     // No summary is a Mac that sent every session: nothing is left to read.
     useMobile.setState({ listedAt: Date.now(), endedSummary, endedLoaded: endedToo || endedSummary === null })
+    // A recording kept for a session that is gone would rest the mic everywhere: dropped once
+    // the list is known to be whole — every device listed, ended sessions included.
+    const complete = (endedToo || endedSummary === null) && useMobile.getState().devices.every((d) => d.ready)
+    void keptRecording.prune(new Set(Object.keys(useOrbital.getState().sessions)), complete)
     if (!id) return
     if (useOrbital.getState().historyLoaded[id]) {
       // What ended while the tunnel was down, and the session itself when the list left it out.

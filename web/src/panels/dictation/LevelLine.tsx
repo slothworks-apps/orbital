@@ -25,15 +25,15 @@ const SWING = 0.46
 /** The box's height when the free part is taller: 83b-1's box over its three-line field. */
 const BOX_MAX_PX = 42
 /** 83h: how fast the wave travels; the voice sets only how far it swings. */
-const TRAVEL_PER_S = 2.2
+export const TRAVEL_PER_S = 2.2
 const EASE = 'cubic-bezier(.2,.8,.2,1)'
 /** 83h: Line in, line out — draw in, dim on Done, fade as the text appears. */
 const DRAW_IN_MS = 320
 const SETTLE_MS = 160
 const FADE_MS = 160
 
-/** 83b-1's `wave`: three sines under an envelope that pins both ends to the middle. */
-function wave(level: number, travel: number): string {
+/** 83b-1's `wave`: three sines under an envelope that pins both ends to the middle. The phone's stage draws it too. */
+export function levelWave(level: number, travel: number): string {
   let d = `M0 ${VIEW_H / 2}`
   for (let i = 1; i <= 100; i++) {
     const x = i / 100
@@ -44,7 +44,7 @@ function wave(level: number, travel: number): string {
   return d
 }
 
-const FLAT = wave(0, 0)
+const FLAT = levelWave(0, 0)
 
 function reducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
@@ -79,7 +79,7 @@ export function LevelLine({ editor, phase, level }: { editor: Editor | null; pha
       travel += (dt / 1000) * TRAVEL_PER_S
       // The recorder smooths the level; on Done it falls with the release (83h).
       drawn = reducedMotion() ? 0 : listening ? level() : drawn * Math.exp(-dt / LEVEL_RELEASE_MS)
-      path.setAttribute('d', wave(drawn, travel))
+      path.setAttribute('d', levelWave(drawn, travel))
       place(svg, room, editor)
       frame = requestAnimationFrame(tick)
     }

@@ -42,7 +42,7 @@ import { HarnessGlyph } from '../../ui/UtilityButton'
 import { refreshQuestionSetting, useMacHarnessSetting } from '../questionSetting'
 import { NewSessionHarness, useHarnessChoice } from './NewSessionHarness'
 import { LOCAL_DEVICE } from '../../lib/devices'
-import { DictationLine, FirstPromptMic } from '../dictation/PhoneDictation'
+import { DictationLine } from '../dictation/PhoneDictation'
 import { usePhoneDictation } from '../dictation/usePhoneDictation'
 import { replacedByLaunch, useNewSessionPrefill } from '../../store/setupActions'
 
@@ -132,7 +132,7 @@ export function NewSessionScreen() {
   const [photoError, setPhotoError] = useState<string | null>(null)
   const composer = useRef<ComposerControl>(null)
   // Dictation into the First prompt (83j), transcribed by the device the session will run on; it never starts the session.
-  const dictation = usePhoneDictation({ kind: 'first', machine })
+  const dictation = usePhoneDictation({ kind: 'first', machine, disabled: pending || asleep })
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -665,7 +665,6 @@ export function NewSessionScreen() {
 
         <div className="flex flex-col gap-1.5">
           <FieldLabel>FIRST PROMPT</FieldLabel>
-        {dictation && <DictationLine d={dictation} />}
         <Composer
           aria-label="First prompt"
           sessionKey={{
@@ -682,16 +681,16 @@ export function NewSessionScreen() {
           placeholder="What should Claude do?"
           attachments={attachments}
           control={composer}
-          dictation={dictation?.composer}
+          dictation={dictation?.mic.kind === 'none' ? undefined : dictation?.composer}
         />
-        {/* The session composer's photos and slash (9b), under the field; the mic at its end (83j). */}
+        {dictation && <DictationLine d={dictation} below />}
+        {/* The session composer's photos and slash (9b), under the field. */}
         <div className="flex items-center gap-0.5">
           <PhotoButtons
             disabled={pending || asleep}
             onPhoto={(source) => attachPhoto(source, attachments, () => mounted.current, setPhotoError)}
           />
           <SlashButton disabled={pending || asleep || !cwd.trim()} onSlash={() => composer.current?.startCommand()} />
-          {dictation && <FirstPromptMic d={dictation} />}
         </div>
         {photoError && (
           <div role="alert" className="px-1 font-mono fs-11 text-[var(--state-input)]">

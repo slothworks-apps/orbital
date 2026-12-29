@@ -106,6 +106,31 @@ describe('dictation control', () => {
     expect(busy.state.phase).toBe('listening')
   })
 
+  it('leaving the app never lets a take send on its own: while listening, transcribing or in the send window', () => {
+    const listening = run([{ type: 'press', ready: true }, { type: 'left' }, { type: 'heard', text: 'x' }], SEND)
+    expect(listening.types).toEqual(['capture-landing', 'warm', 'open-mic', 'stop-mic', 'insert'])
+    expect(listening.state.phase).toBe('inserted')
+
+    // Done, then the phone went to the background before the text came back.
+    const transcribing = run(
+      [{ type: 'press', ready: true }, { type: 'press', ready: true }, { type: 'left' }, { type: 'heard', text: 'x' }],
+      SEND,
+    )
+    expect(transcribing.types).not.toContain('start-window')
+    expect(transcribing.state.phase).toBe('inserted')
+
+    // In the window: cancelled into the field, as Cancel would.
+    const inWindow = run(
+      [{ type: 'press', ready: true }, { type: 'press', ready: true }, { type: 'heard', text: 'x' }, { type: 'left' }],
+      SEND,
+    )
+    expect(inWindow.state.phase).toBe('inserted')
+    expect(inWindow.types.at(-1)).toBe('clear-window')
+    expect(inWindow.types).not.toContain('send')
+
+    expect(run([{ type: 'left' }]).state).toEqual(IDLE)
+  })
+
   it('a pause or the length limit ends a take the way a tap does', () => {
     const paused = run([{ type: 'press', ready: true }, { type: 'ended', reason: 'pause' }, { type: 'heard', text: 'x' }], SEND)
     expect(paused.types).toContain('stop-mic')

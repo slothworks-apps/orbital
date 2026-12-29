@@ -51,16 +51,21 @@ function serialize(s: PhoneDictationSettings): string {
 export const usePhoneDictationSettings = create<PhoneDictationSettings>(() => parsePhoneDictationSettings(null))
 
 let loading: Promise<void> | null = null
+/** A choice was made before the stored ones arrived: it was saved whole, and the read is stale. */
+let changed = false
 
 /** Reads them once per start; until then the defaults hold. */
 export function loadPhoneDictationSettings(): Promise<void> {
   loading ??= Preferences.get({ key: PREF })
-    .then(({ value }) => usePhoneDictationSettings.setState(parsePhoneDictationSettings(value)))
+    .then(({ value }) => {
+      if (!changed) usePhoneDictationSettings.setState(parsePhoneDictationSettings(value))
+    })
     .catch(() => {})
   return loading
 }
 
 export function setPhoneDictationSettings(patch: Partial<PhoneDictationSettings>): void {
+  changed = true
   usePhoneDictationSettings.setState(patch)
   void Preferences.set({ key: PREF, value: serialize(usePhoneDictationSettings.getState()) }).catch(() => {})
 }

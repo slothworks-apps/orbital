@@ -17,7 +17,7 @@ import { useMobile } from '../state'
 import { useSessionAsleep, useSessionDeviceName, useSessionReady, useSessionRefusedLine } from '../useDevice'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { FolderMissingSheet } from './FolderMissingSheet'
-import { DictationLine, DictationRow, UnsentCard } from '../dictation/PhoneDictation'
+import { DictationLine, DictationRow, PhoneStage, UnsentCard } from '../dictation/PhoneDictation'
 import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
 
 /**
@@ -172,6 +172,20 @@ function LiveComposer({ id }: { id: string }) {
 
   sendRef.current = handleSend
 
+  // 83d: the mic offered here (a kept recording alone shows only its card).
+  const mic = dictation && dictation.mic.kind !== 'none' ? dictation : null
+  const toolsDisabled = !ready || locked
+  // 83d's stage: an empty field, the keyboard down, nothing just dictated, no photo in the well.
+  const stage =
+    mic !== null &&
+    !keyboard &&
+    !draft.trim() &&
+    !attachments.armed &&
+    !attachments.uploading &&
+    mic.phase !== 'inserted' &&
+    mic.phase !== 'cancel'
+  const stageUp = stage && (mic.phase === 'listening' || mic.phase === 'transcribing')
+
   // Left the session, or the well, while the picker was open: the photo goes nowhere.
   const stillHere = () => mounted.current && useMobile.getState().sessionId === id
 
@@ -191,6 +205,12 @@ function LiveComposer({ id }: { id: string }) {
           <DictationLine d={dictation} />
         </>
       )}
+      <PhoneStage
+        d={mic}
+        stage={stage}
+        disabled={toolsDisabled}
+        focusField={() => document.querySelector<HTMLElement>('[data-composer-field]')?.focus()}
+      >
       <Composer
         sessionKey={{ session: id }}
         value={draft}
@@ -208,8 +228,10 @@ function LiveComposer({ id }: { id: string }) {
         attachments={attachments}
         aria-label="Prompt"
         control={composer}
-        dictation={dictation?.composer}
+        // On the stage the line is the stage's own; the composer under it draws none.
+        dictation={mic ? (stage ? { ...mic.composer, line: null } : mic.composer) : undefined}
       />
+      </PhoneStage>
       <FolderMissingSheet sessionId={id} onSentence={setError} />
       {error && (
         <div role="alert" className="mt-2 px-1 font-mono fs-11 text-[var(--state-input)]">
@@ -218,13 +240,13 @@ function LiveComposer({ id }: { id: string }) {
       )}
       <Controls
         hint={reopenStep !== null ? reopenHint(reopenStep) : (viewWaitingHint(pending) ?? undefined)}
-        toolsDisabled={!ready || locked}
+        toolsDisabled={toolsDisabled}
         onPhoto={(source) => attachPhoto(source, attachments, stillHere, setError)}
         onSlash={() => composer.current?.startCommand()}
         onStop={status === 'working' ? () => setStopOpen(true) : undefined}
         onSend={handleSend}
         sendDisabled={!canSend}
-        dictation={dictation ? { d: dictation, keyboard } : undefined}
+        dictation={mic ? { d: mic, keyboard, stage, stageUp } : undefined}
       />
       <StopDialog open={stopOpen} sessionId={id} onClose={() => setStopOpen(false)} />
     </div>
@@ -253,8 +275,11 @@ function Controls(
         onStop?: () => void
         onSend(): void
         sendDisabled: boolean
-        /** Dictation shows: its row takes Send's place (83d). */
-        dictation?: { d: PhoneDictation; keyboard: boolean }
+        /**
+         * Dictation shows: its row takes Send's place (83d). On the stage the mic stands beside
+         * the field, so the row keeps only the photos, the slash and Stop, and goes while listening.
+         */
+        dictation?: { d: PhoneDictation; keyboard: boolean; stage: boolean; stageUp: boolean }
       },
 ) {
   const live = props.inert ? null : props
@@ -285,6 +310,9 @@ function Controls(
       )}
     </>
   )
+  if (live?.dictation?.stage) {
+    return live.dictation.stageUp ? null : <div className="mt-1 flex items-center gap-0.5">{left}</div>
+  }
   if (live?.dictation) {
     return (
       <DictationRow
@@ -293,6 +321,7 @@ function Controls(
         canSend={!live.sendDisabled}
         onSend={live.onSend}
         rest={left}
+        disabled={live.toolsDisabled}
       />
     )
   }
