@@ -5,6 +5,7 @@ import { DEFAULT_HARNESS_OPTIONS, type HarnessTemplate, type OrbitalModel, type 
 import {
   harnessLaunch,
   harnessStartBlock,
+  lastUsedOf,
   launchRequest,
   noSuchDirectory,
   offersHarness,
@@ -205,6 +206,27 @@ describe('launchRequest with a harness', () => {
 
   it('leaves the field out of a plain launch', () => {
     expect(launchRequest(base)).not.toHaveProperty('harness')
+  })
+})
+
+describe('a launch on a chosen provider', () => {
+  const base = { cwd: '~/web', prompt: 'x', files: [], mode: 'plan', model: null, claudeDirId: null, refs: [], machine: 'build' }
+
+  it('names the provider and the effort only when they were chosen', () => {
+    expect(launchRequest({ ...base, provider: 'codex', effort: 'high' })).toMatchObject({ provider: 'codex', effort: 'high' })
+    const plain = launchRequest({ ...base, effort: null })
+    expect(plain).not.toHaveProperty('provider')
+    expect(plain).not.toHaveProperty('effort')
+  })
+
+  it('opens on what the provider last ran with in the folder, else in the newest other one', () => {
+    const used = (model: string) => ({ model, effort: 'low', permissionMode: 'auto' })
+    const web = { ...row('/web', 3), lastUsed: { codex: used('sol') } }
+    const docs = { ...row('/docs', 2), last: { provider: 'claude', model: 'opus', effort: null } }
+    const older = { ...row('/older', 1), lastUsed: { codex: used('luna') } }
+    expect(lastUsedOf('codex', older, [web, docs, older])).toEqual({ here: used('luna'), last: used('luna') })
+    expect(lastUsedOf('codex', docs, [web, docs, older])).toEqual({ here: null, last: used('sol') })
+    expect(lastUsedOf('codex', docs, [docs])).toEqual({ here: null, last: null })
   })
 })
 

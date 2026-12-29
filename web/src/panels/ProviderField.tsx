@@ -14,12 +14,14 @@ export interface ProviderFieldProps {
   /** The provider the folder's newest session ran on. */
   lastHere: string | null
   onChange: (id: string) => void
-  /** Where a provider that cannot run is put right. */
-  onSettings: () => void
+  /** Where a provider that cannot run is put right; without it the sentence stands alone. */
+  onSettings?: () => void
   /** Logs in in place, for a provider that is not signed in; without it the row leads to Settings. */
   onLogIn?: (id: string) => void
   /** The provider whose login is running now. */
   signingIn?: string | null
+  /** The phone's (canvas 84g): two in a row, each with its state under its name. Its caller draws the label. */
+  touch?: boolean
 }
 
 /**
@@ -28,7 +30,7 @@ export interface ProviderFieldProps {
  * with the way to put it right. Once it can run, the press counts.
  */
 export function ProviderField({
-  providers, value, lastHere, onChange, onSettings, onLogIn, signingIn = null,
+  providers, value, lastHere, onChange, onSettings, onLogIn, signingIn = null, touch = false,
 }: ProviderFieldProps) {
   const [askedId, setAskedId] = useState<string | null>(null)
   const asked = providers.find((p) => p.id === askedId)
@@ -36,12 +38,12 @@ export function ProviderField({
     setAskedId(null)
     onChange(asked.id)
   }
-  const beside = providers.length <= STATE_BESIDE_MAX
+  const beside = !touch && providers.length <= STATE_BESIDE_MAX
 
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel>PROVIDER</FieldLabel>
-      <div role="radiogroup" aria-label="Provider" className="flex gap-2">
+      {!touch && <FieldLabel>PROVIDER</FieldLabel>}
+      <div role="radiogroup" aria-label="Provider" className={touch ? 'grid grid-cols-2 gap-2' : 'flex gap-2'}>
         {providers.map((p) => {
           const on = p.id === value
           const ready = p.status === 'ready'
@@ -60,8 +62,10 @@ export function ProviderField({
                 if (ready) onChange(p.id)
               }}
               className={[
-                'flex h-11 min-w-0 flex-1 rounded-[9px] border text-left font-semibold transition-colors',
-                beside ? 'items-center gap-[9px] px-3 fs-13.5' : 'flex-col justify-center gap-px px-[11px] fs-13',
+                'flex min-w-0 border text-left font-semibold transition-colors',
+                touch
+                  ? 'min-h-13 flex-col justify-center gap-0.5 rounded-[12px] px-[13px] py-[7px] fs-14.5'
+                  : ['h-11 flex-1 rounded-[9px]', beside ? 'items-center gap-[9px] px-3 fs-13.5' : 'flex-col justify-center gap-px px-[11px] fs-13'].join(' '),
                 on
                   ? 'border-accent/70 bg-accent/8 text-ink-100'
                   : ready
@@ -69,10 +73,10 @@ export function ProviderField({
                     : 'border-line/14 bg-space/40 text-ink-900/70',
               ].join(' ')}
             >
-              <span className="shrink-0 whitespace-nowrap">{p.name}</span>
+              <span className={touch ? 'max-w-full truncate' : 'shrink-0 whitespace-nowrap'}>{p.name}</span>
               {beside && <span aria-hidden className="flex-1" />}
-              {state && (beside || !ready) && (
-                <span className={`min-w-0 truncate font-mono font-normal text-ink-900/60 ${beside ? 'fs-10' : 'fs-9'}`}>
+              {state && (touch || beside || !ready) && (
+                <span className={`min-w-0 truncate font-mono font-normal text-ink-900/60 ${touch ? 'max-w-full fs-10.5' : beside ? 'fs-10' : 'fs-9'}`}>
                   {state}
                 </span>
               )}
@@ -82,19 +86,19 @@ export function ProviderField({
         })}
       </div>
       {asked && asked.status !== 'ready' && (
-        <div className="flex min-h-[30px] items-center gap-3">
-          <p className="min-w-0 flex-1 fs-12.5 leading-[1.45] text-ink-600/88">
+        <div className={`flex items-center gap-3 ${touch ? '' : 'min-h-[30px]'}`}>
+          <p className={`min-w-0 flex-1 leading-[1.45] ${touch ? 'fs-13 text-ink-600/90' : 'fs-12.5 text-ink-600/88'}`}>
             {asked.message ?? `${asked.name} can’t be started now.`}
           </p>
           {asked.status === 'checking' || signingIn === asked.id ? null : asked.status === 'not_logged_in' && onLogIn ? (
-            <Button variant="lit" size="login-row" onClick={() => onLogIn(asked.id)}>
+            <Button variant="lit" size={touch ? 'touch' : 'login-row'} onClick={() => onLogIn(asked.id)}>
               Log in
             </Button>
-          ) : (
-            <Button variant="lit" size="login-row" onClick={onSettings}>
+          ) : onSettings ? (
+            <Button variant="lit" size={touch ? 'touch' : 'login-row'} onClick={onSettings}>
               Settings
             </Button>
-          )}
+          ) : null}
         </div>
       )}
     </div>

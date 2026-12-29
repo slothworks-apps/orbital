@@ -3,7 +3,7 @@ import type { DeviceOption } from '../../lib/devices'
 import { KindGlyph } from '../../ui/KindGlyph'
 import { useShallow } from 'zustand/react/shallow'
 import { api } from '../../lib/api'
-import { tagColor, type PermissionMode, type SessionDefaults } from '../../lib/types'
+import { tagColor, type OrbitalModel, type SessionDefaults } from '../../lib/types'
 import { timeAgo } from '../../lib/format'
 import { useClaudeDirCatalog, useHeldCardSource } from '../../lib/useClaudeDirModels'
 import { modelByAnyId, modelNameForId } from '../../lib/models'
@@ -19,7 +19,7 @@ import type { DirectoryRow } from '../../lib/directorySearch'
 import { useDirectorySuggestions } from '../../lib/useDirectorySuggestions'
 import { Marked } from '../../ui/Marked'
 import {
-  launchRequest, noSuchDirectory, offersHarness, prefillClaudeDir, preselectMode, preselectModel, startFailureLine,
+  lastUsedOf, launchRequest, noSuchDirectory, offersHarness, prefillClaudeDir, preselectMode, preselectModel, startFailureLine,
 } from '../newSession'
 import { deviceAsleep, openingSettles, phoneDeviceOptions, phoneOpeningDevice, rememberDevice, rememberedDevice } from '../deviceList'
 import { isMacAsleep, useMobile } from '../state'
@@ -42,8 +42,27 @@ import { HarnessGlyph } from '../../ui/UtilityButton'
 import { refreshQuestionSetting, useMacHarnessSetting } from '../questionSetting'
 import { NewSessionHarness, useHarnessChoice } from './NewSessionHarness'
 import { LOCAL_DEVICE } from '../../lib/devices'
-import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { DEFAULT_PROVIDER, providerNameOf, sessionHas, type Capability } from '@orbital/shared/providers'
+import {
+  BUILT_IN_MODES, effortFor, launchProvider, modeShapeOf, offeredProviders, openingMode, openingModel, providerById, providerCatalog, providerModel,
+  providerModes,
+} from '../../lib/providers'
+import { dirsOfProvider } from '../../lib/claudeDirs'
+import type { NewSessionPrefill } from '../../lib/setup'
+import { useProviders } from '../../store/useProviders'
+import { ProviderField } from '../../panels/ProviderField'
+import { EffortLevels } from '../../ui/EffortLevels'
 import { replacedByLaunch, useNewSessionPrefill } from '../../store/setupActions'
+
+/** What was picked by hand for each provider, by its id. */
+type Picks = Record<string, string>
+
+function carriedPick(carried: NewSessionPrefill | null, value: string | null | undefined): Picks {
+  return carried && value ? { [carried.provider]: value } : {}
+}
+
+const NO_MODELS: OrbitalModel[] = []
+const NO_RECENT: string[] = []
 
 /** The device sheet's ages are in minutes at the finest. */
 const MINUTE_MS = 60_000
@@ -87,8 +106,6 @@ export function NewSessionScreen() {
     useNewSessionPrefill.setState({ prefill: null })
     return taken
   })
-  /** Its mode and model, while they are Claude's: another provider cannot be chosen here yet. */
-  const ofClaude = carried?.provider === DEFAULT_PROVIDER ? carried : null
   const [remembered] = useState(rememberedDevice)
   const opening = phoneOpeningDevice(options, remembered)
   const settles = openingSettles({ link, rechecking, devices }, options, remembered)
@@ -116,11 +133,16 @@ export function NewSessionScreen() {
   const [defaults, setDefaults] = useState<SessionDefaults | null | undefined>(undefined)
   const [projects, setProjects] = useState<DirectoryRow[]>([])
   const [cwd, setCwd] = useState(carried?.cwd ?? '')
-  /** A permission mode picked by hand: kept across a change of device, unlike its directory and model. */
-  const [pickedMode, setPickedMode] = useState<PermissionMode | null>((ofClaude?.permissionMode as PermissionMode | undefined) ?? null)
-  const mode = pickedMode ?? (defaults ? preselectMode(defaults) : 'acceptEdits')
-  /** A model picked by hand; until then the preselection follows the directory. */
-  const [pickedModel, setPickedModel] = useState<string | null>(ofClaude?.model ?? null)
+  /** The provider picked by hand; until then it follows the directory (canvas 84c "Preselected"). */
+  const [pickedProvider, setPickedProvider] = useState<string | null>(carried?.provider ?? null)
+  /**
+   * What was picked by hand, per provider: each keeps its own through a look
+   * at another. Modes and efforts hold across a change of device; a model
+   * does not, and until one is picked the preselection follows the directory.
+   */
+  const [pickedModes, setPickedModes] = useState<Picks>(() => carriedPick(carried, carried?.permissionMode))
+  const [pickedModels, setPickedModels] = useState<Picks>(() => carriedPick(carried, carried?.model))
+  const [pickedEfforts, setPickedEfforts] = useState<Picks>(() => carriedPick(carried, carried?.effort))
   /** A Claude directory picked by hand; until then the Mac's prefill (`prefillClaudeDir`). */
   const [pickedDir, setPickedDir] = useState<number | null>(carried?.claudeDirId ?? null)
   const [prompt, setPrompt] = useState(carried?.prompt ?? '')
@@ -202,7 +224,20 @@ export function NewSessionScreen() {
   // Start without a worktree of a harness launch opens on its harness.
   const [harnessOpen, setHarnessOpen] = useState(carried?.harness != null)
   const harnessShown = harnessOpen && offersHarnessHere
-  const harness = useHarnessChoice(cwd, machine, harnessShown, carried?.harness)
+
+  // Canvas 84g: PROVIDER, once the device offers more than Claude; with one there is no field and nothing below differs.
+  const known = useProviders(machine ?? undefined, false)
+  const offered = useMemo(() => offeredProviders(known), [known])
+  const picksProvider = offered.length > 1
+  const project = projects.find((p) => p.cwd === cwd.trim())
+  const lastProvider = project?.last?.provider ?? null
+  const provider = launchProvider(offered, pickedProvider, lastProvider)
+  const chosenProvider = providerById(provider, offered)
+  const providerName = providerNameOf(provider, chosenProvider?.name)
+  const has = (capability: Capability) => sessionHas({ capabilities: chosenProvider?.capabilities }, capability)
+  const loadProviders = useOrbital((s) => s.loadProviders)
+
+  const harness = useHarnessChoice(cwd, machine, harnessShown, carried?.harness, has('helperQueries'))
   // The Harness switch may have moved on the Mac since the app started.
   useEffect(() => refreshQuestionSetting(), [])
   // RINGS WHEN DONE (canvas `Feature - Armed alert` 81h): armed alerts on, on the chosen device.
@@ -218,11 +253,16 @@ export function NewSessionScreen() {
     // A carried model and Claude directory hold until another device is picked.
     if (!keepsCarried.current) {
       setPickedDir(null)
-      setPickedModel(null)
+      setPickedModels({})
     }
     // Another device's last directory means nothing here; one typed or picked stays.
     if (cwdPrefilled.current) setCwd('')
-    void Promise.allSettled([api.sessionDefaults(machine ?? undefined), api.listProjects(machine ?? undefined)]).then(([d, p]) => {
+    // The providers with them, asked again (one may have signed in): the cards wait for all three, so none comes in above another.
+    void Promise.allSettled([
+      api.sessionDefaults(machine ?? undefined),
+      api.listProjects(machine ?? undefined),
+      loadProviders({ machine: machine ?? undefined, refresh: true }),
+    ]).then(([d, p]) => {
       if (!current) return
       if (p.status === 'fulfilled') {
         // A worktree's directory shows as its repository, once (spec § The home of a worktree session).
@@ -236,38 +276,59 @@ export function NewSessionScreen() {
     return () => {
       current = false
     }
-  }, [machine])
+  }, [machine, loadProviders])
 
   const loaded = defaults !== undefined
-  const dirs = defaults?.claudeDirs ?? []
+  /** The provider's own profiles: they are only chosen between among those (canvas 84e). */
+  const dirs = dirsOfProvider(defaults?.claudeDirs ?? [], provider)
   const choosesDir = dirs.length >= 2
-  const prefill = choosesDir && defaults ? prefillClaudeDir(defaults) : null
-  const claudeDirId = choosesDir ? (pickedDir ?? prefill?.id ?? null) : null
+  const prefill = choosesDir && defaults ? prefillClaudeDir({ ...defaults, claudeDirs: dirs }) : null
+  const pickedHere = dirs.some((d) => d.id === pickedDir) ? pickedDir : null
+  const claudeDirId = choosesDir ? (pickedHere ?? prefill?.id ?? null) : null
   /** 44d's hint beside the row: where the choice came from. */
   const claudeDirHint =
-    pickedDir !== null && pickedDir !== prefill?.id ? 'changed' : prefill?.from === 'last' ? 'last launch' : 'default'
+    pickedHere !== null && pickedHere !== prefill?.id ? 'changed' : prefill?.from === 'last' ? 'last launch' : 'default'
   /** The chosen directory's catalog and its recent models: each account has its own. Read again on every visit. */
-  const catalog = useClaudeDirCatalog(claudeDirId, true, machine ?? undefined, { refresh: true })
-  const { models } = catalog
+  const ofProfile = provider === DEFAULT_PROVIDER
+  const catalog = useClaudeDirCatalog(claudeDirId, ofProfile, machine ?? undefined, { refresh: true })
+  /** Another provider lists its own models, and those are all there are. */
+  const listed = providerCatalog(chosenProvider)
+  const models = ofProfile ? catalog.models : (listed ?? NO_MODELS)
 
   const suggestions = useDirectorySuggestions(cwd, projects)
   const { rows, focused: dirFocused } = suggestions
   const listShown = dirFocused && rows.length > 0
-  const project = projects.find((p) => p.cwd === cwd.trim())
-  const autoModel = defaults ? preselectModel({ defaults, project, models }) : (models[0]?.value ?? null)
+  const used = lastUsedOf(provider, project, projects)
+  const autoModel = !ofProfile
+    ? openingModel(chosenProvider, defaults?.rememberModelPerProject ? used.here?.model : null, used.last?.model)
+    : defaults
+      ? preselectModel({ defaults, project, models })
+      : (models[0]?.value ?? null)
+  const pickedModel = pickedModels[provider] ?? null
+  const setPickedModel = (next: string | null) => setPickedModels(({ [provider]: _dropped, ...others }) => (next === null ? others : { ...others, [provider]: next }))
   const model = pickedModel ?? autoModel
+  /** The chosen model's own levels (canvas 84c EFFORT); none for one without, and for Claude's, which have none here. */
+  const efforts = providerModel(chosenProvider, model)
+  const effort = effortFor(efforts, pickedEfforts[provider] ?? used.last?.effort)
+  const modes = providerModes(provider, chosenProvider) ?? BUILT_IN_MODES
+  const mode =
+    pickedModes[provider] ??
+    (!ofProfile ? openingMode(modes, used.last?.permissionMode) : defaults ? preselectMode(defaults) : 'acceptEdits')
   /** What the cards are drawn from, held once a model is picked (`useHeldCardSource`). */
   const cardSource = useHeldCardSource(
-    { models, recent: catalog.recent, preselected: autoModel, standIn: catalog.standIn },
-    `${machine ?? ''}|${claudeDirId ?? ''}`,
+    { models, recent: ofProfile ? catalog.recent : NO_RECENT, preselected: autoModel, standIn: ofProfile && catalog.standIn },
+    `${machine ?? ''}|${ofProfile ? '' : provider}|${claudeDirId ?? ''}`,
     pickedModel !== null,
   )
+  const lastModelHere = picksProvider ? used.here?.model : project?.lastModel
   /** Canvas 72d's hint beside MODEL. */
   const modelHint = !cwd.trim()
     ? undefined
-    : project?.lastModel
-      ? `last used here: ${modelNameForId(project.lastModel, models)}`
-      : 'no sessions here yet'
+    : lastModelHere
+      ? `last used here: ${modelNameForId(lastModelHere, models)}`
+      : picksProvider && project
+        ? undefined
+        : 'no sessions here yet'
 
   /** The tag dot of a session the phone holds in each directory (9d). */
   const hueByCwd = useMemo(() => {
@@ -311,7 +372,8 @@ export function NewSessionScreen() {
         return
       }
     }
-    const servers = await undecidedBeforeLaunch(cwd.trim(), claudeDirId ?? undefined, machine ?? undefined)
+    // Asked for the provider that reads the answers.
+    const servers = has('mcp') ? await undecidedBeforeLaunch(cwd.trim(), claudeDirId ?? undefined, machine ?? undefined) : []
     if (servers.length > 0) {
       setPending(false)
       setQuestion({ servers, answers: {} })
@@ -350,9 +412,9 @@ export function NewSessionScreen() {
     try {
       const refs = images.map((image) => image.entry.ref)
       const plain = launchRequest({
-        cwd, prompt, files, mode, model, claudeDirId, refs, mcpjson, machine, worktree: worktree.launch,
+        cwd, prompt, files, mode, model, effort, provider: picksProvider ? provider : undefined, claudeDirId, refs, mcpjson, machine, worktree: worktree.launch,
         harness: harnessShown ? (harness.launch ?? undefined) : undefined,
-        progressList: carried?.progressList === true && keepsCarried.current,
+        progressList: carried?.progressList === true && keepsCarried.current && has('progressList'),
       })
       // 81h: the template's marked steps still lit go with the launch, and
       // the Mac arms them together with the harness (spec § 1).
@@ -385,6 +447,22 @@ export function NewSessionScreen() {
       setPending(false)
     }
   }
+
+  /** Whose commands are completed: with providers to choose from, a profile says which of them is asked. */
+  const commandsDir = claudeDirId ?? (picksProvider ? (dirs[0]?.id ?? null) : null)
+  const offersCommands = has('commands') && (!picksProvider || commandsDir !== null)
+
+  const modeField = (
+    <div className="flex flex-col gap-1.5">
+      <FieldLabel>{modeShapeOf(modes.list) === 'dot' ? 'PERMISSION MODE' : `PERMISSIONS · ${providerName.toUpperCase()}`}</FieldLabel>
+      <ModeCards
+        modes={modes.list}
+        value={mode}
+        onChange={(next) => setPickedModes((all) => ({ ...all, [provider]: next }))}
+        touch
+      />
+    </div>
+  )
 
   const header = (
     <div className="flex h-13 items-center gap-1.5 px-1.5">
@@ -626,6 +704,21 @@ export function NewSessionScreen() {
         {/* The cards wait for the Mac's defaults, with nothing drawn in their place (calm). */}
         {loaded && (
           <>
+            {/* Canvas 84g: above everything it decides. The label is the phone's own. */}
+            {picksProvider && (
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>PROVIDER</FieldLabel>
+                <ProviderField
+                  // Another device's providers are its own, and so is why one cannot run.
+                  key={machine}
+                  providers={offered}
+                  value={provider}
+                  lastHere={lastProvider}
+                  onChange={setPickedProvider}
+                  touch
+                />
+              </div>
+            )}
             {/* Canvas 44d: right under DIRECTORY and before the mode and the
                 model, because the directory's account decides which models are
                 offered. Only with two or more. */}
@@ -642,10 +735,7 @@ export function NewSessionScreen() {
                 }}
               />
             )}
-            <div className="flex flex-col gap-1.5">
-              <FieldLabel>PERMISSION MODE</FieldLabel>
-              <ModeCards value={mode} onChange={(next) => setPickedMode(next as PermissionMode)} touch />
-            </div>
+            {!picksProvider && modeField}
             <NewSessionModel
               models={cardSource.models}
               recent={cardSource.recent}
@@ -657,8 +747,22 @@ export function NewSessionScreen() {
               claudeDirId={claudeDirId}
               machine={machine}
               mac={mac}
+              ownList={ofProfile ? null : providerName}
               onChange={setPickedModel}
             />
+            {efforts && effort !== null && (
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel>EFFORT</FieldLabel>
+                <EffortLevels
+                  efforts={efforts.efforts}
+                  value={effort}
+                  onChange={(id) => setPickedEfforts((all) => ({ ...all, [provider]: id }))}
+                  touch
+                />
+              </div>
+            )}
+            {/* 84g: the model and its effort come first where a provider is chosen. */}
+            {picksProvider && modeField}
           </>
         )}
 
@@ -668,7 +772,7 @@ export function NewSessionScreen() {
           aria-label="First prompt"
           sessionKey={{
             cwd: cwd.trim(),
-            ...(claudeDirId !== null ? { claudeDir: claudeDirId } : {}),
+            ...(commandsDir !== null ? { claudeDir: commandsDir } : {}),
             ...(machine !== null ? { machine } : {}),
           }}
           value={prompt}
@@ -677,7 +781,8 @@ export function NewSessionScreen() {
           placement="below"
           variant="dialog"
           hint=""
-          placeholder="What should Claude do?"
+          commandsOffered={offersCommands}
+          placeholder={`What should ${providerName} do?`}
           attachments={attachments}
           control={composer}
         />
@@ -687,7 +792,9 @@ export function NewSessionScreen() {
             disabled={pending || asleep}
             onPhoto={(source) => attachPhoto(source, attachments, () => mounted.current, setPhotoError)}
           />
-          <SlashButton disabled={pending || asleep || !cwd.trim()} onSlash={() => composer.current?.startCommand()} />
+          {offersCommands && (
+            <SlashButton disabled={pending || asleep || !cwd.trim()} onSlash={() => composer.current?.startCommand()} />
+          )}
         </div>
         {photoError && (
           <div role="alert" className="px-1 font-mono fs-11 text-[var(--state-input)]">

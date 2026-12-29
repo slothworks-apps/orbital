@@ -11,7 +11,7 @@ const provider = (id: string, name: string, status: ProviderStatus = 'ready', me
 function Field(args: ProviderFieldProps) {
   const [value, setValue] = useState(args.value)
   return (
-    <div className="w-[410px]">
+    <div className={args.touch ? 'w-[358px]' : 'w-[410px]'}>
       <ProviderField {...args} value={value} onChange={setValue} />
     </div>
   )
@@ -36,6 +36,11 @@ export const NotSignedIn: Story = {
     providers: [provider('claude', 'Claude'), provider('codex', 'Codex', 'not_logged_in', 'Codex isn’t signed in.')],
     onLogIn: () => {},
   },
+}
+
+/** Canvas 84g: the phone's, which has no Settings to lead to. */
+export const Touch: Story = {
+  args: { ...NotSignedIn.args, lastHere: 'claude', touch: true, onSettings: undefined },
 }
 
 export const TooOld: Story = {

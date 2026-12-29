@@ -147,27 +147,42 @@ function SandboxModeCards({
             disabled={disabled}
             onClick={() => onChange(mode.id)}
             className={[
-              'relative flex min-w-0 flex-col border px-3 py-2.5 text-left transition-colors',
+              'relative flex min-w-0 border text-left transition-colors',
               'disabled:cursor-not-allowed disabled:opacity-40',
-              touch ? 'rounded-[12px]' : 'rounded-[10px]',
+              // 84g: a row a thumb can hit, its mark beside both lines.
+              touch ? 'min-h-[54px] items-center gap-[13px] rounded-[12px] px-[13px] py-1.5' : 'flex-col rounded-[10px] px-3 py-2.5',
               active
-                ? 'border-accent/70 bg-accent/8 shadow-[0_0_20px_color-mix(in_oklab,_var(--color-accent)_15%,_transparent)]'
+                ? touch
+                  ? 'border-accent/70 bg-accent/8'
+                  : 'border-accent/70 bg-accent/8 shadow-[0_0_20px_color-mix(in_oklab,_var(--color-accent)_15%,_transparent)]'
                 : 'border-line/14 bg-space/40 hover:bg-ink-50/5',
             ].join(' ')}
           >
-            {active && (
+            {active && !touch && (
               <span
                 aria-hidden
                 className="absolute right-[9px] top-[9px] block size-[7px] rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
               />
             )}
-            <span className="flex items-center gap-2.5 pr-2 fs-13 font-semibold text-ink-100">
-              <ModeMark mode={mode} modes={modes} size="card" />
-              <span className="min-w-0 truncate">{mode.name}</span>
-            </span>
-            <span className="mt-[5px] block fs-11.5 leading-[1.4] text-ink-900/80 [text-wrap:pretty]">
-              {modeSentence(mode)}
-            </span>
+            {touch ? (
+              <>
+                <ModeMark mode={mode} modes={modes} size="header" />
+                <span className="min-w-0">
+                  <span className="block truncate fs-14 font-semibold text-ink-100">{mode.name}</span>
+                  <span className="mt-0.5 block fs-12 leading-[1.35] text-ink-900/85 [text-wrap:pretty]">{modeSentence(mode)}</span>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="flex items-center gap-2.5 pr-2 fs-13 font-semibold text-ink-100">
+                  <ModeMark mode={mode} modes={modes} size="card" />
+                  <span className="min-w-0 truncate">{mode.name}</span>
+                </span>
+                <span className="mt-[5px] block fs-11.5 leading-[1.4] text-ink-900/80 [text-wrap:pretty]">
+                  {modeSentence(mode)}
+                </span>
+              </>
+            )}
           </button>
         )
       })}

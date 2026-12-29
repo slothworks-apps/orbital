@@ -6,15 +6,18 @@ export function EffortLevels({
   efforts,
   value,
   onChange,
+  touch = false,
 }: {
   efforts: readonly ProviderEffort[]
   value: string
   onChange: (id: string) => void
+  /** The phone's height (canvas 84g). */
+  touch?: boolean
 }) {
   return (
     <Segmented
       label="Effort"
-      size="levels"
+      size={touch ? 'levels-touch' : 'levels'}
       className="w-full"
       options={efforts.map((e) => ({ value: e.id, label: e.id, title: e.description || undefined }))}
       value={value}

@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
  * the reverse. They are separate canvas measurements, not steps of one scale,
  * so a t-shirt name would be a lie the next person has to discover.
  */
-export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps' | 'levels'
+export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps' | 'levels' | 'levels-touch'
 
 /** Selection is a tint, an ink and a weight (see the ADR); hover is neutral underneath it. */
 const ACCENT_ON = 'bg-accent/10 font-semibold text-accent'
@@ -67,6 +67,13 @@ const SIZES = {
     item: 'flex h-fit min-h-7 min-w-fit flex-1 items-center justify-center rounded-md border px-1 fs-11.5',
     on: 'border-line/30 bg-line/14 text-ink-100',
     off: 'border-transparent bg-transparent text-ink-500/80 hover:border-line/26',
+  },
+  /** canvas 84g — the same on the phone, a thumb tall. */
+  'levels-touch': {
+    shell: 'flex flex-wrap rounded-[12px] border-line/14 p-[3px]',
+    item: 'flex h-fit min-h-11 min-w-fit flex-1 items-center justify-center rounded-[9px] border px-1 fs-12',
+    on: 'border-line/30 bg-line/14 text-ink-100',
+    off: 'border-transparent bg-transparent text-ink-500/80',
   },
 } as const satisfies Record<SegmentedSize, { shell: string; item: string; on: string; off: string }>
 
@@ -145,7 +152,7 @@ export function Segmented<T extends string>({
               s.item,
               // The divider belongs to the segment on its right, so the
               // shell's own border is never doubled at either end.
-              index > 0 && size !== 'steps' && size !== 'levels' ? 'border-l border-line/12' : '',
+              index > 0 && size !== 'steps' && size !== 'levels' && size !== 'levels-touch' ? 'border-l border-line/12' : '',
               // Selection is a tint, an ink and a weight — three channels, so
               // it survives both colour blindness and the neutral hover
               // underneath it. NOT the accent as a fill: 1h and 10a draw this

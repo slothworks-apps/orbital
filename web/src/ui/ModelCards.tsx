@@ -73,12 +73,12 @@ function blurbClassName(active: boolean): string {
   ].join(' ')
 }
 
-/** What stands in for the cards while Claude Code gave no model list. */
-export function ModelsUnread() {
+/** What stands in for the cards while `from`, Claude Code or another provider, gave no model list. */
+export function ModelsUnread({ from = 'Claude Code' }: { from?: string }) {
   return (
     <p className="rounded-[10px] border border-line/14 bg-space/40 px-3.5 py-3 fs-11.5 leading-[1.4] text-ink-900/70">
-      The model list could not be read from Claude Code. Sessions still launch — they use whatever
-      model Claude Code is configured with.
+      The model list could not be read from {from}. Sessions still launch — they use whatever
+      model {from} is configured with.
     </p>
   )
 }

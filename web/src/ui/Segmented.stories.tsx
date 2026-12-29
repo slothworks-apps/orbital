@@ -66,6 +66,7 @@ const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'val
   field: { options: DIRS, value: '0', label: 'Claude directory', className: 'w-[360px]' },
   steps: { options: STEPS, value: 'md', label: 'Text size', className: 'w-[320px]' },
   levels: { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[388px]' },
+  'levels-touch': { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[358px]' },
 }
 
 const SIZE_NAMES = Object.keys(SIZES) as SegmentedSize[]
