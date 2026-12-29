@@ -80,8 +80,8 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     const id = this.theirs.get(sessionId);
     if (id === undefined) return;
     // A listing trusts the last known holder of the lock; this looks at the lock itself.
-    await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: [id] });
-    await this.look([id]);
+    const open = await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: [id] });
+    await this.look([id], open.get(id)?.wrote);
   }
 
   get(sessionId: string): LiveSession | undefined {
@@ -101,13 +101,27 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     if (this.recheck) clearInterval(this.recheck);
   }
 
-  /** Asks about those that stand otherwise than they are listed. */
+  /**
+   * Asks about those that stand otherwise than they are listed, or had a whole
+   * turn since. One that is still at work only has more to read.
+   */
   private async lookAtOpen(): Promise<void> {
     const listed = [...this.theirs];
     try {
       const open = await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: listed.map(([, theirs]) => theirs) });
-      const statusNow = (theirs: string) => (open.has(theirs) ? statusOf(open.get(theirs)!) : undefined);
-      await this.look(listed.flatMap(([id, theirs]) => (statusNow(theirs) === this.live.get(id)?.status ? [] : [theirs])));
+      const moved: string[] = [];
+      const heard: string[] = [];
+      const read: string[] = [];
+      for (const [id, theirs] of listed) {
+        const now = open.get(theirs);
+        const status = now && statusOf(now.state);
+        if (status === this.live.get(id)?.status && !now?.wrote) continue;
+        if (!now?.wrote) moved.push(theirs);
+        else if (status === 'working' && this.live.get(id)?.status === 'working') read.push(id);
+        else heard.push(theirs);
+      }
+      if (read.length > 0 && !this.closed) this.deps.changed(read);
+      await Promise.all([this.look(moved), this.look(heard, true)]);
     } catch (err) {
       if (!this.closed) this.deps.onError(err);
     }

@@ -14,6 +14,8 @@ function watched() {
   const asked: { ids?: string[]; answer: (found: TerminalSession[]) => Promise<void> }[] = [];
   let tell: (ids: string[]) => void = () => {};
   const open = new Map<string, 'working' | 'open'>();
+  /** What was written to since the last look. */
+  const wrote = new Set<string>();
   const changed = vi.fn();
   const sessions: TerminalSessions = {
     list: ({ ids } = {}) => new Promise((resolve) => {
@@ -22,7 +24,7 @@ function watched() {
         for (let i = 0; i < 10; i += 1) await Promise.resolve();
       } });
     }),
-    stillOpen: ({ ids }) => Promise.resolve(new Map([...open].filter(([id]) => ids.includes(id)))),
+    stillOpen: ({ ids }) => Promise.resolve(new Map([...open].filter(([id]) => ids.includes(id)).map(([id, state]) => [id, { state, wrote: wrote.delete(id) }]))),
     watch: (_dir, onChange) => {
       tell = onChange;
       return () => {};
@@ -33,7 +35,7 @@ function watched() {
     index: (found) => new Map(found.map(({ providerSessionId: id }) => [id, id])),
   });
   terminals.watch();
-  return { asked, open, changed, terminals, tell: (...ids: string[]) => tell(ids) };
+  return { asked, open, wrote, changed, terminals, tell: (...ids: string[]) => tell(ids) };
 }
 const settled = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
 
@@ -77,6 +79,24 @@ describe('the sessions of another provider’s programs', () => {
     expect(asked[2].ids).toEqual(['a']);
     await asked[2].answer([session('a', 'open')]);
     expect(terminals.get('a')?.status).toBe('idle');
+    terminals.close();
+  });
+
+  it('have a whole turn between two looks told of, and more to read while they work, with no question asked', async () => {
+    vi.useFakeTimers();
+    const { asked, open, wrote, changed, terminals } = watched();
+    terminals.scan();
+    await settled();
+    await asked[0].answer([session('a', 'open'), session('b')]);
+    open.set('a', 'open').set('b', 'working');
+    wrote.add('a').add('b');
+    await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
+    expect(changed.mock.calls).toEqual([[['b']]]);
+    expect(asked[1].ids).toEqual(['a']);
+    await asked[1].answer([session('a', 'open')]);
+    expect(changed.mock.calls[1]).toEqual([['a']]);
+    await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
+    expect(asked).toHaveLength(2);
     terminals.close();
   });
 });

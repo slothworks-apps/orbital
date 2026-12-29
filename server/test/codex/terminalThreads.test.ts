@@ -76,9 +76,13 @@ describe('the sessions of a terminal', () => {
     expect(await state()).toBe('open');
     appendFileSync(file(THEIRS), start.slice(20));
     expect(await state()).toBe('working');
-    expect([...await of.stillOpen({ ids: [THEIRS, MINE] })]).toEqual([[THEIRS, 'working']]);
+    expect([...await of.stillOpen({ ids: [THEIRS, MINE] })]).toEqual([[THEIRS, { state: 'working', wrote: false }]]);
     appendFileSync(file(THEIRS), mark('turn_aborted'));
-    expect([...await of.stillOpen({ ids: [THEIRS] })]).toEqual([[THEIRS, 'open']]);
+    expect([...await of.stillOpen({ ids: [THEIRS] })]).toEqual([[THEIRS, { state: 'open', wrote: true }]]);
+    // A whole turn between two looks.
+    appendFileSync(file(THEIRS), mark('task_started') + mark('task_complete'));
+    expect([...await of.stillOpen({ ids: [THEIRS] })]).toEqual([[THEIRS, { state: 'open', wrote: true }]]);
+    expect([...await of.stillOpen({ ids: [THEIRS] })]).toEqual([[THEIRS, { state: 'open', wrote: false }]]);
     closeSync(held);
     expect(await state()).toBe('closed');
     expect((await of.stillOpen({ ids: [THEIRS] })).size).toBe(0);

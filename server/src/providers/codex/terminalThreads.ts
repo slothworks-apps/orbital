@@ -173,12 +173,12 @@ export class TerminalThreads implements TerminalSessions {
       return {
         providerSessionId: id, name, firstPrompt: preview, cwd, model, headless: source === 'exec',
         createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(),
-        state: isHeld ? await this.standsAt(id, path ?? undefined) : 'closed',
+        state: isHeld ? (await this.standsAt(id, path ?? undefined)).state : 'closed',
       };
     }));
   }
 
-  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<Map<string, 'working' | 'open'>> {
+  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<Map<string, { state: 'working' | 'open'; wrote: boolean }>> {
     const home = this.deps.homeOf(claudeDirId);
     for (const id of ids) this.held.get(home)?.locks.delete(lockOf(home, id));
     const held = await this.heldIn(home, ids.map((id) => lockOf(home, id)));
@@ -196,9 +196,10 @@ export class TerminalThreads implements TerminalSessions {
     return new Set([...there, ...found]);
   }
 
-  private async standsAt(id: string, path: string | undefined): Promise<'working' | 'open'> {
-    if (path === undefined) return 'open';
-    const standing = await turnRuns(path, this.standings.get(path));
+  private async standsAt(id: string, path: string | undefined): Promise<{ state: 'working' | 'open'; wrote: boolean }> {
+    if (path === undefined) return { state: 'open', wrote: false };
+    const before = this.standings.get(path);
+    const standing = await turnRuns(path, before);
     this.standings.delete(path);
     this.files.delete(id);
     if (standing) {
@@ -211,7 +212,7 @@ export class TerminalThreads implements TerminalSessions {
         kept.delete(oldest);
       }
     }
-    return standing?.runs ? 'working' : 'open';
+    return { state: standing?.runs ? 'working' : 'open', wrote: before !== undefined && standing !== null && standing.at !== before.at };
   }
 
   watch(claudeDirId: number | undefined, onChange: (providerSessionIds: string[]) => void): () => void {

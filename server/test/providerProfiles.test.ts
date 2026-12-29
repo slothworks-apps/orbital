@@ -38,7 +38,7 @@ function driver() {
     terminalSessions: {
       list: async ({ claudeDirId, ids }: { claudeDirId?: number; ids?: string[] } = {}) =>
         (terminals.get(pathOf(claudeDirId)) ?? []).filter((s) => !ids || ids.includes(s.providerSessionId)),
-      stillOpen: async ({ ids }: { ids: string[] }) => new Map(ids.map((id) => [id, 'open' as const])),
+      stillOpen: async ({ ids }: { ids: string[] }) => new Map(ids.map((id) => [id, { state: 'open' as const, wrote: false }])),
       watch: (_id: number | undefined, onChange: (ids: string[]) => void) => { heard.push(onChange); return () => { heard = heard.filter((h) => h !== onChange); }; },
     },
     account: {

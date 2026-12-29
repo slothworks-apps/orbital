@@ -156,10 +156,11 @@ export interface TerminalSessions {
   list(of?: { claudeDirId?: number; ids?: string[] }): Promise<TerminalSession[]>;
   /**
    * Of these conversations, those a program still has open, and how each
-   * stands. Asked on a clock, since not every change is told of (`watch`), so
-   * no process of the provider's is started for it.
+   * stands. `wrote`: something was written to it since it was last looked at,
+   * here or by `list`. Asked on a clock, since not every change is told of
+   * (`watch`), so no process of the provider's is started for it.
    */
-  stillOpen(of: { claudeDirId?: number; ids: string[] }): Promise<Map<string, 'working' | 'open'>>;
+  stillOpen(of: { claudeDirId?: number; ids: string[] }): Promise<Map<string, { state: 'working' | 'open'; wrote: boolean }>>;
   /**
    * Says which conversations of a profile may have changed, `list` having what
    * became of them. An id it does not list is one of a subagent, or deleted.
