@@ -1,0 +1,342 @@
+---
+id: 2026-12-29-more-than-one-ai-provider-design
+title: "More than one AI provider: Codex and others beside Claude Code"
+type: spec
+status: active
+domain: sessions
+related:
+  - ai-provider-compatibility
+  - why-orbital
+  - runner-pins-the-session-id
+  - helper-queries-run-under-the-sessions-account
+  - a-paid-slothworks-relay-with-push
+tags:
+  - sessions
+  - server
+  - sdk
+---
+# More than one AI provider
+
+## Why
+
+Models of different vendors are good at different things: OpenAI's agent makes
+images, Claude writes the code around them. Orbital should let one person run
+both side by side and have the sessions work together. What each vendor's agent
+can do was read in [[ai-provider-compatibility]].
+
+## Goals
+
+- A session runs on one provider, chosen when it starts.
+- Sessions of different providers work together through what sessions already
+  have: starting one another, reading a conversation, sending a message.
+- Claude sessions behave exactly as before. This is proven by tests written
+  before the code is split.
+- A new provider is a new driver, not a new copy of Orbital's session logic.
+
+## Not goals
+
+- Switching a session from one provider to another.
+- An agent loop of our own over model APIs.
+- A new delegation mechanism. A session still starts another only when the user
+  asks for it.
+- The same features everywhere. A provider offers what it has.
+
+This would be a failure even if it worked: a provider's gap that shows up as
+odd behaviour rather than as a missing control, or a Claude session that says
+"needs you" when it does not.
+
+## Approaches
+
+| | what | trade-off |
+|---|---|---|
+| **A. One runner, a driver per provider** (chosen) | Status, queue, sleep and decisions exist once; a driver translates events and says what it can do | Cuts into the 4,000 lines every Claude session depends on, hence the tests first |
+| B. A runner per provider | Claude's code stays untouched | About 40 members written again for each provider, drifting apart |
+| C. Others imitate the Claude SDK behind `QueryFn` | Fastest first result | Whatever does not fit Claude's shapes behaves oddly; a spike only |
+
+Everything over ACP was ruled out as well: Claude would lose edited approvals,
+MCP control, pinned ids and terminal sessions.
+
+## Order of work
+
+Each step is its own PR. Steps 3 to 5 each get their own spec first; this one
+fixes what they share.
+
+1. **Safety net:** recordings of real Claude sessions, replayed in tests.
+2. **Split:** the Claude driver, common tool actions, the provider field.
+3. **Codex**, in Experimental.
+4. **Antigravity**, over ACP.
+5. **Grok Build**, once its move to version 2 has settled.
+
+## Step 1: the safety net
+
+Today `server/test/runner.test.ts` drives the runner with fake SDK messages
+written by hand. Those tests stay. What they cannot show is whether the fakes
+match the CLI, so recordings join them.
+
+**Recorder.** With `ORBITAL_RECORD_SDK=<dir>` set, the server wraps `queryFn`
+and writes one JSONL file per started query, in a folder per scenario: every
+message out of the SDK, every message into it, every control call with its answer, and every callback
+the SDK makes (`canUseTool`, hooks) with what Orbital answered, each in order
+with a relative time. Off, nothing is wrapped. It is a development tool: no
+setting, no route.
+
+**Scenarios.** Short, on a small throwaway project:
+
+1. a plain answer with streaming, then a second turn
+2. a tool call allowed, and one denied
+3. an edit, a new file and a failed command
+4. a question with options, answered
+5. a plan, approved
+6. a message sent while a turn runs
+7. an interrupt during an answer, and one during a tool call
+8. a subagent, with its own tool calls
+9. a background shell that outlives its turn, then ends
+10. `/compact`, and a command the CLI answers itself (`/context`)
+11. stop, then resume with the next message
+12. a fork, and a rewind
+
+A usage limit, a lost login and a Stop hook that hangs are hard to provoke, and
+input edited while approving needs a connected editor; the hand-written tests
+keep covering them.
+
+**Replay.** A fake `queryFn` plays a recording back: it yields the SDK's
+messages in order and stops wherever the recording has something coming from
+Orbital (a sent message, a decision, a control call) until the test has done
+it. It drives the `Runner` together with the real task tracker as `index.ts`
+wires it, not a stub: whether a session with background work "needs you" is
+decided by the two together. The test compares, against a stored file:
+
+- everything published on the hub, by topic
+- every runner callback with its arguments
+- the start options on a fixed list (`cwd`, mode, model, resume, fork and rewind
+  fields, tool names allowed and refused, the names of hooks and MCP servers).
+  `env` is never recorded or stored: it is the server's whole environment.
+
+Clock, ids and sequence numbers are fixed. A difference fails the test and is
+shown as a diff. Expected files change only on purpose, in a commit that says
+why.
+
+**Privacy.** The repository is public. Recordings are made under a Claude
+profile of their own, with no plugins, MCP servers or hooks but those a
+scenario needs, in a folder with a neutral name. A script then replaces home
+paths, the user name, email, account and organisation ids, and fails on any it
+still finds. A person reads each file before it is committed.
+
+**Two PRs.** 1a brings the recorder, the replay and the cleaning script, proven
+on a hand-written recording. Then the profile is logged in by the user and the
+scenarios are recorded, which uses a little of the plan. 1b adds the recordings.
+
+**Done when** all twelve replay green on today's runner, and breaking the
+runner on purpose in three places (turn end, a decision, a subagent frame) turns
+at least one replay red each time.
+
+## Step 2: the split
+
+No visible change. Three PRs, in this order.
+
+### 2a. The Claude driver
+
+New directory `server/src/providers/`: `types.ts` with the interface,
+`claude/` with the driver.
+
+- **The runner keeps** the session registry, the turn queue, sleep, status,
+  decisions, publishing and its public members and callbacks, so nothing that
+  uses the runner changes.
+- **The driver takes** building the SDK options, decoding every SDK message,
+  the tool server's SDK wrapper, the wording the CLI is recognised by, and
+  Claude's own mechanics: Stop hooks, the held compaction mark, truncating
+  resumes.
+
+Three places need the line drawn more finely:
+
+- **Stop hooks.** The runner learns one general idea, a *held turn*: the answer
+  is finished and something still keeps the turn open. The driver reports it
+  held, with the notice to show and whether it can be cancelled, and released.
+  The runner owns what follows from it: the message waiting behind, the
+  hand-over to the next turn, the status and the turn edges. Reading hook events
+  and cancelling a hook stay in the driver.
+- **Callbacks with Claude's payloads.** `onEntries`, `onTaskEvent`,
+  `onRateLimit` and `onTurnUsage` stay as they are in 2a: the event carries the
+  payload, and the runner passes it on without reading it. They become neutral
+  in 2b, whose expected files change only for that and for the added `action`.
+- **Tools given to sessions.** Notes, views, alerts, progress and the harness
+  keep the SDK's tool type in 2a and hand it through. Step 3 replaces it with a
+  plain definition, when the MCP server needs one.
+
+`simulateCompaction` moves to the Claude driver. `runner.ts` keeps exporting the
+names tests import from it.
+
+```ts
+interface ProviderDriver {
+  readonly id: ProviderId; // 'claude' | 'codex' | …
+  readonly capabilities: Capabilities;
+  start(opts: DriverStart, host: DriverHost): DriverSession;
+}
+
+interface DriverSession {
+  events: AsyncIterable<DriverEvent>;
+  send(turn: UserTurn): void;
+  interrupt(): Promise<void>;
+  close(): void;
+  // Optional, each paired with a capability:
+  setModel?; setMode?; commands?; contextReport?; stopTask?; mcp?;
+}
+
+interface DriverHost {
+  /** Parks the agent until the user answers. */
+  decide(request: DecisionRequest): Promise<DecisionResult>;
+}
+```
+
+`DriverEvent` covers: ready (provider's session id, model), text and thinking
+deltas, a complete message, turn began, turn ended (with usage and why), agent
+busy or idle, a task changed, context used, compaction, limit, login lost,
+commands changed, a turn held or released, a rewind taken or refused, error.
+Every event that belongs to a subagent names it.
+
+The names above are a starting point. What is fixed is where the line runs:
+beyond the exceptions above, no SDK type or tool name on the runner's side of it, and no status, queue or hub
+in a driver.
+
+`QueryFn` stays as the Claude driver's own test seam. That is what lets
+`runner.test.ts` and the recordings carry on across the split. **In 2a no
+assertion and no expected file may change**; the setup of a test that reaches
+into the runner's private methods may.
+
+### 2b. Tool calls as actions
+
+A driver adds an `action` to each tool call it reports; the raw name and input
+stay beside it. Kinds: shell, file edit (with the change), file read, search,
+web, subagent, question, plan, image, MCP, other.
+
+The places that read Claude's tool names (transcript rows, permission card,
+IDE diff, walkthrough, stats, the map's recent tools, media, the harness
+reviewer) read the action instead. Background task tracking and the harness's
+automatic approval of its own commands stay on Claude's names: both are Claude's
+mechanics until another provider has them.
+The transcript parser fills it for history, so a live row and a reloaded one
+agree. An older Mac sends no action: the phone then derives it from the raw
+name as it does today.
+
+### 2c. The provider, stored and sent
+
+- `sessions.provider` and `claude_dirs.provider`, default `claude`;
+  `sessions.provider_session_id`, null when it equals `id`. The browser keeps
+  minting `id`, so it can subscribe before the launch.
+- `ApiSession` carries the provider and its capabilities. The UI hides a
+  control by capability, never by the provider's name.
+- Cost goes by the provider, not by the model's name. Claude sessions are priced
+  as today, an unknown or missing model as Sonnet included. A session of another
+  provider without a known price has an unknown cost, and a total that contains
+  one says it is partial. Both are added fields, so an older phone still reads
+  the numbers.
+- The server refuses an operation the session's provider lacks, with a message
+  that names it, so an older phone or group member cannot do harm.
+
+## Step 3: Codex, as complete as its agent allows
+
+The aim is that a Codex session lacks nothing in Orbital that Codex itself can
+do. Whatever is missing is missing in Codex, not left for later.
+
+### How it is driven
+
+- Through `codex app-server` over stdio, using the `codex` the user has
+  installed. Orbital does not bundle it and never reads its tokens. Logging in
+  can be started from Orbital, and Codex performs it (`account/login/start`).
+- Sign in with ChatGPT is not used: its documented setup has no image generation
+  and no readable limits.
+- `experimentalApi` is on. Plan mode, questions and background tasks need it.
+  Each is a capability of its own, so if a Codex release breaks one, that one
+  control disappears and the session goes on.
+
+### What it gets, in this order
+
+Each part is its own PR, and all of them stay in Experimental until the last.
+
+| part | contents |
+|---|---|
+| 3a. A working session | start, resume, streaming, a message into a running turn, interrupt, approvals, diffs, reasoning, images in and out, model and effort, context usage, Orbital's own tools, `provider` in `spawn_session` |
+| 3b. Control | permission modes switched mid-session, plan mode with approval, questions, background tasks with stop, subagents as moons with their transcript, compaction |
+| 3c. History | fork, rewind of the conversation, history and search, stats and estimated cost, titles, terminal sessions on the map and taking one over |
+| 3d. Account | login, several profiles (`CODEX_HOME`), usage limits and going on after one, MCP servers with status and login, skills and commands, hook notices |
+
+The phone gets each part together with the Mac.
+
+### Where Codex works differently
+
+- **Orbital's tools** reach Codex over an MCP server on `127.0.0.1`, with a
+  token per session that dies with it. The handlers are the ones Claude's
+  sessions use. Without them a Codex session could not answer the session that
+  started it.
+- **Permission modes are Codex's own**, named in its words. They are not mapped
+  onto Claude's four, since Codex asks only when its sandbox policy requires
+  it, and a borrowed name would promise a check that does not happen. A child
+  session started across providers begins in the provider's most careful mode,
+  and does not inherit its parent's model.
+- **Plan approval.** Codex ends the turn with the plan instead of asking.
+  Orbital shows the same plan card and starts the next turn when it is approved.
+- **Questions.** Codex asks on its own only in plan mode, and without a choice
+  of several answers. Orbital's MCP server therefore offers a question tool that
+  works in every mode and shows the same card. How long Codex waits for such a
+  call has to be tried first.
+- **Titles and other helper queries** run on Codex, in a thread that is not
+  kept. The content never goes to Claude
+  ([[helper-queries-run-under-the-sessions-account]]).
+- **A generated image** is an item in the transcript and in the session's media.
+- **Terminal sessions** are shown, not driven, as Claude's are. They are read
+  from Codex's own list; joining its shared background server is untried.
+
+### What stays missing
+
+- Editing a tool's input while approving it: Codex takes only yes or no.
+- A reason sent along with a refusal; it goes as the next message instead.
+- A session id chosen by Orbital: hidden from the user by the second id column.
+- Forking onto another device: to be tried, since it means moving Codex's own
+  files. Handing over by a written summary works.
+
+The look of the provider choice, and of a planet of another provider, comes from
+the visual design before the UI is built.
+
+## Scope
+
+- **Who for:** people who run several coding agents. Following several sessions
+  at once is what Orbital is for; the vendor behind one is secondary.
+- **Where it lives:** Experimental until a provider is finished, then Labs.
+  Steps 1 and 2 have no switch, since nothing visible changes.
+- **After updating:** nothing changes for someone who uses only Claude.
+- **Settings:** the switch, the path to `codex` when it is not found, and Codex
+  profiles beside Claude's.
+- **`why-orbital.md`** says Orbital replaces the Claude Code CLI and lacks
+  nothing it can do. That promise stays for Claude. Step 3 adds that other
+  providers' sessions offer what their agent offers, and says what is missing.
+
+## Phone
+
+Steps 1 and 2 need nothing on the phone but reading the action when it is there.
+In step 3 the phone does what the Mac does with a Codex session, starting one
+included, gated in `MAC_FEATURES`.
+
+OpenAI's terms do not stand in the way of the relay as it is. They exclude
+"commercial or hosted services" from the Codex login. Here Codex and its login
+stay on the user's own computer, the user runs the relay, and it passes only
+encrypted frames. This is a reading of the terms, not OpenAI's answer. A paid
+relay ([[a-paid-slothworks-relay-with-push]]) would be a different case: ask
+OpenAI before offering one.
+
+## Platforms
+
+The driver runs where the server runs: macOS, Linux, and WSL on Windows. Codex
+must be installed on that side, so on Windows inside WSL.
+
+## Risks
+
+1. **A turn end read wrongly.** Recordings 1, 7, 8 and 9 exist for this.
+2. **Vendors change their interfaces.** Codex says its own may change without
+   notice. Each driver has a lowest supported version and says so when an older
+   one is found, and gets recordings of its own.
+3. **Mixed versions** in a group: covered by the server refusing.
+
+## Left to the builder
+
+File layout inside a driver, the exact event names, the recording format, and
+how the split is cut into commits.
