@@ -8,6 +8,7 @@ import type { Hub } from '../src/api/hub.js';
 import { buildServer } from '../src/index.js';
 import { remoteInjectOptions } from '../src/remote/inject.js';
 import { fakeDriver } from './fakeDriver.js';
+import { startMacAndRelay, until } from './remoteHarness.js';
 import { makeTmpDir } from './tmp.js';
 
 /** A provider switched off in Settings: its sessions are nowhere, and go on. */
@@ -75,3 +76,33 @@ it('takes its sessions out of everything, tells nothing of them, and brings them
   // The same agent, never ended and started again.
   expect(other.starts).toHaveLength(1);
 });
+
+it('hides those another device runs, and shows them again', async () => {
+  const closers: (() => unknown)[] = [];
+  try {
+    let offOnB = false;
+    const a = await startMacAndRelay(closers, { name: 'studio', drivers: [fakeDriver('other')] });
+    const b = await startMacAndRelay(closers, {
+      relayUrl: a.relayUrl, name: 'laptop',
+      drivers: [Object.assign(fakeDriver('other'), { off: () => (offOnB ? 'Other is switched off.' : null) })],
+    });
+    const idB = (await b.api('GET', '/api/remote')).json().macId as string;
+    const joined = await b.api('POST', '/api/remote/join', { code: (await a.api('POST', '/api/remote/pair')).json().qr });
+    await until(async () => (await a.api('GET', '/api/remote')).json().pendingPair !== null);
+    await a.api('POST', '/api/remote/pair/confirm', { accept: true, phone: idB, code: joined.json().code });
+    const id = (await a.api('POST', '/api/sessions', { cwd: work, prompt: 'Draw the hero', provider: 'other' })).json().sessionId as string;
+    await until(() => b.federation.linkOf(id) !== null, 10_000);
+    const onB = async () => [
+      (await b.api('GET', '/api/sessions')).json().sessions.length, (await b.api('GET', `/api/sessions/${id}`)).statusCode,
+    ];
+    expect(await onB()).toEqual([1, 200]);
+    offOnB = true;
+    await b.api('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
+    expect(await onB()).toEqual([0, 404]);
+    offOnB = false;
+    await b.api('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'true' });
+    expect(await onB()).toEqual([1, 200]);
+  } finally {
+    for (const c of closers.splice(0).reverse()) await c();
+  }
+}, 30_000);
