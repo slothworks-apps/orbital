@@ -1,4 +1,4 @@
-import type { QueryFn } from '../runner/runner.js';
+import type { QueryFn } from '../providers/claude/sdk.js';
 
 /** The fields of the SDK's `ModelInfo` Orbital reads. */
 export interface ModelInfoLike {

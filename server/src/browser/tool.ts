@@ -1,5 +1,5 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
-import type { SessionTools } from '../runner/runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
 import type { BrowserBridge, CaptureResult } from './bridge.js';
 import { fitScreenshot } from './image.js';
 

@@ -33,7 +33,7 @@ import { SessionNotifier, type SessionNotification } from '@orbital/shared/notif
 import type { OrbitalDb } from '../db/database.js';
 import { alertLog, alertProposals, armedAlerts } from '../db/schema.js';
 import type { SessionHarness } from '../harness/types.js';
-import type { SessionTools } from '../runner/runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { mergeAtTime } from '../transcript/compaction.js';
 import type { ChatMessage, SessionSource, SessionStatus } from '../types.js';

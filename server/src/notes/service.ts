@@ -19,7 +19,7 @@ import {
 } from '@orbital/shared/notes';
 import type { OrbitalDb } from '../db/database.js';
 import { sessionNotes } from '../db/schema.js';
-import type { SessionTools } from '../runner/runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 
 /** The appendix's paragraph for a session with the note tools (spec § Who writes notes). */

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { CanUseTool, HookCallbackMatcher, PermissionResult, SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import type { Hub } from '../api/hub.js';
-import type { PermissionMode, SessionStatus, ChatMessage, ContextReport, McpServerRow } from '../types.js';
+import type { PermissionMode, SessionStatus, ChatMessage, McpServerRow } from '../types.js';
 import type { TurnEndInfo } from '../login/service.js';
 import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
 import { shapeMcpServers } from '../mcp/rows.js';
@@ -18,9 +18,9 @@ import {
 } from '../transcript/subagents.js';
 import type { PermissionWait } from '../stats/compute.js';
 import { TASK_LAUNCHING_TOOLS, withoutIntentMarker, type LaunchingCall } from '../transcript/backgroundTasks.js';
-import { imageRefOf, isInterruptMarker, questionAnswersOf, splitUserText, toolResultParts } from '../transcript/parser.js';
+import { isInterruptMarker, questionAnswersOf } from '../transcript/parser.js';
 import {
-  AUTHENTICATION_FAILED, STOP_HOOK_EVENT, contextReportFromControl, designLoginLine, isDesignSyncTool, loginLostNotice,
+  AUTHENTICATION_FAILED, STOP_HOOK_EVENT, designLoginLine, isDesignSyncTool, loginLostNotice,
   noticeFromSdkMessage, hookRunningNotice, stopHookCancelledNotice, textOfContent,
 } from '../transcript/notices.js';
 import { TOOL_HOOK_EVENTS, configuredHookCommands, hookMatchQuery, hookSettingsSources } from './hookCommand.js';
@@ -33,7 +33,7 @@ import {
   markFromSdkBoundary,
   type CompactionFailureRecord,
 } from '../transcript/compaction.js';
-import type { ImageStore, ImageWriter } from '../images/store.js';
+import type { ImageStore } from '../images/store.js';
 import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, orbitalMcpServer, type Spawner } from './spawnTool.js';
 import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
@@ -42,6 +42,24 @@ import { sessionEnv, shellIntentHooks } from './shellIntentHook.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
+import { compactTriggerOf, isCompactSummaryFrame } from '../providers/claude/compaction.js';
+import {
+  askContextReport, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary, contextUsedFromContextUsage,
+} from '../providers/claude/contextUsage.js';
+import { shapeCommands } from '../providers/claude/commands.js';
+import { decisionKindFor } from '../providers/claude/decisions.js';
+import { sdkToChatMessages } from '../providers/claude/messages.js';
+import { rewindRefusal } from '../providers/claude/rewind.js';
+import type { McpControl, QueryFn } from '../providers/claude/sdk.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
+import type { DecisionKind, SessionCommand, TakenContextReport } from '../providers/types.js';
+
+// What other modules and the tests know by this file, wherever it lives now.
+export {
+  askContextReport, compactTriggerOf, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary,
+  contextUsedFromContextUsage, decisionKindFor, rewindRefusal, sdkToChatMessages,
+};
+export type { DecisionKind, QueryFn, SessionCommand, SessionTools, TakenContextReport };
 
 /**
  * How long a turn's end waits for the CLI to say how full the window is
@@ -51,74 +69,6 @@ import { isExistingDirectory } from '../paths.js';
  * the small accuracy it buys.
  */
 const CONTEXT_USAGE_TIMEOUT_MS = 2_000;
-
-/**
- * The report a live query was asked for from the context read-out, or why
- * there is none (spec 2026-11-19-context-report-dialog-design § Opening it
- * from the context read-out): `not_running` — no live query to ask (ended,
- * asleep, still starting); `unsupported` — a query without the control
- * request; `timeout` — no answer in time; `failed` — the CLI refused, or
- * answered with nothing `contextReportFromControl` could read. A `failed`
- * carries what went wrong, for the error log: the CLI's own words as
- * `message`, and the refusal's stack or the unreadable answer as `detail`.
- * The route's wire answer is `ContextReportAnswer` in `shared/`.
- */
-export type TakenContextReport =
-  | { report: ContextReport }
-  | { error: 'not_running' | 'unsupported' | 'timeout' }
-  | { error: 'failed'; message: string; detail: string | null };
-
-/** At most this much of an unreadable answer goes into the error log. */
-const UNREADABLE_ANSWER_CHARS = 4_000;
-
-/**
- * Asks one live query for the full context breakdown, bounded by `timeoutMs`.
- * The control request rides the stdio channel `pump()` drains, so nothing is
- * published and nothing reaches the transcript: this is a question, not a
- * `/context` turn. A late answer past the deadline is dropped.
- */
-export async function askContextReport(
-  generator: { getContextUsage?: (opts?: { detail?: 'summary' | 'full' }) => Promise<unknown> },
-  timeoutMs: number,
-): Promise<TakenContextReport> {
-  const ask = generator.getContextUsage;
-  if (!ask) return { error: 'unsupported' };
-  const TIMED_OUT = Symbol('timeout');
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const answer = await Promise.race([
-      ask.call(generator, { detail: 'full' }),
-      new Promise<typeof TIMED_OUT>((resolve) => {
-        timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-    if (answer === TIMED_OUT) return { error: 'timeout' };
-    const report = contextReportFromControl(answer);
-    if (report) return { report };
-    // The control answer's shape is the CLI's and undocumented: one this
-    // reader no longer understands is a format break, kept for reading.
-    let shown: string;
-    try {
-      shown = JSON.stringify(answer) ?? String(answer);
-    } catch {
-      shown = String(answer);
-    }
-    return {
-      error: 'failed',
-      message: 'The CLI answered the context report request with nothing readable',
-      detail: shown.slice(0, UNREADABLE_ANSWER_CHARS),
-    };
-  } catch (err) {
-    return {
-      error: 'failed',
-      message: `The CLI refused the context report request: ${err instanceof Error ? err.message : String(err)}`,
-      detail: err instanceof Error ? (err.stack ?? null) : null,
-    };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 /**
  * How long a rewind waits for the session's `claude` process to exit once
@@ -145,45 +95,10 @@ export interface StartFacts {
 }
 
 /**
- * How the CLI words a truncating resume it will not do: the
- * `--resume-drops-turn` guard refusing the range, and a fork point it cannot
- * load (one before the newest compaction). Both arrive as the `errors[0]` of
- * an `error_during_execution` result before `system/init`, and the query's
- * iterator then throws the same text (spec § Verification).
- */
-export const REWIND_REFUSAL_PREFIXES = [
-  'Resume rejected by --resume-drops-turn:',
-  'No message found with message.uuid of:',
-] as const;
-
-/** The refusal text when `text` is one of the CLI's rewind refusals, else null. */
-export function rewindRefusal(text: unknown): string | null {
-  if (typeof text !== 'string') return null;
-  const at = Math.min(
-    ...REWIND_REFUSAL_PREFIXES.map((p) => text.indexOf(p)).filter((i) => i >= 0),
-  );
-  return Number.isFinite(at) ? text.slice(at).trim() : null;
-}
-
-/**
  * What a truncating resume tells whoever holds the pending rewind: the CLI
  * took it (`system/init` arrived — a refusal always comes before it), or it
  * refused, with the CLI's own words.
  */
-/** See `RunnerDeps.sessionTools`. */
-export interface SessionTools {
-  /** Tools for the session's `orbital` MCP server. */
-  tools: SdkMcpToolDefinition<any>[];
-  /** Server instructions shown to the model. */
-  instructions?: string;
-  /** The tools among them that need no permission card. */
-  allowedTools: string[];
-  /** Tools taken away from the session — the CLI's own included — while the feature is on. */
-  disallowedTools?: string[];
-  /** `PreToolUse` hooks the feature adds beside Orbital's own. */
-  preToolUse?: HookCallbackMatcher[];
-}
-
 export interface RewindHooks {
   started(): void;
   refused(message: string): void;
@@ -289,150 +204,6 @@ export const MCP_STATUS_TIMEOUT_MS = 10_000;
 /** The session did not answer the MCP status request within `MCP_STATUS_TIMEOUT_MS`. */
 export class McpStatusTimeoutError extends Error {}
 
-/** The live query's MCP control methods — optional for the same reasons as the rest of `QueryFn`. */
-type McpControl = {
-  mcpServerStatus?: () => Promise<unknown[]>;
-  reconnectMcpServer?: (serverName: string) => Promise<void>;
-  toggleMcpServer?: (serverName: string, enabled: boolean) => Promise<void>;
-  reloadPlugins?: () => Promise<unknown>;
-  /** In the SDK's bundle, not in `sdk.d.ts` — hence `unknown` (idea mcp-login-from-orbital). */
-  mcpAuthenticate?: (serverName: string, redirectUri?: string) => Promise<unknown>;
-};
-
-/**
- * The subset of the SDK's `Query` object Orbital uses. `supportedModels`,
- * `supportedCommands`, `setModel`, `setPermissionMode`, `getContextUsage` and
- * the MCP controls are optional because a fake in a test may implement only
- * what that test exercises — and because a CLI too old to answer a control
- * request must degrade to "unknown", never to a crash.
- */
-export type QueryFn = (args: {
-  prompt: AsyncIterable<unknown>;
-  options: Record<string, unknown>;
-}) => AsyncGenerator<any> & McpControl & {
-  interrupt?: () => Promise<void>;
-  setModel?: (model?: string) => Promise<void>;
-  setPermissionMode?: (mode: PermissionMode) => Promise<void>;
-  supportedModels?: () => Promise<unknown[]>;
-  supportedCommands?: () => Promise<unknown[]>;
-  getContextUsage?: (opts?: { detail?: 'summary' | 'full' }) => Promise<unknown>;
-  /** The `get_usage` control request — the limits probe's one question (spec 2026-10-03-usage-limits-design § 2). */
-  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (opts?: { skipBehaviors?: boolean }) => Promise<unknown>;
-};
-
-/**
- * One row of the session's slash-command list, as the composer's popup needs
- * it — the SDK's `SlashCommand` with the empties dropped, so a command with no
- * argument hint carries no field rather than an empty string the UI would then
- * have to test for. `source` is not here: it is the *route* that attributes
- * one, by matching these names against the filesystem catalog.
- */
-export interface SessionCommand {
-  name: string;
-  description: string;
-  argumentHint?: string;
-  aliases?: string[];
-}
-
-/**
- * Keeps what the popup can use and drops what it cannot. Anything without a
- * name is not a command anyone could type, and the CLI's own `argumentHint`
- * is frequently `''` — an absent field says "none" more honestly.
- */
-function shapeCommands(raw: unknown[]): SessionCommand[] {
-  const out: SessionCommand[] = [];
-  for (const entry of raw) {
-    const c = entry as { name?: unknown; description?: unknown; argumentHint?: unknown; aliases?: unknown };
-    if (typeof c?.name !== 'string' || !c.name) continue;
-    const aliases = Array.isArray(c.aliases) ? c.aliases.filter((a): a is string => typeof a === 'string') : [];
-    out.push({
-      name: c.name,
-      description: typeof c.description === 'string' ? c.description : '',
-      ...(typeof c.argumentHint === 'string' && c.argumentHint ? { argumentHint: c.argumentHint } : {}),
-      ...(aliases.length ? { aliases } : {}),
-    });
-  }
-  return out;
-}
-
-/**
- * How many tokens of the context window ONE API call's `usage` accounts for,
- * or `null` when it carries no usage worth reading.
- *
- * All four fields, cache reads included — a cached-in token sits in the
- * window like any other — which for a single call is exactly the prompt it
- * carried plus what it wrote back, and so the size of the conversation at
- * the moment it ran.
- *
- * ONE call. This must never be handed the `usage` off a `result` message:
- * that field is the turn's total across every request the turn made, so a
- * turn with N tool round-trips counts the whole conversation N times over.
- * That is how a 222k session came to read 1513.6k — see
- * `docs/fixes/context-arc-summed-the-whole-turn.md`.
- *
- * `null` rather than `0` when nothing numeric is there: a message that says
- * nothing about usage is an unmeasured call, not a session whose context is
- * empty, and only the first of those may be allowed to erase a real reading.
- */
-export function contextUsedFromAssistantUsage(usage: unknown): number | null {
-  if (!usage || typeof usage !== 'object') return null;
-  const u = usage as Record<string, unknown>;
-  const keys = [
-    'input_tokens',
-    'cache_read_input_tokens',
-    'cache_creation_input_tokens',
-    'output_tokens',
-  ] as const;
-  let total = 0;
-  let sawOne = false;
-  for (const key of keys) {
-    const value = u[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    sawOne = true;
-    total += value;
-  }
-  return sawOne ? total : null;
-}
-
-/**
- * What the CLI itself says is in the window right now, from its answer to the
- * `get_context_usage` control request, or `null` when it did not answer with
- * a usable total.
- *
- * The best available reading, and the only one that is a *measurement* rather
- * than an inference: `totalTokens` counts what is queued for the next
- * request — the system prompt, tool schemas, memory files and messages —
- * which is the question the arc asks. Everything else here reconstructs that
- * from what the last request happened to be billed.
- *
- * The field is `totalTokens` on the flat `SDKControlGetContextUsageResponse`
- * the method returns — NOT the snake_case `context_usage.total_tokens` that
- * a `/context` slash-command result carries beside its text. Two shapes for
- * the same measurement; this is the one on this call's answer.
- *
- * Read as the SDK reports it, unclamped: a session past its window reads as
- * past it, and only the bar clamps (adr: `context-usage-has-one-source`).
- */
-export function contextUsedFromContextUsage(response: unknown): number | null {
-  if (!response || typeof response !== 'object') return null;
-  const total = (response as { totalTokens?: unknown }).totalTokens;
-  return typeof total === 'number' && Number.isFinite(total) ? total : null;
-}
-
-/**
- * The tokens a compaction left behind, as the SDK's
- * `SDKCompactBoundaryMessage` reports them, or `null` when it does not say.
- * `post_tokens` is optional in the SDK type, and a compaction whose size is
- * unknown must clear the stored reading rather than leave the pre-compaction
- * one standing — the arc would otherwise stay full after a `/compact`.
- */
-export function contextUsedFromCompactBoundary(msg: unknown): number | null {
-  const meta = (msg as { compact_metadata?: unknown } | null)?.compact_metadata;
-  if (!meta || typeof meta !== 'object') return null;
-  const post = (meta as { post_tokens?: unknown }).post_tokens;
-  return typeof post === 'number' && Number.isFinite(post) ? post : null;
-}
-
 /**
  * What the session was started with, kept so a failure can say what it was
  * trying to run. The sessions row carries the same three, but not always in
@@ -482,61 +253,9 @@ const SIMULATED_COMPACT_ERROR = 'Simulated: API Error 529 · Overloaded';
 const SIMULATED_SUMMARY =
   'Simulated compaction summary.\n\nGoal: exercise the compaction UI.\nNext: carry on from here.';
 
-/**
- * Whether a compaction was the user's `/compact`: the turn it runs in was
- * started by that command, with or without arguments. Everything else —
- * including a compaction in a turn the CLI started by itself — is `auto`.
- */
-export function compactTriggerOf(turnPrompt: string | null): 'manual' | 'auto' {
-  return turnPrompt !== null && /^\/compact(\s|$)/.test(turnPrompt.trim()) ? 'manual' : 'auto';
-}
-
-/**
- * The synthetic user frame carrying a compaction's summary. The SDK stream
- * marks it `isSynthetic` (the transcript's `isCompactSummary` does not
- * cross), and its body is a plain string — which the harness's other
- * synthetic frames, block arrays, are not.
- */
-function isCompactSummaryFrame(msg: any): boolean {
-  if (msg?.type !== 'user' || msg.parent_tool_use_id != null) return false;
-  if (msg.isCompactSummary === true) return true;
-  return msg.isSynthetic === true && typeof msg.message?.content === 'string';
-}
-
-/** The tool whose call becomes a question card rather than a permission prompt. */
-const QUESTION_TOOL = 'AskUserQuestion';
-
 /** What a subagent that asked the human a question is told instead of an answer. */
 const SUBAGENT_QUESTION_REFUSAL =
   'Orbital cannot relay a question asked from inside a subagent; ask the parent session instead.';
-
-/**
- * The tool that asks to leave plan mode. It is a permission request as far as
- * the SDK is concerned, but approving it does something no other approval
- * does — it changes the session's permission mode — so it gets its own kind.
- */
-const PLAN_TOOL = 'ExitPlanMode';
-
-/**
- * What kind of surface a parked decision needs. The `kind` on the envelope the
- * spec left as an extension point (spec
- * 2026-09-23-permission-and-plan-decisions-design); `view` is a generated
- * view that waits on the user (spec 2026-11-18-generated-views-design), parked
- * by its tool, never by `decisionKindFor`.
- */
-export type DecisionKind = 'question' | 'permission' | 'plan' | 'view';
-
-/**
- * Which surface a tool's ask belongs on. Total by design: any tool that is not
- * one of the two named ones is an ordinary permission prompt, which is the
- * whole point — the CLI can ask about a tool this build has never heard of and
- * still get a surface instead of a synthetic denial.
- */
-export function decisionKindFor(toolName: string): DecisionKind {
-  if (toolName === QUESTION_TOOL) return 'question';
-  if (toolName === PLAN_TOOL) return 'plan';
-  return 'permission';
-}
 
 /**
  * A blocked tool call waiting on the browser, as it travels on the hub
@@ -972,99 +691,6 @@ interface ManagedSession {
    * 2026-10-21-log-in-from-orbital-design § 3 Continuing).
    */
   designLoginLost: boolean;
-}
-
-/**
- * Converts one SDK message into zero or more ChatMessages.
- * `nextSeq` must return a monotonically increasing number per call — callers
- * (Runner) bind it to a per-instance counter so ids can't collide when two
- * messages land in the same millisecond with the same block index.
- *
- * `idFor` lets the caller hand a `text` or `thinking` block an id it already
- * published under — the row its stream filled — so the complete block
- * replaces the streamed one in the client instead of landing beside it
- * (adr: streamed-text-rides-as-offset-deltas-on-the-rows-id). Answering
- * `undefined` mints a fresh id as before.
- */
-export function sdkToChatMessages(
-  sdkMsg: any,
-  nextSeq: () => number,
-  images?: ImageWriter,
-  idFor?: (block: { type: 'text' | 'thinking'; text: string }) => string | undefined,
-): ChatMessage[] {
-  // `isSynthetic` is how the SDK stream carries the transcript's `isMeta`:
-  // the CLI stamps it on a user frame that is `isMeta`,
-  // `isVisibleInTranscriptOnly` or `isCompactSummary` — the harness speaking,
-  // not the human. Dropped here for the same reason `entriesToMessages`
-  // drops `isMeta` entries, so a Read of an image does not leave an
-  // `[Image: original …]` bubble on either path. The compact summary is a
-  // string body, which this function never rendered anyway.
-  if (sdkMsg.type === 'user' && sdkMsg.isSynthetic === true) return [];
-  const content = sdkMsg.message?.content;
-  if (!Array.isArray(content)) return [];
-  const model = typeof sdkMsg.message?.model === 'string' ? sdkMsg.message.model : undefined;
-  // Stamped once per frame, not per block: every message this call emits
-  // was published in the same instant. The SDK frame's own timestamp wins
-  // when it has one; otherwise this is the only record of when it landed,
-  // so a tool row's duration (a later task) has something to subtract.
-  const timestamp = typeof sdkMsg.timestamp === 'string' ? sdkMsg.timestamp : new Date().toISOString();
-  // The frame's own uuid is the transcript entry's (verified, spec
-  // 2026-09-29-rewind-design § Ids), so a live row names the same entry its
-  // reloaded twin does.
-  const uuid = typeof sdkMsg.uuid === 'string' ? { uuid: sdkMsg.uuid as string } : {};
-  const out: ChatMessage[] = [];
-  content.forEach((block: any, i: number) => {
-    const id = `${sdkMsg.session_id}:${nextSeq()}:${i}`;
-    if (block.type === 'text' && block.text?.trim()) {
-      if (sdkMsg.type === 'user') {
-        // Same split as the indexed path (`entriesToMessages`) — a live
-        // command expansion must fold identically to a reloaded one.
-        const split = splitUserText(block.text);
-        out.push({ id, role: 'user', text: split.text, ...(split.command ? { command: split.command } : {}), timestamp, ...uuid });
-      } else {
-        const streamed = idFor?.({ type: 'text', text: block.text });
-        out.push({ id: streamed ?? id, role: 'assistant', text: block.text, model, timestamp, ...uuid });
-      }
-    } else if (block.type === 'thinking') {
-      // The SDK carries the reasoning text in `thinking`, not `text` — the
-      // field text blocks use. A thinking block with only a signature and
-      // no text (real transcripts have these) is not a message, same as
-      // the text branch above skips empty text.
-      //
-      // `typeof` first, matching the indexed path (`entriesToMessages` in
-      // `transcript/parser.ts`): `block` is `any` off the stream, and a
-      // non-string `thinking` would throw on `.trim()` inside `pump()`'s
-      // `for await`, where the catch logs a warning and then calls
-      // `release()` — one malformed frame would stop the whole session.
-      if (typeof block.thinking === 'string' && block.thinking.trim()) {
-        const streamed = idFor?.({ type: 'thinking', text: block.thinking });
-        out.push({ id: streamed ?? id, role: 'thinking', text: block.thinking, model, timestamp, ...uuid });
-      }
-    } else if (block.type === 'tool_use') {
-      // The model rides tool calls too, as it does on the indexed path: a
-      // subagent that only reads and searches would otherwise name no model
-      // until its closing text.
-      out.push({ id, role: 'tool_use', toolName: block.name, toolInput: block.input, toolUseId: block.id, model, timestamp, ...uuid });
-    } else if (block.type === 'tool_result') {
-      const parts = toolResultParts(block.content ?? '', images);
-      // The frame's `tool_use_result` is the transcript entry's
-      // `toolUseResult`, read the same way as `entriesToMessages` reads it.
-      const answers = questionAnswersOf(sdkMsg.tool_use_result);
-      out.push({
-        id, role: 'tool_result', toolUseId: block.tool_use_id,
-        text: parts.text,
-        ...(parts.images.length ? { images: parts.images } : {}),
-        ...(block.is_error === true ? { isError: true } : {}),
-        ...(answers ? { answers } : {}),
-        timestamp,
-        ...uuid,
-      });
-    } else if (block.type === 'image') {
-      const entry = imageRefOf(block, images);
-      if (entry) out.push({ id, role: sdkMsg.type === 'user' ? 'user' : 'assistant', images: [entry], timestamp, ...uuid });
-    }
-  });
-  return out;
 }
 
 export class Runner {

@@ -18,7 +18,7 @@ import type { OrbitalDb } from '../db/database.js';
 import {
   harnessEvents, harnessInterviews, harnessMessages, harnessTemplates, sessionHarnesses, sessions,
 } from '../db/schema.js';
-import type { SessionTools } from '../runner/runner.js';
+import type { SessionTools } from '../providers/claude/sessionTools.js';
 import { ORBITAL_MCP_SERVER as HARNESS_MCP_SERVER } from '../runner/spawnTool.js';
 import { derivedTitle } from '../transcript/parser.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
