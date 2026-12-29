@@ -11,17 +11,17 @@ const pause = (value: string) => parseDictationSettings({ [DICTATION_SETTING.pau
 describe('parseDictationSettings', () => {
   it('gives the defaults for nothing set', () => {
     expect(parseDictationSettings({})).toEqual({
-      enabled: false, language: 'cs', vocabulary: DICTATION_DEFAULT_VOCABULARY, model: 'large-v3-turbo-q5_0',
+      enabled: false, language: 'auto', vocabulary: DICTATION_DEFAULT_VOCABULARY, model: 'large-v3-turbo-q5_0',
       after: 'insert', endsWith: 'tap', pauseMs: DICTATION_PAUSE_MS_DEFAULT,
     });
   });
 
   it('reads what is set', () => {
     expect(parseDictationSettings({
-      dictation_enabled: 'true', dictation_language: 'auto', dictation_vocabulary: 'Orbital', dictation_model: 'large-v3-turbo',
+      dictation_enabled: 'true', dictation_language: 'cs', dictation_vocabulary: 'Orbital', dictation_model: 'large-v3-turbo',
       dictation_after: 'send', dictation_ends_with: 'pause', dictation_pause_ms: '2500',
     })).toEqual({
-      enabled: true, language: 'auto', vocabulary: 'Orbital', model: 'large-v3-turbo',
+      enabled: true, language: 'cs', vocabulary: 'Orbital', model: 'large-v3-turbo',
       after: 'send', endsWith: 'pause', pauseMs: 2500,
     });
   });

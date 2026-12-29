@@ -234,7 +234,7 @@ describe('POST /api/dictation/transcribe', () => {
   it('an empty vocabulary is passed empty, not replaced by the default list', async () => {
     const { deps, engine } = fakes({ settings: { [DICTATION_SETTING.vocabulary]: '' } });
     await (await serve(deps)).inject({ method: 'POST', url: '/api/dictation/transcribe', ...upload(Buffer.from('RIFF')) });
-    expect(engine.transcribe.mock.calls[0]?.[2]).toEqual({ language: 'cs', prompt: '' });
+    expect(engine.transcribe.mock.calls[0]?.[2]).toEqual({ language: 'auto', prompt: '' });
   });
 
   it('refuses a recording over DICTATION_PUT_MAX_BYTES with 413, an empty one or none with 400', async () => {

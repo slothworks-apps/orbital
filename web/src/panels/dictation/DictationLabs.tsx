@@ -219,13 +219,18 @@ function DictationOptions({
           }
         />
       </Row>
-      <Row labs title="Language" setting={DICTATION_SETTING.language} desc="Auto guesses from the first seconds and can miss short messages.">
+      <Row
+        labs
+        title="Language"
+        setting={DICTATION_SETTING.language}
+        desc="Auto hears the language in the first seconds; choose one if short messages come out in the wrong one."
+      >
         <Segmented<DictationLanguage>
           label="Language"
           size="steps"
           options={[
-            { value: 'cs', label: 'Czech' },
             { value: 'auto', label: 'Auto' },
+            { value: 'cs', label: 'Czech' },
             { value: 'en', label: 'English' },
           ]}
           value={s.language}

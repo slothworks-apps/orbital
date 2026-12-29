@@ -21,7 +21,7 @@ export const DICTATION_SETTING = {
 } as const;
 
 /** The values each setting takes, its default first. */
-const LANGUAGES = ['cs', 'auto', 'en'] as const;
+const LANGUAGES = ['auto', 'cs', 'en'] as const;
 const MODELS = ['large-v3-turbo-q5_0', 'large-v3-turbo'] as const;
 const AFTER = ['insert', 'send'] as const;
 const ENDS_WITH = ['tap', 'pause'] as const;
@@ -31,10 +31,10 @@ export type DictationModel = (typeof MODELS)[number];
 export type DictationAfter = (typeof AFTER)[number];
 export type DictationEndsWith = (typeof ENDS_WITH)[number];
 
-/** The vocabulary until the user writes their own: developer terms and Czech verbs on English stems. */
+/** The vocabulary until the user writes their own: developer terms, in no language of their own. */
 export const DICTATION_DEFAULT_VOCABULARY =
-  'commit, branch, merge, rebase, pull request, deploy, build, release, refactoring, endpoint, frontend, backend, '
-  + 'TypeScript, React, Claude, Orbital, commitni, pushni, mergni, rebasni, bumpni, deployni, buildni, fixni, refaktoruj';
+  'commit, push, pull request, branch, merge, rebase, deploy, build, release, refactoring, endpoint, frontend, backend, '
+  + 'API, JSON, TypeScript, React, npm, Git, GitHub, Claude, Orbital';
 
 /** The pause that ends a recording when it ends with a pause: the range, its grid from the minimum, and the default. */
 export const DICTATION_PAUSE_MS_MIN = 1000;

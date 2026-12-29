@@ -144,11 +144,12 @@ the Mac not reachable (phone). Nothing is retried on its own.
   with the model) cuts silence before transcription. A short list of known
   hallucinated phrases ("Titulky vytvořil …", "Děkuji za pozornost") is
   dropped when it is the whole of a trailing segment.
-- **Language.** Czech by default; Auto and English are settings.
+- **Language.** Auto by default (the maintainer's decision: the feature is
+  for anyone, not only Czech speakers); Czech and English are settings.
 - **Vocabulary.** The user's list is passed as Whisper's initial prompt. It
-  is seeded with a default list of common developer terms and Czech verb
-  forms; growing it from the project (file and package names) is left for
-  later.
+  is seeded with a language-neutral list of common developer terms; whoever
+  mixes languages adds their own words (the trial's Czech verb forms, say).
+  Growing it from the project (file and package names) is left for later.
 
 ## Settings
 
@@ -167,7 +168,7 @@ in its own settings screen.
 |---|---|---|
 | Dictation | on / off | off |
 | Model | quantized / full | quantized |
-| Language | Czech / Auto / English | Czech |
+| Language | Auto / Czech / English | Auto |
 | After speaking | into the composer / send when done | into the composer |
 | Ends with | a tap / a pause | a tap |
 | Pause length | `DICTATION_PAUSE_MS_MIN`…`DICTATION_PAUSE_MS_MAX` | `DICTATION_PAUSE_MS_DEFAULT` |
