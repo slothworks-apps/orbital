@@ -4,15 +4,16 @@ import {
 } from '../src/remote/groupWords.js';
 
 describe('osLabel', () => {
-  it('names the four known OSes', () => {
+  it('names the known OSes', () => {
     expect(osLabel('macos')).toBe('macOS');
+    expect(osLabel('windows')).toBe('Windows');
     expect(osLabel('linux')).toBe('Linux');
     expect(osLabel('ios')).toBe('iOS');
     expect(osLabel('android')).toBe('Android');
   });
 
   it('leaves an unknown OS as is', () => {
-    expect(osLabel('windows')).toBe('windows');
+    expect(osLabel('haiku')).toBe('haiku');
     expect(osLabel('')).toBe('');
   });
 });
