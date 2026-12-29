@@ -59,8 +59,8 @@ import type {
   RemoteStatus,
   NotPrimary,
   SessionDefaults,
-} from './types'
   DecisionVerdict,
+} from './types'
 import { markUnauthorized } from './unauthorized'
 import type { ViewPayload } from '@orbital/shared/views'
 import type { SessionNote } from '@orbital/shared/notes'

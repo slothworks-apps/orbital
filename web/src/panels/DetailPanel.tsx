@@ -241,14 +241,14 @@ export function DetailPanel({
   // The question this session is stopped on, and what has been answered of it
   // so far (spec: 2026-09-20-interactive-decisions-design § Web UI).
   const pendingDecision = useOrbital((s) => (id ? s.pendingDecisions[id] : undefined))
+  const denied = useDenial((s) => Boolean(id && s.asked[id]))
+  const answeredNo = useOrbital((s) => (pendingDecision ? s.decisionVerdicts[pendingDecision.id]?.approved === false : true))
   // Where the pending question card is — a question, or its review — and
   // so what ⏎ in the composer does (spec
   // 2026-10-21-question-card-go-back-design § Composer).
   const questionTarget = useOrbital(
     useShallow((s) => (id ? questionComposerTarget(s, id) : null)),
   )
-  const denied = useDenial((s) => Boolean(id && s.asked[id]))
-  const answeredNo = useOrbital((s) => (pendingDecision ? s.decisionVerdicts[pendingDecision.id]?.approved === false : true))
 
   // A compaction running in this session (spec
   // 2026-09-28-context-compaction-design): the chip counts it up, the gauge
@@ -755,7 +755,11 @@ export function DetailPanel({
   // Claude what to do differently". The composer has to say so before anyone
   // presses ⏎ expecting the opposite (spec
   // 2026-09-23-permission-and-plan-decisions-design § Answering).
+  const sandboxAsk = pendingDecision !== undefined && !isTerminalLive && asksToLeaveSandbox(pendingDecision)
+  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
+  const reasonOffered = denied && answeredNo && !setupWords
   const openVerdictKind =
+    !reasonOffered &&
     pendingDecision && pendingDecision.kind !== 'question' && !isTerminalLive
       ? pendingDecision.kind
       : undefined
@@ -767,11 +771,7 @@ export function DetailPanel({
   const sessionTag = session ? primaryTag(session.tagIds, tags) : undefined
   const headerHue = sessionTag?.hue
   const accent = tagColor(headerHue ?? ACCENT_HUE)
-  const sandboxAsk = pendingDecision !== undefined && !isTerminalLive && asksToLeaveSandbox(pendingDecision)
-  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
-  const reasonOffered = denied && answeredNo && !setupWords
   /** The context fill's glow below the first threshold (canvas 1b-alt). */
-    !reasonOffered &&
   const accentSoft55 = `oklch(var(--tb-l) var(--tb-c) ${headerHue ?? ACCENT_HUE} / 0.55)`
   /** The title's rule while it is being edited (9e-4). */
   const accentSoft70 = `oklch(var(--tb-l) var(--tb-c) ${headerHue ?? ACCENT_HUE} / 0.7)`
@@ -1469,6 +1469,8 @@ export function DetailPanel({
                   ? prompt.trim()
                     ? `${chordLabel('Enter')} is held — this stays here until the answers are sent`
                     : `${chordLabel('Enter')} here won’t send them · ${chordLabel('shift+Tab')} jumps to Send`
+                : sandboxAsk
+                  ? sandboxComposerHint()
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
                   : (setupWords?.hint ??
@@ -1493,8 +1495,6 @@ export function DetailPanel({
                 // Canvas 27a/27c: pick mode's strip. A draft already in the
                 // field stays untouched underneath it.
                 <>
-                : sandboxAsk
-                  ? sandboxComposerHint()
                   <span className="flex text-accent">
                     <RewindGlyph size="strip" />
                   </span>
@@ -1536,6 +1536,8 @@ export function DetailPanel({
                   ? 'Your answers are ready — Send is in the card above'
                 : openVerdictKind
                   ? composerPlaceholderFor(openVerdictKind)
+                : reasonOffered && session
+                  ? reasonPlaceholder(sessionProviderName(session))
                   : promptPlaceholder
             }
             aria-label="Prompt"
@@ -1560,8 +1562,6 @@ export function DetailPanel({
                 {!rewindPending && !setupWords && canRewind && (
                   <span className="flex shrink-0">
                     <Tooltip
-                : reasonOffered && session
-                  ? reasonPlaceholder(sessionProviderName(session))
                       title="Rewind"
                       description="Take the conversation back to before one of your messages. Files on disk stay as they are."
                       align="right"

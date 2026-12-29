@@ -425,16 +425,16 @@ export interface OrbitalState {
    * Optional, as absent and empty mean the same.
    */
   historyUnkept?: Record<string, true>
-  /** Sessions that transitioned `working` -> `idle` on the `session:<id>`
-   * topic without an intervening `turn_result` — the "SDK process crash"
-   * error state from the spec (`docs/superpowers/specs/2026-09-15-orbital-design.md`
-   * § Error states). `Transcript` renders an error row when a session's
   /**
    * Sessions whose provider did not hand over their conversation, by the
    * server's sentence saying why. The transcript shows it, so that the
    * conversation does not look empty. Read again on the next `select`.
    */
   historyUnavailable?: Record<string, string>
+  /** Sessions that transitioned `working` -> `idle` on the `session:<id>`
+   * topic without an intervening `turn_result` — the "SDK process crash"
+   * error state from the spec (`docs/superpowers/specs/2026-09-15-orbital-design.md`
+   * § Error states). `Transcript` renders an error row when a session's
    * flag here is set. See `turnResultSeen` below for how it's derived. */
   transcriptErrors: Record<string, boolean>
   /**
@@ -2490,7 +2490,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       // transcript, never in a toast.
       if (get().refusedOffline(id, err)) {
         set((state) => ({ historyUnkept: { ...state.historyUnkept, [id]: true } }))
+        return
       }
+      const why = err instanceof Error ? historyUnavailableIn(err.message) : null
+      if (why !== null) set((state) => ({ historyUnavailable: { ...state.historyUnavailable, [id]: why } }))
     }
   },
 
@@ -2542,10 +2545,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // - `question` — the typed words ARE the free-form answer (spec
     //   2026-09-20 § State and lifecycle);
     // - `permission`/`plan` — they are the CLI's own "no, and tell Claude what
-        return
     //   to do differently": a refusal with a reason in it, never an approval
-      const why = err instanceof Error ? historyUnavailableIn(err.message) : null
-      if (why !== null) set((state) => ({ historyUnavailable: { ...state.historyUnavailable, [id]: why } }))
     //   (spec 2026-09-23 § Answering).
     //
     // Empty text is neither, so an image-only turn still goes out the normal
@@ -2579,11 +2579,17 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           set({ toast: { kind: 'info', message: REVIEW_HOLDS_SEND_TOAST } })
           return false
         }
+      } else if (asksToLeaveSandbox(decision)) {
+        // A no that carries no words (canvas 84d CODEX · AFTER DENY): denied
+        // unless answered already, and the words go as the next message.
+        if (!get().decisionVerdicts[decision.id]) get().resolveDecision(id, { approved: false })
       } else {
         get().resolveDecision(id, { approved: false, message: text })
         return true
       }
     }
+
+    withdrawReason(id)
 
     // The editor selection rides along, and it rides along with EVERY prompt
     // while it stands — the terminal's behaviour, and the only one the
@@ -2631,18 +2637,12 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // A pending rewind is sent by the ordinary send (spec
     // 2026-09-29-rewind-design § Behaviour 7): from here the strip and the end
     // marker go, and the typed text is kept in case the CLI refuses.
-      } else if (asksToLeaveSandbox(decision)) {
-        // A no that carries no words (canvas 84d CODEX · AFTER DENY): denied
-        // unless answered already, and the words go as the next message.
-        if (!get().decisionVerdicts[decision.id]) get().resolveDecision(id, { approved: false })
     const sendsRewind = Boolean(session?.rewindPending) && !get().rewindSending[id]
     if (sendsRewind) rewindSentText[id] = { text, ...(browserSelection ? { browserSelection } : {}) }
 
     // A session waiting for a limit to reset does not send: the server queues
     // the message for the reset and republishes the wait, whose `queued` the
     // transcript lists (spec 2026-10-03-usage-limits-design § 1). An
-    withdrawReason(id)
-
     // optimistic turn would show it as sent.
     // A worktree launch that has not started queues the same way (spec
     // 2026-11-09-worktree-setup-in-background-design § Messages): its
@@ -2904,6 +2904,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     const decision = get().pendingDecisions[sessionId]
     // A view is answered from the view, or in words (`answerView`), never with a verdict.
     if (!decision || decision.kind === 'question' || decision.kind === 'view') return
+    withdrawReason(sessionId)
 
     // Recorded before the POST for the same reason the question card records
     // its answers: the card flips to its settled form on the click, and the
@@ -2956,7 +2957,6 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   },
 
   setBrowserSelection(sessionId, selection) {
-    withdrawReason(sessionId)
     set((state) => ({ browserSelections: { ...state.browserSelections, [sessionId]: selection } }))
   },
 

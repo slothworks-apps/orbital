@@ -28,6 +28,9 @@ import {
 import { stateColor, stateDot, stateWord, stillDot } from '../../lib/stateStyle'
 import { setupBranch, setupToolLine } from '../../lib/setup'
 import { decisionHeadline } from '../../lib/decisionCard'
+import { askedForInBrief, asksToLeaveSandbox, crossingHeadline } from '../../lib/crossing'
+import { denyAsk } from '../../store/denyAsk'
+import { sessionProviderName } from '../../lib/providers'
 import { loginWaitLabels } from '../../lib/profileLogin'
 import { LoginCardBlock } from '../../panels/LoginNotice'
 import { useSessionMenu, useSessionMenuSubject } from '../../panels/SessionContextMenu'
@@ -1069,8 +1072,16 @@ function DecisionBlock({
         ? `QUESTIONS · ${questions.length}`
         : 'QUESTION'
       : decision.kind.toUpperCase()
-  const text = decision.kind === 'question' ? questions[0]?.question : decisionHeadline(decision)
-  const detail = decisionDetail(decision)
+  const agent = useOrbital((st) => (st.sessions[sessionId] ? sessionProviderName(st.sessions[sessionId]) : undefined))
+  const text = useOrbital((st) =>
+    decision.kind === 'question'
+      ? questions[0]?.question
+      : asksToLeaveSandbox(decision)
+        ? crossingHeadline(decision, { brief: true, agent, titleOf: (id) => st.sessions[id]?.title })
+        : decisionHeadline(decision, agent),
+  )
+  const sandbox = asksToLeaveSandbox(decision)
+  const detail = sandbox ? askedForInBrief(decision) : decisionDetail(decision)
   return (
     <div className="flex flex-col gap-[9px] rounded-[10px] border border-line/16 bg-[linear-gradient(180deg,color-mix(in_oklab,_var(--color-panel)_72%,_transparent),color-mix(in_oklab,_var(--color-space)_82%,_transparent))] px-3 pb-3 pt-[11px]">
       <div className="flex items-center gap-2">
@@ -1115,7 +1126,7 @@ function DecisionBlock({
           <ChipButton primary onClick={() => resolveDecision(sessionId, { approved: true })}>
             {decision.kind === 'plan' ? 'Approve' : 'Allow'}
           </ChipButton>
-          <ChipButton onClick={() => resolveDecision(sessionId, { approved: false })}>
+          <ChipButton onClick={() => (sandbox ? denyAsk(sessionId) : resolveDecision(sessionId, { approved: false }))}>
             Deny
           </ChipButton>
         </div>
