@@ -181,6 +181,13 @@ export interface ChatMessage {
    */
   action?: ToolAction;
   toolUseId?: string;
+  /**
+   * `tool_result` of a call that was to make a picture (`action.kind`
+   * `image`), where the provider tells this only once the call is over: where
+   * the file is, what was drawn, and that it was not because the plan's usage
+   * limit is reached, with its reset (ISO) where that is known.
+   */
+  picture?: { path?: string; prompt?: string; limit?: { resetsAt: string | null } };
   timestamp?: string;
   /** Resolved model that produced this assistant message. Absent on user turns. */
   model?: string;

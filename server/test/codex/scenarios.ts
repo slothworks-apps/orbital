@@ -1,4 +1,4 @@
-import type { Asked, Part } from './model.js';
+import { resetAt, type Asked, type Part } from './model.js';
 import type { Scenario } from './stage.js';
 
 /** What the model does by a word in the user's last message. After a tool's result it says it is done. */
@@ -558,6 +558,113 @@ export const SCENARIOS: Scenario[] = [
       await s.over();
       await s.stop(id);
       await s.takeOver('now it is');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'login',
+    account: true,
+    model: by({}),
+    async run(s) {
+      await s.account();
+      await s.login({ cancelled: true });
+      await s.login({ elsewhere: true });
+      await s.account();
+      await s.login({ as: 'other@example.com' });
+      await s.account();
+      await s.logout();
+      await s.account();
+    },
+  },
+  {
+    name: 'limit-reached',
+    account: true,
+    model: ({ user }) => (user.includes('too much')
+      ? [{ used: 100 }, { refuse: 429, body: { error: {
+          type: 'usage_limit_reached', message: 'The usage limit has been reached', plan_type: 'plus', resets_at: resetAt(), resets_in_seconds: 3600,
+        } } }]
+      : [{ used: 43 }, { say: 'That is done.' }]),
+    async run(s) {
+      await s.login();
+      await s.start('a little');
+      await s.turnEnd();
+      await s.send('too much');
+      await s.turnEnd();
+      await s.history();
+      // As when the wait is over.
+      await s.send('go on');
+      await s.turnEnd();
+    },
+  },
+  {
+    name: 'login-lost',
+    account: true,
+    model: ({ user }) => (user.includes('later')
+      ? [{ refuse: 401, body: { error: { message: 'Your session has ended.', code: 'token_expired' } } }]
+      : [{ say: 'That is done.' }]),
+    async run(s) {
+      await s.login();
+      await s.start('now');
+      await s.turnEnd();
+      s.loginLapses();
+      await s.send('later');
+      await s.turnEnd();
+      await s.account();
+      s.loginRenews();
+      await s.login();
+      await s.send('go on');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'pictures',
+    account: true,
+    model: by({
+      draw: () => [{ call: 'imagegen', namespace: 'image_gen', args: { prompt: 'A hill at dusk' } }],
+      try: () => [{ call: 'imagegen', namespace: 'image_gen', args: { prompt: 'A forbidden hill' } }],
+    }),
+    async run(s) {
+      await s.login();
+      await s.start('draw a hill');
+      await s.turnEnd();
+      await s.send('try another');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'mcp-servers',
+    mcpServers: true,
+    model: by({}),
+    async run(s) {
+      await s.start('something');
+      await s.turnEnd();
+      await s.mcpServers();
+      await s.loginToMcpServer('locked');
+      await s.switchMcpServer('open', false);
+      await s.send('something else');
+      await s.turnEnd();
+      await s.mcpServers();
+      await s.switchMcpServer('open', true);
+      await s.reconnectMcpServer('open');
+      await s.send('and again');
+      await s.turnEnd();
+      await s.mcpServers();
+    },
+  },
+  {
+    name: 'skills-and-context',
+    skills: { greet: '---\nname: greet\ndescription: Says hello\n---\nThe way to greet.\n' },
+    model: ({ user, whole }) => [{ tokens: 5000 }, { say: `Asked "${user.split('\n')[0]}", knowing the way: ${whole.includes('The way to greet')}` }],
+    async run(s) {
+      await s.start('hello');
+      await s.turnEnd();
+      await s.asked();
+      await s.send('/greet Ann');
+      await s.turnEnd();
+      await s.send('/nothing of the kind');
       await s.turnEnd();
       await s.history();
     },

@@ -35,7 +35,7 @@
         "id": "00000000-0000-4000-8000-000000000003:error",
         "role": "notice",
         "text": "That is not a request.",
-        "timestamp": "2026-01-01T00:00:00.234Z",
+        "timestamp": "2026-01-01T00:00:00.240Z",
         "notice": {
           "level": "warning"
         }
@@ -115,6 +115,13 @@
     ]
   },
   {
+    "callback": "onRateLimit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  },
+  {
     "hub": "session:00000000-0000-4000-8000-000000999999",
     "payload": {
       "event": "message",
@@ -122,7 +129,7 @@
         "id": "00000000-0000-4000-8000-000000000007:error",
         "role": "notice",
         "text": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again later.",
-        "timestamp": "2026-01-01T00:00:00.252Z",
+        "timestamp": "2026-01-01T00:00:00.263Z",
         "notice": {
           "level": "warning"
         }
@@ -140,6 +147,17 @@
     "callback": "onTurnUsage",
     "args": [
       {}
+    ]
+  },
+  {
+    "callback": "onLimitHit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "resetsAt": null,
+        "rateLimitType": null
+      },
+      "rate_limit"
     ]
   },
   {
@@ -219,10 +237,36 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: fine again",
-        "timestamp": "2026-01-01T00:00:00.293Z",
+        "timestamp": "2026-01-01T00:00:00.304Z",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_3",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000011",
+          "at": "2026-01-01T00:00:00.306Z",
+          "tokens": {
+            "input": 3000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000305,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -294,14 +338,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a bad request",
-          "timestamp": "2026-01-01T00:00:00.224Z",
+          "timestamp": "2026-01-01T00:00:00.230Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "00000000-0000-4000-8000-000000000003:error",
           "role": "notice",
           "text": "That is not a request.",
-          "timestamp": "2026-01-01T00:00:00.224Z",
+          "timestamp": "2026-01-01T00:00:00.230Z",
           "notice": {
             "level": "warning"
           }
@@ -310,7 +354,7 @@
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "over the limit",
-          "timestamp": "2026-01-01T00:00:00.242Z",
+          "timestamp": "2026-01-01T00:00:00.248Z",
           "uuid": "00000000-0000-4000-8000-000000000006",
           "rewindable": true
         },
@@ -318,7 +362,7 @@
           "id": "00000000-0000-4000-8000-000000000007:error",
           "role": "notice",
           "text": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again later.",
-          "timestamp": "2026-01-01T00:00:00.242Z",
+          "timestamp": "2026-01-01T00:00:00.248Z",
           "notice": {
             "level": "warning"
           }
@@ -327,7 +371,7 @@
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "fine again",
-          "timestamp": "2026-01-01T00:00:00.260Z",
+          "timestamp": "2026-01-01T00:00:00.272Z",
           "uuid": "00000000-0000-4000-8000-000000000010",
           "rewindable": true
         },
@@ -335,7 +379,7 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: fine again",
-          "timestamp": "2026-01-01T00:00:00.293Z"
+          "timestamp": "2026-01-01T00:00:00.304Z"
         }
       ],
       "start"

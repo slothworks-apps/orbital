@@ -2,25 +2,30 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isCompactCommand } from '@orbital/shared/compaction';
 import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
+import { AUTHENTICATION_FAILED } from '../../transcript/notices.js';
+import type { LimitWindow } from '../../limits/logic.js';
 import type { ChatMessage } from '../../types.js';
 import type { DriverModes } from '../modes.js';
 import type {
-  DecisionResult, DriverEvent, DriverHost, DriverSession, DriverStart, HistoryPage, ResponseUsage, UserTurn,
+  DecisionResult, DriverEvent, DriverHost, DriverSession, DriverStart, HistoryPage, ResponseUsage, SessionCommand, TakenContextReport,
+  UserTurn,
 } from '../types.js';
 import { Agents, type Agent } from './agents.js';
 import { NO_FORM, answerTo, questionOf, type Approval } from './approvals.js';
 import { Compactions } from './compaction.js';
 import { historyPage, type PageRequest } from './history.js';
+import { limitWindows, usageOf, usedUp, windowsOf } from './limits.js';
 import { Hooks } from './hooks.js';
-import { PLAN_CALL, callRow, failureRow, failureText, noticeRow, resultRow } from './items.js';
+import { LOGIN_LOST, PLAN_CALL, callRow, failureRow, failureText, noticeRow, resultRow } from './items.js';
 import { Loop } from './loop.js';
+import { McpServers } from './mcp.js';
 import { isPlanMode, modeName, threadSettings } from './modes.js';
 import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
 import { CodexUnavailableError, connect, greet, whileStarting, type Connection, type StartAppServer } from './process.js';
 import {
-  PLAN_COLLABORATION, ask, listPage, notification, openThread, terminal, turn as readTurn, turnsPage, record,
-  type Ask, type AskedQuestion, type Notification, type ThreadItem, type Turn, type UserInput,
+  PLAN_COLLABORATION, ask, listPage, notification, openThread, skillsIn, terminal, turn as readTurn, turnsPage, record,
+  type Ask, type AskedQuestion, type Notification, type Skill, type ThreadItem, type Turn, type UserInput,
 } from './protocol.js';
 import {
   ASK_USER_TOOL, CODEX_QUESTION_TOOL, answerToQuestions, answersEnvelope, askUserTool, askable, type CardQuestion,
@@ -36,6 +41,9 @@ const INTERRUPT_END_MS = 10_000;
 /** How long the end of a turn waits to hear which of its commands still run. */
 const TERMINALS_MS = 2_000;
 
+/** The same for which of the plan's windows is used up. */
+const LIMITS_MS = 5_000;
+
 /** How long something that is on its way is waited for: whose thread it is, a call's row, a turn's start. */
 const SOON_MS = 2_000;
 
@@ -49,6 +57,15 @@ const OPEN_ELSEWHERE_SAID = 'This conversation is open in Codex somewhere else. 
 
 /** Codex did not take the conversation back to where the session was to go on from. */
 class RewindRefused extends Error {}
+
+/** Codex's word for a turn that the plan's usage limit ended, after whose reset it can go on. No other limit has one. */
+const LIMIT_REACHED = 'usageLimitExceeded';
+
+/** What a turn that ended so says to the Runner. */
+const RATE_LIMIT = 'rate_limit';
+
+/** Everything that is about one thread. */
+type OfThread = Extract<Notification, { threadId: string }>;
 
 /** Something the driver sends the agent as the user's words. */
 interface Outgoing extends UserTurn {
@@ -80,6 +97,7 @@ export interface CodexSessionDeps {
 /** One `codex app-server` with one thread in it, told to the Runner as events. */
 export class CodexSession implements DriverSession {
   readonly exited: Promise<void>;
+  readonly mcp = new McpServers(() => this.ready());
   /** Codex's id of the conversation, once there is one. */
   threadId: string | null = null;
   private connection: Connection | null = null;
@@ -105,6 +123,8 @@ export class CodexSession implements DriverSession {
   /** The last reading of the context, and whether it was told. */
   private used: number | null = null;
   private usedTold = true;
+  /** The plan's windows as Codex last told of them, by kind. */
+  private readonly windows = new Map<string, LimitWindow>();
 
   private queue: Outgoing[] = [];
   private sending = false;
@@ -230,6 +250,27 @@ export class CodexSession implements DriverSession {
     return false;
   }
 
+  /** Codex's skills, which `/` asks for as `$` does in its own client (`inputFor`). */
+  async commands(): Promise<SessionCommand[] | null> {
+    return (await this.skills())?.map(({ name, description }) => ({ name, description })) ?? null;
+  }
+
+  /** Codex says how much there is, and of what it is made to nobody. */
+  contextReport(): Promise<TakenContextReport> {
+    const { used, window, model } = this;
+    if (used === null || window === null || window <= 0) return Promise.resolve({ error: 'not_running' });
+    const free = Math.max(0, window - used);
+    return Promise.resolve({
+      report: {
+        model, totalTokens: used, rawMaxTokens: window, percentage: Math.round((used / window) * 100),
+        categories: [
+          { name: 'Conversation and instructions', tokens: used, kind: 'used' }, { name: 'Free space', tokens: free, kind: 'free' },
+        ],
+        mcpTools: [], memoryFiles: [], agents: [], skills: [],
+      },
+    });
+  }
+
   launchingCall(toolUseId: string): LaunchingCall | undefined {
     return this.terminals.launchingCall(toolUseId);
   }
@@ -241,6 +282,19 @@ export class CodexSession implements DriverSession {
     return historyPage(connection.rpc, threadId, request, this.host.images, {
       rows: [...this.asked, ...this.main.openRows()], plans: this.plans,
     });
+  }
+
+  /** The process and its thread, once both are there. Rejects when they will not be. */
+  private async ready() {
+    await this.until(() => this.threadId !== null);
+    if (!this.connection || this.threadId === null || this.gone) throw new DisconnectedError('Codex is not running');
+    return { rpc: this.connection.rpc, threadId: this.threadId };
+  }
+
+  private async skills(): Promise<Skill[] | null> {
+    await this.until(() => this.threadId !== null);
+    const answer = await this.quietly('skills/list', { cwds: [this.start.cwd] });
+    return answer === null ? null : skillsIn(answer);
   }
 
   /** Whether this process still answers for `threadId`. */
@@ -450,9 +504,10 @@ export class CodexSession implements DriverSession {
 
   private async steer(message: Outgoing, turnId: string): Promise<boolean> {
     this.noteOwn(message);
+    const input = await this.inputFor(message);
     try {
       await this.connection!.rpc.call('turn/steer', {
-        threadId: this.threadId, expectedTurnId: turnId, clientUserMessageId: message.uuid, input: inputOf(message),
+        threadId: this.threadId, expectedTurnId: turnId, clientUserMessageId: message.uuid, input,
       });
       return true;
     } catch {
@@ -475,10 +530,11 @@ export class CodexSession implements DriverSession {
     this.turnMode = mode;
     // Running from here: the session's status must not wait for the answer.
     this.emit({ type: 'turnRunning' });
+    const input = await this.inputFor(message);
     let answer: unknown;
     try {
       answer = await this.connection!.rpc.call('turn/start', {
-        threadId: this.threadId, clientUserMessageId: message.uuid, input: inputOf(message), ...settings,
+        threadId: this.threadId, clientUserMessageId: message.uuid, input, ...settings,
       });
     } catch (error) {
       if (!(error instanceof RpcError)) return;
@@ -491,6 +547,14 @@ export class CodexSession implements DriverSession {
     if (changed) this.emit({ type: 'ready', model: this.model });
     const started = readTurn(record(answer)?.turn);
     if (started) this.turnStarted(started.id);
+  }
+
+  /** The message as Codex takes it. One that begins with `/name` of a skill brings the skill, and keeps its words. */
+  private async inputFor(message: Outgoing): Promise<UserInput[]> {
+    const input = inputOf(message);
+    const name = message.own ? undefined : /^\/([^\s/]+)(?=\s|$)/.exec(message.text)?.[1];
+    const asked = name !== undefined ? (await this.skills())?.find((skill) => skill.name === name) : undefined;
+    return asked ? [...input, { type: 'skill', name: asked.name, path: asked.path }] : input;
   }
 
   /** Codex takes its way of working whole, with the model and the effort in it. */
@@ -526,7 +590,7 @@ export class CodexSession implements DriverSession {
 
   private async notStarted(message: Outgoing, error: RpcError): Promise<void> {
     this.taken(message);
-    const text = failureText({ error: { message: error.message, details: null } });
+    const text = failureText({ error: { message: error.message, details: null, code: null } });
     this.emit({ type: 'notice', row: noticeRow(this.newId(), text, now()) });
     await this.endTurn(text);
   }
@@ -549,6 +613,10 @@ export class CodexSession implements DriverSession {
     if (!about) return;
     if (about.method === 'notice') {
       if (about.threadId === null || about.threadId === this.threadId) this.notice(about.level, about.text);
+    } else if (about.method === 'account/rateLimits/updated') {
+      this.limitsHeard(about.snapshot);
+    } else if (about.method === 'mcpServer/startupStatus/updated') {
+      if (about.threadId === null || about.threadId === this.threadId) this.mcp.heard(about);
     } else if (about.method === 'serverRequest/resolved') {
       this.parking.withdraw(about.requestId);
     } else if (this.threadId !== null) {
@@ -563,7 +631,25 @@ export class CodexSession implements DriverSession {
     this.emit({ type: 'notice', row: noticeRow(this.newId(), text, now(), level) });
   }
 
-  private ofMain(about: Notification): void {
+  private limitsHeard(snapshot: unknown): void {
+    for (const window of windowsOf(snapshot)) {
+      if (isDeepStrictEqual(this.windows.get(window.kind), window)) continue;
+      this.windows.set(window.kind, window);
+      this.emit({ type: 'limit', rejected: null, usage: usageOf(window) });
+    }
+  }
+
+  /** The turn stopped on a used up window. Codex says which with its last answer; where it did not, it is asked. */
+  private async limitReached(): Promise<void> {
+    const known = () => usedUp([...this.windows.values()], Date.now());
+    if (known() === null) {
+      const answer = await this.inTime(this.quietly('account/rateLimits/read', {}), LIMITS_MS);
+      for (const window of limitWindows(answer)) this.windows.set(window.kind, window);
+    }
+    this.emit({ type: 'limit', rejected: known() ?? { resetsAt: null, rateLimitType: null }, usage: null });
+  }
+
+  private ofMain(about: OfThread): void {
     switch (about.method) {
       case 'turn/started':
         this.turnStarted(about.turn.id);
@@ -614,7 +700,7 @@ export class CodexSession implements DriverSession {
   }
 
   /** What comes from another thread, which is a subagent's, or will be said to be. */
-  private ofAgent(about: Exclude<Notification, { method: 'notice' }>): void {
+  private ofAgent(about: OfThread): void {
     const agent = this.agents.get(about.threadId);
     if (!agent) this.agents.hold(about.threadId, () => this.ofAgent(about));
     else if (about.method === 'turn/started') this.agents.turnStarted(agent, about.turn.id);
@@ -623,7 +709,7 @@ export class CodexSession implements DriverSession {
     this.moved();
   }
 
-  private ofLoop(loop: Loop, about: Notification): void {
+  private ofLoop(loop: Loop, about: OfThread): void {
     switch (about.method) {
       case 'item/started':
         if (about.item.type === 'commandExecution') this.terminals.began(about.item.id);
@@ -672,15 +758,20 @@ export class CodexSession implements DriverSession {
     this.turnPlans = [];
     await this.leaveRunning(this.main, turn, this.threadId!);
     const failed = failureRow(turn, now());
-    // The Runner has a row of its own for a compaction that failed.
-    if (!this.compactions.turnEnded(failed?.text ?? null) && failed) this.emit({ type: 'notice', row: failed });
+    const code = failed ? turn.error?.code : undefined;
+    const loginLost = code === LOGIN_LOST;
+    if (code === LIMIT_REACHED) await this.limitReached();
+    // The Runner has a row of its own for a compaction that failed, and for a login that is gone.
+    const itsOwn = this.compactions.turnEnded(failed?.text ?? null);
+    if (failed && loginLost) this.emit({ type: 'loginLost', kind: 'claude', text: failed.text ?? '', timestamp: failed.timestamp });
+    else if (failed && !itsOwn) this.emit({ type: 'notice', row: failed });
     // Not with a message waiting: it was written before the plan was read, and goes on without it.
     const plan = turn.status === 'completed' && this.queue.length === 0 ? plans.pop() : undefined;
     for (const { id } of plans) this.planIs(id, 'refused');
     this.turnMode = null;
     const next = plan ? await this.askAboutPlan(plan) : null;
     if (next === null) {
-      await this.endTurn(failed?.text ?? null);
+      await this.endTurn(code === LIMIT_REACHED ? RATE_LIMIT : loginLost ? AUTHENTICATION_FAILED : failed?.text ?? null, loginLost);
       return;
     }
     // The answer starts the next turn, and to the Runner the two are one.
@@ -754,7 +845,7 @@ export class CodexSession implements DriverSession {
     });
   }
 
-  private async endTurn(error: string | null): Promise<void> {
+  private async endTurn(error: string | null, loginLost = false): Promise<void> {
     const modelUsage = this.model !== null && this.window !== null ? { [this.model]: { contextWindow: this.window } } : {};
     this.emit({ type: 'turnResult', usage: {}, modelUsage });
     this.tellUsage();
@@ -762,7 +853,7 @@ export class CodexSession implements DriverSession {
     // what it already has.
     const more = this.queue.length > 0;
     if (more) this.emit({ type: 'busy', busy: true });
-    if (!this.closed) await this.host.emit({ type: 'turnEnded', error, loginLost: false });
+    if (!this.closed) await this.host.emit({ type: 'turnEnded', error, loginLost });
     this.turnId = null;
     this.turnMode = null;
     this.moved();

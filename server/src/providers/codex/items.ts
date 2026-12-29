@@ -1,6 +1,7 @@
 import { mcpToolAction, type ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
+import { loginLostNotice } from '../../transcript/notices.js';
 import type { ChatMessage, CompactionMark, ImageRefEntry, NoticeLevel } from '../../types.js';
 import { ASK_USER_TOOL, cardQuestions } from './questions.js';
 import { record, type FileChange, type ThreadItem, type Turn } from './protocol.js';
@@ -204,11 +205,18 @@ export function callRow({ id, toolName, toolInput, action }: Call, timestamp?: s
   return { id, role: 'tool_use', toolName, toolInput, action, toolUseId: id, ...at(timestamp) };
 }
 
-export function resultRow(callId: string, timestamp: string | undefined, result: { text?: string; isError?: boolean; images?: ImageRefEntry[] }): ChatMessage {
-  const { text = '', isError = false, images = [] } = result;
+interface Result extends Pick<ChatMessage, 'picture'> {
+  text?: string;
+  isError?: boolean;
+  images?: ImageRefEntry[];
+}
+
+export function resultRow(callId: string, timestamp: string | undefined, result: Result): ChatMessage {
+  const { text = '', isError = false, images = [], picture } = result;
   return {
     id: `${callId}:result`, role: 'tool_result', toolUseId: callId, text, ...at(timestamp),
     ...(isError ? { isError: true } : {}), ...(images.length > 0 ? { images } : {}),
+    ...(picture ? { picture } : {}),
   };
 }
 
@@ -225,7 +233,7 @@ function kept(images: ImageWriter | undefined, mediaType: string | undefined, ba
 }
 
 /** What a finished item came to, for each of its calls. */
-function resultOf(item: ThreadItem, images?: ImageWriter): { text?: string; isError?: boolean; images?: ImageRefEntry[] } {
+function resultOf(item: ThreadItem, images?: ImageWriter): Result {
   switch (item.type) {
     case 'commandExecution': {
       if (item.status === 'declined') return { text: 'Declined.', isError: true };
@@ -253,9 +261,15 @@ function resultOf(item: ThreadItem, images?: ImageWriter): { text?: string; isEr
     case 'collabAgentToolCall':
       return { isError: item.status === 'failed' };
     case 'imageGeneration': {
-      if (item.failed) return { text: 'The image was not made.', isError: true };
-      const { result } = item;
-      return result === null ? {} : { images: kept(images, IMAGE_TYPES.find(([start]) => result.startsWith(start))?.[1], result) };
+      const { result, prompt, savedPath, limit, failed } = item;
+      const picture = {
+        ...(savedPath !== null ? { path: savedPath } : {}), ...(prompt !== null ? { prompt } : {}),
+        ...(limit ? { limit: { resetsAt: limit.resetsAtMs === null ? null : new Date(limit.resetsAtMs).toISOString() } } : {}),
+      };
+      const known = Object.keys(picture).length > 0 ? { picture } : {};
+      // Codex tells only its model why, but for the limit.
+      if (failed) return { ...known, text: limit ? 'The image was not made: the usage limit is reached.' : 'The image was not made.', isError: true };
+      return result === null ? known : { ...known, images: kept(images, IMAGE_TYPES.find(([start]) => result.startsWith(start))?.[1], result) };
     }
     default:
       return {};
@@ -350,9 +364,16 @@ export function hookNoticeRow(id: string, event: string, how: string | null, tex
   return noticeRow(id, text === '' ? `${lead}.` : `${lead}: ${text}`, timestamp, how !== null ? 'warning' : 'notice');
 }
 
+/** Codex's word for a turn that failed for want of a login. */
+export const LOGIN_LOST = 'unauthorized';
+
 /** What a turn that failed says, live and from the history. Null for one that did not. */
 export function failureRow(turn: Turn, now?: string): ChatMessage | null {
-  return turn.status === 'failed' ? noticeRow(`${turn.id}:error`, failureText(turn), now) : null;
+  if (turn.status !== 'failed') return null;
+  const id = `${turn.id}:error`;
+  return turn.error?.code === LOGIN_LOST
+    ? loginLostNotice(id, failureText(turn), { kind: 'claude', claudeDirId: null, email: null }, now)
+    : noticeRow(id, failureText(turn), now);
 }
 
 /** The words of a failure. Codex passes some on as the raw JSON its model's server answered. */

@@ -3,7 +3,7 @@ import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { Capabilities, ProviderModel, ProviderStatus } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
-import type { EventUsage, RejectedLimit } from '../limits/logic.js';
+import type { EventUsage, LimitWindow, RejectedLimit } from '../limits/logic.js';
 import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
 import type { ControlCall } from '../runner/controlTools.js';
 import type { SessionKeeper } from '../runner/sessionsTools.js';
@@ -49,9 +49,10 @@ export interface ProviderDriver {
   /**
    * Whether a session can be started on it now, and with what. It can take as
    * long as the agent takes to start, so it is asked through
-   * `ProviderAvailability`, which remembers. Never rejects. Absent: it always can.
+   * `ProviderAvailability`, which remembers. Never rejects. Absent: it always
+   * can. `claudeDirId`: in that profile, not in the provider's default one.
    */
-  check?(): Promise<ProviderCheck>;
+  check?(claudeDirId?: number): Promise<ProviderCheck>;
   /** Ends what the driver keeps running for itself: the server closes, or the provider was switched off. */
   dispose?(): void;
   /** These sessions were deleted: what the driver keeps of them beside the conversation goes. */
@@ -72,10 +73,62 @@ export interface ProviderDriver {
    * no other provider. Never rejects.
    */
   helperQuery?(query: HelperQuery): Promise<HelperAnswer>;
+  /** The accounts its sessions are paid by, one per profile. Absent: Orbital has its own ways for the provider's. */
+  readonly account?: DriverAccount;
   /** The sessions people have in the provider's own programs. Absent: Orbital finds them by their transcript files. */
   readonly terminalSessions?: TerminalSessions;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
+}
+
+/**
+ * The provider's login, which the provider performs and keeps: no member
+ * takes or answers a key or a token. Every call rejects, with a sentence for
+ * the user, where the provider cannot be asked.
+ */
+export interface DriverAccount {
+  read(claudeDirId?: number): Promise<AccountState>;
+  /**
+   * Starts a login, which replaces the account there is once it succeeds, and
+   * answers with the page to open. `elsewhere`: for a browser on another
+   * device, with a code to type in. One that still runs in the profile is
+   * cancelled. A session that runs keeps the account it began with until its
+   * process is started again.
+   */
+  login(how?: { claudeDirId?: number; elsewhere?: boolean }): Promise<AccountLogin>;
+  logout(claudeDirId?: number): Promise<void>;
+  limits(claudeDirId?: number): Promise<AccountLimits>;
+}
+
+export interface AccountState {
+  loggedIn: boolean;
+  /** Without a login nothing runs. False for a provider set up to use a model of another's. */
+  needed: boolean;
+  email: string | null;
+  /** For the user: `ChatGPT Plus`, `API key`; null where it is not known. */
+  plan: string | null;
+  /** The company's or the team's name the account is used in. */
+  organization: string | null;
+}
+
+export interface AccountLogin {
+  /** Can be opened again for as long as the login runs. */
+  url: string;
+  /** What to type in at `url`; null where the browser finishes it alone. */
+  code: string | null;
+  /** Never rejects. */
+  done: Promise<LoginOutcome>;
+  cancel(): void;
+}
+
+/** `error` is a sentence for the user. */
+export type LoginOutcome = { ok: true; account: AccountState } | { ok: false; error: string };
+
+export interface AccountLimits {
+  /** False for an account without limits, or whose provider reports none: then there are no windows to show. */
+  tracked: boolean;
+  plan: string | null;
+  windows: LimitWindow[];
 }
 
 /**

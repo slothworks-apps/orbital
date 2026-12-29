@@ -34,6 +34,10 @@ export interface CodexSide {
   until<T>(wait: Wait<T>): Promise<T>;
   /** Takes the process down from outside. */
   crash(): void;
+  /** Finishes a login in the browser. */
+  browse(authUrl: string): Promise<void>;
+  /** Whose the next login is, and whether the one there is can be renewed. */
+  accountIs(does: { as?: string; renews?: boolean }): void;
 }
 
 export interface Scenario {
@@ -42,6 +46,12 @@ export interface Scenario {
   files?: Record<string, string>;
   /** Lines at the top of Codex's configuration. */
   config?: string;
+  /** Skills the user has: a `SKILL.md` by its name. */
+  skills?: Record<string, string>;
+  /** The user has MCP servers of their own (`usersMcpServers`). */
+  mcpServers?: boolean;
+  /** Codex works with an account, made up and not logged in, and not with a model of its own. */
+  account?: boolean;
   /** Hooks the user has and trusts: a command by its event. */
   hooks?: Record<string, string>;
   model: Model;
@@ -243,6 +253,71 @@ export class Stage {
           refused: (message) => { this.log.push({ callback: 'rewindRefused', args: [message] }); },
         },
       });
+    });
+  }
+
+  /** Logs in, on this computer or with a code on another; `cancelled`: and thinks better of it. */
+  async login({ as, elsewhere = false, cancelled = false }: { as?: string; elsewhere?: boolean; cancelled?: boolean } = {}): Promise<void> {
+    await this.act(`log in${as !== undefined ? ` as ${as}` : ''}${elsewhere ? ' elsewhere' : ''}${cancelled ? ', and not' : ''}`, async () => {
+      if (as !== undefined) this.codex.accountIs({ as });
+      const { url, code, done, cancel } = await this.driver.account.login({ elsewhere });
+      // The rest of the address is other on every run.
+      this.log.push({ callback: 'loginPage', args: [new URL(url).pathname, code] });
+      if (cancelled) cancel();
+      else if (!elsewhere) await this.codex.browse(url);
+      this.log.push({ callback: 'loggedIn', args: [await done] });
+    });
+  }
+
+  loginLapses(): void {
+    this.codex.accountIs({ renews: false });
+  }
+
+  loginRenews(): void {
+    this.codex.accountIs({ renews: true });
+  }
+
+  logout(): Promise<void> {
+    return this.act('log out', () => this.driver.account.logout());
+  }
+
+  /** Who is logged in, what is left of the plan, and whether a session can be started. */
+  async account(): Promise<void> {
+    await this.act('read the account', async () => {
+      this.log.push({ callback: 'account', args: [await this.driver.account.read(), await this.driver.account.limits()] });
+      const { status } = await this.driver.check();
+      this.log.push({ callback: 'provider', args: [status] });
+    });
+  }
+
+  async mcpServers(): Promise<void> {
+    await this.act('list the MCP servers', async () => {
+      const rows = await this.runner.mcpServers(this.id);
+      this.log.push({ callback: 'mcpServers', args: [rows.sort((a, b) => a.name.localeCompare(b.name))] });
+    });
+  }
+
+  switchMcpServer(name: string, on: boolean): Promise<void> {
+    return this.act(`switch ${name} ${on ? 'on' : 'off'}`, () => this.runner.toggleMcpServer(this.id, name, on));
+  }
+
+  reconnectMcpServer(name: string): Promise<void> {
+    return this.act(`reconnect ${name}`, () => this.runner.reconnectMcpServer(this.id, name));
+  }
+
+  async loginToMcpServer(name: string): Promise<void> {
+    await this.act(`log in to ${name}`, async () => {
+      const { authUrl } = await this.runner.mcpLogin(this.id, name);
+      this.log.push({ callback: 'mcpLogin', args: [new URL(authUrl).pathname] });
+    });
+  }
+
+  /** What `/` offers beside Codex's own skills, and what is known of the context. */
+  async asked(): Promise<void> {
+    await this.act('read the commands and the context', async () => {
+      const commands = await this.runner.commands(this.id);
+      this.log.push({ callback: 'commands', args: [commands?.filter(({ name }) => name === 'greet') ?? null] });
+      this.log.push({ callback: 'context', args: [await this.runner.contextReport(this.id)] });
     });
   }
 

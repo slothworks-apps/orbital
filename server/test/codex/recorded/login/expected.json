@@ -1,0 +1,184 @@
+[
+  {
+    "callback": "account",
+    "args": [
+      {
+        "loggedIn": false,
+        "needed": true,
+        "email": null,
+        "plan": null,
+        "organization": null
+      },
+      {
+        "tracked": false,
+        "plan": null,
+        "windows": []
+      }
+    ]
+  },
+  {
+    "callback": "provider",
+    "args": [
+      "not_logged_in"
+    ]
+  },
+  {
+    "callback": "loginPage",
+    "args": [
+      "/oauth/authorize",
+      null
+    ]
+  },
+  {
+    "callback": "loggedIn",
+    "args": [
+      {
+        "ok": false,
+        "error": "Cancelled. Nothing was changed."
+      }
+    ]
+  },
+  {
+    "callback": "loginPage",
+    "args": [
+      "/codex/device",
+      "ABCD-1234"
+    ]
+  },
+  {
+    "callback": "loggedIn",
+    "args": [
+      {
+        "ok": true,
+        "account": {
+          "loggedIn": true,
+          "needed": true,
+          "email": "removed-email",
+          "plan": "ChatGPT Plus",
+          "organization": "Personal"
+        }
+      }
+    ]
+  },
+  {
+    "callback": "account",
+    "args": [
+      {
+        "loggedIn": true,
+        "needed": true,
+        "email": "removed-email",
+        "plan": "ChatGPT Plus",
+        "organization": "Personal"
+      },
+      {
+        "tracked": true,
+        "plan": "ChatGPT Plus",
+        "windows": [
+          {
+            "kind": "five_hour",
+            "label": "5-hour window",
+            "percent": 42,
+            "resetsAt": "2026-01-01T02:00:01.000Z",
+            "severity": "normal"
+          },
+          {
+            "kind": "seven_day",
+            "label": "Weekly",
+            "percent": 7,
+            "resetsAt": "2026-01-03T02:00:01.000Z",
+            "severity": "normal"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "callback": "provider",
+    "args": [
+      "ready"
+    ]
+  },
+  {
+    "callback": "loginPage",
+    "args": [
+      "/oauth/authorize",
+      null
+    ]
+  },
+  {
+    "callback": "loggedIn",
+    "args": [
+      {
+        "ok": true,
+        "account": {
+          "loggedIn": true,
+          "needed": true,
+          "email": "removed-email",
+          "plan": "ChatGPT Plus",
+          "organization": "Personal"
+        }
+      }
+    ]
+  },
+  {
+    "callback": "account",
+    "args": [
+      {
+        "loggedIn": true,
+        "needed": true,
+        "email": "removed-email",
+        "plan": "ChatGPT Plus",
+        "organization": "Personal"
+      },
+      {
+        "tracked": true,
+        "plan": "ChatGPT Plus",
+        "windows": [
+          {
+            "kind": "five_hour",
+            "label": "5-hour window",
+            "percent": 42,
+            "resetsAt": "2026-01-01T02:00:01.000Z",
+            "severity": "normal"
+          },
+          {
+            "kind": "seven_day",
+            "label": "Weekly",
+            "percent": 7,
+            "resetsAt": "2026-01-03T02:00:01.000Z",
+            "severity": "normal"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "callback": "provider",
+    "args": [
+      "ready"
+    ]
+  },
+  {
+    "callback": "account",
+    "args": [
+      {
+        "loggedIn": false,
+        "needed": true,
+        "email": null,
+        "plan": null,
+        "organization": null
+      },
+      {
+        "tracked": false,
+        "plan": null,
+        "windows": []
+      }
+    ]
+  },
+  {
+    "callback": "provider",
+    "args": [
+      "not_logged_in"
+    ]
+  }
+]

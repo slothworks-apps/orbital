@@ -58,7 +58,7 @@ export function writeRecording(dir: string, files: Entry[][]): void {
 }
 
 /** About the computer or the account, and nothing the driver listens to. */
-const LEFT_OUT = /^(?:remoteControl|account|app|skills|externalAgentConfig|fs)\//;
+const LEFT_OUT = /^(?:remoteControl|app|skills|externalAgentConfig|fs)\//;
 
 const pick = (from: Message, keys: string[]): Message => Object.fromEntries(keys.filter((key) => key in from).map((key) => [key, from[key]]));
 
@@ -69,6 +69,12 @@ function reduceAnswer(method: string, result: Message): Message {
     return { thread: { id: result.thread.id }, ...pick(result, ['model', 'reasoningEffort', 'approvalPolicy', 'activePermissionProfile', 'collaborationMode']) };
   }
   // The driver reads the names of the user's MCP servers off it, and nothing else.
+  if (method === 'account/read') return { ...pick(result, ['requiresOpenaiAuth']), account: result.account };
+  if (method === 'account/rateLimits/read') return pick(result, ['rateLimits', 'rateLimitsByLimitId']);
+  // Codex's own skills are many, and other ones in every version.
+  if (method === 'skills/list') {
+    return { data: result.data.map((of: Message) => ({ ...of, skills: of.skills.filter((skill: Message) => skill.scope !== 'system') })) };
+  }
   if (method === 'config/read') return { config: pick(result.config, ['mcp_servers']) };
   return result;
 }
@@ -76,8 +82,8 @@ function reduceAnswer(method: string, result: Message): Message {
 export interface RecordedPlace {
   cwd: string;
   codexHome: string;
-  /** The address the made-up model was at. */
-  origin: string;
+  /** The addresses the made-up model and the made-up account were at. */
+  origins: string[];
   /** When the recording began. */
   began: number;
 }
@@ -86,7 +92,7 @@ export interface RecordedPlace {
 export const REPLAY_ORIGIN = 'http://127.0.0.1:1';
 
 const MILLISECONDS = /AtMs$/;
-const SECONDS = new Set(['startedAt', 'completedAt', 'createdAt', 'updatedAt', 'recencyAt']);
+const SECONDS = new Set(['startedAt', 'completedAt', 'createdAt', 'updatedAt', 'recencyAt', 'resetsAt']);
 
 /** The files as they are stored: neutral paths, ids and times, and nothing about the computer. */
 export function cleaned(files: Entry[][], place: RecordedPlace): Entry[][] {
@@ -94,7 +100,8 @@ export function cleaned(files: Entry[][], place: RecordedPlace): Entry[][] {
   const shift = BEGIN - place.began;
   const value = (it: unknown, key = ''): unknown => {
     if (typeof it === 'string' && key === 'at') return new Date(Date.parse(it) + shift).toISOString();
-    if (typeof it === 'string') return cleaner.text(it.replaceAll(place.origin, REPLAY_ORIGIN));
+    if (typeof it === 'string') return cleaner.text(place.origins.reduce((text, origin) =>
+      text.replaceAll(origin, REPLAY_ORIGIN).replaceAll(encodeURIComponent(origin), encodeURIComponent(REPLAY_ORIGIN)), it));
     if (typeof it === 'number' && MILLISECONDS.test(key)) return it + shift;
     if (typeof it === 'number' && SECONDS.has(key)) return Math.floor(it + shift / 1000);
     if (Array.isArray(it)) return it.map((part) => value(part, key));

@@ -182,6 +182,16 @@ export class CodexReader {
     }
   }
 
+  /** The next question goes to a new process, which knows what changed; the old one answers what it was asked. */
+  renew(): void {
+    if (this.asked === 0) this.end();
+    else if (this.running) {
+      const { server } = this.running;
+      this.running = null;
+      setTimeout(() => server.end(), this.restMs).unref();
+    }
+  }
+
   end(): void {
     if (this.rest) clearTimeout(this.rest);
     this.rest = null;

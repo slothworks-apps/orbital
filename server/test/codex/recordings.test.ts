@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findPrivate } from '../recordings/clean.js';
 import { fakeClock } from '../recordings/clock.js';
@@ -23,11 +24,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The one secret a recording may show is the replay's own, and only as exactly that. */
+/** The account the scenarios log in to (`account.ts`), as it is left in a recording. */
+const MADE_UP_ACCOUNT = { type: 'chatgpt', planType: 'plus', workspaceName: 'Personal' };
+
+/** The one secret a recording may show is the replay's own, and the one account the made-up one, each only as exactly that. */
 const withoutStandIn = (files: Entry[][]): Entry[][] =>
   JSON.parse(JSON.stringify(files), (key, value) =>
     // A field with nothing in it names nobody, as the account of a Codex without one.
-    ((key === 'Authorization' && value === `Bearer ${TOOLS_TOKEN}`) || value === null || value === false ? undefined : value));
+    ((key === 'Authorization' && value === `Bearer ${TOOLS_TOKEN}`) || (key === 'email' && value === 'removed-email') ||
+      (key === 'account' && isDeepStrictEqual(value, MADE_UP_ACCOUNT)) || value === null || value === false ? undefined : value));
 
 describe('recorded Codex sessions', () => {
   it('has a recording of every scenario', () => {

@@ -5,9 +5,10 @@ import type {
   ConversationRef, DriverHistory, DriverHost, DriverSession, DriverStart, HelperAnswer, HelperQuery, ProviderCheck,
   ProviderDriver, ResponseUsage,
 } from '../types.js';
+import { Accounts, readAccount } from './account.js';
 import { askCodex } from './helper.js';
 import { CodexReader, historyPage, rewindPlace } from './history.js';
-import { lacksLogin, readModels } from './models.js';
+import { readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { OutputFiles } from './outputs.js';
 import { ASK_USER_TOOL } from './questions.js';
@@ -51,6 +52,7 @@ export class CodexDriver implements ProviderDriver {
   readonly questionTool = ASK_USER_TOOL;
   readonly history: DriverHistory;
   readonly terminalSessions: TerminalThreads;
+  readonly account: Accounts;
   private known: DriverModes = CODEX_MODES;
   private compacts = true;
   private readonly sessions = new Set<CodexSession>();
@@ -67,6 +69,11 @@ export class CodexDriver implements ProviderDriver {
       ask: (claudeDirId, question) => this.reader(claudeDirId).ask(question),
       homeOf: (claudeDirId) => codexHomeOf(process.env, this.homeOf(claudeDirId)),
       runs: (threadId) => this.runs(threadId) !== undefined,
+    });
+    this.account = new Accounts({
+      ask: (claudeDirId, question) => this.reader(claudeDirId).ask(question),
+      appServer: (claudeDirId) => this.appServer(this.homeOf(claudeDirId)), homeOf: (claudeDirId) => this.homeOf(claudeDirId),
+      changed: (claudeDirId) => this.reader(claudeDirId).renew(),
     });
     this.history = {
       page: async (of, request) => {
@@ -93,7 +100,7 @@ export class CodexDriver implements ProviderDriver {
    * (spec 2026-12-29-codex-history-and-account-design § Wiring).
    */
   get capabilities(): Capabilities {
-    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts, fork: true };
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, commands: true, contextReport: true, mcp: true, compact: this.compacts, fork: true };
   }
 
   /** The last modes Codex told of (`check`), or the ones every Codex has. */
@@ -125,15 +132,16 @@ export class CodexDriver implements ProviderDriver {
   }
 
   /** Asks the installed Codex what it has, and offers the modes its settings allow from here on. */
-  async check(): Promise<ProviderCheck> {
+  async check(claudeDirId?: number): Promise<ProviderCheck> {
     try {
-      return await this.reader().ask(async (rpc) => {
-        const [models, modes, loggedOut, compacts] = await Promise.all([
-          readModels(rpc), readModes(rpc), lacksLogin(rpc), hasMethod(rpc, 'thread/compact/start'),
+      return await this.reader(claudeDirId).ask(async (rpc) => {
+        const [models, modes, { needed, loggedIn }, compacts] = await Promise.all([
+          readModels(rpc), readModes(rpc), readAccount(rpc), hasMethod(rpc, 'thread/compact/start'),
         ]);
-        this.known = modes;
+        // What a session may start in is one list for all profiles: the default one's.
+        if (claudeDirId === undefined) this.known = modes;
         this.compacts = compacts;
-        return loggedOut ? { status: 'not_logged_in', message: NOT_LOGGED_IN } : { status: 'ready', models };
+        return needed && !loggedIn ? { status: 'not_logged_in', message: NOT_LOGGED_IN } : { status: 'ready', models };
       });
     } catch (error) {
       const status = error instanceof CodexUnavailableError ? error.status : 'failed';
@@ -147,6 +155,7 @@ export class CodexDriver implements ProviderDriver {
 
   /** Ends what the driver keeps running for itself. The sessions are the Runner's to end. */
   dispose(): void {
+    this.account.dispose();
     for (const reader of this.readers.values()) reader.end();
     this.readers.clear();
   }

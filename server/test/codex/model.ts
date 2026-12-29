@@ -1,5 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { zstdDecompressSync } from 'node:zlib';
 
 /**
  * A made-up model behind the real Codex: the part of OpenAI's Responses API
@@ -23,6 +24,8 @@ export type Part =
   | { tokens: number }
   /** The same with everything that is counted apart, the output included. */
   | { took: { input: number; cached: number; written: number; output: number; reasoning: number } }
+  /** How much of the plan's 5-hour window is used by now, as an account's answers say it. */
+  | { used: number }
   /** Instead of an answer: the server refuses. */
   | { refuse: number; body: unknown };
 
@@ -51,6 +54,7 @@ const TOKENS = { input: 1000, output: 10 };
 export const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const PIECE_MS = 5;
+const DRAWING_MS = 300;
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
 /** The text of what is in a message or a tool's result, in any of the shapes Codex sends. */
@@ -79,15 +83,22 @@ function readRequest(body: any): Asked {
   };
 }
 
+/** When the window of an account that is used up begins anew, in Unix seconds. */
+export const resetAt = (): number => Math.floor(Date.now() / 1000) + 3600;
+
 async function answer(parts: Part[], n: number, res: ServerResponse): Promise<void> {
+  const used = parts.find((part) => 'used' in part);
+  const plan = used ? {
+    'x-codex-primary-used-percent': String(used.used), 'x-codex-primary-window-minutes': '300', 'x-codex-primary-reset-at': String(resetAt()),
+  } : {};
   const refusal = parts.find((part) => 'refuse' in part);
   if (refusal) {
-    res.writeHead(refusal.refuse, { 'content-type': 'application/json' }).end(JSON.stringify(refusal.body));
+    res.writeHead(refusal.refuse, { 'content-type': 'application/json', ...plan }).end(JSON.stringify(refusal.body));
     return;
   }
   const send = (type: string, fields: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
   const response = { id: `resp_${n}` };
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.writeHead(200, { 'content-type': 'text/event-stream', ...plan });
   send('response.created', { response });
   let index = 0;
   let took = { input: TOKENS.input * n, cached: 0, written: 0, output: TOKENS.output, reasoning: 0 };
@@ -96,6 +107,7 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
       await pause(part.wait);
       continue;
     }
+    if ('used' in part) continue;
     if ('tokens' in part) {
       took = { ...took, input: part.tokens };
       continue;
@@ -182,10 +194,31 @@ export async function startModel(model: Model): Promise<ModelServer> {
   let token = '';
   let call: CallTool = () => null;
   const server: Server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk) => { chunks.push(chunk); });
     req.on('end', () => {
+      const raw = Buffer.concat(chunks);
+      // With an account Codex sends them so.
+      const body = (req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(raw) : raw).toString('utf8');
       const json = (value: object) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value)); };
+      const origin = `http://${req.headers.host}`;
+      if (req.url?.startsWith(OPEN_MCP)) {
+        if (req.method !== 'POST') return void res.writeHead(405).end();
+        const message = JSON.parse(body);
+        if (message.id === undefined) return void res.writeHead(202).end();
+        return void mcpAnswer(message, ['look', 'touch'], () => null).then((result) => json({ jsonrpc: '2.0', id: message.id, result }));
+      }
+      if (req.url?.includes('oauth-protected-resource')) return json({ resource: `${origin}${LOCKED_MCP}`, authorization_servers: [origin] });
+      if (req.url?.includes('.well-known/')) {
+        return json({
+          issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`,
+          response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], grant_types_supported: ['authorization_code'],
+        });
+      }
+      if (req.url === '/register') return void res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ ...JSON.parse(body), client_id: 'client' }));
+      if (req.url?.startsWith(LOCKED_MCP)) {
+        return void res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` }).end();
+      }
       if (req.url?.startsWith('/mcp')) {
         if (req.headers.authorization !== `Bearer ${token}`) return void res.writeHead(401).end();
         if (req.method !== 'POST') return void res.writeHead(405).end();
@@ -193,11 +226,17 @@ export async function startModel(model: Model): Promise<ModelServer> {
         if (message.id === undefined) return void res.writeHead(202).end();
         return void mcpAnswer(message, tools, call).then((result) => json({ jsonrpc: '2.0', id: message.id, result }));
       }
-      if (!req.url?.includes('/responses')) return json({ models: [] });
+      if (req.url?.endsWith('/images/generations')) {
+        if (!body.includes('forbidden')) return void pause(DRAWING_MS).then(() => json({ created: 1, data: [{ b64_json: PNG }] }));
+        return void res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'Not this one.' } }));
+      }
+      if (!req.url?.includes('/responses')) return void res.writeHead(404).end();
       requests += 1;
       void answer(model(readRequest(JSON.parse(body))), requests, res);
     });
   });
+  // With an account Codex tries a WebSocket first. This sends it back at once.
+  server.on('upgrade', (_req, socket) => { socket.end('HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\n\r\n'); });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   return {
     port: (server.address() as AddressInfo).port,
@@ -209,11 +248,26 @@ export async function startModel(model: Model): Promise<ModelServer> {
   };
 }
 
-/** The configuration that has Codex use the made-up model and nothing else. */
-export function configFor(port: number): string {
+/** MCP servers as a user has them: one anybody can use, and one that wants a login. */
+const OPEN_MCP = '/open-mcp';
+const LOCKED_MCP = '/locked-mcp';
+
+export const usersMcpServers = (port: number): string => `
+[mcp_servers.open]
+url = "http://127.0.0.1:${port}${OPEN_MCP}"
+
+[mcp_servers.locked]
+url = "http://127.0.0.1:${port}${LOCKED_MCP}"
+
+[mcp_servers.broken]
+command = "/nowhere/to/be/found"
+`;
+
+/** The configuration that has Codex use the made-up model and nothing else; `account`: where it logs in to. */
+export function configFor(port: number, account?: string): string {
   return `
 model = "gpt-6-luna"
-model_provider = "made-up"
+${account === undefined ? 'model_provider = "made-up"' : `openai_base_url = "http://127.0.0.1:${port}/v1"\nchatgpt_base_url = "${account}/backend-api/"`}
 check_for_update_on_startup = false
 
 [analytics]

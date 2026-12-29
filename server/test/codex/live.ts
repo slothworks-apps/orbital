@@ -6,7 +6,8 @@ import { UsageFiles, type UsageSource } from '../../src/providers/codex/usage.js
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
 import { OutputLog } from '../recordings/output.js';
 import type { Wait } from '../recordings/stage.js';
-import { configFor, startModel, type CallTool, type ModelServer } from './model.js';
+import { accountEnv, startAccount, type AccountServer } from './account.js';
+import { configFor, startModel, usersMcpServers, type CallTool, type ModelServer } from './model.js';
 import { cleaned, type Entry } from './recording.js';
 import { TOOLS_TOKEN } from './replay.js';
 import { RUN_FOR_REAL, callTool } from './tools.js';
@@ -29,7 +30,7 @@ class Live implements CodexSide {
 
   constructor(
     private readonly start: StartAppServer, private readonly model: ModelServer, private readonly log: OutputLog, private readonly began: number,
-    codexHome: string,
+    codexHome: string, private readonly account: AccountServer | null,
   ) {
     const files = new UsageFiles();
     this.usage = {
@@ -83,6 +84,15 @@ class Live implements CodexSide {
         kill: () => server.kill(),
       };
     };
+  }
+
+  async browse(authUrl: string): Promise<void> {
+    await this.account!.browse(authUrl);
+  }
+
+  accountIs(does: { as?: string; renews?: boolean }): void {
+    if (does.as !== undefined) this.account!.as(does.as);
+    if (does.renews !== undefined) this.account!.renews(does.renews);
   }
 
   crash(): void {
@@ -158,23 +168,30 @@ export async function playLive(scenario: Scenario, path: string): Promise<{ file
   mkdirSync(join(folder, 'tmp'));
   for (const [name, content] of Object.entries(scenario.files ?? {})) writeFileSync(join(cwd, name), content);
   const model = await startModel(scenario.model);
-  writeFileSync(join(codexHome, 'config.toml'), `${scenario.config ?? ''}\n${configFor(model.port)}`);
+  const account = scenario.account ? await startAccount() : null;
+  const servers = scenario.mcpServers ? usersMcpServers(model.port) : '';
+  writeFileSync(join(codexHome, 'config.toml'), `${scenario.config ?? ''}\n${configFor(model.port, account?.origin)}${servers}`);
+  for (const [name, body] of Object.entries(scenario.skills ?? {})) {
+    mkdirSync(join(codexHome, 'skills', name), { recursive: true });
+    writeFileSync(join(codexHome, 'skills', name, 'SKILL.md'), body);
+  }
   // A home of its own too: nothing of the person who records is read or written.
   const env = {
-    ...codexEnv(process.env, codexHome), HOME: codexHome, MADE_UP_KEY: 'none', ...NO_NETWORK,
+    ...codexEnv(process.env, codexHome), HOME: codexHome, MADE_UP_KEY: 'none', ...NO_NETWORK, ...(account ? accountEnv(account.origin) : {}),
     // Codex's sandbox leaves it open, and the folders here would be in it.
     TMPDIR: join(folder, 'tmp'),
   };
   if (scenario.hooks) await trustHooks(startAppServer({ path, env }), codexHome, cwd, scenario.hooks);
   const log = new OutputLog();
   const began = Date.now();
-  const live = new Live(startAppServer({ path, env }), model, log, began, codexHome);
+  const live = new Live(startAppServer({ path, env }), model, log, began, codexHome, account);
   try {
     await play(scenario, live, log, cwd);
   } finally {
     await live.over();
     model.close();
+    account?.close();
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
-  return { files: cleaned(live.files, { cwd, codexHome, origin: `http://127.0.0.1:${model.port}`, began }), log, cwd, codexHome };
+  return { files: cleaned(live.files, { cwd, codexHome, origins: [`http://127.0.0.1:${model.port}`, ...(account ? [account.origin] : [])], began }), log, cwd, codexHome };
 }

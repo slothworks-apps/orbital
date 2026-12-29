@@ -83,6 +83,13 @@ class Replay implements CodexSide {
   /** The recording has the end already. */
   crash(): void {}
 
+  /** And what came of the browser, and of the account. */
+  browse(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  accountIs(): void {}
+
   ready(what: string): Promise<void> {
     this.doing = `wants to ${what}`;
     return new Promise((go) => { this.wait({ kind: 'ready', what, go }); });

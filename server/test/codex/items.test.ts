@@ -60,6 +60,17 @@ describe('other Codex items', () => {
     const { calls, outcome } = rows({ type: 'imageGeneration', status: 'completed', revisedPrompt: 'a planet', result: 'iVBORxyz', savedPath: '/p/i.png' }, keep);
     expect(calls[0].action).toEqual({ kind: 'image', path: '/p/i.png' });
     expect(outcome[0].images).toMatchObject([{ ref: 'image/png:iVBORxyz' }]);
+    // The row of the call is out before either is known.
+    expect(outcome[0].picture).toEqual({ path: '/p/i.png', prompt: 'a planet' });
+  });
+
+  it('say of an image that was not made whether the usage limit is why', () => {
+    const failed = (failure: object | null) =>
+      rows({ type: 'imageGeneration', status: 'failed', revisedPrompt: null, result: '', failure }).outcome[0];
+    expect(failed({ type: 'usageLimitExceeded', limitId: 'codex', resetsAt: 1_798_582_885 }))
+      .toMatchObject({ isError: true, picture: { limit: { resetsAt: '2026-12-29T22:21:25.000Z' } } });
+    expect(failed(null)).toMatchObject({ isError: true });
+    expect(failed(null)).not.toHaveProperty('picture');
   });
 
   it('of a kind it does not know are a plain row with the type', () => {
@@ -83,7 +94,7 @@ describe('what Codex says', () => {
   });
 
   it('about a failure is read out of the raw answer of its server', () => {
-    const said = (message: string) => failureText({ error: { message, details: null } });
+    const said = (message: string) => failureText({ error: { message, details: null, code: null } });
     expect(said('{"error":{"message":"No."}}')).toBe('No.');
     expect(said('{"detail":"Nor this."}')).toBe('Nor this.');
     expect(said('{"error":{}}')).toBe('{"error":{}}');

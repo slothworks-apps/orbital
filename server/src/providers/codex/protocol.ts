@@ -25,7 +25,10 @@ const texts = (value: unknown): string[] => list(value).filter((v) => typeof v =
 const read = <T>(values: unknown, reader: (value: unknown) => T | null): T[] =>
   list(values).flatMap((value) => reader(value) ?? []);
 
-export type UserInput = { type: 'text'; text: string; text_elements: [] } | { type: 'image'; url: string };
+export type UserInput =
+  | { type: 'text'; text: string; text_elements: [] }
+  | { type: 'image'; url: string }
+  | { type: 'skill'; name: string; path: string };
 
 /** What a call of an item came to; anything not listed is one that ended well. */
 export type ItemStatus = 'inProgress' | 'completed' | 'failed' | 'declined';
@@ -55,7 +58,11 @@ export type ThreadItem = { id: string; startedAtMs: number | null; completedAtMs
     }
   | { type: 'webSearch'; query: string; action: { does: 'search' | 'fetch'; target: string | null } }
   | { type: 'imageView'; path: string }
-  | { type: 'imageGeneration'; status: ItemStatus; prompt: string | null; savedPath: string | null; result: string | null; failed: boolean }
+  | {
+      type: 'imageGeneration'; status: ItemStatus; prompt: string | null; savedPath: string | null; result: string | null; failed: boolean;
+      /** What it failed on is the plan's usage limit. */
+      limit: { resetsAtMs: number | null } | null;
+    }
   | { type: 'plan'; text: string }
   /** Something the model did with a subagent, or heard of it. `agentThreadId` is the subagent's own thread. */
   | { type: 'subAgentActivity'; does: string; agentThreadId: string; agentPath: string }
@@ -82,6 +89,13 @@ function webAction(value: unknown): { does: 'search' | 'fetch'; target: string |
   const action = record(value);
   if (action?.type === 'openPage' || action?.type === 'findInPage') return { does: 'fetch', target: text(action.url) };
   return { does: 'search', target: text(action?.query) ?? texts(action?.queries)[0] ?? null };
+}
+
+function limitOf(failure: unknown): { resetsAtMs: number | null } | null {
+  const it = record(failure);
+  if (it?.type !== 'usageLimitExceeded') return null;
+  const resetsAt = number(it.resetsAt);
+  return { resetsAtMs: resetsAt === null ? null : resetsAt * 1000 };
 }
 
 export function threadItem(value: unknown): ThreadItem | null {
@@ -125,7 +139,7 @@ export function threadItem(value: unknown): ThreadItem | null {
     case 'imageGeneration':
       return {
         ...base, type, status: status(item.status), prompt: text(item.revisedPrompt), savedPath: text(item.savedPath),
-        result: text(item.result), failed: record(item.failure) !== null || item.status === 'failed',
+        result: text(item.result), failed: record(item.failure) !== null || item.status === 'failed', limit: limitOf(item.failure),
       };
     case 'plan':
       return { ...base, type, text: text(item.text) ?? '' };
@@ -156,12 +170,16 @@ export function threadItem(value: unknown): ThreadItem | null {
 export interface TurnError {
   message: string;
   details: string | null;
+  /** Codex's own word for the kind of it, such as `usageLimitExceeded`; null where it says none. */
+  code: string | null;
 }
 
 export function turnError(value: unknown): TurnError | null {
   const error = record(value);
   const message = text(error?.message);
-  return message === null ? null : { message, details: text(error?.additionalDetails) };
+  if (message === null) return null;
+  const { codexErrorInfo: info } = error!;
+  return { message, details: text(error?.additionalDetails), code: text(info) ?? Object.keys(record(info) ?? {})[0] ?? null };
 }
 
 export interface Turn {
@@ -227,6 +245,9 @@ export type Notification =
   | { method: 'thread/tokenUsage/updated'; threadId: string; used: number; window: number | null }
   | { method: 'serverRequest/resolved'; threadId: string; requestId: string | number }
   | { method: 'hook/started' | 'hook/completed'; threadId: string; run: HookRun }
+  /** How much of the plan's windows is used, each time an answer said so. About the account. */
+  | { method: 'account/rateLimits/updated'; threadId: null; snapshot: unknown }
+  | { method: 'mcpServer/startupStatus/updated'; threadId: string | null; name: string; error: string | null }
   /** Codex speaks for itself. Without a thread it is about the whole process. */
   | { method: 'notice'; threadId: string | null; level: 'notice' | 'warning'; text: string };
 
@@ -290,6 +311,11 @@ export function notification(method: string, params: unknown): Notification | nu
   const said = p && processNotice(method, p);
   if (said) return said;
   const threadId = text(p?.threadId);
+  if (p && method === 'account/rateLimits/updated') return { method, threadId: null, snapshot: p.rateLimits };
+  if (p && method === 'mcpServer/startupStatus/updated') {
+    const name = text(p.name);
+    return name === null ? null : { method, threadId, name, error: text(p.error) };
+  }
   if (!p || threadId === null) return null;
   switch (method) {
     case 'turn/started':
@@ -482,6 +508,24 @@ export async function everyPage<T>(rpc: RpcClient, method: string, reader: (valu
   }
   return all;
 }
+
+/** Something Codex has a description of how to do, by the name it is asked for with. */
+export interface Skill {
+  name: string;
+  description: string;
+  path: string;
+}
+
+export function skill(value: unknown): Skill | null {
+  const it = record(value);
+  const [name, path] = [text(it?.name), text(it?.path)];
+  if (!it || !name || path === null || it.enabled === false) return null;
+  const short = text(record(it.interface)?.shortDescription) ?? text(it.shortDescription);
+  return { name, path, description: (short || text(it.description) || '').trim() };
+}
+
+/** The skills in the answer to `skills/list`, asked about one folder. */
+export const skillsIn = (answer: unknown): Skill[] => read(record(answer)?.data, record).flatMap((of) => read(of.skills, skill));
 
 export function feature(value: unknown): { name: string; enabled: boolean } | null {
   const it = record(value);
