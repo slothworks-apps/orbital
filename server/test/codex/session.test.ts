@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
 import { CODEX_TOOL_SERVER } from '../../src/providers/codex/items.js';
 import type { AppServer } from '../../src/providers/codex/process.js';
@@ -14,10 +16,20 @@ import type { DecisionRequest, DecisionResult, DriverEvent, DriverStart } from '
 const THREAD = 'thread';
 const settled = () => new Promise((resolve) => { setImmediate(resolve); });
 
+// Only what the driver waits by: an answer still comes when it comes.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
+
+/** Longer than the driver waits for anything that is on its way. */
+async function waitedInVain() {
+  vi.advanceTimersByTime(5_000);
+  await settled();
+}
+
 const tool = (name: string, asks: boolean) => ({ name, asks, description: '', inputSchema: {}, handler: () => Promise.resolve({ content: [] }) });
 const TOOLS = { tools: [tool('look', false), tool('break', true)] } as unknown as SessionTools;
 
-async function started({ tools = false } = {}) {
+async function started({ tools = false, mode = ':workspace' } = {}) {
   const written: any[] = [];
   const events: DriverEvent[] = [];
   const asked: { request: DecisionRequest; answer: (result: DecisionResult) => void }[] = [];
@@ -41,7 +53,7 @@ async function started({ tools = false } = {}) {
   });
   let seq = 0;
   const start: DriverStart = {
-    sessionId: 's', cwd: '/p', permissionMode: ':workspace', fork: false, appendix: null, tools: tools ? { extra: TOOLS } : {},
+    sessionId: 's', cwd: '/p', permissionMode: mode, fork: false, appendix: null, tools: tools ? { extra: TOOLS } : {},
     ...(tools ? {
       issueToolServer: (_tools, opts): IssuedToolServer => {
         served.opts = opts;
@@ -62,7 +74,10 @@ async function started({ tools = false } = {}) {
   const calls = (method: string) => written.filter((m) => m.method === method);
   const s = {
     session, events, asked, served, calls,
-    rows: () => events.flatMap((e) => (e.type === 'message' ? e.rows : [])),
+    rows: (agent: string | null = null) => events.flatMap((e) => (e.type === 'message' && e.agent === agent ? e.rows : [])),
+    notices: () => events.flatMap((e) => (e.type === 'notice' ? [e.row.text] : [])),
+    tasks: () => events.flatMap((e) => (e.type === 'task' ? [e.event as any] : [])),
+    ended: () => events.filter((e) => e.type === 'turnEnded').length,
     answersTo: (id: number) => written.filter((m) => m.id === id && !m.method).map((m) => m.result ?? m.error),
     async tell(method: string, params: object) {
       say({ method, params: { threadId: THREAD, ...params } });
@@ -85,7 +100,10 @@ async function started({ tools = false } = {}) {
       await settled();
       await s.reply('turn/start', { result: { turn: { id, status: 'inProgress', items: [] } } });
     },
-    begins: (item: object) => s.tell('item/started', { item }),
+    begins: (item: object, threadId = THREAD) => s.tell('item/started', { threadId, turnId: 'one', item }),
+    ends: (item: object, threadId = THREAD) => s.tell('item/completed', { threadId, turnId: 'one', item }),
+    spawns: (threadId: string, call = 'spawn') =>
+      s.begins({ id: call, type: 'subAgentActivity', kind: 'started', agentThreadId: threadId, agentPath: `/root/${threadId}` }),
     turnEnds: (id: string, status = 'completed') => s.tell('turn/completed', { turn: { id, status, items: [] } }),
   };
   return s;
@@ -263,6 +281,8 @@ describe('a yes without the user', () => {
     await s.turn('one');
     if (item) await s.begins(mcpItem('i', name, item));
     await s.ask(1, elicitation, mcpAsk(name, more));
+    // One of a thread nothing has named yet waits to hear whose it is.
+    await waitedInVain();
     expect(s.asked).toHaveLength(1);
     expect(s.answersTo(1)).toEqual([]);
   });
@@ -283,5 +303,234 @@ describe('a call that reached Orbital’s tools', () => {
     expect(whose({ threadId: 'child', callId: 'i' })).toEqual({ id: 'i', subagent: true });
     expect(whose({ callId: 'i' })).toBeUndefined();
     expect(whose()).toBeUndefined();
+  });
+});
+
+describe('what waits for the user', () => {
+  it('is one line for the main loop and its subagents, and a turn that ends takes only its own', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.spawns('kid');
+    await s.ask(1, approval, commandAsk('a'));
+    await s.ask(2, approval, commandAsk('b'));
+    await s.ask(3, approval, commandAsk('c', { threadId: 'kid' }));
+    expect(s.asked).toHaveLength(1);
+    await s.turnEnds('one', 'interrupted');
+    expect(s.asked[0].request.signal.aborted).toBe(true);
+    expect(s.asked).toHaveLength(2);
+    expect(s.asked[1].request.agent?.call()).toBe('spawn');
+    s.asked[1].answer({ allowed: true, byUser: true });
+    await settled();
+    expect(s.answersTo(3)).toEqual([{ decision: 'accept' }]);
+  });
+
+  it('is asked in its own transcript, once the thread that asks is known', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.ask(1, approval, commandAsk('c', { threadId: 'kid' }));
+    expect(s.asked).toHaveLength(0);
+    await s.spawns('kid');
+    expect(s.asked).toHaveLength(1);
+    expect(s.rows('kid')).toMatchObject([{ role: 'tool_use', id: s.asked[0].request.id }]);
+  });
+
+  it('refused with words to a subagent, gives them to the main loop', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.spawns('kid');
+    await s.ask(1, approval, commandAsk('c', { threadId: 'kid' }));
+    s.asked[0].answer({ allowed: false, byUser: true, message: 'x', reason: 'Look first.' });
+    await settled();
+    expect(s.answersTo(1)).toEqual([{ decision: 'decline' }]);
+    expect(s.calls('turn/steer')).toMatchObject([{ params: { threadId: THREAD, input: [{ text: 'Look first.' }] } }]);
+  });
+
+  it('never is a secret', async () => {
+    const s = await started({ mode: 'plan' });
+    await s.turn('one');
+    const question = (id: string, isSecret: boolean) => ({ id, question: `${id}?`, header: '', isSecret, options: [] });
+    await s.ask(1, 'item/tool/requestUserInput', { itemId: 'q', questions: [question('key', true)] });
+    expect(s.asked).toHaveLength(0);
+    expect(s.answersTo(1)).toEqual([{ answers: { key: { answers: [] } } }]);
+    await s.ask(2, 'item/tool/requestUserInput', { itemId: 'r', questions: [question('key', true), question('name', false)] });
+    expect(s.asked[0].request.input).toMatchObject({ questions: [{ question: 'name?' }] });
+  });
+});
+
+describe('a subagent', () => {
+  it('has what came from its thread before anything named it, in order and once', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.tell('turn/started', { threadId: 'kid', turn: { id: 'k1' } });
+    await s.begins(command('c'), 'kid');
+    await s.ends({ ...command('c'), status: 'completed', exitCode: 0, aggregatedOutput: 'x' }, 'kid');
+    expect(s.tasks()).toEqual([]);
+    await s.spawns('kid');
+    expect(s.tasks()).toMatchObject([{ subtype: 'task_started', task_id: 'kid', tool_use_id: 'spawn' }]);
+    expect(s.rows('kid').map(({ role }) => role)).toEqual(['tool_use', 'tool_result']);
+    expect(s.rows().some(({ id }) => id === 'c')).toBe(false);
+  });
+
+  it('works on when the main turn ends, and its own end ends no turn', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.spawns('kid');
+    await s.tell('turn/started', { threadId: 'kid', turn: { id: 'k1' } });
+    await s.turnEnds('one');
+    expect(s.ended()).toBe(1);
+    expect(s.tasks()).toHaveLength(1);
+    await s.tell('turn/completed', { threadId: 'kid', turn: { id: 'k1', status: 'completed', items: [] } });
+    expect(s.ended()).toBe(1);
+    expect(s.tasks().at(-1)).toMatchObject({ subtype: 'task_notification', task_id: 'kid', status: 'completed' });
+  });
+
+  it('is not ended by an old turn whose end is dealt with after the next began', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.spawns('kid');
+    await s.tell('turn/started', { threadId: 'kid', turn: { id: 'k1' } });
+    // The end waits to hear about the command.
+    await s.begins(command('c'), 'kid');
+    await s.tell('turn/completed', { threadId: 'kid', turn: { id: 'k1', status: 'completed', items: [] } });
+    await s.tell('turn/started', { threadId: 'kid', turn: { id: 'k2' } });
+    await s.ends({ ...command('c'), status: 'completed', exitCode: 0, aggregatedOutput: '' }, 'kid');
+    await s.reply('thread/backgroundTerminals/list', { result: { data: [] } });
+    expect(s.tasks()).toHaveLength(1);
+    await s.tell('turn/completed', { threadId: 'kid', turn: { id: 'k2', status: 'interrupted', items: [] } });
+    expect(s.tasks().at(-1)).toMatchObject({ subtype: 'task_notification', status: 'stopped' });
+  });
+});
+
+describe('a command that is open when its turn ends', () => {
+  const listed = { result: { data: [{ itemId: 'c', processId: '7' }] } };
+  const over = (aggregatedOutput: string, exitCode = 0) => ({ ...command('c'), status: 'completed', exitCode, aggregatedOutput });
+
+  it('is no task when it ends while Codex is asked what still runs', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.begins(command('c'));
+    await s.turnEnds('one');
+    expect(s.ended()).toBe(0);
+    await s.ends(over('x'));
+    await s.reply('thread/backgroundTerminals/list', listed);
+    expect(s.tasks()).toEqual([]);
+    expect(s.ended()).toBe(1);
+  });
+
+  it.each([
+    ['refuses to say', (s: Awaited<ReturnType<typeof started>>) => s.reply('thread/backgroundTerminals/list', { error: { code: -32600, message: 'unknown variant' } })],
+    ['never says', waitedInVain],
+  ])('does not hold the turn when Codex %s', async (_what, comes) => {
+    const s = await started();
+    await s.turn('one');
+    await s.begins(command('c'));
+    await s.turnEnds('one');
+    await comes(s);
+    expect(s.tasks()).toEqual([]);
+    expect(s.ended()).toBe(1);
+  });
+
+  it('has all of its output in the end, with what Codex did not stream', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.begins(command('c'));
+    await s.turnEnds('one');
+    await s.reply('thread/backgroundTerminals/list', listed);
+    await s.tell('item/commandExecution/outputDelta', { turnId: 'one', itemId: 'c', delta: 'late\n' });
+    const { outputPath } = s.session.launchingCall!('c')!;
+    try {
+      expect(readFileSync(outputPath!, 'utf8')).toBe('late\n');
+      await s.ends(over('early\nlate\n', 3));
+      expect(readFileSync(outputPath!, 'utf8')).toBe('early\nlate\n[exited with code 3]\n');
+      expect(s.tasks().at(-1)).toMatchObject({ subtype: 'task_notification', status: 'failed' });
+    } finally {
+      rmSync(dirname(outputPath!), { recursive: true });
+    }
+  });
+
+  it('is not said to be stopped when Codex did not stop it', async () => {
+    const s = await started();
+    await s.turn('one');
+    await s.begins(command('c'));
+    await s.turnEnds('one');
+    await s.reply('thread/backgroundTerminals/list', listed);
+    try {
+      const stopped = s.session.stopTask!('c');
+      await settled();
+      await s.reply('thread/backgroundTerminals/terminate', { result: { terminated: false } });
+      expect(await stopped).toBe(false);
+      await s.ends(over(''));
+      expect(s.tasks().at(-1)).toMatchObject({ status: 'completed' });
+    } finally {
+      rmSync(dirname(s.session.launchingCall!('c')!.outputPath!), { recursive: true });
+    }
+  });
+});
+
+describe('a plan', () => {
+  const plan = { id: 'p', type: 'plan', text: '1. Look' };
+
+  it('is not asked about when a message is already waiting, which goes on without it', async () => {
+    const s = await started({ mode: 'plan' });
+    await s.turn('one');
+    await s.ends(plan);
+    s.session.send({ text: 'wait', images: [] });
+    await settled();
+    await s.reply('turn/steer', { error: { code: -32600, message: 'no active turn to steer' } });
+    await s.turnEnds('one');
+    expect(s.asked).toHaveLength(0);
+    expect(s.rows().at(-1)).toMatchObject({ role: 'tool_result', isError: true });
+    expect(s.calls('turn/start').at(-1).params.input[0].text).toBe('wait');
+  });
+
+  it('approved goes on in the mode the session was put in meanwhile, out of Codex’s plan mode', async () => {
+    const s = await started({ mode: 'plan' });
+    await s.turn('one');
+    expect(s.calls('turn/start')[0].params.collaborationMode.mode).toBe('plan');
+    await s.ends(plan);
+    await s.turnEnds('one');
+    await s.session.setMode!(':danger-full-access');
+    s.asked[0].answer({ allowed: true, byUser: true });
+    await settled();
+    expect(s.calls('turn/start')[1].params).toMatchObject({
+      permissions: ':danger-full-access', approvalPolicy: 'never', collaborationMode: { mode: 'default' },
+    });
+    // To the Runner it is one turn, and nothing was said to hold only later.
+    expect(s.ended()).toBe(0);
+    expect(s.notices()).toEqual([]);
+  });
+
+  it('is let go when its turn is stopped, and the turn is over', async () => {
+    const s = await started({ mode: 'plan' });
+    await s.turn('one');
+    await s.ends(plan);
+    await s.turnEnds('one');
+    s.asked[0].answer({ allowed: false, message: 'stopped' });
+    await settled();
+    expect(s.ended()).toBe(1);
+    expect(s.calls('turn/start')).toHaveLength(1);
+  });
+});
+
+describe('/compact', () => {
+  it('that Codex refuses says why and ends the turn, and the next message goes', async () => {
+    const s = await started();
+    s.session.send({ text: '/compact', images: [] });
+    await settled();
+    await s.reply('thread/compact/start', { error: { code: -32600, message: 'nothing to compact' } });
+    expect(s.notices()).toEqual(['nothing to compact']);
+    expect(s.ended()).toBe(1);
+    await s.turn('one', 'next');
+    expect(s.calls('turn/start')).toHaveLength(1);
+  });
+
+  it('after which no turn comes does not leave the session working', async () => {
+    const s = await started();
+    s.session.send({ text: '/compact', images: [] });
+    await settled();
+    await s.reply('thread/compact/start', { result: {} });
+    expect(s.ended()).toBe(0);
+    await waitedInVain();
+    expect(s.ended()).toBe(1);
   });
 });

@@ -14,6 +14,11 @@ export type Message = Record<string, any>;
 export type Entry = { n: number; t: number } & (
   | { from: 'codex'; message: Message }
   | { from: 'codex'; exit: string }
+  /** A tool of the driver's own that Codex called over HTTP, and what Orbital answered. */
+  | { from: 'codex'; call: { name: string; args: unknown; meta?: Message } }
+  | { from: 'orbital'; answer: unknown }
+  /** Something the scenario did that Codex heard nothing of, so that the replay does it at the same moment. */
+  | { from: 'scenario'; does: string }
   | { from: 'orbital'; message: Message }
   /** Orbital ended its input. */
   | { from: 'orbital'; end: true }
@@ -57,7 +62,7 @@ const pick = (from: Message, keys: string[]): Message => Object.fromEntries(keys
 function reduceAnswer(method: string, result: Message): Message {
   if (method === 'initialize') return { userAgent: String(result.userAgent).split(' ')[0] };
   if (method === 'thread/start' || method === 'thread/resume') {
-    return { thread: { id: result.thread.id }, ...pick(result, ['model', 'reasoningEffort', 'approvalPolicy', 'activePermissionProfile']) };
+    return { thread: { id: result.thread.id }, ...pick(result, ['model', 'reasoningEffort', 'approvalPolicy', 'activePermissionProfile', 'collaborationMode']) };
   }
   return result;
 }

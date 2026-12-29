@@ -1,0 +1,196 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_1_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: finish"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_1_0",
+        "role": "assistant",
+        "text": "You said: finish",
+        "timestamp": "2026-01-01T00:00:00.218Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000999999:1:0",
+        "role": "notice",
+        "text": "Stop hook blocked: Run the tests first.",
+        "timestamp": "2026-01-01T00:00:00.231Z",
+        "notice": {
+          "level": "warning"
+        }
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
+        "timestamp": "2026-01-01T00:00:00.281Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "finish",
+          "timestamp": "2026-01-01T00:00:00.191Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "msg_1_0",
+          "role": "assistant",
+          "text": "You said: finish",
+          "timestamp": "2026-01-01T00:00:00.218Z"
+        },
+        {
+          "id": "msg_01a2c37d-d744-74b3-b317-a57a9b581067",
+          "role": "notice",
+          "text": "Stop hook blocked: Run the tests first.",
+          "timestamp": "2026-01-01T00:00:00.232Z",
+          "notice": {
+            "level": "warning"
+          }
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
+          "timestamp": "2026-01-01T00:00:00.281Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

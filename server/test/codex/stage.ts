@@ -4,6 +4,9 @@ import { CodexDriver } from '../../src/providers/codex/driver.js';
 import type { StartAppServer } from '../../src/providers/codex/process.js';
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
 import { Runner, type PendingDecision } from '../../src/runner/runner.js';
+import { readOutputTail } from '../../src/files/taskOutput.js';
+import { BackgroundTaskStore } from '../../src/transcript/backgroundTasks.js';
+import { SubagentStore } from '../../src/transcript/subagents.js';
 import type { SessionStatus } from '../../src/types.js';
 import { shownArgs, type OutputLog } from '../recordings/output.js';
 import { tick, type Wait } from '../recordings/stage.js';
@@ -19,8 +22,8 @@ import { PNG, type Model } from './model.js';
 export interface CodexSide {
   startAppServer(): StartAppServer;
   issueToolServer: IssueToolServer;
-  /** Resolves when the scenario may do `what`. */
-  ready(what: string): Promise<void>;
+  /** Resolves when the scenario may do `what`. `unheard`: nothing of it reaches Codex. */
+  ready(what: string, unheard: boolean): Promise<void>;
   until<T>(wait: Wait<T>): Promise<T>;
   /** Takes the process down from outside. */
   crash(): void;
@@ -30,6 +33,10 @@ export interface Scenario {
   name: string;
   /** Files the project folder holds at the start. */
   files?: Record<string, string>;
+  /** Lines at the top of Codex's configuration. */
+  config?: string;
+  /** Hooks the user has and trusts: a command by its event. */
+  hooks?: Record<string, string>;
   model: Model;
   run(stage: Stage): Promise<void>;
 }
@@ -51,6 +58,9 @@ export class Stage {
   readonly runner: Runner;
   readonly driver: CodexDriver;
   readonly id = SESSION_ID;
+  /** What the server keeps of both, which says whether the session still works. */
+  private readonly agents = new SubagentStore();
+  private readonly tasks = new BackgroundTaskStore();
   private threadId: string | undefined;
   private mode = ':workspace';
   /** How far each kind of wait has looked into the log. */
@@ -63,7 +73,11 @@ export class Stage {
     const callbacks: Callbacks = {
       onStatus: logged('onStatus'), onOwnership: logged('onOwnership'), onTurnUsage: logged('onTurnUsage'),
       onContextUsed: logged('onContextUsed'), onInit: logged('onInit'), onEntries: logged('onEntries'),
-      onTaskEvent: logged('onTaskEvent'), onToolUse: logged('onToolUse'), onTaskOutputPath: logged('onTaskOutputPath'),
+      onTaskEvent: (sessionId, event) => {
+        this.agents.feedTask(sessionId, event);
+        this.tasks.feedTask(sessionId, event, (id) => this.runner.launchingCall(sessionId, id));
+        logged('onTaskEvent')(sessionId, event);
+      }, onToolUse: logged('onToolUse'), onTaskOutputPath: logged('onTaskOutputPath'),
       onTurnBoundary: logged('onTurnBoundary'), onDecision: logged('onDecision'), onRateLimit: logged('onRateLimit'),
       onLimitHit: logged('onLimitHit'), onTurnEnd: logged('onTurnEnd'), onPermissionMode: logged('onPermissionMode'),
       onPermissionWait: logged('onPermissionWait'), onError: logged('onError'), onCompaction: logged('onCompaction'),
@@ -75,14 +89,16 @@ export class Stage {
     this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images });
     this.runner = new Runner({
       ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => SESSION_ID, cwdOf: () => cwd,
+      hasLiveBackgroundWork: (id) => this.agents.running(id).length > 0 || this.tasks.awaited(id).length > 0,
+      keepsAwake: (id) => this.tasks.kept(id).length > 0,
       folderExists: () => true, issueToolServer: codex.issueToolServer, appendix: () => 'Orbital shows this session.',
     });
     this.runner.sessionKeeper = { list: () => [], archive: () => Promise.resolve([]) };
   }
 
   /** One thing the scenario does, once Codex's side is ready for it. */
-  private async act<T>(what: string, action: () => T | Promise<T>): Promise<T> {
-    await this.codex.ready(what);
+  private async act<T>(what: string, action: () => T | Promise<T>, { unheard = false } = {}): Promise<T> {
+    await this.codex.ready(what, unheard);
     const result = await action();
     await tick();
     return result;
@@ -102,6 +118,52 @@ export class Stage {
 
   setModel(model: string, effort: string): Promise<void> {
     return this.act(`change to ${model}`, () => this.runner.setModel(this.id, model, effort));
+  }
+
+  setMode(mode: string): Promise<void> {
+    this.mode = mode;
+    return this.act(`change the mode to ${mode}`, () => this.runner.setPermissionMode(this.id, mode), { unheard: true });
+  }
+
+  /** For a session without a process: the next one starts in it. */
+  setModeAsleep(mode: string): Promise<void> {
+    this.mode = mode;
+    return Promise.resolve();
+  }
+
+  /** Answers the questions on the card, by their text. */
+  answerQuestions(answers: Record<string, string>): Promise<void> {
+    return this.act(`answer ${JSON.stringify(answers)}`, () => {
+      const pending = this.runner.pendingDecision(this.id);
+      if (!pending || !this.runner.answerDecision(this.id, pending.id, answers)) throw new Error('no question took the answer');
+    });
+  }
+
+  /** The background tasks as the user's list has them, and what the output view of each shows. */
+  taskList(): Promise<void> {
+    return this.act('look at the tasks', () => {
+      const shown = this.tasks.all(this.id).map((task) => {
+        const path = this.tasks.outputPath(this.id, task.id);
+        return { ...task, output: path !== undefined ? readOutputTail(path)?.text : null };
+      });
+      this.log.push({ callback: 'tasks', args: shown });
+    }, { unheard: true });
+  }
+
+  /** Stops the subagent or the command that runs. */
+  stopTask(): Promise<void> {
+    return this.act('stop what runs in the background', async () => {
+      const [running] = [...this.agents.running(this.id), ...this.tasks.running(this.id)];
+      if (!running || !await this.runner.stopTask(this.id, running.id)) throw new Error('nothing was stopped');
+    });
+  }
+
+  /** Nothing runs in the background any more. */
+  allEnded(): Promise<unknown> {
+    return this.until({
+      what: 'everything in the background to end',
+      find: () => (this.agents.running(this.id).length + this.tasks.running(this.id).length === 0 ? { value: undefined, take: () => {} } : undefined),
+    });
   }
 
   answer(verdict: { approved: boolean; message?: string; forSession?: boolean }): Promise<void> {
@@ -154,6 +216,10 @@ export class Stage {
     });
   }
 
+  dispose(): void {
+    this.tasks.dispose();
+  }
+
   until<T>(wait: Wait<T>): Promise<T> {
     return this.codex.until(wait);
   }
@@ -179,6 +245,17 @@ export class Stage {
   streaming(): Promise<unknown> {
     return this.next('streaming', 'an answer to be streaming', (e) =>
       'hub' in e && e.payload.event === 'delta' && e.payload.role === 'assistant');
+  }
+
+  /** The live row of a hook that runs. */
+  hookShown(): Promise<unknown> {
+    return this.next('hookShown', 'a hook to be shown', (e) => 'hub' in e && e.payload.event === 'live_notice' && e.payload.message !== null);
+  }
+
+  /** A row whose text has this in it. */
+  row(text: string): Promise<unknown> {
+    return this.next('row', `a row with "${text}"`, (e) =>
+      'hub' in e && e.payload.event === 'message' && String(e.payload.message.text).includes(text));
   }
 
   /** A call to be on screen. */
@@ -207,6 +284,7 @@ export async function play(scenario: Scenario, codex: CodexSide, log: OutputLog,
     await scenario.run(stage);
     if (stage.runner.active().includes(stage.id)) await stage.stop();
   } finally {
+    stage.dispose();
     stage.driver.dispose();
     stage.runner.dispose();
   }

@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "You said: first",
-        "timestamp": "2026-01-01T00:00:00.257Z",
+        "timestamp": "2026-01-01T00:00:00.225Z",
         "cwd": "/work/project"
       }
     }
@@ -127,14 +127,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.233Z",
+          "timestamp": "2026-01-01T00:00:00.200Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.257Z"
+          "timestamp": "2026-01-01T00:00:00.225Z"
         }
       ],
       "start"
@@ -186,7 +186,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "You said: second",
-        "timestamp": "2026-01-01T00:00:00.649Z",
+        "timestamp": "2026-01-01T00:00:00.575Z",
         "cwd": "/work/project"
       }
     }
@@ -292,7 +292,7 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: third",
-        "timestamp": "2026-01-01T00:00:00.688Z",
+        "timestamp": "2026-01-01T00:00:00.611Z",
         "cwd": "/work/project"
       }
     }
@@ -367,27 +367,27 @@
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "second",
-          "timestamp": "2026-01-01T00:00:00.624Z",
+          "timestamp": "2026-01-01T00:00:00.551Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: second",
-          "timestamp": "2026-01-01T00:00:00.649Z"
+          "timestamp": "2026-01-01T00:00:00.575Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "third",
-          "timestamp": "2026-01-01T00:00:00.664Z",
+          "timestamp": "2026-01-01T00:00:00.587Z",
           "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: third",
-          "timestamp": "2026-01-01T00:00:00.688Z"
+          "timestamp": "2026-01-01T00:00:00.611Z"
         }
       ],
       "more"
@@ -401,14 +401,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.233Z",
+          "timestamp": "2026-01-01T00:00:00.200Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.257Z"
+          "timestamp": "2026-01-01T00:00:00.225Z"
         }
       ],
       "start"
@@ -429,14 +429,14 @@
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "third",
-          "timestamp": "2026-01-01T00:00:00.664Z",
+          "timestamp": "2026-01-01T00:00:00.587Z",
           "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: third",
-          "timestamp": "2026-01-01T00:00:00.688Z"
+          "timestamp": "2026-01-01T00:00:00.611Z"
         }
       ],
       "more"
@@ -450,14 +450,14 @@
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "second",
-          "timestamp": "2026-01-01T00:00:00.624Z",
+          "timestamp": "2026-01-01T00:00:00.551Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: second",
-          "timestamp": "2026-01-01T00:00:00.649Z"
+          "timestamp": "2026-01-01T00:00:00.575Z"
         }
       ],
       "more"
@@ -471,14 +471,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.233Z",
+          "timestamp": "2026-01-01T00:00:00.200Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.257Z"
+          "timestamp": "2026-01-01T00:00:00.225Z"
         }
       ],
       "start"

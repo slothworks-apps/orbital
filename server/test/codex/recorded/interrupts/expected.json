@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "This will never ",
-        "timestamp": "2026-01-01T00:00:00.306Z",
+        "timestamp": "2026-01-01T00:00:00.271Z",
         "cutOff": true,
         "cwd": "/work/project"
       }
@@ -149,7 +149,7 @@
         "command": "sleep 30",
         "cwd": "/work/project"
       },
-      1767225600489,
+      1767225600445,
       {
         "kind": "shell"
       }
@@ -171,10 +171,26 @@
           "kind": "shell"
         },
         "toolUseId": "call_2_0",
-        "timestamp": "2026-01-01T00:00:00.488Z",
+        "timestamp": "2026-01-01T00:00:00.443Z",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "type": "system",
+        "subtype": "task_started",
+        "session_id": "00000000-0000-4000-8000-000000999999",
+        "task_id": "call_2_0",
+        "tool_use_id": "call_2_0",
+        "task_type": "local_bash",
+        "is_backgrounded": true,
+        "description": "[keep] sleep 30"
+      }
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -285,7 +301,7 @@
         "command": "echo either",
         "cwd": "/work/project"
       },
-      1767225600514,
+      1767225600476,
       {
         "kind": "shell"
       }
@@ -307,7 +323,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.513Z",
+        "timestamp": "2026-01-01T00:00:00.476Z",
         "cwd": "/work/project"
       }
     }
@@ -323,7 +339,7 @@
           "command": "echo either",
           "cwd": "/work/project"
         },
-        "createdAt": 1767225600514,
+        "createdAt": 1767225600476,
         "toolName": "exec_command",
         "action": {
           "kind": "shell"
@@ -369,7 +385,7 @@
         "command": "echo either",
         "cwd": "/work/project"
       },
-      1767225600514,
+      1767225600476,
       {
         "kind": "shell"
       }
@@ -391,7 +407,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_1",
-        "timestamp": "2026-01-01T00:00:00.514Z",
+        "timestamp": "2026-01-01T00:00:00.476Z",
         "cwd": "/work/project"
       }
     }
@@ -404,8 +420,8 @@
         "toolUseId": "call_3_0",
         "agentToolUseId": null,
         "toolName": "exec_command",
-        "shownAt": 1767225600514,
-        "answeredAt": 1767225600514,
+        "shownAt": 1767225600476,
+        "answeredAt": 1767225600476,
         "outcome": "aborted"
       }
     ]
@@ -426,17 +442,29 @@
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
     "payload": {
-      "event": "message",
-      "message": {
-        "id": "call_3_1:result",
-        "role": "tool_result",
-        "toolUseId": "call_3_1",
-        "text": "Declined.",
-        "timestamp": "2026-01-01T00:00:00.514Z",
-        "isError": true,
-        "cwd": "/work/project"
+      "event": "decision_pending",
+      "decision": {
+        "id": "call_3_1",
+        "kind": "permission",
+        "input": {
+          "command": "echo either",
+          "cwd": "/work/project"
+        },
+        "createdAt": 1767225600476,
+        "toolName": "exec_command",
+        "action": {
+          "kind": "shell"
+        },
+        "title": "Codex wants to run a command",
+        "description": "May I run either?"
       }
     }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -447,11 +475,53 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "Declined.",
-        "timestamp": "2026-01-01T00:00:00.514Z",
+        "timestamp": "2026-01-01T00:00:00.477Z",
         "isError": true,
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_1:result",
+        "role": "tool_result",
+        "toolUseId": "call_3_1",
+        "text": "Declined.",
+        "timestamp": "2026-01-01T00:00:00.477Z",
+        "isError": true,
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onPermissionWait",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "toolUseId": "call_3_1",
+        "agentToolUseId": null,
+        "toolName": "exec_command",
+        "shownAt": 1767225600476,
+        "answeredAt": 1767225600482,
+        "outcome": "aborted"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "decision_resolved",
+      "decisionId": "call_3_1"
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -476,12 +546,6 @@
       "00000000-0000-4000-8000-000000999999",
       3010
     ]
-  },
-  {
-    "hub": "session:00000000-0000-4000-8000-000000999999",
-    "payload": {
-      "event": "transcript_reset"
-    }
   },
   {
     "callback": "onTurnEnd",
@@ -556,7 +620,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "You said: and on",
-        "timestamp": "2026-01-01T00:00:00.558Z",
+        "timestamp": "2026-01-01T00:00:00.520Z",
         "cwd": "/work/project"
       }
     }
@@ -631,44 +695,36 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a long answer",
-          "timestamp": "2026-01-01T00:00:00.237Z",
+          "timestamp": "2026-01-01T00:00:00.208Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "now sleep",
-          "timestamp": "2026-01-01T00:00:00.318Z",
+          "timestamp": "2026-01-01T00:00:00.277Z",
           "uuid": "00000000-0000-4000-8000-000000000005"
         },
         {
-          "id": "00000000-0000-4000-8000-000000000010",
-          "role": "user",
-          "text": "now ask",
-          "timestamp": "2026-01-01T00:00:00.503Z",
-          "uuid": "00000000-0000-4000-8000-000000000008"
-        },
-        {
-          "id": "call_3_1",
+          "id": "call_2_0",
           "role": "tool_use",
           "toolName": "exec_command",
           "toolInput": {
-            "command": "echo either",
+            "command": "sleep 30",
             "cwd": "/work/project"
           },
           "action": {
             "kind": "shell"
           },
-          "toolUseId": "call_3_1",
-          "timestamp": "2026-01-01T00:00:00.514Z"
+          "toolUseId": "call_2_0",
+          "timestamp": "2026-01-01T00:00:00.443Z"
         },
         {
-          "id": "call_3_1:result",
-          "role": "tool_result",
-          "toolUseId": "call_3_1",
-          "text": "Declined.",
-          "timestamp": "2026-01-01T00:00:00.514Z",
-          "isError": true
+          "id": "00000000-0000-4000-8000-000000000010",
+          "role": "user",
+          "text": "now ask",
+          "timestamp": "2026-01-01T00:00:00.465Z",
+          "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
           "id": "call_3_0",
@@ -682,28 +738,50 @@
             "kind": "shell"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.513Z"
+          "timestamp": "2026-01-01T00:00:00.476Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "Declined.",
-          "timestamp": "2026-01-01T00:00:00.514Z",
+          "timestamp": "2026-01-01T00:00:00.477Z",
+          "isError": true
+        },
+        {
+          "id": "call_3_1",
+          "role": "tool_use",
+          "toolName": "exec_command",
+          "toolInput": {
+            "command": "echo either",
+            "cwd": "/work/project"
+          },
+          "action": {
+            "kind": "shell"
+          },
+          "toolUseId": "call_3_1",
+          "timestamp": "2026-01-01T00:00:00.476Z"
+        },
+        {
+          "id": "call_3_1:result",
+          "role": "tool_result",
+          "toolUseId": "call_3_1",
+          "text": "Declined.",
+          "timestamp": "2026-01-01T00:00:00.477Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000013",
           "role": "user",
           "text": "and on",
-          "timestamp": "2026-01-01T00:00:00.528Z",
+          "timestamp": "2026-01-01T00:00:00.488Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
           "id": "msg_4_0",
           "role": "assistant",
           "text": "You said: and on",
-          "timestamp": "2026-01-01T00:00:00.558Z"
+          "timestamp": "2026-01-01T00:00:00.520Z"
         }
       ],
       "start"

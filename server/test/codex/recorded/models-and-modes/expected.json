@@ -411,6 +411,11 @@
       {
         "list": [
           {
+            "id": "plan",
+            "name": "Plan",
+            "description": "Reads, asks and writes a plan. Changes nothing until you approve it."
+          },
+          {
             "id": ":read-only",
             "name": "Read only",
             "description": "Reads and answers. Asks before it changes anything."
@@ -428,7 +433,11 @@
         ],
         "default": ":workspace",
         "mostCareful": ":read-only",
-        "neverAsks": ":danger-full-access"
+        "neverAsks": ":danger-full-access",
+        "plan": {
+          "mode": "plan",
+          "approvedInto": ":workspace"
+        }
       }
     ]
   }

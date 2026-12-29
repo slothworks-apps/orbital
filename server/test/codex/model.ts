@@ -17,6 +17,10 @@ export type Part =
   | { call: string; args: Record<string, unknown>; namespace?: string }
   | { patch: string }
   | { search: string }
+  /** Before anything after it. */
+  | { wait: number }
+  /** What the answer says the context holds, instead of the usual number. */
+  | { tokens: number }
   /** Instead of an answer: the server refuses. */
   | { refuse: number; body: unknown };
 
@@ -28,6 +32,8 @@ export interface Asked {
   model: string;
   effort: string | undefined;
   images: number;
+  /** The subagent that asks, by its path; undefined for the main loop. */
+  agent: string | undefined;
 }
 
 export type Model = (asked: Asked) => Part[];
@@ -54,6 +60,7 @@ function readRequest(body: any): Asked {
   const content = (input[at]?.content ?? []) as any[];
   return {
     user: textIn(content.filter((part) => part.type === 'input_text')),
+    agent: input.find((item) => item.type === 'agent_message' && item.recipient !== '/root')?.recipient,
     images: content.filter((part) => part.type === 'input_image').length,
     results: input.slice(at + 1).filter((item) => /_output$/.test(String(item.type))).map((item) => textIn(item.output)),
     model: String(body.model),
@@ -72,7 +79,16 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   send('response.created', { response });
   let index = 0;
+  let input = TOKENS.input * n;
   for (const part of parts) {
+    if ('wait' in part) {
+      await pause(part.wait);
+      continue;
+    }
+    if ('tokens' in part) {
+      input = part.tokens;
+      continue;
+    }
     const at = { output_index: index };
     const id = `${n}_${index}`;
     index += 1;
@@ -108,7 +124,6 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
       done({ type: 'web_search_call', id: `ws_${id}`, status: 'completed', action: { type: 'search', query: part.search } });
     }
   }
-  const input = TOKENS.input * n;
   send('response.completed', {
     response: {
       ...response,
@@ -121,15 +136,19 @@ async function answer(parts: Part[], n: number, res: ServerResponse): Promise<vo
   res.end();
 }
 
-/** As much of MCP as a client needs to list tools and call them. Every call answers with its own name and a picture. */
-function mcpAnswer({ method, params }: { method: string; params?: any }, tools: readonly string[]): object {
+/** Runs a tool for real; null for one that only answers here. */
+export type CallTool = (name: string, args: unknown, meta: Record<string, unknown> | undefined) => Promise<object> | null;
+
+/** As much of MCP as a client needs to list tools and call them. Every other call answers with its own name and a picture. */
+async function mcpAnswer({ method, params }: { method: string; params?: any }, tools: readonly string[], call: CallTool): Promise<object> {
   switch (method) {
     case 'initialize':
       return { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'orbital', version: '1' } };
     case 'tools/list':
       return { tools: tools.map((name) => ({ name, description: `Does ${name}`, inputSchema: { type: 'object', additionalProperties: true } })) };
     case 'tools/call':
-      return { content: [{ type: 'text', text: `${params.name} ran` }, { type: 'image', data: PNG, mimeType: 'image/png' }] };
+      return await call(params.name, params.arguments, params._meta) ??
+        { content: [{ type: 'text', text: `${params.name} ran` }, { type: 'image', data: PNG, mimeType: 'image/png' }] };
     default:
       return {};
   }
@@ -138,7 +157,7 @@ function mcpAnswer({ method, params }: { method: string; params?: any }, tools: 
 export interface ModelServer {
   port: number;
   /** The tools the MCP server has from here on, under the one token it takes. */
-  serveTools(names: readonly string[], token: string): void;
+  serveTools(names: readonly string[], token: string, call: CallTool): void;
   close(): void;
 }
 
@@ -146,6 +165,7 @@ export async function startModel(model: Model): Promise<ModelServer> {
   let requests = 0;
   let tools: readonly string[] = [];
   let token = '';
+  let call: CallTool = () => null;
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
@@ -156,7 +176,7 @@ export async function startModel(model: Model): Promise<ModelServer> {
         if (req.method !== 'POST') return void res.writeHead(405).end();
         const message = JSON.parse(body);
         if (message.id === undefined) return void res.writeHead(202).end();
-        return json({ jsonrpc: '2.0', id: message.id, result: mcpAnswer(message, tools) });
+        return void mcpAnswer(message, tools, call).then((result) => json({ jsonrpc: '2.0', id: message.id, result }));
       }
       if (!req.url?.includes('/responses')) return json({ models: [] });
       requests += 1;
@@ -166,7 +186,7 @@ export async function startModel(model: Model): Promise<ModelServer> {
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   return {
     port: (server.address() as AddressInfo).port,
-    serveTools: (names, given) => { tools = names; token = given; },
+    serveTools: (names, given, run) => { tools = names; token = given; call = run; },
     close: () => {
       server.closeAllConnections();
       server.close();

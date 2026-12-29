@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "I see 1.",
-        "timestamp": "2026-01-01T00:00:00.252Z",
+        "timestamp": "2026-01-01T00:00:00.228Z",
         "cwd": "/work/project"
       }
     }
@@ -120,7 +120,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "see this",
-          "timestamp": "2026-01-01T00:00:00.226Z",
+          "timestamp": "2026-01-01T00:00:00.204Z",
           "uuid": "00000000-0000-4000-8000-000000000002",
           "images": [
             {
@@ -135,7 +135,7 @@
           "id": "msg_1_0",
           "role": "assistant",
           "text": "I see 1.",
-          "timestamp": "2026-01-01T00:00:00.252Z"
+          "timestamp": "2026-01-01T00:00:00.228Z"
         }
       ],
       "start"

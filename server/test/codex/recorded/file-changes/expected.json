@@ -36,7 +36,7 @@
         "path": "/work/project/a.txt",
         "diff": "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -6,2 +6,2 @@\n six\n-seven\n+SEVEN\n"
       },
-      1767225600238,
+      1767225600212,
       {
         "kind": "edit",
         "change": "patch",
@@ -53,7 +53,7 @@
         "path": "/work/project/gone.txt",
         "diff": "@@ -1 +0,0 @@\n-bye\n"
       },
-      1767225600238,
+      1767225600212,
       {
         "kind": "edit",
         "change": "delete",
@@ -70,7 +70,7 @@
         "path": "/work/project/new.txt",
         "diff": "@@ -0,0 +1,2 @@\n+new\n+file\n"
       },
-      1767225600238,
+      1767225600212,
       {
         "kind": "edit",
         "change": "create",
@@ -88,7 +88,7 @@
         "from": "/work/project/old.txt",
         "diff": "@@ -1,2 +1,2 @@\n x\n-y\n+z\n"
       },
-      1767225600238,
+      1767225600212,
       {
         "kind": "edit",
         "change": "move",
@@ -114,7 +114,7 @@
           "path": "/work/project/a.txt"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.237Z",
+        "timestamp": "2026-01-01T00:00:00.211Z",
         "cwd": "/work/project"
       }
     }
@@ -137,7 +137,7 @@
           "path": "/work/project/gone.txt"
         },
         "toolUseId": "call_1_0:1",
-        "timestamp": "2026-01-01T00:00:00.237Z",
+        "timestamp": "2026-01-01T00:00:00.211Z",
         "cwd": "/work/project"
       }
     }
@@ -160,7 +160,7 @@
           "path": "/work/project/new.txt"
         },
         "toolUseId": "call_1_0:2",
-        "timestamp": "2026-01-01T00:00:00.237Z",
+        "timestamp": "2026-01-01T00:00:00.211Z",
         "cwd": "/work/project"
       }
     }
@@ -184,7 +184,7 @@
           "path": "/work/project/moved.txt"
         },
         "toolUseId": "call_1_0:3",
-        "timestamp": "2026-01-01T00:00:00.237Z",
+        "timestamp": "2026-01-01T00:00:00.211Z",
         "cwd": "/work/project"
       }
     }
@@ -198,7 +198,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.369Z",
+        "timestamp": "2026-01-01T00:00:00.321Z",
         "cwd": "/work/project"
       }
     }
@@ -212,7 +212,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0:1",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.369Z",
+        "timestamp": "2026-01-01T00:00:00.321Z",
         "cwd": "/work/project"
       }
     }
@@ -226,7 +226,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0:2",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.369Z",
+        "timestamp": "2026-01-01T00:00:00.321Z",
         "cwd": "/work/project"
       }
     }
@@ -240,7 +240,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0:3",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.369Z",
+        "timestamp": "2026-01-01T00:00:00.321Z",
         "cwd": "/work/project"
       }
     }
@@ -263,7 +263,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.396Z",
+        "timestamp": "2026-01-01T00:00:00.348Z",
         "cwd": "/work/project"
       }
     }
@@ -338,7 +338,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "change several files",
-          "timestamp": "2026-01-01T00:00:00.223Z",
+          "timestamp": "2026-01-01T00:00:00.197Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -355,7 +355,7 @@
             "path": "/work/project/a.txt"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.237Z"
+          "timestamp": "2026-01-01T00:00:00.211Z"
         },
         {
           "id": "call_1_0:1",
@@ -371,7 +371,7 @@
             "path": "/work/project/gone.txt"
           },
           "toolUseId": "call_1_0:1",
-          "timestamp": "2026-01-01T00:00:00.237Z"
+          "timestamp": "2026-01-01T00:00:00.211Z"
         },
         {
           "id": "call_1_0:2",
@@ -387,7 +387,7 @@
             "path": "/work/project/new.txt"
           },
           "toolUseId": "call_1_0:2",
-          "timestamp": "2026-01-01T00:00:00.237Z"
+          "timestamp": "2026-01-01T00:00:00.211Z"
         },
         {
           "id": "call_1_0:3",
@@ -404,41 +404,41 @@
             "path": "/work/project/moved.txt"
           },
           "toolUseId": "call_1_0:3",
-          "timestamp": "2026-01-01T00:00:00.237Z"
+          "timestamp": "2026-01-01T00:00:00.211Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.369Z"
+          "timestamp": "2026-01-01T00:00:00.321Z"
         },
         {
           "id": "call_1_0:1:result",
           "role": "tool_result",
           "toolUseId": "call_1_0:1",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.369Z"
+          "timestamp": "2026-01-01T00:00:00.321Z"
         },
         {
           "id": "call_1_0:2:result",
           "role": "tool_result",
           "toolUseId": "call_1_0:2",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.369Z"
+          "timestamp": "2026-01-01T00:00:00.321Z"
         },
         {
           "id": "call_1_0:3:result",
           "role": "tool_result",
           "toolUseId": "call_1_0:3",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.369Z"
+          "timestamp": "2026-01-01T00:00:00.321Z"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.396Z"
+          "timestamp": "2026-01-01T00:00:00.348Z"
         }
       ],
       "start"

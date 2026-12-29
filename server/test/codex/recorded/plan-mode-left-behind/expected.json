@@ -1,0 +1,298 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "plan",
+      {
+        "plan": "# The plan\n\n1. Look\n2. Write a file\n"
+      },
+      1767225600729,
+      {
+        "kind": "plan"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "role": "tool_use",
+        "toolName": "plan",
+        "toolInput": {
+          "plan": "# The plan\n\n1. Look\n2. Write a file\n"
+        },
+        "action": {
+          "kind": "plan"
+        },
+        "toolUseId": "00000000-0000-4000-8000-000000000005",
+        "timestamp": "2026-01-01T00:00:00.674Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "decision_pending",
+      "decision": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "kind": "plan",
+        "input": {
+          "plan": "# The plan\n\n1. Look\n2. Write a file\n"
+        },
+        "createdAt": 1767225600742,
+        "toolName": "plan",
+        "action": {
+          "kind": "plan"
+        }
+      }
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "decision_resolved",
+      "decisionId": "00000000-0000-4000-8000-000000000005"
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      1010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: carry on"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "You said: carry on",
+        "timestamp": "2026-01-01T00:00:01.141Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "plan it",
+          "timestamp": "2026-01-01T00:00:00.635Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "role": "tool_use",
+          "toolName": "plan",
+          "toolInput": {
+            "plan": "# The plan\n\n1. Look\n2. Write a file\n"
+          },
+          "action": {
+            "kind": "plan"
+          },
+          "toolUseId": "00000000-0000-4000-8000-000000000005",
+          "timestamp": "2026-01-01T00:00:00.674Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005:result",
+          "role": "tool_result",
+          "toolUseId": "00000000-0000-4000-8000-000000000005",
+          "text": "Not approved.",
+          "timestamp": "2026-01-01T00:00:00.674Z",
+          "isError": true
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "role": "user",
+          "text": "carry on",
+          "timestamp": "2026-01-01T00:00:01.105Z",
+          "uuid": "00000000-0000-4000-8000-000000000006"
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "You said: carry on",
+          "timestamp": "2026-01-01T00:00:01.141Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

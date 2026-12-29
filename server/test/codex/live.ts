@@ -1,13 +1,14 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexEnv, startAppServer, type AppServer, type StartAppServer } from '../../src/providers/codex/process.js';
+import { codexEnv, connect, greet, startAppServer, type AppServer, type StartAppServer } from '../../src/providers/codex/process.js';
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
 import { OutputLog } from '../recordings/output.js';
 import type { Wait } from '../recordings/stage.js';
-import { configFor, startModel, type ModelServer } from './model.js';
+import { configFor, startModel, type CallTool, type ModelServer } from './model.js';
 import { cleaned, type Entry } from './recording.js';
 import { TOOLS_TOKEN } from './replay.js';
+import { RUN_FOR_REAL, callTool } from './tools.js';
 import { play, type CodexSide, type Scenario } from './stage.js';
 
 /** No single wait of these scenarios is anywhere near this long. */
@@ -20,13 +21,24 @@ class Live implements CodexSide {
   readonly files: Entry[][] = [];
   private readonly servers: AppServer[] = [];
   private n = 0;
+  /** Writes down what the last process has to do with. */
+  private note: (entry: Unnumbered) => void = () => {};
 
   constructor(
     private readonly start: StartAppServer, private readonly model: ModelServer, private readonly log: OutputLog, private readonly began: number,
   ) {}
 
-  issueToolServer: IssueToolServer = (_sessionId, { tools }) => {
-    this.model.serveTools(tools.map(({ name }) => name), TOOLS_TOKEN);
+  issueToolServer: IssueToolServer = (_sessionId, { tools }, opts) => {
+    const { note } = this;
+    const run: CallTool = (name, args, meta) => {
+      if (!RUN_FOR_REAL.has(name)) return null;
+      note({ from: 'codex', call: { name, args, ...(meta ? { meta } : {}) } });
+      return callTool(tools, opts, { name, args, meta }).then((answer) => {
+        note({ from: 'orbital', answer });
+        return answer;
+      });
+    };
+    this.model.serveTools(tools.map(({ name }) => name), TOOLS_TOKEN, run);
     return { url: `http://127.0.0.1:${this.model.port}/mcp`, token: TOOLS_TOKEN, revoke: () => {} };
   };
 
@@ -35,6 +47,7 @@ class Live implements CodexSide {
       const entries: Entry[] = [];
       this.files.push(entries);
       const note = (entry: Unnumbered) => { entries.push({ n: ++this.n, t: Date.now() - this.began, ...entry }); };
+      this.note = note;
       const server = this.start((line) => {
         note({ from: 'codex', message: JSON.parse(line) });
         onLine(line);
@@ -71,7 +84,10 @@ class Live implements CodexSide {
     clearTimeout(late);
   }
 
-  async ready(): Promise<void> {}
+  ready(what: string, unheard: boolean): Promise<void> {
+    if (unheard) this.note({ from: 'scenario', does: what });
+    return Promise.resolve();
+  }
 
   until<T>(wait: Wait<T>): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -98,6 +114,22 @@ class Live implements CodexSide {
   }
 }
 
+/** Installs hooks the way a person does: Codex runs none that was not looked at and trusted. */
+async function trustHooks(start: StartAppServer, codexHome: string, cwd: string, hooks: Record<string, string>): Promise<void> {
+  const installed = Object.entries(hooks).map(([event, command]) => [event, [{ hooks: [{ type: 'command', command }] }]]);
+  writeFileSync(join(codexHome, 'hooks.json'), JSON.stringify({ hooks: Object.fromEntries(installed) }));
+  const { rpc, server } = connect(start, { notification: () => {}, request: () => null });
+  try {
+    await greet(rpc);
+    const { data } = await rpc.call('hooks/list', { cwds: [cwd] }) as { data: { hooks: { key: string; currentHash: string }[] }[] };
+    const trusted = data[0].hooks.map(({ key, currentHash }) => [key, { trusted_hash: currentHash }]);
+    await rpc.call('config/batchWrite', { edits: [{ keyPath: 'hooks.state', value: Object.fromEntries(trusted), mergeStrategy: 'upsert' }] });
+  } finally {
+    server.end();
+    await server.exited;
+  }
+}
+
 /** Plays a scenario with the Codex at `path` and the made-up model, in folders of its own, and answers with the cleaned recording. */
 export async function playLive(scenario: Scenario, path: string): Promise<{ files: Entry[][]; log: OutputLog; cwd: string }> {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'codex-recording-')));
@@ -106,9 +138,10 @@ export async function playLive(scenario: Scenario, path: string): Promise<{ file
   mkdirSync(codexHome);
   for (const [name, content] of Object.entries(scenario.files ?? {})) writeFileSync(join(cwd, name), content);
   const model = await startModel(scenario.model);
-  writeFileSync(join(codexHome, 'config.toml'), configFor(model.port));
+  writeFileSync(join(codexHome, 'config.toml'), `${scenario.config ?? ''}\n${configFor(model.port)}`);
   // A home of its own too: nothing of the person who records is read or written.
   const env = { ...codexEnv(process.env, codexHome), HOME: codexHome, MADE_UP_KEY: 'none' };
+  if (scenario.hooks) await trustHooks(startAppServer({ path, env }), codexHome, cwd, scenario.hooks);
   const log = new OutputLog();
   const began = Date.now();
   const live = new Live(startAppServer({ path, env }), model, log, began);

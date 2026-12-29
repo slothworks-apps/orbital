@@ -19,6 +19,21 @@ const twice = [askFor('either'), askFor('either')];
 
 const patch = (...lines: string[]): Part => ({ patch: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
 
+const spawn = (name: string, message: string): Part =>
+  ({ call: 'spawn_agent', namespace: 'collaboration', args: { task_name: name, message, fork_turns: 'none' } });
+
+const run = (cmd: string, yieldMs: number): Part => ({ call: 'exec_command', args: { cmd, yield_time_ms: yieldMs } });
+
+/** Codex asks its model for the summary of a compaction in words of its own. */
+const COMPACTING = /CONTEXT CHECKPOINT/;
+
+const COLOUR = {
+  id: 'colour', header: 'Colour', question: 'Which colour?',
+  options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cold' }],
+};
+
+const thePlan = '# The plan\n\n1. Look\n2. Write a file\n';
+
 export const SCENARIOS: Scenario[] = [
   {
     name: 'answer-then-second-turn',
@@ -223,6 +238,226 @@ export const SCENARIOS: Scenario[] = [
       await s.streaming();
       await s.crash();
       await s.resume('are you there?');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'mode-switches',
+    model: by({
+      slow: () => [run('sleep 1; echo a > one.txt', 5000)],
+      write: () => [run('echo b > two.txt', 5000)],
+      ask: () => [askFor('freely')],
+    }),
+    async run(s) {
+      await s.start('a slow write');
+      await s.calls('exec_command');
+      // Codex keeps the sandbox a turn began in: the write goes through, and the row says so.
+      await s.setMode(':read-only');
+      await s.turnEnd();
+      await s.send('write more');
+      await s.turnEnd();
+      await s.setMode(':danger-full-access');
+      await s.send('ask for it');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'plan-mode',
+    model: by({
+      'plan it': () => [{ say: `Here it is.\n<proposed_plan>\n${thePlan}</proposed_plan>\n` }],
+      shorter: () => [{ say: '<proposed_plan>\nJust write it.\n</proposed_plan>\n' }],
+      Implement: () => [run('echo done > done.txt; echo written', 5000)],
+      write: () => [run('echo no > no.txt', 5000)],
+    }),
+    async run(s) {
+      await s.start('write it at once', { mode: 'plan' });
+      await s.turnEnd();
+      await s.send('plan it');
+      await s.decision();
+      await s.answer({ approved: false, message: 'shorter' });
+      await s.decision();
+      await s.answer({ approved: true });
+      await s.turnEnd();
+      await s.setMode('plan');
+      await s.send('plan it again');
+      await s.decision();
+      await s.answer({ approved: false });
+      await s.turnEnd();
+      await s.send('plan it a last time');
+      await s.decision();
+      await s.interrupt();
+      await s.history();
+      // A page that ends between a plan and its approval still knows of it.
+      await s.history(1);
+    },
+  },
+  {
+    name: 'plan-mode-left-behind',
+    model: by({ 'plan it': () => [{ say: `<proposed_plan>\n${thePlan}</proposed_plan>\n` }] }),
+    async run(s) {
+      await s.start('plan it', { mode: 'plan' });
+      await s.decision();
+      await s.stop();
+      // Codex keeps its plan mode with the conversation; the session is no longer in it.
+      await s.setModeAsleep(':workspace');
+      await s.resume('carry on');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'questions-in-plan-mode',
+    model: by({
+      choose: () => [{ call: 'request_user_input', args: { questions: [COLOUR, { ...COLOUR, id: 'why', header: 'Why', question: 'And why?' }] } }],
+      cut: () => [{ call: 'request_user_input', args: { questions: [COLOUR] } }],
+    }),
+    async run(s) {
+      await s.start('choose', { mode: 'plan' });
+      await s.decision();
+      await s.history();
+      await s.answerQuestions({ 'Which colour?': 'Blue', 'And why?': 'It is calm.' });
+      await s.turnEnd();
+      await s.send('cut it');
+      await s.decision();
+      await s.interrupt();
+      await s.send('go on');
+      await s.turnEnd();
+    },
+  },
+  {
+    name: 'ask-user',
+    model: by({
+      several: () => [{
+        call: 'ask_user', namespace: 'mcp__io_slothworks_orbital',
+        args: { questions: [{ ...COLOUR, multiSelect: true }, { question: 'What is it called?' }] },
+      }],
+      // The next message is an answer in words to the question.
+      words: () => [{ call: 'ask_user', namespace: 'mcp__io_slothworks_orbital', args: { questions: [{ question: 'Anything else?' }] } }],
+    }),
+    async run(s) {
+      await s.start('ask several');
+      await s.decision();
+      await s.answerQuestions({ 'Which colour?': 'Red, Blue', 'What is it called?': 'Dusk' });
+      await s.turnEnd();
+      await s.send('ask in words');
+      await s.decision();
+      await s.send('No, go on.');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'background-commands',
+    model: by({
+      serve: () => [run('sleep 1; echo ready; sleep 3; echo bye; exit 3', 300)],
+      forever: () => [run('echo up; sleep 300', 300)],
+      foreground: () => [run('echo busy; sleep 300', 20000)],
+    }),
+    async run(s) {
+      await s.start('serve it');
+      await s.turnEnd();
+      await s.taskList();
+      await s.history();
+      // It runs beside another turn, and ends after it.
+      await s.send('meanwhile');
+      await s.turnEnd();
+      await s.allEnded();
+      await s.taskList();
+      await s.send('run it forever');
+      await s.turnEnd();
+      await s.stopTask();
+      await s.allEnded();
+      // An interrupt stops the turn and not its command.
+      await s.send('in the foreground');
+      await s.calls('exec_command');
+      await s.calls('exec_command');
+      await s.calls('exec_command');
+      await s.interrupt();
+      await s.taskList();
+      await s.stop();
+      await s.history();
+    },
+  },
+  {
+    name: 'subagents',
+    model: (asked) => {
+      if (asked.agent === '/root/asker') return asked.results.length > 0 ? [{ say: 'I was let.' }] : [askFor('from a subagent')];
+      if (asked.agent === '/root/slow') return [{ sayForever: 'I will never ' }];
+      if (asked.user.includes('wait') && asked.results.length === 0) return [spawn('asker', 'Ask for something')];
+      if (asked.user.includes('wait') && asked.results.length === 1) {
+        return [{ call: 'wait_agent', namespace: 'collaboration', args: { timeout_ms: 20000 } }];
+      }
+      if (asked.user.includes('leave') && asked.results.length === 0) return [spawn('slow', 'Take your time')];
+      return [{ say: 'The main one is done.' }];
+    },
+    async run(s) {
+      await s.start('start one and wait');
+      await s.decision();
+      await s.answer({ approved: true });
+      await s.turnEnd();
+      await s.send('start one and leave it');
+      await s.turnEnd();
+      await s.stopTask();
+      await s.allEnded();
+      await s.status('needs_input');
+      await s.history();
+    },
+  },
+  {
+    name: 'compaction',
+    config: 'model_auto_compact_token_limit = 100000',
+    model: ({ user, results }) => {
+      if (COMPACTING.test(user)) return [{ tokens: 300 }, { say: 'What was said so far.' }];
+      if (user.includes('much')) return results.length > 0 ? [{ tokens: 5000 }, { say: 'It fits again.' }] : [{ tokens: 200000 }, run('echo much', 5000)];
+      return [{ tokens: 4000 }, { say: 'Short.' }];
+    },
+    async run(s) {
+      await s.start('a little');
+      await s.turnEnd();
+      await s.send('/compact and keep the names');
+      await s.turnEnd();
+      await s.send('read much');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'compaction-that-fails',
+    model: ({ user }) => (COMPACTING.test(user)
+      ? [{ refuse: 400, body: { error: { message: 'That is too long.', type: 'invalid_request_error' } } }]
+      : [{ say: 'Short.' }]),
+    async run(s) {
+      await s.start('a little');
+      await s.turnEnd();
+      await s.send('/compact');
+      await s.turnEnd();
+      await s.send('still here?');
+      await s.turnEnd();
+    },
+  },
+  {
+    name: 'hooks',
+    hooks: {
+      PreToolUse: 'echo "Not that command." >&2; exit 2',
+      UserPromptSubmit: 'sleep 3',
+      Stop: "echo '{\"systemMessage\":\"Mind the tests.\"}'",
+    },
+    model: by({ run: () => [run('echo hi', 5000)] }),
+    async run(s) {
+      await s.start('run something');
+      await s.hookShown();
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'a-stop-hook-that-objects',
+    hooks: { Stop: 'if [ -e seen ]; then exit 0; fi; touch seen; echo "Run the tests first." >&2; exit 2' },
+    model: by({}),
+    async run(s) {
+      await s.start('finish');
       await s.turnEnd();
       await s.history();
     },

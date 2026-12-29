@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AppServer, StartAppServer } from '../../src/providers/codex/process.js';
-import type { IssueToolServer } from '../../src/providers/toolServer.js';
+import type { IssueToolServer, ToolServerCall } from '../../src/providers/toolServer.js';
 import { OutputLog, isPlaceholderUuid, serialise } from '../recordings/output.js';
 import type { Clock } from '../recordings/replay.js';
 import { tick, type Wait } from '../recordings/stage.js';
 import { REPLAY_CWD, REPLAY_ORIGIN, type Entry, type Message } from './recording.js';
 import { play, type CodexSide, type Scenario } from './stage.js';
+import { callTool } from './tools.js';
 
 /**
  * Plays a recording back in Codex's place. One cursor goes through the entries
@@ -17,7 +18,7 @@ import { play, type CodexSide, type Scenario } from './stage.js';
 /** What tools a replayed session is given: the address the recordings are cleaned to. */
 export const TOOLS_TOKEN = 'token';
 
-type Written = { process: number } & ({ message: Message } | { end: true });
+type Written = { process: number } & ({ message: Message } | { end: true } | { answer: unknown });
 
 type Waiting =
   | { kind: 'ready'; what: string; go: () => void }
@@ -40,6 +41,8 @@ class Replay implements CodexSide {
   /** Grows with everything that happens; standing still over a tick is what "settled" means. */
   private activity = 0;
   finished = false;
+  /** Runs a tool of the last session that was given any. */
+  private call: (call: ToolServerCall) => Promise<object> = () => Promise.reject(new Error('no tools were given'));
 
   constructor(files: Entry[][], private readonly clock: Clock, private readonly log: OutputLog) {
     this.entries = files
@@ -48,7 +51,10 @@ class Replay implements CodexSide {
     log.onChange(() => { this.activity += 1; });
   }
 
-  issueToolServer: IssueToolServer = () => ({ url: `${REPLAY_ORIGIN}/mcp`, token: TOOLS_TOKEN, revoke: () => {} });
+  issueToolServer: IssueToolServer = (_sessionId, { tools }, opts) => {
+    this.call = (call) => callTool(tools, opts, call);
+    return { url: `${REPLAY_ORIGIN}/mcp`, token: TOOLS_TOKEN, revoke: () => {} };
+  };
 
   startAppServer(): StartAppServer {
     return (onLine): AppServer => {
@@ -81,7 +87,10 @@ class Replay implements CodexSide {
       const { process, entry } = this.entries[this.cursor];
       await this.clock.advanceTo(entry.t);
       await this.settle();
-      if (entry.from === 'orbital') {
+      if (entry.from === 'scenario') {
+        if (this.waiting?.kind !== 'ready' || this.waiting.what !== entry.does) throw this.failure(`The recording has the scenario ${entry.does}`);
+        await this.act();
+      } else if (entry.from === 'orbital') {
         this.accept(process, entry, await this.hold(entry));
       } else {
         // The scenario's own act that has nothing to write, such as a crash.
@@ -89,6 +98,11 @@ class Replay implements CodexSide {
         if ('exit' in entry) {
           if (this.waiting?.kind === 'ready') await this.act();
           this.processes[process].exit({ why: entry.exit });
+        } else if ('call' in entry) {
+          void this.call(JSON.parse(this.asMinted(JSON.stringify(entry.call)))).then((answer) => {
+            this.written.push({ process, answer });
+            this.activity += 1;
+          });
         } else {
           this.processes[process].onLine(this.asMinted(JSON.stringify(entry.message)));
         }
@@ -141,8 +155,8 @@ class Replay implements CodexSide {
   }
 
   private accept(process: number, entry: Entry, written: Written): void {
-    const recorded = 'message' in entry ? entry.message : { end: true };
-    const now = 'message' in written ? written.message : { end: true };
+    const what = (it: object): object => ('message' in it ? it.message as object : 'answer' in it ? { answer: it.answer } : { end: true });
+    const [recorded, now] = [what(entry), what(written)];
     this.learnIds(JSON.stringify(recorded), JSON.stringify(now));
     if (written.process !== process || !isDeepStrictEqual(recorded, JSON.parse(this.asRecorded(JSON.stringify(now))))) {
       throw this.failure(`Orbital wrote something else than the recording has.\n  recorded: ${JSON.stringify(recorded)}\n  now: ${JSON.stringify(now)}`);

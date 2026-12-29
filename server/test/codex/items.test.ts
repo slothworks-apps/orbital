@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { fileEditOf } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../src/images/store.js';
 import { commandAsWritten, failureText, rowsOf } from '../../src/providers/codex/items.js';
-import { modesFrom } from '../../src/providers/codex/modes.js';
+import { hasMethod, modesFrom } from '../../src/providers/codex/modes.js';
 import { ask, notification, threadItem, versionOf } from '../../src/providers/codex/protocol.js';
+import { answerToQuestions } from '../../src/providers/codex/questions.js';
+import { DisconnectedError, RpcError, type RpcClient } from '../../src/providers/codex/rpc.js';
 
 const rows = (item: Record<string, unknown>, images?: ImageWriter) => rowsOf(threadItem({ id: 'i', ...item })!, { images });
 const keep = { put: (mediaType: string, base64: string) => ({ ref: `${mediaType}:${base64}`, w: 1, h: 1, bytes: 1 }) } as unknown as ImageWriter;
@@ -97,12 +99,44 @@ describe('modes from Codex', () => {
   const allowed = (...ids: string[]) => modesFrom(ids.map((id) => ({ id, description: null })));
 
   it('are those its settings allow, with the own ones after', () => {
-    expect(allowed(':read-only', 'mine', ':workspace').list.map(({ id }) => id)).toEqual([':read-only', ':workspace', 'mine']);
+    expect(allowed(':read-only', 'mine', ':workspace').list.map(({ id }) => id)).toEqual(['plan', ':read-only', ':workspace', 'mine']);
     expect(allowed(':read-only').default).toBe(':read-only');
   });
 
   it('are the known ones when the list has no careful one', () => {
     expect(allowed('mine').mostCareful).toBe(':read-only');
     expect(allowed('mine').list.map(({ id }) => id)).toContain(':read-only');
+  });
+
+  it('have no Plan where Codex has none, and go on from a plan only into what is allowed', () => {
+    for (const ids of [[':read-only', ':workspace'], ['mine']]) {
+      const modes = modesFrom(ids.map((id) => ({ id, description: null })), false);
+      expect(modes.plan).toBeUndefined();
+      expect(modes.list.map(({ id }) => id)).not.toContain('plan');
+    }
+    expect(allowed(':read-only').plan).toEqual({ mode: 'plan', approvedInto: ':read-only' });
+  });
+});
+
+describe('a method of Codex’s', () => {
+  const answering = (error?: Error) => ({ call: () => (error ? Promise.reject(error) : Promise.resolve({})) }) as unknown as RpcClient;
+
+  it('is missing only when Codex says it knows none such', async () => {
+    expect(await hasMethod(answering(new RpcError('Invalid request: unknown variant `a/b`, expected one of `c`', -32600)), 'a/b')).toBe(false);
+    expect(await hasMethod(answering(new RpcError('Invalid request: missing field `threadId`', -32600)), 'a/b')).toBe(true);
+    expect(await hasMethod(answering(), 'a/b')).toBe(true);
+    // A process that died has said nothing of its methods.
+    await expect(hasMethod(answering(new DisconnectedError('gone')), 'a/b')).rejects.toThrow('gone');
+  });
+});
+
+describe('an answer to Codex’s own questions', () => {
+  const question = (id: string) => ({ id, question: `${id}?`, header: '', secret: false, options: [{ label: 'Yes', description: '' }] });
+
+  it('is the option by its label, other words as a note, and nothing for one left out', () => {
+    const input = { answers: { 'a?': 'Yes', 'b?': 'Maybe' } };
+    expect(answerToQuestions(['a', 'b', 'c'].map(question), { allowed: true, input })).toEqual({
+      answers: { a: { answers: ['Yes'] }, b: { answers: ['user_note: Maybe'] }, c: { answers: [] } },
+    });
   });
 });
