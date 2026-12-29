@@ -1,0 +1,190 @@
+---
+id: 2026-12-29-codex-a-working-session-design
+title: "Codex, part one: a working session"
+type: spec
+status: draft
+domain: sessions
+related:
+  - 2026-12-29-more-than-one-ai-provider-design
+  - a-provider-is-a-driver-under-one-runner
+  - ai-provider-compatibility
+tags:
+  - sessions
+  - server
+  - codex
+---
+# Codex, part one: a working session
+
+Part 3a of [[2026-12-29-more-than-one-ai-provider-design]], which fixes the why,
+the order and what stays missing. This one says how the first part is built.
+
+## What the user gets
+
+With the Experimental switch on and `codex` installed and logged in: start a
+session on Codex, follow it, write to it, interrupt it, answer its approvals, see
+its changes as diffs, give it images and see those it makes, choose its model and
+effort, read how full its context is, close it and continue it later. It has
+Orbital's own tools, so it can start a Claude session and be started by one.
+
+Not in this part: changing the permission mode of a running session, plan mode,
+questions, background tasks, subagents (3b); fork, rewind, search, stats,
+terminal sessions (3c); login from Orbital, profiles, limits, MCP management,
+skills (3d). Their controls are hidden by capability.
+
+## What was tried
+
+Codex 0.180.0 was driven through `codex app-server` with a made-up model behind
+it: Codex accepts a model provider at any address, so everything but the model's
+own judgement runs without an account.
+
+| tried | result |
+|---|---|
+| stream, second turn, resume in a new process | works; the resumed thread holds all complete items |
+| message into a running turn (`turn/steer`) | same turn, one end; the answer being written is cut off |
+| interrupt | the turn ends as `interrupted`; the half-written answer is **not stored** |
+| approval of a command and of a file change | asks, and honours yes and no |
+| file change | one item with several files, each with a ready diff |
+| model and effort with a turn | applies from that turn on |
+| Orbital's tools over HTTP on `127.0.0.1` | works; **each call asks for approval** |
+| token for them in an environment variable | **visible to every command Codex runs** |
+| token in a header, given over stdio | not in the environment, not in Codex's files |
+| another process reading a running thread | can, but calls the running turn `interrupted` |
+| closing stdin | the process ends at once |
+
+Not tried, for want of an account: login, real limits, a generated image, how the
+models behave.
+
+## Approaches
+
+**The process.** One `codex app-server` per running session, as with Claude
+(chosen): stopping, killing and a crash concern one session. One shared process
+would start faster, but a crash or an update would take every session with it.
+
+**The history.** Asked of Codex through `thread/read` (chosen). Reading its files
+would copy a second undocumented format, which has already changed to a database
+beside the files. A copy of our own would drift from what Codex remembers.
+
+**Orbital's tools.** An MCP server (chosen). Codex can also call tools back over
+stdio (`dynamicTools`), without a port or a token, but takes them only when a
+thread starts, not when it is resumed, and Antigravity and Grok could not use it.
+
+## How it works
+
+### The driver
+
+`server/src/providers/codex/`: the process and its JSON-RPC, the translation of
+items into rows and events, approvals, models. It implements `ProviderDriver` and
+nothing in the runner names Codex.
+
+- **Finding it:** `codex` on the login shell's `PATH`, or a path from Settings.
+  Below the lowest version the driver was tried with, a session does not start and
+  says which version it needs.
+- **Ids:** Orbital's id stays the session's; Codex's thread id goes to
+  `provider_session_id`, written as soon as the thread exists.
+- **Unknown messages** from a newer Codex are skipped. An unknown *request* is
+  refused, so Codex never waits for an answer nobody will give.
+- **A turn ends** with `turn/completed` and nothing else. If the process dies,
+  the session says so and is continued by the next message.
+
+### Rows and actions
+
+| Codex | Orbital |
+|---|---|
+| `agentMessage`, `reasoning` | answer, thinking |
+| `commandExecution` | `shell`, with output, exit code and duration |
+| `fileChange` | one `edit` per file; a deleted and a moved file are new |
+| `webSearch` | `web` |
+| `mcpToolCall` | `mcp` |
+| `imageView` | `read` |
+| `imageGeneration` | `image`, shown in the transcript and in the media |
+| anything else | a plain row with its type |
+
+`fileEditOf` learns a ready diff beside before-and-after texts. A half-written
+answer stays on screen, marked as cut off, until the session is opened again;
+then it is gone, because Codex did not keep it.
+
+### History
+
+A running session is read from its own process, since any other calls its turn
+interrupted. Others are read by one shared process per Codex directory, started
+when needed and ended after a while of rest. It never starts a turn. Pages come
+from `thread/turns/list`.
+
+### Approvals and modes
+
+A mode is chosen when the session starts, under Codex's own names, from
+`permissionProfile/list`: read only, workspace, full access. The default is
+workspace: Codex works in the folder and asks before it leaves it. Orbital stores
+a mode as the provider's own word, so the column and the type stop being Claude's
+four.
+
+An approval is the card there is today. Yes, no, and "yes for this session" where
+Codex offers it. Editing the command is not offered, and a reason typed with a
+refusal goes as the next message.
+
+### Orbital's tools
+
+An MCP server on Orbital's own port, `127.0.0.1` only, under a path of its own. A
+random token per run of a session, handed over stdio in a header, never in the
+environment or on a command line; it dies with the process. It opens the tools of
+that one session and no other route. The phone's allowlist does not include it.
+
+The handlers are those Claude's sessions use, given a plain definition in place of
+the SDK's. Codex asks before each call; Orbital answers yes by itself only for its
+own server, recognised by the token's session and not by its name alone. What asks
+the user today still asks.
+
+`spawn_session` gets `provider`. A child on another provider starts in that
+provider's most careful mode and does not inherit the model.
+
+### Models and context
+
+Models and their efforts come from `model/list`. Context use is the last request's
+tokens against the window Codex reports. Until 3c the cost is unknown.
+
+## Tests
+
+- The same scenarios as Claude's recordings, played against the real `codex` with
+  the made-up model and recorded. Nothing in them is private, so they can be
+  published. CI replays them without having Codex.
+- A script runs them against an installed `codex`, to see what a new version
+  breaks before users do.
+- Translation of items, a diff into an edit, the token's reach, refusal of an
+  unknown request, a process that dies in a turn.
+- Before release: one evening of real use with an account.
+
+## Scope
+
+- **Who for:** people who run Codex beside Claude Code.
+- **Where it lives:** Experimental, off. Turned off again, the sessions stay
+  readable and nothing starts on them.
+- **After updating:** nothing changes until it is turned on.
+- **Can be set:** the switch, the path to `codex`.
+
+## Phone
+
+Built for the phone too: following, writing, approving and starting a session. The
+phone learns the providers and their modes from the Mac; an older Mac sends none,
+and only Claude is offered (`MAC_FEATURES`).
+
+## Design
+
+Needed before the UI: choosing the provider in New session, a Codex planet, modes
+under Codex's names, a generated image, an answer cut off, an unknown cost. The
+server part does not wait for it.
+
+## Order of work
+
+1. The mode as the provider's word; tools in a plain definition; the MCP server.
+2. The driver with history, and recordings.
+3. The provider in the API, the launch and `spawn_session`.
+4. The UI, on the Mac and on the phone, once the design exists.
+
+## Risks
+
+1. **Codex changes its interface.** The script above, the lowest version, and
+   skipping what is unknown.
+2. **The tool server is a new door on the computer.** One session, one token, own
+   path; `review-security` goes over it.
+3. **An unknown model is not tried here.** Real models may call tools in ways the
+   made-up one does not.
