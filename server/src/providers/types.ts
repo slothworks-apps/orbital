@@ -62,3 +62,26 @@ export interface HoldNotice {
   /** What runs, and whether the user can cancel it. The messages waiting are the runner's to add. */
   hook: Omit<LiveHookNotice, 'messagesWaiting' | 'waiting'>;
 }
+
+/** Text one loop's message grew by: the row it belongs to and where in the row it starts. */
+export interface DriverDelta {
+  type: 'delta';
+  /** The subagent streaming it, by the id its messages carry; null for the main loop. */
+  agent: string | null;
+  /** The row's id. The complete message that follows wears it too, and so replaces the streamed row. */
+  id: string;
+  role: 'assistant' | 'thinking';
+  offset: number;
+  text: string;
+  model?: string;
+}
+
+/**
+ * Where one loop's streamed message stands: it began, one of its blocks is
+ * whole, or nothing more is coming. At each the text held so far goes out.
+ */
+export interface DriverStream {
+  type: 'stream';
+  agent: string | null;
+  at: 'start' | 'blockEnd' | 'end';
+}
