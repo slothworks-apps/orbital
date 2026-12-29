@@ -1833,6 +1833,8 @@ export async function buildServer(overrides: {
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
+    // `dictation` is built further down, before `remote.start()`, which is when a channel can first ask.
+    dictation: { transcribeForMember: (wav) => dictation.transcribeForMember(wav) },
   });
   // A connected phone rings from the `sessions` event itself; one that is
   // not connected is woken by the relay, with the armed-alert flag.

@@ -87,6 +87,13 @@ describe('message schemas', () => {
   });
 });
 
+describe('blob_put_done with text (spec 2026-12-29-voice-dictation-design § Phone)', () => {
+  it("keeps a recording's text, and still reads an answer without one, as an older Mac sends", () => {
+    expect(AnswerMessage.parse({ t: 'blob_put_done', id: 4, text: 'ahoj' })).toEqual({ t: 'blob_put_done', id: 4, text: 'ahoj' });
+    expect(AnswerMessage.parse({ t: 'blob_put_done', id: 4, error: 'not_image' })).toEqual({ t: 'blob_put_done', id: 4, error: 'not_image' });
+  });
+});
+
 describe('parseChannelMessage', () => {
   it('reads a shipped phone hello and a shipped Mac hello', () => {
     expect(parseChannelMessage({ t: 'hello', protocol: 1, app: 'orbital-mobile/0.9.0' })?.kind).toBe('hello');

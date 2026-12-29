@@ -13,12 +13,14 @@ import type { BlobChunk, ChannelReply, ChannelServer } from '@orbital/shared/rem
 import {
   TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type NotificationSettings,
 } from '@orbital/shared/remote/messages';
+import { DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
 import { LIMITS_TOPIC, isOwnLimitsEntry } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC } from '@orbital/shared/presence';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
 import { TAGS_TOPIC } from '@orbital/shared/tags';
 import { sessionOfTopic } from '@orbital/shared/remote/segments';
 import type { Hub } from '../api/hub.js';
+import type { Dictation } from '../dictation/routes.js';
 import { ATTACHMENT_MAX_BYTES, IMAGE_CONTENT_TYPES } from '../api/routes.js';
 import type { ImageStore } from '../images/store.js';
 import { thumbnailOf, thumbnailOfBytes } from '../images/thumbs.js';
@@ -115,6 +117,12 @@ export type ServingHalfOptions = {
   peerKind?: string | null;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design); absent, none is taken. */
   forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
+  /**
+   * Transcribes a recording a member sends (`DICTATION_MEDIA_TYPE`, spec
+   * 2026-12-29-voice-dictation-design § Phone), in memory only; absent, a
+   * recording ends at the image store's `not_image`, as on an older Mac.
+   */
+  dictation?: Pick<Dictation, 'transcribeForMember'>;
 };
 
 type VirtualSocket = EventEmitter & { send(data: string): void; peer: string };
@@ -282,7 +290,13 @@ export class ServingHalf implements ChannelServer {
         this.onFileGet(msg);
         return;
       case 'blob_put':
-        if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
+        if (msg.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) {
+          // `blob_put` does not pass the allowlist: the grant its routes are in is checked here.
+          if (!memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'sessions')) {
+            return this.answer({ t: 'blob_put_done', id: msg.id, error: 'forbidden' });
+          }
+          if (msg.bytes > DICTATION_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+        } else if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
           // Only a member that may start sessions here, never a phone: the fork-in it leads to needs the same grant.
           if (!this.opts.forkIn || !this.opts.peerKind || this.opts.peerKind === 'phone'
             || !memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'spawn')) {
@@ -416,6 +430,7 @@ export class ServingHalf implements ChannelServer {
     this.uploads.delete(chunk.id);
     if (up.received !== up.expected) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'size_mismatch' });
     const bytes = Buffer.concat(up.parts.map((p) => Buffer.from(p)));
+    if (up.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) return this.transcribe(chunk.id, this.opts.dictation, bytes);
     if (up.mediaType === TRANSCRIPT_MEDIA_TYPE && this.opts.forkIn) {
       try {
         const staged = this.opts.forkIn.stage(bytes);
@@ -430,5 +445,25 @@ export class ServingHalf implements ChannelServer {
     const entry = this.opts.images.putBytes(up.mediaType, bytes);
     if (!entry) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'not_image' });
     this.answer({ t: 'blob_put_done', id: chunk.id, entry });
+  }
+
+  /**
+   * A recording's text, or why there is none, once the transcriber is done:
+   * after `onChunk` has returned, and dropped if the channel was reset
+   * meanwhile. The recording is never written anywhere.
+   */
+  private transcribe(id: number, dictation: Pick<Dictation, 'transcribeForMember'>, wav: Buffer): void {
+    const asked = this.connection;
+    void dictation.transcribeForMember(wav)
+      .catch((err: unknown) => {
+        this.fail('dictation', err);
+        return { error: 'failed' as const };
+      })
+      .then((result) => {
+        if (this.connection !== asked) return;
+        this.answer('text' in result
+          ? { t: 'blob_put_done', id, text: result.text }
+          : { t: 'blob_put_done', id, error: result.error });
+      });
   }
 }

@@ -25,6 +25,7 @@ import {
 import { RELAY_PING_INTERVAL_MS } from './relayApi.js';
 import { RESPONDER_FIRST_ID } from './device.js';
 import { slowRequestTimeoutMs } from '../worktree.js';
+import { DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS } from '../dictation.js';
 
 /**
  * Silence on a live tunnel before the link is dropped and rebuilt. The Mac's
@@ -109,6 +110,14 @@ export type PutBlobResult =
  * is unusable and the rest is not coming.
  */
 export type TunnelFailure = 'offline' | 'timeout' | 'lost' | 'bye';
+/**
+ * A recording's answer (`putDictation`): what the Mac heard, or why it heard
+ * nothing — its own refusal (`off`, `not_ready`, `unavailable`, `failed`),
+ * `forbidden` without the `sessions` grant, `too_large`, or `not_image` from
+ * a Mac that does not transcribe.
+ */
+export type DictationResult = { text: string } | { error: string };
+type BlobPutDone = Extract<AnswerMessage, { t: 'blob_put_done' }>;
 
 export class TunnelError extends Error {
   readonly reason: TunnelFailure;
@@ -205,7 +214,7 @@ export class Channel {
   private readonly topics = new Set<string>();
   private readonly requests = new Map<number, Waiter<TunnelResponse>>();
   private readonly blobs = new Map<number, BlobWaiter>();
-  private readonly puts = new Map<number, Waiter<PutBlobResult>>();
+  private readonly puts = new Map<number, Waiter<BlobPutDone>>();
   private readonly notificationWaiters: Waiter<NotificationSettings>[] = [];
   private readonly listeners = new Set<(event: ChannelEvent) => void>();
   private readonly opts: ChannelOptions;
@@ -340,12 +349,34 @@ export class Channel {
   }
 
   /** Uploads an image into the Mac's store: the header, every chunk, then one `blob_put_done` answers. */
-  putBlob(bytes: Uint8Array, mediaType: string): Promise<PutBlobResult> {
+  async putBlob(bytes: Uint8Array, mediaType: string): Promise<PutBlobResult> {
+    const done = await this.upload(bytes, mediaType, this.requestTimeoutMs);
+    // A transcript's entry has only `ref` and `bytes`; `putTranscript` reads no more.
+    if (done.entry) return { kind: 'ok', entry: done.entry as ImageRefEntry };
+    if (done.error === 'too_large' || done.error === 'not_image') return { kind: done.error };
+    throw new TunnelError('lost');
+  }
+
+  /**
+   * Sends a recording to the Mac that runs the session, which transcribes it
+   * (spec 2026-12-29-voice-dictation-design § Phone) and answers the text.
+   * A cold model and a long clip take longer than an image:
+   * `DICTATION_REQUEST_TIMEOUT_MS` for the answer. A recording that never
+   * arrived rejects with a `TunnelError`, as `putBlob` does.
+   */
+  async putDictation(wav: Uint8Array): Promise<DictationResult> {
+    const done = await this.upload(wav, DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS);
+    if (done.text !== undefined) return { text: done.text };
+    return { error: done.error ?? 'internal' };
+  }
+
+  /** The header, every chunk, then the `blob_put_done` that answers, waited for `answerTimeoutMs` from the last chunk. */
+  private upload(bytes: Uint8Array, mediaType: string, answerTimeoutMs: number): Promise<BlobPutDone> {
     if (!this.ready || !this.serves) return Promise.reject(new TunnelError('offline'));
     const id = this.nextId++;
-    return new Promise<PutBlobResult>((resolve, reject) => {
+    return new Promise<BlobPutDone>((resolve, reject) => {
       const timer = setTimeout(() => this.fail(this.puts, id, new TunnelError('timeout')), this.requestTimeoutMs);
-      const waiter: Waiter<PutBlobResult> = { resolve, reject, timer };
+      const waiter: Waiter<BlobPutDone> = { resolve, reject, timer };
       this.puts.set(id, waiter);
       if (!this.sendJson({ t: 'blob_put', id, mediaType, bytes: bytes.length })) {
         this.fail(this.puts, id, new TunnelError('lost'));
@@ -359,7 +390,7 @@ export class Channel {
       }
       // The Mac answers only once it holds every chunk: the timeout counts from the last one sent.
       clearTimeout(waiter.timer);
-      waiter.timer = setTimeout(() => this.fail(this.puts, id, new TunnelError('timeout')), this.requestTimeoutMs);
+      waiter.timer = setTimeout(() => this.fail(this.puts, id, new TunnelError('timeout')), answerTimeoutMs);
     });
   }
 
@@ -534,20 +565,12 @@ export class Channel {
         return;
       }
       case 'blob_put_done': {
+        // `putBlob` and `putDictation` each read what the answer means for them.
         const waiter = this.puts.get(msg.id);
         if (!waiter) return;
-        if (msg.entry) {
-          this.puts.delete(msg.id);
-          clearTimeout(waiter.timer);
-          // A transcript's entry has only `ref` and `bytes`; `putTranscript` reads no more.
-          waiter.resolve({ kind: 'ok', entry: msg.entry as ImageRefEntry });
-        } else if (msg.error === 'too_large' || msg.error === 'not_image') {
-          this.puts.delete(msg.id);
-          clearTimeout(waiter.timer);
-          waiter.resolve({ kind: msg.error });
-        } else {
-          this.fail(this.puts, msg.id, new TunnelError('lost'));
-        }
+        this.puts.delete(msg.id);
+        clearTimeout(waiter.timer);
+        waiter.resolve(msg);
         return;
       }
     }
