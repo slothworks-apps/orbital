@@ -69,7 +69,8 @@ describe('other Codex items', () => {
       rows({ type: 'imageGeneration', status: 'failed', revisedPrompt: null, result: '', failure }).outcome[0];
     expect(failed({ type: 'usageLimitExceeded', limitId: 'codex', resetsAt: 1_798_582_885 }))
       .toMatchObject({ isError: true, picture: { limit: { resetsAt: '2026-12-29T22:21:25.000Z' } } });
-    expect(failed(null)).toMatchObject({ isError: true });
+    // Codex gave no words for it: these are not to be quoted as its own.
+    expect(failed(null)).toMatchObject({ isError: true, saidBy: 'orbital' });
     expect(failed(null)).not.toHaveProperty('picture');
   });
 

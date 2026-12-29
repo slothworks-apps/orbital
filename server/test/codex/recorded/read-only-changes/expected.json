@@ -513,6 +513,7 @@
         "text": "Declined.",
         "timestamp": "2026-01-01T00:00:00.298Z",
         "isError": true,
+        "saidBy": "orbital",
         "cwd": "/work/project"
       }
     }
@@ -528,6 +529,7 @@
         "text": "Declined.",
         "timestamp": "2026-01-01T00:00:00.298Z",
         "isError": true,
+        "saidBy": "orbital",
         "cwd": "/work/project"
       }
     }
@@ -974,7 +976,8 @@
           "toolUseId": "call_3_0",
           "text": "Declined.",
           "timestamp": "2026-01-01T00:00:00.298Z",
-          "isError": true
+          "isError": true,
+          "saidBy": "orbital"
         },
         {
           "id": "call_3_0:1:result",
@@ -982,7 +985,8 @@
           "toolUseId": "call_3_0:1",
           "text": "Declined.",
           "timestamp": "2026-01-01T00:00:00.298Z",
-          "isError": true
+          "isError": true,
+          "saidBy": "orbital"
         },
         {
           "id": "msg_4_0",

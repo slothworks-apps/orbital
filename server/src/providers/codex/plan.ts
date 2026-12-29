@@ -1,5 +1,5 @@
 import type { ChatMessage } from '../../types.js';
-import { resultRow } from './items.js';
+import { failedAs, resultRow } from './items.js';
 import type { Turn } from './protocol.js';
 
 /**
@@ -15,7 +15,7 @@ export const IMPLEMENT_PLAN = 'Implement the plan.';
 export type PlanFate = 'approved' | 'refused' | 'open';
 
 export function planResultRow(id: string, fate: Exclude<PlanFate, 'open'>, timestamp?: string): ChatMessage {
-  return resultRow(id, timestamp, fate === 'approved' ? { text: 'Approved.' } : { text: 'Not approved.', isError: true });
+  return resultRow(id, timestamp, fate === 'approved' ? { text: 'Approved.' } : failedAs('Not approved.'));
 }
 
 /** Whether a turn begins with the approval of a plan. */

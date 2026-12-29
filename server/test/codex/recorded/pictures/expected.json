@@ -299,6 +299,7 @@
         "picture": {
           "prompt": "A forbidden hill"
         },
+        "saidBy": "orbital",
         "cwd": "/work/project"
       }
     }
@@ -512,7 +513,8 @@
           "isError": true,
           "picture": {
             "prompt": "A forbidden hill"
-          }
+          },
+          "saidBy": "orbital"
         },
         {
           "id": "msg_4_0",

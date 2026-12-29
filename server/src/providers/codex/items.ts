@@ -205,18 +205,18 @@ export function callRow({ id, toolName, toolInput, action }: Call, timestamp?: s
   return { id, role: 'tool_use', toolName, toolInput, action, toolUseId: id, ...at(timestamp) };
 }
 
-interface Result extends Pick<ChatMessage, 'picture'> {
+interface Result extends Pick<ChatMessage, 'picture' | 'saidBy'> {
   text?: string;
   isError?: boolean;
   images?: ImageRefEntry[];
 }
 
 export function resultRow(callId: string, timestamp: string | undefined, result: Result): ChatMessage {
-  const { text = '', isError = false, images = [], picture } = result;
+  const { text = '', isError = false, images = [], picture, saidBy } = result;
   return {
     id: `${callId}:result`, role: 'tool_result', toolUseId: callId, text, ...at(timestamp),
     ...(isError ? { isError: true } : {}), ...(images.length > 0 ? { images } : {}),
-    ...(picture ? { picture } : {}),
+    ...(picture ? { picture } : {}), ...(saidBy ? { saidBy } : {}),
   };
 }
 
@@ -232,22 +232,27 @@ function kept(images: ImageWriter | undefined, mediaType: string | undefined, ba
   return ref ? [ref] : [];
 }
 
+/** How a call failed, in Orbital's words: Codex has none for it. */
+export const failedAs = (text: string): Pick<ChatMessage, 'text' | 'isError' | 'saidBy'> => ({ text, isError: true, saidBy: 'orbital' });
+
 /** What a finished item came to, for each of its calls. */
 function resultOf(item: ThreadItem, images?: ImageWriter): Result {
   switch (item.type) {
     case 'commandExecution': {
-      if (item.status === 'declined') return { text: 'Declined.', isError: true };
+      if (item.status === 'declined') return failedAs('Declined.');
       const failed = item.status === 'failed' || (item.exitCode ?? 0) !== 0;
       const output = item.output ?? '';
       // Codex's word for one that did not end by itself.
-      if (item.exitCode !== null && item.exitCode < 0) return { text: `Stopped before it ended.${output ? `\n${output}` : ''}`, isError: true };
+      if (item.exitCode !== null && item.exitCode < 0) {
+        return output ? { text: `Stopped before it ended.\n${output}`, isError: true } : failedAs('Stopped before it ended.');
+      }
       return failed && item.exitCode !== null
         ? { text: `Exit code ${item.exitCode}${output ? `\n${output}` : ''}`, isError: true }
         : { text: output, isError: failed };
     }
     case 'fileChange':
-      if (item.status === 'declined') return { text: 'Declined.', isError: true };
-      return item.status === 'failed' ? { text: 'The change could not be applied.', isError: true } : {};
+      if (item.status === 'declined') return failedAs('Declined.');
+      return item.status === 'failed' ? failedAs('The change could not be applied.') : {};
     case 'mcpToolCall': {
       if (item.error !== null) return { text: item.error, isError: true };
       const blocks = item.content.map(record).filter((block) => block !== null);
@@ -268,7 +273,7 @@ function resultOf(item: ThreadItem, images?: ImageWriter): Result {
       };
       const known = Object.keys(picture).length > 0 ? { picture } : {};
       // Codex tells only its model why, but for the limit.
-      if (failed) return { ...known, text: limit ? 'The image was not made: the usage limit is reached.' : 'The image was not made.', isError: true };
+      if (failed) return { ...known, ...failedAs(limit ? 'The image was not made: the usage limit is reached.' : 'The image was not made.') };
       return result === null ? known : { ...known, images: kept(images, IMAGE_TYPES.find(([start]) => result.startsWith(start))?.[1], result) };
     }
     default:
@@ -373,7 +378,7 @@ export function failureRow(turn: Turn, now?: string): ChatMessage | null {
   const id = `${turn.id}:error`;
   return turn.error?.code === LOGIN_LOST
     ? loginLostNotice(id, failureText(turn), { kind: 'claude', claudeDirId: null, email: null }, now)
-    : noticeRow(id, failureText(turn), now);
+    : { ...noticeRow(id, failureText(turn), now), ...(turn.error?.message.trim() ? {} : { saidBy: 'orbital' as const }) };
 }
 
 /** The words of a failure. Codex passes some on as the raw JSON its model's server answered. */

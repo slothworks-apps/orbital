@@ -16,7 +16,7 @@ import { Compactions } from './compaction.js';
 import { historyPage, type PageRequest } from './history.js';
 import { limitWindows, usageOf, usedUp, windowsOf } from './limits.js';
 import { Hooks } from './hooks.js';
-import { LOGIN_LOST, PLAN_CALL, callRow, failureRow, failureText, noticeRow, resultRow } from './items.js';
+import { LOGIN_LOST, PLAN_CALL, callRow, failedAs, failureRow, failureText, noticeRow, resultRow } from './items.js';
 import { Loop } from './loop.js';
 import { McpServers } from './mcp.js';
 import { isPlanMode, modeName, threadSettings } from './modes.js';
@@ -936,8 +936,7 @@ export class CodexSession implements DriverSession {
       agent: ofAgent ? { call: () => this.agents.mainCallOf(about.threadId, this.threadId) } : null,
     });
     if (!itsRow) {
-      const text = result.allowed ? 'Allowed.' : 'Declined.';
-      loop.message([resultRow(id, now(), { text, isError: !result.allowed })]);
+      loop.message([resultRow(id, now(), result.allowed ? { text: 'Allowed.' } : failedAs('Declined.'))]);
     }
     if (withdrawn.signal.aborted) {
       this.goOn();
@@ -972,7 +971,7 @@ export class CodexSession implements DriverSession {
     this.main.message([...rows]);
     const result = await this.decideQuestion(id, CODEX_QUESTION_TOOL, input, withdrawn);
     const answers = answersEnvelope(result);
-    const answer = resultRow(id, now(), answers !== null ? { text: answers } : { text: 'Not answered.', isError: true });
+    const answer = resultRow(id, now(), answers !== null ? { text: answers } : failedAs('Not answered.'));
     rows.push(answer);
     this.main.message([answer]);
     this.emit({ type: 'toolCalls', opened: [], settled: [id] });
