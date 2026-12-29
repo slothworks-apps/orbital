@@ -264,7 +264,7 @@ unavailable, so the phone does not offer it against such a server either. An
 
 ## Design
 
-Drawn in `Feature - Voice dictation` (canvas artifact), artboards 83a–83h;
+Drawn in `Feature - Voice dictation` (canvas artifact), artboards 83a–83j;
 83h holds every duration and easing. Where the canvas and this spec differ,
 the canvas wins on look and motion and these points of behaviour are taken
 from it:
@@ -286,12 +286,15 @@ from it:
   recording like leaving the app (83e).
 - With the switch on, a phone shows a grey mic that explains itself wherever
   the session's Mac is not ready (83e).
-- Not in this version: the mic in New session's first prompt.
+- The mic is also in New session's First prompt field (83j), with the same
+  states, on the desktop and the phone; there dictation never launches, whatever
+  Send when done says.
 
-Still to be drawn before the UI is final: inserting at the caret in the
-middle of typed text (§ Recording 4), and the level line in the light
-scheme. The canvas also leaves the narrow panel's minimum width open (drawn
-at 288 px).
+The addendum settled what was still open: inserting at the caret (83c-2 —
+the text lands where the caret was when the mic was pressed, after the word
+when the caret is inside one, after a selection without replacing it, after
+the draft when the field was never focused), the light themes Infrared and
+Solar (83i), and the narrow panel's states.
 
 What the brief asked Claude Design for:
 
