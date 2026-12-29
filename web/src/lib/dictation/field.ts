@@ -13,7 +13,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { insertDictated, removeDictated, type DictatedRange } from './insert'
+import { insertDictated, landingPlace, removeDictated, type DictatedRange } from './insert'
 
 type FieldState = {
   /** Where the next dictation lands; null after the draft. */
@@ -118,7 +118,20 @@ function textPosition(doc: PmNode, pos: number | null): number {
  * keeps it there), so that is where it lands then.
  */
 export function captureLanding(editor: Editor): void {
-  patch(editor, { landing: editor.state.selection.to, showLanding: true, last: null, tint: false })
+  // Snapped now as the insertion will snap it, so the mark stands where the text lands.
+  const { doc, selection } = editor.state
+  const $pos = doc.resolve(selection.to)
+  const landing = $pos.parent.isTextblock
+    ? $pos.start() + landingPlace(blockText($pos.parent), selection.to - $pos.start())
+    : selection.to
+  patch(editor, { landing, showLanding: true, last: null, tint: false })
+}
+
+/** Dictation lets go of the field: no mark, no range for Record again, no tint. */
+export function clearField(editor: Editor): void {
+  if (editor.isDestroyed) return
+  const field = fieldKey.getState(editor.state)
+  if (field && (field.landing !== null || field.showLanding || field.last || field.tint)) patch(editor, EMPTY)
 }
 
 /** Listening or transcribing: whether the landing mark is drawn. */

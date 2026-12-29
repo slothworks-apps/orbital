@@ -12,7 +12,7 @@
  * - The mic is inert while transcribing and in the send window.
  * - Record again replaces the last dictation only while it is untouched:
  *   any edit makes the text the user's, and the control goes.
- * - A result arriving after a reset is dropped.
+ * - A result arriving after a reset, or with no field to land in, is dropped.
  */
 import type { RecordingEnd } from './recorder'
 
@@ -77,10 +77,14 @@ export type DictationEffect =
   | { type: 'start-window' }
   | { type: 'clear-window' }
   | { type: 'start-note-timer' }
+  /** Forget the landing place, the last range and the tint in the field. */
+  | { type: 'clear-field' }
 
 export type DictationContext = {
   /** Send when done is on, and this mount sends (New session's First prompt never does). */
   autoSend: boolean
+  /** A field is there to take the text. Without one the text is dropped: nothing lands, nothing sends. */
+  hasField: boolean
 }
 
 export type DictationStep = {
@@ -131,6 +135,7 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
       if (phase !== 'transcribing') return stay
       const text = event.text?.trim() ?? ''
       if (!text) return to('nothing', fx('start-note-timer'))
+      if (!ctx.hasField) return to('idle', fx('clear-field'))
       const insert: DictationEffect = { type: 'insert', text }
       if (ctx.autoSend && !state.cut) return to('cancel', [insert, ...fx('start-window')])
       return to('inserted', [insert])
@@ -159,6 +164,6 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
       return stay
 
     case 'reset':
-      return to('idle', fx('cancel-mic', 'clear-window'))
+      return to('idle', fx('cancel-mic', 'clear-window', 'drop-recording', 'clear-field'))
   }
 }

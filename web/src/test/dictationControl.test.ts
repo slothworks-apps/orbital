@@ -9,8 +9,8 @@ import {
 } from '../lib/dictation/control'
 import { insertDictated } from '../lib/dictation/insert'
 
-const INSERT: DictationContext = { autoSend: false }
-const SEND: DictationContext = { autoSend: true }
+const INSERT: DictationContext = { autoSend: false, hasField: true }
+const SEND: DictationContext = { autoSend: true, hasField: true }
 
 /** The state after `events` from idle, and every effect they asked for, in order. */
 function run(events: DictationEvent[], ctx: DictationContext = INSERT, from: DictationState = IDLE) {
@@ -157,7 +157,14 @@ describe('dictation control', () => {
     const listening = run([{ type: 'press', ready: true }]).state
     const reset = step(listening, { type: 'reset' }, INSERT)
     expect(reset.state).toEqual(IDLE)
-    expect(reset.effects.map((e) => e.type)).toEqual(['cancel-mic', 'clear-window'])
+    expect(reset.effects.map((e) => e.type)).toEqual(['cancel-mic', 'clear-window', 'drop-recording', 'clear-field'])
+  })
+
+  it('text with no field to land in is dropped: nothing inserted, nothing sent', () => {
+    const transcribing = run([{ type: 'press', ready: true }, { type: 'press', ready: true }], SEND).state
+    const gone = step(transcribing, { type: 'heard', text: 'Hotovo.' }, { autoSend: true, hasField: false })
+    expect(gone.state.phase).toBe('idle')
+    expect(gone.effects.map((e) => e.type)).toEqual(['clear-field'])
   })
 
   it('a result that arrives after a reset is dropped', () => {

@@ -5,7 +5,7 @@ import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dicta
 import { dictationApi } from '../../lib/dictation/api'
 import { IDLE, step, type DictationEffect, type DictationEvent, type DictationPhase, type DictationState } from '../../lib/dictation/control'
 import {
-  TINT_FADE_MS, TINT_HOLD_MS, captureLanding, clearTint, insertAtLanding, onForeignEdit, removeLast, showLanding,
+  TINT_FADE_MS, TINT_HOLD_MS, captureLanding, clearField, clearTint, insertAtLanding, onForeignEdit, removeLast, showLanding,
 } from '../../lib/dictation/field'
 import { startRecording, type Recording } from '../../lib/dictation/recorder'
 import { useDictationStatus } from '../../lib/dictation/status'
@@ -65,6 +65,12 @@ function openLabs() {
 
 const SETTING_KEYS = Object.values(DICTATION_SETTING)
 
+/**
+ * The one composer whose microphone is open, as its reset: a press in
+ * another composer stops it first, so only one ever records.
+ */
+let micOwner: (() => void) | null = null
+
 export function useDictation({ scope, mount, onSend, crowded = false }: DictationMount): ComposerDictation | undefined {
   const raw = useOrbital(useShallow((s) => SETTING_KEYS.map((key) => s.settings[key])))
   // Re-read only when one of dictation's own settings changed, not on every settings write.
@@ -79,13 +85,14 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
   const ready = shown && status.ready
 
   const [editor, setEditor] = useState<Editor | null>(null)
-  const attach = useCallback((next: Editor | null) => setEditor(next), [])
   const [state, setState] = useState<DictationState>(IDLE)
   const [seconds, setSeconds] = useState(0)
 
   /** What the effects read: they run outside render, after any number of renders. */
-  const live = useRef({ editor, settings, onSend, mount })
-  live.current = { editor, settings, onSend, mount }
+  const live = useRef({ editor, settings, onSend, mount, scope })
+  live.current = { editor, settings, onSend, mount, scope }
+  /** The scope the current take started in: an answer that comes back to another one is dropped. */
+  const takeScope = useRef(scope)
   const stateRef = useRef<DictationState>(IDLE)
   /** The recording being opened or running; replaced or nulled the moment it is let go. */
   const opening = useRef<Promise<Recording> | null>(null)
@@ -98,7 +105,11 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
 
   const dispatch = useCallback((event: DictationEvent): boolean => {
     const { settings: s, mount: m } = live.current
-    const result = step(stateRef.current, event, { autoSend: s.after === 'send' && m === 'panel' })
+    const field = live.current.editor
+    const result = step(stateRef.current, event, {
+      autoSend: s.after === 'send' && m === 'panel',
+      hasField: field !== null && !field.isDestroyed,
+    })
     stateRef.current = result.state
     setState(result.state)
     for (const effect of result.effects) run(effect)
@@ -107,10 +118,36 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /** This composer's reset, as `micOwner` holds it. */
+  const resetMine = useRef(() => {
+    dispatch({ type: 'reset' })
+  }).current
+
+  /**
+   * The composer's editor, or null once it goes: the panel closed, the
+   * session window shut. Going, dictation stops and leaves the field clean.
+   */
+  const attach = useCallback(
+    (next: Editor | null) => {
+      const prev = live.current.editor
+      if (next === prev) return
+      if (prev) {
+        dispatch({ type: 'reset' })
+        clearField(prev)
+      }
+      live.current.editor = next
+      setEditor(next)
+    },
+    [dispatch],
+  )
+
+  /** An answer for the take that is still current, in the scope it started in. */
+  const current = (mine: number) => mine === take.current && takeScope.current === live.current.scope
+
   function transcribe(wav: Blob) {
     const mine = ++take.current
     void dictationApi.transcribe(wav).then((answer) => {
-      if (mine !== take.current) return
+      if (!current(mine)) return
       if (answer.kind === 'text') {
         kept.current = null
         dispatch({ type: 'heard', text: answer.text })
@@ -145,6 +182,9 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
         break
       case 'open-mic': {
         const { settings: s } = live.current
+        if (micOwner !== null && micOwner !== resetMine) micOwner()
+        micOwner = resetMine
+        takeScope.current = live.current.scope
         const pending = startRecording({
           endOnPauseMs: s.endsWith === 'pause' ? s.pauseMs : null,
           onEnd: (reason) => {
@@ -172,6 +212,7 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
         setSeconds(0)
         break
       case 'stop-mic': {
+        if (micOwner === resetMine) micOwner = null
         const pending = letGo()
         const mine = ++take.current
         if (!pending) break
@@ -179,22 +220,23 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
           (rec) =>
             void rec.stop().then(
               (wav) => {
-                if (mine !== take.current) return
+                if (!current(mine)) return
                 if (wav) transcribe(wav)
                 else dispatch({ type: 'heard', text: null })
               },
               () => {
-                if (mine === take.current) dispatch({ type: 'failed', reason: 'failed' })
+                if (current(mine)) dispatch({ type: 'failed', reason: 'failed' })
               },
             ),
           // Done before the microphone opened, and then it was refused.
           () => {
-            if (mine === take.current) dispatch({ type: 'refused' })
+            if (current(mine)) dispatch({ type: 'refused' })
           },
         )
         break
       }
       case 'cancel-mic':
+        if (micOwner === resetMine) micOwner = null
         take.current++
         void letGo()?.then((rec) => rec.cancel(), () => {})
         break
@@ -230,6 +272,10 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
       case 'start-note-timer':
         clearTimer('note')
         timers.current.note = setTimeout(() => dispatch({ type: 'note-elapsed' }), NOTE_MS)
+        break
+      case 'clear-field':
+        clearTimer('tint')
+        if (field) clearField(field)
         break
     }
   }

@@ -24,12 +24,25 @@ export const useDictationStatusStore = create<StatusStore>()((set) => ({
 
 let inFlight: Promise<void> | null = null
 let poll: ReturnType<typeof setTimeout> | null = null
+/** The mounts reading the status with the switch on; with none, nothing polls. */
+let readers = 0
+
+function stopPolling() {
+  if (poll !== null) clearTimeout(poll)
+  poll = null
+}
+
+/** The next read, one poll tick from now, while anyone is reading. */
+function pollLater() {
+  stopPolling()
+  if (readers > 0) poll = setTimeout(() => void refreshDictationStatus(), DOWNLOAD_POLL_MS)
+}
 
 /** Takes `status` as the current one, and keeps reading while it says a download runs. */
 export function takeDictationStatus(status: DictationStatus): void {
   useDictationStatusStore.getState().set(status)
-  if (poll !== null) clearTimeout(poll)
-  poll = status.assets.state === 'downloading' ? setTimeout(() => void refreshDictationStatus(), DOWNLOAD_POLL_MS) : null
+  if (status.assets.state === 'downloading') pollLater()
+  else stopPolling()
 }
 
 /** Reads the status once; a read already under way is shared. A failed read keeps the last answer. */
@@ -39,6 +52,8 @@ export function refreshDictationStatus(): Promise<void> {
     .then(takeDictationStatus)
     .catch(() => {
       // An older server without the route, or one restarting: dictation simply shows nowhere.
+      // A download under way is read again on the next tick rather than left frozen.
+      if (useDictationStatusStore.getState().status?.assets.state === 'downloading') pollLater()
     })
     .finally(() => {
       inFlight = null
@@ -50,7 +65,13 @@ export function refreshDictationStatus(): Promise<void> {
 export function useDictationStatus(on: boolean): DictationStatus | null {
   const status = useDictationStatusStore((s) => s.status)
   useEffect(() => {
-    if (on) void refreshDictationStatus()
+    if (!on) return
+    readers++
+    void refreshDictationStatus()
+    return () => {
+      readers--
+      if (readers === 0) stopPolling()
+    }
   }, [on])
   return on ? status : null
 }

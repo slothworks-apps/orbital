@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { composerMarkdown, composerSchemaExtensions } from '../lib/composerMarkdown'
-import { captureLanding, dictationFieldExtension, insertAtLanding, onForeignEdit, removeLast } from '../lib/dictation/field'
+import { captureLanding, clearField, dictationFieldExtension, insertAtLanding, onForeignEdit, removeLast } from '../lib/dictation/field'
 
 /**
  * Dictation's positions in the composer's editor (artboard 83c-2): the
@@ -81,6 +81,29 @@ describe('dictation in the editor', () => {
     captureLanding(e)
     insertAtLanding(e, 'Mid.')
     e.view.dispatch(e.state.tr.insertText('z', 7))
+    expect(removeLast(e)).toBe(false)
+  })
+
+  it('snaps the landing place to the word end at the press, so the mark stands where the text lands', () => {
+    const e = field('Fallback pryč')
+    caretAt(e, 4)
+    captureLanding(e)
+    expect(e.view.dom.querySelector('.orbital-dictation-landing')?.nextSibling?.textContent).toBe(' pryč')
+    insertAtLanding(e, 'X')
+    expect(composerMarkdown(e)).toBe('Fallback X pryč')
+  })
+
+  it('leaves no mark, range or tint behind once dictation lets go of the field', () => {
+    const e = field('ab cd')
+    caretAt(e, 2)
+    captureLanding(e)
+    expect(e.view.dom.querySelector('.orbital-dictation-landing')).not.toBeNull()
+    clearField(e)
+    expect(e.view.dom.querySelector('.orbital-dictation-landing')).toBeNull()
+    captureLanding(e)
+    insertAtLanding(e, 'X')
+    clearField(e)
+    expect(e.view.dom.querySelector('.orbital-dictated')).toBeNull()
     expect(removeLast(e)).toBe(false)
   })
 
