@@ -209,7 +209,9 @@ into the runner's private methods may.
 
 A driver adds an `action` to each tool call it reports; the raw name and input
 stay beside it. Kinds: shell, file edit (with the change), file read, search,
-web, subagent, question, plan, image, MCP, other.
+web, subagent, question, plan, image, MCP, other. The action stays short: a
+command and the texts of an edit are read from the input, never sent twice (adr
+a-tool-call-carries-a-short-action).
 
 The places that read Claude's tool names (transcript rows, permission card,
 IDE diff, walkthrough, stats, the map's recent tools, media, the harness
