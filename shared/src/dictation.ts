@@ -63,10 +63,26 @@ export type DictationSettings = {
   pauseMs: number;
 };
 
+/**
+ * Why the Mac did not transcribe, as its routes and the phone's blob answer
+ * name it: `unavailable` (not a Mac that can, or closing), `off` (the Labs
+ * switch), `not_ready` (the model not downloaded) — refusals that sending
+ * again cannot mend as things stand — and `failed`, its transcriber's own
+ * failure, which can be tried again.
+ */
+export const DICTATION_REFUSALS = ['unavailable', 'off', 'not_ready'] as const;
+export type DictationRefusal = (typeof DICTATION_REFUSALS)[number];
+export type DictationError = DictationRefusal | 'failed';
+
+/** Why this machine cannot transcribe at all: not macOS, an Intel Mac, or a macOS older than whisper-server's 13.3. */
+export type DictationUnavailableReason = 'not_macos' | 'not_apple_silicon' | 'macos_too_old';
+
 /** The Mac's answer about its dictation. */
 export type DictationStatus = {
   /** Whether this machine can transcribe at all. */
   available: boolean;
+  /** Why not, when `available` is false; absent from a Mac from before it was named. */
+  unavailableReason?: DictationUnavailableReason;
   enabled: boolean;
   /** On, and everything the chosen model needs is downloaded. */
   ready: boolean;

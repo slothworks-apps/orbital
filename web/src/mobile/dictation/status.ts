@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { DictationStatus } from '@orbital/shared/dictation'
-import { apiFetch } from '../../lib/api'
+import { dictationApi } from '../../lib/dictation/api'
 
 /**
  * Each machine's dictation status as the phone last read it (`GET
@@ -16,7 +16,6 @@ export const useMachineDictation = create<{ byMachine: Record<string, DictationS
 const inFlight = new Map<string, Promise<void>>()
 
 /** `machine` null: the default member, as a request naming none goes. */
-const routed = (path: string, machine: string | null) => (machine === null ? path : `${path}?machine=${encodeURIComponent(machine)}`)
 const keyOf = (machine: string | null) => machine ?? ''
 
 /** Reads `machine`'s status; a failed read keeps the last answer. */
@@ -24,10 +23,9 @@ export function readMachineDictation(machine: string | null): Promise<void> {
   const key = keyOf(machine)
   const running = inFlight.get(key)
   if (running) return running
-  const read = apiFetch(routed('/api/dictation', machine))
-    .then(async (res) => {
-      if (!res.ok) return
-      const status = (await res.json()) as DictationStatus
+  const read = dictationApi
+    .status(machine)
+    .then((status) => {
       useMachineDictation.setState((s) => ({ byMachine: { ...s.byMachine, [key]: status } }))
     })
     .catch(() => {
@@ -36,11 +34,6 @@ export function readMachineDictation(machine: string | null): Promise<void> {
     .finally(() => inFlight.delete(key))
   inFlight.set(key, read)
   return read
-}
-
-/** The mic was pressed: `machine`'s model loads while the user speaks. A refusal changes nothing here. */
-export function warmMachineDictation(machine: string | null): void {
-  apiFetch(routed('/api/dictation/warm', machine), { method: 'POST' }).catch(() => {})
 }
 
 /** `machine`'s status while `on` (null: the default member's), read each time it turns on or the machine changes; null until it answered. */

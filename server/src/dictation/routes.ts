@@ -18,7 +18,14 @@
  * decides exactly as the HTTP route does.
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { DICTATION_PUT_MAX_BYTES, type DictationSettings, type DictationStatus } from '@orbital/shared/dictation';
+import {
+  DICTATION_PUT_MAX_BYTES,
+  type DictationError,
+  type DictationRefusal,
+  type DictationSettings,
+  type DictationStatus,
+  type DictationUnavailableReason,
+} from '@orbital/shared/dictation';
 import type { AssetStore } from './download.js';
 import { TranscriberError, type DictationEngine } from './engine.js';
 
@@ -28,19 +35,27 @@ import { TranscriberError, type DictationEngine } from './engine.js';
  */
 const MIN_DARWIN_RELEASE = [22, 4] as const;
 
-/** Whether this machine can transcribe: a Mac on Apple silicon, at least whisper-server's deployment target. */
-export function dictationAvailable(platform: NodeJS.Platform, arch: string, kernelRelease: string): boolean {
-  if (platform !== 'darwin' || arch !== 'arm64') return false;
+/** Why this machine cannot transcribe; null on a Mac on Apple silicon, at least whisper-server's deployment target. */
+export function dictationUnavailableReason(platform: NodeJS.Platform, arch: string, kernelRelease: string): DictationUnavailableReason | null {
+  if (platform !== 'darwin') return 'not_macos';
+  if (arch !== 'arm64') return 'not_apple_silicon';
   const match = /^(\d+)\.(\d+)/.exec(kernelRelease);
-  if (!match) return false;
+  if (!match) return 'macos_too_old';
   const [major, minor] = [Number(match[1]), Number(match[2])];
   const [minMajor, minMinor] = MIN_DARWIN_RELEASE;
-  return major > minMajor || (major === minMajor && minor >= minMinor);
+  return major > minMajor || (major === minMajor && minor >= minMinor) ? null : 'macos_too_old';
+}
+
+/** Whether this machine can transcribe: a Mac on Apple silicon, at least whisper-server's deployment target. */
+export function dictationAvailable(platform: NodeJS.Platform, arch: string, kernelRelease: string): boolean {
+  return dictationUnavailableReason(platform, arch, kernelRelease) === null;
 }
 
 export type DictationDeps = {
   /** `dictationAvailable` for this host. */
   available: boolean;
+  /** `dictationUnavailableReason` for this host, said in the status when `available` is false. */
+  unavailableReason?: DictationUnavailableReason | null;
   /** The settings as stored on this Mac, read per call so a change applies at once. */
   settings: () => DictationSettings;
   store: Pick<AssetStore, 'state' | 'start' | 'cancel' | 'remove'>;
@@ -52,12 +67,10 @@ export type DictationDeps = {
   onTranscriptionFailed?: (failure: { message: string; detail: string | null; context: Record<string, unknown> }) => void;
 };
 
-/** Why a call did not get to act. */
-type Refusal = 'unavailable' | 'off' | 'not_ready';
 /** What a route needs besides this Mac: nothing more, the switch on, or the switch on and the assets present. */
 type Needs = 'anywhere' | 'on' | 'ready';
 
-export type MemberTranscription = { text: string } | { error: Refusal | 'failed' };
+export type MemberTranscription = { text: string } | { error: DictationError };
 
 export type Dictation = {
   status(): DictationStatus;
@@ -67,7 +80,7 @@ export type Dictation = {
    * then, for `'on'` routes, `off`; then, for `'ready'` routes, `not_ready`.
    * Cancelling and deleting are `'anywhere'`: freeing the disk needs no switch.
    */
-  refusal(needs: Needs): Refusal | null;
+  refusal(needs: Needs): DictationRefusal | null;
   settings(): DictationSettings;
   deps: DictationDeps;
   /** A recording from a member of the group, transcribed as the HTTP route would. */
@@ -92,6 +105,7 @@ export function createDictation(deps: DictationDeps): Dictation {
     const assets = store.state(settings.model);
     return {
       available: deps.available,
+      ...(!deps.available && deps.unavailableReason ? { unavailableReason: deps.unavailableReason } : {}),
       enabled: settings.enabled,
       ready: deps.available && settings.enabled && assets.state === 'present',
       model: settings.model,
@@ -100,7 +114,7 @@ export function createDictation(deps: DictationDeps): Dictation {
     };
   }
 
-  function refusal(needs: Needs): Refusal | null {
+  function refusal(needs: Needs): DictationRefusal | null {
     if (!deps.available || closing) return 'unavailable';
     if (needs === 'anywhere') return null;
     const settings = deps.settings();

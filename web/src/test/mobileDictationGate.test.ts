@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DictationStatus } from '@orbital/shared/dictation'
-import { TunnelError } from '@orbital/shared/remote/tunnel'
-import { phoneAnswer, phoneFailure, phoneMic } from '../mobile/dictation/gate'
+import { phoneAnswer, phoneMic } from '../mobile/dictation/gate'
 import { MAC_FEATURES, macSupports } from '../mobile/version'
 
 const status = (over: Partial<DictationStatus> = {}): DictationStatus => ({
@@ -15,7 +14,8 @@ const status = (over: Partial<DictationStatus> = {}): DictationStatus => ({
 })
 
 const MAC = { name: 'studio-mbp', os: 'macos', kind: 'desktop' }
-const LINUX = { name: 'build-01', os: 'linux', kind: 'server' }
+const LINUX = { name: 'build-01', os: 'linux', kind: 'headless' }
+const WINDOWS = { name: 'gaming-pc', os: 'windows', kind: 'desktop' }
 const base = { enabled: true, serves: true, shell: true, status: status(), device: MAC, kept: null, sessionId: 's1' }
 
 describe('the phone mic', () => {
@@ -47,6 +47,19 @@ describe('the phone mic', () => {
     expect(mic).toEqual({ kind: 'off', line: 'Dictation needs a Mac.', act: 'This session runs on build-01, a Linux server.' })
     const before = phoneMic({ ...base, device: LINUX, status: status({ available: false, ready: false }), sessionId: null })
     expect(before.kind === 'off' && before.act).toBe('This session will run on build-01, a Linux server.')
+    const windows = phoneMic({ ...base, device: WINDOWS, status: status({ available: false, ready: false }) })
+    expect(windows.kind === 'off' && windows.act).toBe('This session runs on gaming-pc, a Windows computer.')
+  })
+
+  it('claims no OS for a machine the phone does not know, and says what a Mac that cannot transcribe lacks', () => {
+    const unknown = phoneMic({ ...base, device: { name: 'this Mac', os: null, kind: null }, status: status({ available: false, ready: false }) })
+    expect(unknown).toEqual({ kind: 'off', line: 'Dictation needs a Mac.', act: 'This session runs on this Mac.' })
+    const intel = phoneMic({ ...base, status: status({ available: false, ready: false, unavailableReason: 'not_apple_silicon' }) })
+    expect(intel).toEqual({
+      kind: 'off',
+      line: 'Dictation needs a Mac with Apple silicon and macOS 13.3 or later.',
+      act: 'This session runs on studio-mbp.',
+    })
   })
 
   it('rests while a recording waits for Try again or Discard, wherever it was made', () => {
@@ -65,11 +78,8 @@ describe("the Mac's answer to a recording", () => {
     for (const error of ['off', 'not_ready', 'unavailable']) expect(phoneAnswer({ error })).toEqual({ kind: 'not_ready' })
   })
 
-  it('keeps the recording when the Mac failed or could not be reached, and not when sending it again cannot help', () => {
+  it('keeps the recording when the Mac failed, and not when sending it again cannot help', () => {
     expect(phoneAnswer({ error: 'failed' })).toEqual({ kind: 'failed' })
-    for (const reason of ['offline', 'timeout', 'lost', 'bye'] as const) {
-      expect(phoneFailure(new TunnelError(reason))).toEqual({ kind: 'failed' })
-    }
     for (const error of ['forbidden', 'too_large', 'not_image']) expect(phoneAnswer({ error })).toEqual({ kind: 'failed', keep: false })
   })
 })

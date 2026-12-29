@@ -55,6 +55,13 @@ function failure(status: DictationStatus): string {
   }
 }
 
+/** Why this machine has no dictation: a Mac it cannot run on is told what it needs. */
+function unavailableWords(status: DictationStatus): string {
+  return status.unavailableReason === 'not_apple_silicon' || status.unavailableReason === 'macos_too_old'
+    ? 'Dictation needs a Mac with Apple silicon and macOS 13.3 or later. Turn it on from such a Mac in this group; phones can then dictate into sessions that run on it.'
+    : 'Dictation works only on a Mac for now. Turn it on from a Mac in this group; phones can then dictate into sessions that run on it.'
+}
+
 /** Runs a dictation route and takes its answer; a failed call reads the status again instead. */
 function act(call: () => Promise<DictationStatus>) {
   void call().then(takeDictationStatus, () => void refreshDictationStatus())
@@ -94,7 +101,7 @@ export function DictationLabs({ open, settings, patchAndSet }: { open: boolean; 
           <div className="mt-1 fs-12 leading-[1.5] text-ink-900/70 [text-wrap:pretty]">
             {onMac
               ? 'A mic in the composer and in New session, here and on your phones. Speech is turned into text on your Mac, not by an online service.'
-              : 'Dictation works only on a Mac for now. Turn it on from a Mac in this group; phones can then dictate into sessions that run on it.'}
+              : unavailableWords(status)}
           </div>
           {onMac && !on && (
             <div className="mt-2 font-mono fs-10.5 text-ink-500/80">Turning it on downloads about {size} to this Mac, once.</div>

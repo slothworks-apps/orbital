@@ -11,7 +11,7 @@ import {
   type DictationStatus,
 } from '@orbital/shared/dictation';
 import { buildServer } from '../src/index.js';
-import { createDictation, dictationAvailable, registerDictationRoutes, type DictationDeps } from '../src/dictation/routes.js';
+import { createDictation, dictationAvailable, dictationUnavailableReason, registerDictationRoutes, type DictationDeps } from '../src/dictation/routes.js';
 import { DictationEngine, TranscriberError } from '../src/dictation/engine.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -91,6 +91,13 @@ describe('dictationAvailable', () => {
     expect(dictationAvailable('darwin', 'arm64', '')).toBe(false);
     expect(dictationAvailable('darwin', 'arm64', 'nonsense')).toBe(false);
   });
+
+  it('names why not: not macOS, an Intel Mac, a macOS before 13.3', () => {
+    expect(dictationUnavailableReason('linux', 'x64', '6.8.0')).toBe('not_macos');
+    expect(dictationUnavailableReason('darwin', 'x64', '24.0.0')).toBe('not_apple_silicon');
+    expect(dictationUnavailableReason('darwin', 'arm64', '22.3.0')).toBe('macos_too_old');
+    expect(dictationUnavailableReason('darwin', 'arm64', '22.4.0')).toBeNull();
+  });
 });
 
 describe('GET /api/dictation', () => {
@@ -116,6 +123,18 @@ describe('GET /api/dictation', () => {
       await app!.close();
       app = undefined;
     }
+  });
+
+  it('says why it is unavailable, and nothing of it on a Mac that can', async () => {
+    const off = fakes({ available: false });
+    off.deps.unavailableReason = 'not_apple_silicon';
+    expect((await (await serve(off.deps)).inject({ method: 'GET', url: '/api/dictation' })).json()).toMatchObject({
+      available: false, unavailableReason: 'not_apple_silicon',
+    });
+    await app!.close();
+    const on = fakes();
+    on.deps.unavailableReason = null;
+    expect((await (await serve(on.deps)).inject({ method: 'GET', url: '/api/dictation' })).json()).not.toHaveProperty('unavailableReason');
   });
 });
 

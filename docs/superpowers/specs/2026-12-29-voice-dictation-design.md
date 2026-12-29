@@ -177,7 +177,10 @@ in its own settings screen.
 
 - `GET /api/dictation` — whether it is available here (macOS only), on, which
   models are downloaded, a download's progress, whether the transcriber runs.
-  "Ready" (on, model and VAD present) is what the phone reads.
+  "Ready" (on, model and VAD present) is what the phone reads. When it is not
+  available, an optional `unavailableReason` says why (`not_macos`,
+  `not_apple_silicon`, `macos_too_old`); an older Mac sends none, and a
+  reader that finds none says only that dictation needs a Mac.
 - `POST /api/dictation/models/:model` / `DELETE …` — download, cancel or
   delete.
 - `POST /api/dictation/warm` — starts the transcriber for the chosen model.
@@ -220,8 +223,10 @@ Mac, and gets the text back; it never runs a model.
   Labs switch off, the mic is not shown. With the switch on but the
   session's Mac not ready (its model not downloaded, or it is not a Mac), the
   mic is shown inactive and a tap says why ("Download the model on <device>",
-  "Dictation needs a Mac"). A model on another Mac of the group does not
-  count.
+  "Dictation needs a Mac", or for an Intel Mac or one before macOS 13.3,
+  that it needs Apple silicon and macOS 13.3 or later). The OS of the
+  machine is named only when the phone's device list knows it. A model on
+  another Mac of the group does not count.
 - **Leaving the app while recording** (screen locked, another app): the
   recording ends as a tap would, and what was heard is transcribed and
   inserted. Nothing is lost; the WebView cannot keep the microphone in the
@@ -266,7 +271,9 @@ first used.
 
 macOS only in the first version, as decided. On Windows and Linux the Labs
 row says dictation is for the Mac for now, and `GET /api/dictation` reports it
-unavailable, so the phone does not offer it against such a server either. An
+unavailable, so the phone does not offer it against such a server either. On
+an Intel Mac or a macOS before 13.3 (whisper-server's deployment target) the
+row says it needs Apple silicon and macOS 13.3 or later. An
 `idea` records bringing whisper.cpp to Linux and WSL.
 
 ## Scope

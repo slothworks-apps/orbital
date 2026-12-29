@@ -54,7 +54,7 @@ import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dicta
 import { transcriberOverride } from './dictation/assets.js';
 import { AssetStore } from './dictation/download.js';
 import { DictationEngine, KILL_GRACE_MS, killOnExit } from './dictation/engine.js';
-import { createDictation, dictationAvailable, registerDictationRoutes } from './dictation/routes.js';
+import { createDictation, dictationUnavailableReason, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
@@ -1892,8 +1892,10 @@ export async function buildServer(overrides: {
     }),
   });
   const dictationEngine = new DictationEngine(dictationStore);
+  const unavailableReason = dictationUnavailableReason(process.platform, process.arch, release());
   const dictation = createDictation({
-    available: dictationAvailable(process.platform, process.arch, release()),
+    available: unavailableReason === null,
+    unavailableReason,
     settings: () => parseDictationSettings(Object.fromEntries(
       db.select().from(settingsTable).where(inArray(settingsTable.key, Object.values(DICTATION_SETTING))).all()
         .map((row) => [row.key, row.value]),

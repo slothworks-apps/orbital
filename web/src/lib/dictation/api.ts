@@ -19,16 +19,21 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
+/** `path` for `machine`: the phone routes a request to one member of the group by `?machine=`; null, the default member. */
+function routed(path: string, machine: string | null = null): string {
+  return machine === null ? path : `${path}?machine=${encodeURIComponent(machine)}`
+}
+
 export const dictationApi = {
-  status: () => json<DictationStatus>('/api/dictation'),
+  status: (machine: string | null = null) => json<DictationStatus>(routed('/api/dictation', machine)),
   startDownload: () => json<DictationStatus>('/api/dictation/download', { method: 'POST' }),
   cancelDownload: () => json<DictationStatus>('/api/dictation/download', { method: 'DELETE' }),
   deleteModel: () => json<DictationStatus>('/api/dictation/model', { method: 'DELETE' }),
 
   /** The mic was pressed: the model loads while the user speaks. A refusal changes nothing here. */
-  async warm(): Promise<void> {
+  async warm(machine: string | null = null): Promise<void> {
     try {
-      await apiFetch('/api/dictation/warm', { method: 'POST' })
+      await apiFetch(routed('/api/dictation/warm', machine), { method: 'POST' })
     } catch {
       // The transcription that follows says what is wrong, if anything is.
     }

@@ -25,7 +25,7 @@ import {
 import { RELAY_PING_INTERVAL_MS } from './relayApi.js';
 import { RESPONDER_FIRST_ID } from './device.js';
 import { slowRequestTimeoutMs } from '../worktree.js';
-import { DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS } from '../dictation.js';
+import { DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS, type DictationError } from '../dictation.js';
 
 /**
  * Silence on a live tunnel before the link is dropped and rebuilt. The Mac's
@@ -112,11 +112,11 @@ export type PutBlobResult =
 export type TunnelFailure = 'offline' | 'timeout' | 'lost' | 'bye';
 /**
  * A recording's answer (`putDictation`): what the Mac heard, or why it heard
- * nothing — its own refusal (`off`, `not_ready`, `unavailable`, `failed`),
- * `forbidden` without the `sessions` grant, `too_large`, or `not_image` from
- * a Mac that does not transcribe.
+ * nothing — its own (`DictationError`), `forbidden` without the `sessions`
+ * grant, `too_large`, or `not_image` from a Mac that does not transcribe.
+ * Any other word a newer Mac may send arrives as is.
  */
-export type DictationResult = { text: string } | { error: string };
+export type DictationResult = { text: string } | { error: DictationError | 'forbidden' | 'too_large' | 'not_image' | (string & {}) };
 type BlobPutDone = Extract<AnswerMessage, { t: 'blob_put_done' }>;
 
 export class TunnelError extends Error {

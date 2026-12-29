@@ -13,11 +13,12 @@ import { useSessionReady } from '../useDevice'
 import { clientRef, type DictationTarget } from '../transport/clientRef'
 import { groupRef } from '../transport/groupRef'
 import { deviceSupports, defaultSupports } from '../version'
-import { phoneAnswer, phoneFailure, phoneMic, type MicDevice, type PhoneMic } from './gate'
+import { phoneAnswer, phoneMic, type MicDevice, type PhoneMic } from './gate'
 import { micTap } from './haptics'
 import { discardKept, keptRecording, sessionKeeper, useKeptRecording, type KeptMeta, type KeptWhy } from './keptRecording'
 import { loadPhoneDictationSettings, usePhoneDictationSettings } from './settings'
-import { readMachineDictation, useMachineDictationStatus, warmMachineDictation } from './status'
+import { dictationApi } from '../../lib/dictation/api'
+import { readMachineDictation, useMachineDictationStatus } from './status'
 
 /**
  * Dictation in one of the phone's composers (artboards 83d, 83e, 83j; spec
@@ -115,9 +116,10 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
   const macName = useMobile((s) => s.macName)
   const serves = machine !== null ? deviceSupports('dictation', machine, devices) : defaultSupports('dictation', macVersion)
   const view = machine !== null ? devices.find((d) => d.id === machine) : undefined
+  // A machine missing from the device list: the phone knows its name at most, never its OS.
   const device: MicDevice = view
     ? { name: view.name, os: view.os, kind: view.kind }
-    : { name: macName ?? 'this Mac', os: 'macos', kind: 'desktop' }
+    : { name: macName ?? 'this Mac', os: null, kind: null }
   const status = useMachineDictationStatus(machine, enabled && serves)
   const keptAny = useKeptRecording((s) => s.kept)
   const mic = phoneMic({ enabled, serves, shell: shellRecords(), status, device, kept: keptAny, sessionId })
@@ -152,16 +154,18 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
           const answer = phoneAnswer(result)
           lastWhy.current = 'failed'
           if (answer.kind === 'failed' && answer.keep === false && 'error' in result) {
-            setRefusal(result.error === 'forbidden' || result.error === 'too_large' ? result.error : 'other')
+            setRefusal(result.error === 'forbidden' ? 'forbidden' : result.error === 'too_large' ? 'too_large' : 'other')
           }
           return answer
         } catch (err) {
+          // No answer (the relay or the Mac unreachable, the wait run out): the recording is kept.
           lastWhy.current = err instanceof TunnelError ? 'unreached' : 'failed'
-          return phoneFailure(err)
+          return { kind: 'failed' }
         }
       },
       warm() {
-        warmMachineDictation(live.current.machine)
+        // The mic was pressed: the machine's model loads while the user speaks.
+        void dictationApi.warm(live.current.machine)
         // The status is read again too: a model downloaded meanwhile lights the mic.
         void readMachineDictation(live.current.machine)
       },
