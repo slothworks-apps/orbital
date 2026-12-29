@@ -5,7 +5,7 @@
  */
 
 import { asc, eq } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, preHandlerAsyncHookHandler } from 'fastify';
 import {
   VIEWS_CDN_HOSTS_KEY, VIEW_DOMAINS_EVENT, normaliseLiveDomain, readCdnHosts, type ViewDomainsEvent,
 } from '@orbital/shared/views';
@@ -42,6 +42,8 @@ export interface ViewRoutesContext {
   hub: Hub;
   views: ViewsService;
   settings: { get(key: string): string };
+  /** Of a route that reads the session's calls: what has to be read before them. */
+  readFirst: preHandlerAsyncHookHandler;
 }
 
 export function registerViewRoutes(app: FastifyInstance, ctx: ViewRoutesContext): void {
@@ -53,7 +55,7 @@ export function registerViewRoutes(app: FastifyInstance, ctx: ViewRoutesContext)
    * unknown session, and for a tool_use id that is not a shown `show_view`
    * call of this session — another session's call among them.
    */
-  app.get('/api/sessions/:id/views/:toolUseId', (req, reply) => {
+  app.get('/api/sessions/:id/views/:toolUseId', { preHandler: ctx.readFirst }, (req, reply) => {
     const { id, toolUseId } = req.params as { id: string; toolUseId: string };
     if (!sessionExists(id)) return reply.code(404).send({ error: 'not found' });
     const payload = ctx.views.payload(id, toolUseId, {
@@ -65,7 +67,7 @@ export function registerViewRoutes(app: FastifyInstance, ctx: ViewRoutesContext)
   });
 
   /** The data copy of a view whose payload does not carry it (`data.inline` false), as it was copied. */
-  app.get('/api/sessions/:id/views/:toolUseId/data', (req, reply) => {
+  app.get('/api/sessions/:id/views/:toolUseId/data', { preHandler: ctx.readFirst }, (req, reply) => {
     const { id, toolUseId } = req.params as { id: string; toolUseId: string };
     if (!sessionExists(id)) return reply.code(404).send({ error: 'not found' });
     const data = ctx.views.data(id, toolUseId);

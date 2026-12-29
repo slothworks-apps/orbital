@@ -57,6 +57,8 @@ export const REWIND_STOP_TIMEOUT_MS = 10_000;
 /** The session a start composes its appendix for: its id, the directory it starts in, and what it was started with. */
 export interface AppendixSession extends StartFacts {
   sessionId: string;
+  /** Which agent reads it. */
+  provider: string;
   cwd: string;
 }
 
@@ -1168,7 +1170,7 @@ export class Runner {
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
         : {}),
       claudeDirId: opts.claudeDirId,
-      appendix: this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null,
+      appendix: this.appendix?.({ sessionId, provider: driver.id, cwd: opts.cwd, ...facts }) ?? null,
       tools: {
         spawn: this.spawner, keeper: this.sessionKeeper, control: this.control,
         extra: this.sessionTools?.(sessionId, facts),

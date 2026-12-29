@@ -13,7 +13,7 @@ import {
 } from '../mcp/config.js';
 import { McpLoginUnsupportedError } from '../mcp/login.js';
 import type { SessionRow } from '../types.js';
-import { launchMode } from './launchMode.js';
+import { launchMode, resumeOn } from './launchMode.js';
 import type { LiveSessions } from '../watcher/registry.js';
 
 /** What the `/mcp` routes need of the route context. */
@@ -249,7 +249,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: McpRouteContext): v
     try {
       await runner.start({
         cwd: row.cwd, prompt: '', permissionMode, resume: id, model: row.model ?? undefined,
-        claudeDirId: row.claude_dir_id, progressList: row.progress_list, provider: row.provider,
+        claudeDirId: row.claude_dir_id, progressList: row.progress_list, ...resumeOn(row),
       });
       return { servers: await runner.mcpServers(id) };
     } catch (err) {

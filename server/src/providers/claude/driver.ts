@@ -24,7 +24,7 @@ export class ClaudeDriver implements ProviderDriver {
   readonly name = 'Claude';
   readonly capabilities: Capabilities = {
     setModel: true, setMode: true, commands: true, contextReport: true, stopTask: true, mcp: true,
-    rewind: true, fork: true, compact: true, helperQueries: true,
+    rewind: true, fork: true, compact: true, helperQueries: true, progressList: true,
   };
   readonly modes = CLAUDE_MODES;
 

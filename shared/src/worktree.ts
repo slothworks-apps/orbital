@@ -202,6 +202,8 @@ export interface SetupLaunchSettings {
   branch?: string;
   permissionMode: string;
   model?: string;
+  /** How hard the model is to think, in its provider's own word. */
+  effort?: string;
   tagId?: number;
   claudeDirId?: number;
   /** Start with a progress list (spec 2026-11-09-progress-list-design). */

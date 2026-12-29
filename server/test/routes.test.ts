@@ -57,6 +57,7 @@ import { ErrorLog } from '../src/errors/log.js';
 import { Narrator, type NarrateQueryFn } from '../src/walkthrough/narrator.js';
 import { SESSION_CONTEXT, SESSION_RULES, SESSION_TIPS, composeAppendix } from '../src/runner/sessionInstructions.js';
 import { ClaudeDriver } from '../src/providers/claude/driver.js';
+import { ProviderAvailability } from '../src/providers/availability.js';
 import { ProviderRegistry } from '../src/providers/registry.js';
 import type { ProviderDriver } from '../src/providers/types.js';
 import { fakeDriver } from './fakeDriver.js';
@@ -187,6 +188,8 @@ function makeApp(opts: {
   sharedSettings?: (db: OrbitalDb) => RouteContext['sharedSettings']; controlKey?: string;
   fileListings?: ListingCache; views?: boolean; notes?: boolean;
   fork?: RouteContext['fork']; spawnOnMember?: RouteContext['spawnOnMember'];
+  /** Beside Claude's. */
+  drivers?: ProviderDriver[];
 } = {}) {
   const db = openTmpDb('api');
   db.insert(tags).values({ id: 10, name: 'work', hue: 210 }).run();
@@ -211,8 +214,10 @@ function makeApp(opts: {
   };
   const startCalls: any[] = [];
   const sendCalls: any[] = [];
+  const providers = new ProviderRegistry([new ClaudeDriver({}), ...(opts.drivers ?? [])]);
   const runner = {
-    providers: new ProviderRegistry([new ClaudeDriver({})]),
+    providers,
+    availability: new ProviderAvailability(providers),
     // Idle by default; the walkthrough tests reassign it to a mid-turn status.
     status: (_id: string): SessionStatus | undefined => undefined, active: () => [],
     // Nothing is out working for any of these by default — see
@@ -1798,8 +1803,8 @@ describe('REST routes', () => {
     db.update(sessions).set({ model: null, resolvedModel: 'claude-haiku-4-5-20251001' }).where(eq(sessions.id, 's2')).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/x', lastModel: 'opus[1m]', lastAt: 200, lastProgressList: false },
-      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', lastAt: 100, lastProgressList: false },
+      { cwd: '/w/x', lastModel: 'opus[1m]', last: { provider: 'claude', model: 'opus[1m]', effort: null }, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', last: { provider: 'claude', model: 'claude-haiku-4-5-20251001', effort: null }, lastAt: 100, lastProgressList: false },
     ]);
   });
 
@@ -1810,8 +1815,8 @@ describe('REST routes', () => {
     }).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/y', lastModel: null, lastAt: 300, lastProgressList: false },
-      { cwd: '/w/x', lastModel: null, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 300, lastProgressList: false },
+      { cwd: '/w/x', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 200, lastProgressList: false },
     ]);
   });
 
@@ -1824,7 +1829,7 @@ describe('REST routes', () => {
     }))).run();
     const projects = res200(await app.inject({ method: 'GET', url: '/api/projects' })).projects;
     expect(projects).toHaveLength(62);
-    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, lastAt: 1059, lastProgressList: false });
+    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 1059, lastProgressList: false });
   });
 
   it('GET /api/sessions/defaults answers the three new-session settings', async () => {

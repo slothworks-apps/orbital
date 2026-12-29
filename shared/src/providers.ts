@@ -50,6 +50,8 @@ export const CAPABILITIES = [
    * harness's reviewer.
    */
   'helperQueries',
+  /** Starting a session with a progress list. */
+  'progressList',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

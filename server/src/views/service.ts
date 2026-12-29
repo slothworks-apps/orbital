@@ -320,12 +320,20 @@ export class ViewsService {
    * is not read out of the file a second time.
    */
   private messagesOf: (sessionId: string) => readonly ChatMessage[] | null = () => null;
+  private loadMessages: (sessionId: string) => Promise<void> = async () => {};
 
   constructor(private readonly deps: ViewsDeps) {}
 
-  /** Reads the transcript through this from now on (`registerRoutes` binds its cache). */
-  readMessagesWith(read: (sessionId: string) => readonly ChatMessage[] | null): void {
+  /**
+   * Reads the transcript through this from now on (`registerRoutes` binds its
+   * cache). `load` is what has to come first where it is not in a file.
+   */
+  readMessagesWith(
+    read: (sessionId: string) => readonly ChatMessage[] | null,
+    load: (sessionId: string) => Promise<void> = async () => {},
+  ): void {
     this.messagesOf = read;
+    this.loadMessages = load;
   }
 
   /** What this process holds for these sessions let go: their rows are gone, swept or discarded. */
@@ -495,6 +503,8 @@ export class ViewsService {
     const waiting = this.waitingDecision(sessionId);
     let viewId = toolUseId;
     if (input.replaces !== undefined) {
+      // What this process saw is in memory; unread, only a view of before a restart is not known.
+      await this.loadMessages(sessionId).catch(() => {});
       const fold = foldViews(this.calls(sessionId));
       const known = fold.viewOf.get(input.replaces);
       if (known === undefined) {

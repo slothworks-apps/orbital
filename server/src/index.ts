@@ -451,6 +451,9 @@ export async function buildServer(overrides: {
     db.select({ id: sessions.claudeDirId }).from(sessions).where(eq(sessions.id, sessionId)).get()?.id ??
     registry.dirOf(sessionId) ??
     claudeDirs.defaultId();
+  /** A session without a row yet is a terminal's, and so Claude's. */
+  const providerOf = (sessionId: string): string =>
+    db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider ?? DEFAULT_PROVIDER;
   /**
    * The environment for Claude's CLI under this directory, or under the
    * directory of Claude's that stands in for one no longer configured and for
@@ -488,8 +491,7 @@ export async function buildServer(overrides: {
       list: () => claudeDirs.list().filter(isClaudes).map(({ id, name }) => ({ id, name })),
       envFor: envForDir,
       dirOf: (sessionId) => {
-        const provider = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
-        if (provider !== undefined && !isClaudes({ provider })) return null;
+        if (!isClaudes({ provider: providerOf(sessionId) })) return null;
         const id = dirOfSession(sessionId);
         const dir = claudeDirs.get(id);
         return dir && !isClaudes(dir) ? null : id;
@@ -500,7 +502,8 @@ export async function buildServer(overrides: {
     // Read in the background while a session works, Orbital's or a terminal's.
     workingDirs: () => {
       const working = new Set<number>();
-      for (const id of runner.active()) if (runner.status(id) === 'working') working.add(dirOfSession(id));
+      // A session of another provider spends no plan of Claude's.
+      for (const id of runner.active()) if (runner.status(id) === 'working' && isClaudes({ provider: providerOf(id) })) working.add(dirOfSession(id));
       for (const live of registry.all()) {
         if (live.status === 'working') working.add(live.claudeDirId ?? dirOfSession(live.sessionId));
       }
@@ -978,9 +981,10 @@ export async function buildServer(overrides: {
     // resumes included, so nothing about it is stored (spec
     // 2026-11-02-work-in-a-worktree-design § What the session is told). A
     // session without a row yet is in the directory it starts in.
-    appendix: ({ sessionId, cwd, progressList }) => {
+    appendix: ({ sessionId, provider, cwd, progressList }) => {
       const row = rowOf(sessionId);
       return composeAppendix({
+        claudes: isClaudes({ provider }),
         progressList: progress.instructs(sessionId, progressList),
         sessionNotes: notes.isEnabled(),
         tipsOn: settingsStore.get('session_instructions_tips') !== 'false',
@@ -1049,6 +1053,9 @@ export async function buildServer(overrides: {
       if (!model) return;
       db.update(sessions).set({ resolvedModel: model }).where(eq(sessions.id, sessionId)).run();
       republish(sessionId);
+    },
+    onProviderSession: (sessionId, providerSessionId) => {
+      db.update(sessions).set({ providerSessionId }).where(eq(sessions.id, sessionId)).run();
     },
     // The one feeder. The SDK reports a task's start and end as `system`
     // messages; the tool blocks cannot, because `Agent` runs in the
@@ -1235,14 +1242,16 @@ export async function buildServer(overrides: {
       driver.dispose?.();
       if ((driver.off?.() ?? null) === null) continue;
       for (const id of runner.active()) {
-        const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get();
-        if (row?.provider === driver.id) void runner.stop(id);
+        if (providerOf(id) === driver.id) void runner.stop(id);
       }
     }
   };
 
+  /** Whether a provider keeps its sessions' conversations itself: there is no transcript file to read. */
+  const keepsHistory = (provider: string): boolean => runner.providers.historyOf(provider) !== null;
+
   // Transcript path for a session, once the indexer knows which project
-  // directory it belongs to. Null until then.
+  // directory it belongs to. Null until then, and for one that has none.
   // It sits under the session's own Claude directory; one no longer
   // configured reads as the default's, where its file will not be.
   const transcriptPath = (id: string, projectDir: string, claudeDirId: number): string => {
@@ -1251,11 +1260,11 @@ export async function buildServer(overrides: {
   };
   const transcriptPathOf = (id: string): string | null => {
     const row = db
-      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId })
+      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId, provider: sessions.provider })
       .from(sessions)
       .where(eq(sessions.id, id))
       .get();
-    return row ? transcriptPath(id, row.project_dir, row.claude_dir_id) : null;
+    return row && !keepsHistory(row.provider) ? transcriptPath(id, row.project_dir, row.claude_dir_id) : null;
   };
 
   // The progress lists of the sessions started with one (spec
