@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { findCodex } from '../../src/providers/codex/process.js';
 import type { Output } from '../recordings/output.js';
 import { playLive } from './live.js';
-import { REPLAY_CWD, recordedDir } from './recording.js';
+import { REPLAY_CWD, REPLAY_HOME, recordedDir } from './recording.js';
 import { SCENARIOS } from './scenarios.js';
 
 /**
@@ -17,7 +17,7 @@ import { SCENARIOS } from './scenarios.js';
  */
 
 /** Ids, times and numbers, which differ on every run. */
-const VARIES = new Set(['id', 'uuid', 'toolUseId', 'timestamp', 'createdAt', 'cwd']);
+const VARIES = new Set(['id', 'uuid', 'toolUseId', 'timestamp', 'createdAt', 'durationMs', 'cwd']);
 
 const line = (kind: string, value: unknown) => `${kind} ${JSON.stringify(value, (key, it) => (VARIES.has(key) ? undefined : it))}`;
 
@@ -58,8 +58,8 @@ async function main(): Promise<boolean> {
     const expected = noticed(JSON.parse(readFileSync(join(recordedDir(scenario.name), 'expected.json'), 'utf8')) as Output[]);
     let differences: string[];
     try {
-      const { log, cwd } = await playLive(scenario, path);
-      const now = noticed(JSON.parse(JSON.stringify(log.entries).replaceAll(cwd, REPLAY_CWD)) as Output[]);
+      const { log, cwd, codexHome } = await playLive(scenario, path);
+      const now = noticed(JSON.parse(JSON.stringify(log.entries).replaceAll(codexHome, REPLAY_HOME).replaceAll(cwd, REPLAY_CWD)) as Output[]);
       differences = [...without(expected, now).map((it) => `  - ${it}`), ...without(now, expected).map((it) => `  + ${it}`)];
     } catch (error) {
       differences = [`  ${error instanceof Error ? error.message : String(error)}`];

@@ -29,7 +29,7 @@ export const BEGIN = Date.UTC(2026, 0, 1);
 
 /** Where the project and Codex's own directory are said to be. */
 export const REPLAY_CWD = '/work/project';
-const REPLAY_HOME = '/work/codex';
+export const REPLAY_HOME = '/work/codex';
 
 const RECORDED = join(import.meta.dirname, 'recorded');
 

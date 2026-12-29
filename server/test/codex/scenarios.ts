@@ -172,7 +172,8 @@ export const SCENARIOS: Scenario[] = [
     model: by({
       long: () => [{ sayForever: 'This will never ' }],
       sleep: () => [{ call: 'exec_command', args: { cmd: 'sleep 30', yield_time_ms: 20000 } }],
-      ask: () => twice,
+      // One: whether a second is asked before the interrupt comes is chance.
+      ask: () => twice.slice(0, 1),
     }),
     async run(s) {
       await s.start('a long answer');

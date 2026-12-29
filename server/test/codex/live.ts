@@ -131,7 +131,7 @@ async function trustHooks(start: StartAppServer, codexHome: string, cwd: string,
 }
 
 /** Plays a scenario with the Codex at `path` and the made-up model, in folders of its own, and answers with the cleaned recording. */
-export async function playLive(scenario: Scenario, path: string): Promise<{ files: Entry[][]; log: OutputLog; cwd: string }> {
+export async function playLive(scenario: Scenario, path: string): Promise<{ files: Entry[][]; log: OutputLog; cwd: string; codexHome: string }> {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'codex-recording-')));
   const [cwd, codexHome] = [join(folder, 'project'), join(folder, 'codex')];
   mkdirSync(cwd);
@@ -152,5 +152,5 @@ export async function playLive(scenario: Scenario, path: string): Promise<{ file
     model.close();
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
-  return { files: cleaned(live.files, { cwd, codexHome, origin: `http://127.0.0.1:${model.port}`, began }), log, cwd };
+  return { files: cleaned(live.files, { cwd, codexHome, origin: `http://127.0.0.1:${model.port}`, began }), log, cwd, codexHome };
 }
