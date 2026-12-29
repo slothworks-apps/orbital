@@ -12,6 +12,7 @@ import type { VIEW_TOOL } from '@orbital/shared/views'
 import type { SenderSession } from '@orbital/shared/sessionMessages'
 import type { Crossing } from '@orbital/shared/crossing'
 import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
+import type { ProviderStats } from '@orbital/shared/stats'
 
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended'
 export type SessionSource = 'terminal' | 'web'
@@ -952,6 +953,12 @@ export interface ChatMessage {
   /** tool_result only: the block carried `is_error: true`. */
   isError?: boolean
   /**
+   * `orbital`: `text` is Orbital's own sentence about what happened, for a
+   * provider that did not say. It is never quoted as the provider's. Absent:
+   * the words are the provider's or the tool's. Mirrors `server/src/types.ts`.
+   */
+  saidBy?: 'orbital'
+  /**
    * tool_result of an `AskUserQuestion` only: the answers, keyed by the exact
    * question text, as the CLI recorded them. Absent from an older Mac, and
    * when the CLI recorded none.
@@ -1799,6 +1806,10 @@ export interface StatsTotals {
    * known cost.
    */
   costPartial?: boolean
+  /** How much of `costTotal` is an estimate. Absent from an older Mac: none. */
+  costEstimated?: number
+  /** Sessions whose cost is not known, or only in part. Absent from an older Mac: none. */
+  unpricedSessions?: number
   sessionCount: number
 }
 
@@ -1853,7 +1864,8 @@ export interface StatsToolLeaderboard {
 
 /** `GET /api/stats/overview`. */
 export interface StatsOverview {
-  filters: { window: StatsWindow; project: string | null; model: string | null }
+  /** `provider` is absent from an older Mac, which cannot filter by it. */
+  filters: { window: StatsWindow; project: string | null; model: string | null; provider?: string | null }
   sessionCount: number
   /** Null for `window=all`, which starts at the first session there is. */
   windowStart: number | null
@@ -1863,6 +1875,12 @@ export interface StatsOverview {
   previousTotals: StatsTotals | null
   /** Already a percentage, not a ratio. Null when there is no baseline to compare against. */
   costDeltaPct: number | null
+  /**
+   * Each provider that has sessions in range, the one with the most first. The
+   * other filters apply and the provider's does not, so this is also what
+   * there is to filter by. Absent from an older Mac.
+   */
+  byProvider?: ProviderStats[]
   daySeries: StatsDayBusy[]
   cacheRatioSeries: StatsCacheRatioDay[]
   toolLeaderboard: StatsToolLeaderboard
@@ -2010,6 +2028,16 @@ export interface SessionStatsDetail {
      * one.
      */
     known?: boolean
+    /** A part of `total`, or all of it, is an estimate. Absent from an older Mac: false. */
+    estimated?: boolean
+    /** A part of the session has no price: `total` is the least it can be. Absent from an older Mac: false. */
+    partial?: boolean
+    /**
+     * False where only the totals are known and not what they were spent on:
+     * `uncachedInput`, `cacheRead`, `cacheWrite` and `output` are then zero.
+     * Absent from an older Mac: true.
+     */
+    split?: boolean
   }
   /** Empty without `?timeline=1`. */
   messages: StatsMessage[]

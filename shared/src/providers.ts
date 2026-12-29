@@ -138,6 +138,8 @@ export interface ProviderModel {
   /** The effort's id the model has when nobody chose. */
   defaultEffort: string | null;
   takesImages: boolean;
+  /** How many tokens its context holds; null or absent until a session has run on it, where the provider does not list it. */
+  contextWindow?: number | null;
 }
 
 /**
@@ -147,6 +149,13 @@ export interface ProviderModel {
  */
 export type ProviderStatus = 'ready' | 'off' | 'not_found' | 'too_old' | 'not_logged_in' | 'failed' | 'checking';
 
+/** The provider's own program, as it was found on the device. */
+export interface ProviderProgram {
+  path: string;
+  /** Null for one that did not say. */
+  version: string | null;
+}
+
 /** A provider sessions can run on, as `GET /api/providers` lists it. */
 export interface ApiProvider {
   id: string;
@@ -155,6 +164,13 @@ export interface ApiProvider {
   status: ProviderStatus;
   /** Why it is not ready, in a sentence for the user; null when it is, and while it is being asked. */
   message: string | null;
+  /**
+   * What was found, also where it is too old or failed. Null where nothing
+   * was, while it is being asked, and for a provider that needs no program.
+   */
+  program?: ProviderProgram | null;
+  /** The oldest version of the program Orbital works with; null where it needs none. */
+  lowestVersion?: string | null;
   /**
    * The models a session can be started with. Null where they are not known,
    * and for Claude, whose models go by the profile (`GET /api/models`).

@@ -188,6 +188,12 @@ export interface ChatMessage {
    * limit is reached, with its reset (ISO) where that is known.
    */
   picture?: { path?: string; prompt?: string; limit?: { resetsAt: string | null } };
+  /**
+   * `orbital`: `text` is Orbital's own sentence about what happened, for a
+   * provider that did not say. It is never quoted as the provider's. Absent:
+   * the words are the provider's or the tool's.
+   */
+  saidBy?: 'orbital';
   timestamp?: string;
   /** Resolved model that produced this assistant message. Absent on user turns. */
   model?: string;
