@@ -5,7 +5,8 @@
  * Every route acts on this Mac's own model choice (`DICTATION_SETTING.model`
  * is per device), and the transcription reads the language and the
  * vocabulary from the settings, never from the request. A route that acts
- * answers 409 `unavailable` off the Mac (`dictationAvailable`); downloading,
+ * answers 409 `unavailable` off the Mac (`dictationAvailable`) and once the
+ * server has begun to close (`close`); downloading,
  * warming and transcribing answer 409 `off` while the Labs switch is off, and
  * warming and transcribing 409 `not_ready` until everything the model needs
  * is downloaded. Cancelling a download and deleting the model work with the
@@ -56,7 +57,8 @@ export type MemberTranscription = { text: string } | { error: Refusal | 'failed'
 export type Dictation = {
   status(): DictationStatus;
   /**
-   * The refusal for a route that acts, if any: `unavailable` off the Mac;
+   * The refusal for a route that acts, if any: `unavailable` off the Mac or
+   * once `close` has begun;
    * then, for `'on'` routes, `off`; then, for `'ready'` routes, `not_ready`.
    * Cancelling and deleting are `'anywhere'`: freeing the disk needs no switch.
    */
@@ -65,7 +67,11 @@ export type Dictation = {
   deps: DictationDeps;
   /** A recording from a member of the group, transcribed as the HTTP route would. */
   transcribeForMember(wav: Buffer): Promise<MemberTranscription>;
-  /** Cancels a download and resolves once the transcriber's process is gone. */
+  /**
+   * Refuses every call from now on, cancels a download and resolves once the
+   * transcriber's process is gone. A phone recording that lands while the
+   * rest of the server closes never spawns a process nobody would stop.
+   */
   close(): Promise<void>;
   /** Some settings changed: with the switch turned off, the transcriber stops. */
   settingsChanged(): void;
@@ -73,6 +79,8 @@ export type Dictation = {
 
 export function createDictation(deps: DictationDeps): Dictation {
   const { store, engine } = deps;
+  /** Set by `close`, never cleared: a closing server starts nothing. */
+  let closing = false;
 
   function status(): DictationStatus {
     const settings = deps.settings();
@@ -88,7 +96,7 @@ export function createDictation(deps: DictationDeps): Dictation {
   }
 
   function refusal(needs: Needs): Refusal | null {
-    if (!deps.available) return 'unavailable';
+    if (!deps.available || closing) return 'unavailable';
     if (needs === 'anywhere') return null;
     const settings = deps.settings();
     if (!settings.enabled) return 'off';
@@ -113,6 +121,7 @@ export function createDictation(deps: DictationDeps): Dictation {
       }
     },
     async close() {
+      closing = true;
       store.cancel();
       await engine.stop();
     },

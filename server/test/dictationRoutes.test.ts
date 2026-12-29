@@ -295,6 +295,19 @@ describe('closing', () => {
     expect(store.cancel).toHaveBeenCalled();
     expect((await pending).status).toBe(502);
   });
+
+  it('once close has begun, a member recording answers unavailable and starts no transcriber', async () => {
+    // The phone channel stops after the dictation does: a recording's last chunk can land in between.
+    const { deps, engine } = fakes();
+    const dictation = createDictation(deps);
+    const closed = dictation.close();
+    expect(await dictation.transcribeForMember(Buffer.from('RIFF'))).toEqual({ error: 'unavailable' });
+    expect(dictation.refusal('ready')).toBe('unavailable');
+    await closed;
+    expect(await dictation.transcribeForMember(Buffer.from('RIFF'))).toEqual({ error: 'unavailable' });
+    expect(engine.transcribe).not.toHaveBeenCalled();
+    expect(engine.warm).not.toHaveBeenCalled();
+  });
 });
 
 describe('settingsChanged', () => {

@@ -53,7 +53,7 @@ import { registerBrowserRoutes } from './browser/routes.js';
 import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation';
 import { transcriberOverride } from './dictation/assets.js';
 import { AssetStore } from './dictation/download.js';
-import { DictationEngine, KILL_GRACE_MS } from './dictation/engine.js';
+import { DictationEngine, KILL_GRACE_MS, killOnExit } from './dictation/engine.js';
 import { createDictation, dictationAvailable, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
@@ -1895,12 +1895,7 @@ export async function buildServer(overrides: {
   });
   // An exit that does not wait for `stop` (a second signal, a close past its
   // deadline) still takes whisper-server with it.
-  const killTranscriberOnExit = () => dictationEngine.killNow();
-  process.on('exit', killTranscriberOnExit);
-  app.addHook('onClose', (_instance, done) => {
-    process.off('exit', killTranscriberOnExit);
-    done();
-  });
+  killOnExit(dictationEngine);
   // The settings the group shares (spec 2026-10-24-group-shared-settings-design).
   const sharedSettings = new SharedSettingsSync({
     store: new SharedSettingsStore(db, () => remote.selfId()),

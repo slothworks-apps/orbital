@@ -117,6 +117,27 @@ function isTimeout(err: unknown): boolean {
   return cause?.name === 'HeadersTimeoutError' || cause?.code === 'UND_ERR_HEADERS_TIMEOUT';
 }
 
+/** The engines `killOnExit` was given; weakly, so a closed server's engine can still be collected. */
+const killedOnExit = new Set<WeakRef<DictationEngine>>();
+let exitListener: (() => void) | null = null;
+
+/**
+ * Makes the process's `exit` SIGKILL whatever `engine` still has alive. The
+ * listener stays until the process exits: removing it when the server closes
+ * would open a window in which a call that arrives late spawns a process
+ * nothing kills. One listener serves every engine, so a test suite that
+ * builds many servers does not pile them up.
+ */
+export function killOnExit(engine: DictationEngine): void {
+  for (const ref of killedOnExit) if (!ref.deref()) killedOnExit.delete(ref);
+  killedOnExit.add(new WeakRef(engine));
+  if (exitListener) return;
+  exitListener = () => {
+    for (const ref of killedOnExit) ref.deref()?.killNow();
+  };
+  process.on('exit', exitListener);
+}
+
 export class DictationEngine {
   private run: Run | null = null;
   private idle: NodeJS.Timeout | null = null;
