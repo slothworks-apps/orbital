@@ -338,15 +338,16 @@ The phone gets each part together with the Mac.
   ([[helper-queries-run-under-the-sessions-account]]).
 - **A generated image** is an item in the transcript and in the session's media.
 - **Terminal sessions** are shown, not driven, as Claude's are. They are read
-  from Codex's own list; joining its shared background server is untried.
+  from Codex's own list and files
+  ([[codex-terminal-sessions-are-watched-by-their-files]]).
 
 ### What stays missing
 
 - Editing a tool's input while approving it: Codex takes only yes or no.
 - A reason sent along with a refusal; it goes as the next message instead.
 - A session id chosen by Orbital: hidden from the user by the second id column.
-- Forking onto another device: to be tried, since it means moving Codex's own
-  files. Handing over by a written summary works.
+- Forking onto another device: it means moving Codex's own files, by a call Codex
+  marks unstable. Handing over by a written summary works.
 
 The look of the provider choice, and of a planet of another provider, comes from
 the visual design before the UI is built.

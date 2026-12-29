@@ -1,0 +1,215 @@
+---
+id: 2026-12-29-codex-history-and-account-design
+title: "Codex, parts three and four: history and account"
+type: spec
+status: active
+domain: sessions
+related:
+  - 2026-12-29-codex-a-working-session-design
+  - 2026-12-29-codex-control-design
+  - 2026-12-29-more-than-one-ai-provider-design
+  - codex-usage-is-read-from-its-thread-files
+  - orbitals-own-questions-go-to-the-sessions-provider
+  - codex-terminal-sessions-are-watched-by-their-files
+  - codex-is-asked-for-its-own-history
+  - ai-provider-compatibility
+tags:
+  - sessions
+  - server
+  - codex
+  - account
+---
+# Codex, parts three and four: history and account
+
+Parts 3c and 3d of [[2026-12-29-more-than-one-ai-provider-design]], on top of
+[[2026-12-29-codex-control-design]]. The driver's side is built. What it takes to
+reach the user is under Wiring.
+
+## What the user gets
+
+- A Codex conversation forked, whole or from a message, and taken back to a message.
+- Titles, handoffs, narration and the harness's reviewers for Codex sessions, written
+  by Codex.
+- Tokens per turn and model in the stats, with an estimated price.
+- Codex sessions of a terminal on the map, to read, and to take over once closed.
+- Login to Codex from Orbital, a login for each profile, the plan's limits, and
+  sessions that go on by themselves after one.
+- MCP servers of a session, Codex's skills in the `/` list, and how full the context is.
+
+## What was tried
+
+Codex 0.180.0 through `codex app-server` with the made-up model, and for the account a
+made-up backend that Codex can be pointed at. **No real account was used.**
+
+| tried | result |
+|---|---|
+| `thread/fork` whole, and at a turn | works, also of a thread open elsewhere |
+| `thread/revert` | takes back whole turns, in the same thread; files stay |
+| usage over the API | tells of a running thread only; the thread's file has it for all |
+| an ephemeral thread | written nowhere and in no list; tools have to be switched off one by one |
+| a second program writing to a thread | refused while the first has it: "already has an active writer" |
+| a thread closed in the terminal's own window | kept open by its background server for about a minute |
+| `codex exec` that was killed | leaves its lock file, which nobody holds |
+| login in the browser, by device code, cancel, another account, logout | works against the made-up backend |
+| a login that cannot be renewed, during a turn | the turn fails as `unauthorized`; after a new login the same process goes on |
+| a used up plan | the turn fails as `usageLimitExceeded`; the windows say when they begin anew |
+| MCP servers of a thread | status, tools, login, reload of all, on and off in `config.toml` |
+| a picture being made | neither prompt nor size until it is over |
+
+## How it works
+
+### Fork and rewind
+
+Codex cuts between turns, so a place is a turn and not a message. Only the message
+that began a turn can be picked; one written into a running turn cannot, and neither
+can the first of the conversation. `history.rewindPlace` finds the place and gives back
+the words to put in the message box. Files are not restored, as for Claude.
+
+### Orbital's own questions
+
+`helperQuery` asks the session's provider in a process and a thread of its own that
+nothing remembers (adr [[orbitals-own-questions-go-to-the-sessions-provider]]). It
+runs in the read-only sandbox, never asks, and has no tools, no MCP servers, no hooks
+and no instructions of the project. With `looksAround` it may run commands that change
+nothing and reach no network, for a reviewer that has to see the files. `copyOf` asks a
+copy of the conversation. `small` takes the cheapest model in Codex's list that has a
+known price, at low effort.
+
+### Usage and price
+
+Each answer of a model is one entry with its turn, model and tokens: input, read from
+the cache, written to it, output, and how much of the output was reasoning. Entries say
+whether the session, a subagent or Codex's reviewer used them. They are read from the
+thread's file, live and later alike, so both give the same numbers
+(adr [[codex-usage-is-read-from-its-thread-files]]).
+
+The price is an **estimate**: tokens times OpenAI's public price list for its API,
+standard tier. The table, its source and the day it was read are in `prices.ts`. A
+request with a long input is billed whole at the list's higher rates. A model that is not in the
+table has no price, whatever its name resembles. Writing to the cache is counted only
+where Codex reports it. **Pictures are left out**: they have prices of their own, and
+Codex does not report their tokens.
+
+### Terminal sessions
+
+`terminalSessions` lists the threads other programs started, and says of each whether
+it works, is open, or is closed; `watch` tells when that changes. It goes by Codex's
+files (adr [[codex-terminal-sessions-are-watched-by-their-files]]). They are read as any
+other and never driven.
+
+Taking one over is resuming its thread. Codex's own lock keeps two programs from
+writing to it: while another has it, the session does not start and says to close it
+there first. A copy can be started right away.
+
+### Search
+
+Orbital searches what it knows of a session, not the text of conversations, so it needs
+nothing of the driver.
+
+### Login
+
+Codex logs in, keeps its tokens and renews them. Orbital starts it, opens the page and
+hears whose account it is: e-mail and plan. It never reads Codex's `auth.json`, and no
+answer holds a token.
+
+- **In the browser** on the computer Codex runs on. The page's address comes with it, so
+  that it can be opened again.
+- **With a code**, for a phone or another device: an address and a code to type there.
+
+One login runs per Codex directory; a new one cancels the last. A login nobody finishes
+is given up. Switching the account is a login over the old one.
+
+A login that is lost in a turn ends the turn with the event Claude's has, and the
+history shows the same notice. A session that runs on the old account keeps it until
+its process starts anew.
+
+### Profiles
+
+A row of `claude_dirs` with provider `codex` is a `CODEX_HOME`. Each has its own
+reader, account, limits, models, usage and terminal sessions. The list of permission
+modes is the default profile's.
+
+### Limits
+
+The windows are the plan's own, with Codex's lengths and reset times. The five-hour and
+weekly ones have the names the rest of Orbital knows; others go by their label. An
+account without a plan has no windows and says so (`tracked: false`).
+
+Of Codex's errors, only `usageLimitExceeded` is a limit the session waits for. Its reset
+is that of the used up window that ends last. The spending
+limits (`…SpendLimitExceeded`, `sessionBudgetExceeded`) come with no time to wait for, and
+`rateLimitExceeded` is about requests and not the plan: they end the turn as errors with
+Codex's words.
+
+### MCP servers, commands and context
+
+The servers of the session, with their state, login, reload, on and off. **Switching one
+off changes the profile's Codex settings**, for all its sessions and terminals, since
+Codex has no such switch for one session. Adding, editing and removing is not offered:
+those write Claude's configuration (`mcpConfig` is false, and the server refuses them).
+
+The `/` list has Codex's skills; `/compact` is Orbital's to offer, by capability. A skill is called by its name; Codex gets
+its instructions, and the message stays as it was written. The context is how much of the
+window is used.
+
+## Missing in Codex
+
+- **Pictures:** the prompt and size while one is being made, the reason of a failure
+  (it goes to the model alone), and the tokens they take.
+- **Context:** what fills it. Only the total and the window are known.
+- **MCP:** reconnecting one server; all are reloaded. Switching one off for one session.
+- **Custom prompts** of the terminal in the `/` list.
+- **Files** on a rewind. A place inside a turn.
+- **A fork onto another device:** Codex can resume a thread from a file at a given path, but
+  marks that unstable. Not used; a written handoff works.
+- **A terminal session that waits for an approval** reads as working.
+
+## Not tried
+
+- Anything with a real account: login, plan names, limits as they really come, and
+  pictures refused for a limit (their `picture.limit` is built from the types).
+- Whether a terminal session is open, on Linux: only the parser of `/proc/locks` is
+  tested. Nothing of this was run on Windows with WSL.
+
+## Wiring
+
+What the routes and services still have to do.
+
+- **Profiles:** the driver is given `codexHome(claudeDirId)`.
+- **Rewind:** the place is `rewindPlace().at`, a turn. The Runner's `forkUuid` is
+  `at`, and `dropsTurn` is `at` when the place is `newest`. A fork from a message is a
+  start with `forkSession` and `resumeSessionAt: at`. The `rewind` capability is
+  switched on with the route.
+- **Helper questions:** the titler, handoff, narrator, reviewers, watcher, harness
+  drafter and worktree names ask the session's driver. `helperQueries` is switched on
+  with them.
+- **Stats:** `history.usage` for what is over, `onUsage` for what runs, one row per
+  response `id`. An estimated price is shown as one.
+- **Terminal sessions:** one whose `providerSessionId` Orbital already has is not listed
+  twice. An id from `watch` that `list` does not know is a subagent's or was deleted.
+- **Login:** ask `check` again after it. The sentence for a missing login still points
+  to the terminal, until the button is there.
+- **Limits:** the limits service asks `account.limits` of each profile.
+- **MCP:** the dialog hides what `mcpConfig` does not allow, and says that the switch is
+  the profile's.
+
+## Scope
+
+- **Who for:** people who run Codex beside Claude Code, as in the parts before.
+- **Where it lives:** Experimental, off, behind the same switch.
+- **After updating:** nothing until it is turned on. Claude's sessions do not change.
+- **Can be set:** a profile per Codex account.
+
+## Phone
+
+Built for the phone too: fork, rewind, stats, limits and terminal sessions come in the
+shapes the phone has for Claude's. Login from the phone is by code, since the browser
+page answers to the computer Codex runs on. The phone may log in where it may for Claude,
+and switch MCP servers where it may today. Routes the wiring adds need their place in the
+allowlist, and a `MAC_FEATURES` entry for an older Mac.
+
+## Tests
+
+A recorded scenario for each part, played through the driver and the Runner; unit tests
+for usage, prices, limits, login and the state of a terminal session. The made-up account
+is in `server/test/codex/account.ts` (runbook [[record-codex-sessions-for-the-tests]]).

@@ -7,6 +7,7 @@ domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
   - 2026-12-29-codex-control-design
+  - 2026-12-29-codex-history-and-account-design
   - record-claude-sessions-for-the-tests
 tags:
   - tests
@@ -25,6 +26,7 @@ localhost, and every scenario gets a throwaway `CODEX_HOME` and home folder.
 |---|---|
 | scenarios, with what the model does in each | `server/test/codex/scenarios.ts` |
 | the made-up model and MCP server | `server/test/codex/model.ts` |
+| the made-up account | `server/test/codex/account.ts` |
 | recordings and expected output | `server/test/codex/recorded/<scenario>/` |
 | the scripts | `server/test/codex/record.ts`, `server/test/codex/check.ts`, `server/test/codex/endToEnd.ts` |
 
@@ -67,7 +69,11 @@ second is what Orbital does today, right or wrong, and from now on it is held to
 it.
 
 A scenario can bring lines of Codex's configuration (`config`) and hooks (`hooks`),
-which are trusted in the throwaway `CODEX_HOME` first: Codex runs no other. What the
+which are trusted in the throwaway `CODEX_HOME` first: Codex runs no other. It can bring
+`skills` and `mcpServers` too. With `account`, Codex works with an account and is pointed
+at a made-up one on localhost, through the variables its own tests use; nobody is logged
+in and no token is real. The login in the browser needs port 1455 free, which Codex
+listens on. What the
 scenario itself does without Codex hearing of it, like a mode changed during a turn,
 is in the recording too, so that the replay does it at the same moment.
 
@@ -100,5 +106,5 @@ release with Codex in it. It is not part of the suite, because CI has no `codex`
 
 ## What this does not show
 
-How a real model behaves, login, real limits and a generated image. Those need an
-account and are tried by hand before a release.
+How a real model behaves, and login, limits and a generated image as OpenAI really
+sends them. Those need an account and are tried by hand before a release.

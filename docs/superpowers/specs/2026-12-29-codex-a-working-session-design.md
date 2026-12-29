@@ -34,9 +34,10 @@ effort, read how full its context is, close it and continue it later. It has
 Orbital's own tools, so it can start a Claude session and be started by one.
 
 Not in this part: changing the permission mode of a running session, plan mode,
-questions, background tasks, subagents (3b); fork, rewind, search, stats,
-terminal sessions (3c); login from Orbital, profiles, limits, MCP management,
-skills (3d). Their controls are hidden by capability.
+questions, background tasks, subagents ([[2026-12-29-codex-control-design]]); fork,
+rewind, stats, terminal sessions, login from Orbital, profiles, limits, MCP servers,
+skills ([[2026-12-29-codex-history-and-account-design]]). Their controls are hidden by
+capability.
 
 ## What was tried
 
@@ -135,9 +136,9 @@ from `thread/turns/list`.
 
 ### Approvals and modes
 
-A mode is chosen when the session starts, under Codex's own names, from
-`permissionProfile/list`: read only, workspace, full access. The default is
-workspace: Codex works in the folder and asks before it leaves it. Orbital stores
+A mode is chosen when the session starts, under Codex's own names. Which there are is
+in [[2026-12-29-codex-control-design]]; in the default one Codex works in the folder and
+asks before it leaves it. Orbital stores
 a mode as the provider's own word, so the column and the type stop being Claude's
 four.
 
@@ -164,7 +165,8 @@ and does not inherit the model.
 ### Models and context
 
 Models and their efforts come from `model/list`. Context use is the last request's
-tokens against the window Codex reports. Until 3c the cost is unknown.
+tokens against the window Codex reports. The cost is an estimate
+([[2026-12-29-codex-history-and-account-design]]).
 
 ## The API, for the UI
 

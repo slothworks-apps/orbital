@@ -8,6 +8,7 @@ related:
   - why-orbital
   - 2026-12-29-codex-a-working-session-design
   - 2026-12-29-codex-control-design
+  - 2026-12-29-codex-history-and-account-design
   - feature-parity-with-the-claude-code-cli
   - helper-queries-run-under-the-sessions-account
 tags:
@@ -25,8 +26,9 @@ Nothing about the design is decided here.
 
 The Codex column was tried later the same day with the real `codex app-server`
 0.180.0 and a made-up model on localhost, still without an account: every row
-under Lifecycle to Agents and context that Orbital's driver uses
-([[2026-12-29-codex-a-working-session-design]], [[2026-12-29-codex-control-design]]).
+Orbital's driver uses ([[2026-12-29-codex-a-working-session-design]],
+[[2026-12-29-codex-control-design]], [[2026-12-29-codex-history-and-account-design]]).
+Login and limits were tried against a made-up backend only.
 How a real model uses any of it is not known.
 
 ## Answer
@@ -89,14 +91,14 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | **Agents and context** | | | | | |
 | Subagents, with activity | ✅ | ✅ threads of their own; the task given to one is encrypted | 🟡 text only from files on disk | ✅ | no moons |
 | Background tasks, list and stop | ✅ | ✅ 🧪 their end starts no turn, and they die with the process | 🟡 stop all only | ✅ | may read as done early |
-| Context usage | ✅ | ✅ | ✅ | 🟡 | hide |
+| Context usage | ✅ | 🟡 the total, not what fills it | ✅ | 🟡 | hide |
 | Compaction, with events | ✅ | ✅ sizes only from the context readings around it | 🟡 event ❓ | ✅ | hide |
 | **Data** | | | | | |
 | Transcripts on disk | 🟡 undocumented | 🟡 undocumented; readable over the API | 🟡 undocumented | 🟡 undocumented | no history |
-| Tokens / cost | ✅ | ✅ / 🟡 estimate | ✅ / 🟡 | ✅ / 🟡 may be missing | show unknown |
+| Tokens / cost | ✅ | ✅ from its files / 🟡 estimate, without pictures | ✅ / 🟡 | ✅ / 🟡 may be missing | show unknown |
 | Subscription limits | ✅ | ✅ with the Codex login only | ✅ `agy usage --json` | 🟡 | hide |
 | Models at runtime | ✅ | ✅ | ✅ | ✅ | typed id |
-| Sessions started in a terminal | ✅ | ✅ on its shared daemon (untried) | 🟡 text table | 🟡 | Orbital sessions only |
+| Sessions started in a terminal | ✅ | ✅ listed over the API, their state read off files; a waiting approval is not seen | 🟡 text table | 🟡 | Orbital sessions only |
 | **Account and shipping** | | | | | |
 | Consumer subscription in a third-party app | see below | 🟡 local or open-source apps | ✅ around the unmodified agent | ❓ | API key |
 | API key | ✅ | ✅ | ✅ Gemini models only | ✅ | – |
@@ -158,7 +160,6 @@ read by the UI, and an "unknown" tool kind that keeps the raw data.
 
 ## Open until an agent is run
 
-- Codex: whether a second client may share the terminal's daemon.
 - Codex, with an account: whether the models use plan mode's questions and Orbital's
   `ask_user` when they should, how they take tools given to them directly, whether
   a compaction OpenAI's server does is reported the same, limits, and a model

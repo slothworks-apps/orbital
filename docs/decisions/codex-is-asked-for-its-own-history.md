@@ -7,6 +7,8 @@ domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
   - a-provider-is-a-driver-under-one-runner
+  - codex-usage-is-read-from-its-thread-files
+  - codex-terminal-sessions-are-watched-by-their-files
 tags:
   - sessions
   - server
@@ -27,7 +29,10 @@ the item's. So a conversation looks the same before and after it is opened again
 ## Ruled out
 
 - **Reading Codex's files.** A second undocumented format to follow, and it has
-  already changed once, to a database beside the files.
+  already changed once, to a database beside the files. Two things Codex does not tell
+  are read from them, and only those: what an answer used
+  ([[codex-usage-is-read-from-its-thread-files]]) and whether a terminal works in a
+  thread ([[codex-terminal-sessions-are-watched-by-their-files]]).
 - **A copy of our own.** Works without Codex, but drifts from what Codex remembers,
   and holds nothing of conversations started elsewhere.
 - **The shared process for running sessions too.** It answers, but calls the turn
