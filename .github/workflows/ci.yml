@@ -501,8 +501,8 @@ jobs:
 
   passed:
     # The one check the ruleset on main requires. A job skipped because its
-    # paths did not change counts as passed; a failed or cancelled one does
-    # not.
+    # paths did not change counts as passed; anything else, a job that
+    # never got a runner included, does not.
     name: ci passed
     if: always()
     needs: [changes, check, desktop-app, desktop-app-other, desktop-platforms, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
@@ -512,6 +512,11 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*) exit 1 ;;
-          esac
+          # Named by what passes: GitHub has more words for a job that did not
+          # run than `cancelled`, `abandoned` for one no runner took among them.
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
