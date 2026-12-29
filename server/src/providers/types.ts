@@ -150,9 +150,9 @@ export interface DriverStart {
    * Serves these tools to the session's agent over HTTP, for an agent that
    * takes none in-process: usually `orbitalTools(sessionId, tools)`. What it
    * gives ends with this run of the session, whether or not the driver
-   * revokes it. Such an agent's `beforeCall`s are not asked, and asking the
-   * user, by each tool's `asks`, is the driver's to do. Absent where Orbital
-   * serves nothing. Throws once the session is over.
+   * revokes it. A tool's `beforeCall` is asked there, with what the driver's
+   * `identify` says of the call; asking the user, by each tool's `asks`, is
+   * the driver's to do. Absent where Orbital serves nothing. Throws once the session is over.
    */
   issueToolServer?: (tools: SessionTools, opts?: ToolServerOptions) => IssuedToolServer;
 }

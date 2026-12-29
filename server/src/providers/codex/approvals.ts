@@ -1,5 +1,5 @@
 import type { DecisionRequest, DecisionResult } from '../types.js';
-import { PATCH_TOOL, callsOf, commandCall, mcpCall, type Call } from './items.js';
+import { CODEX_TOOL_SERVER, PATCH_TOOL, callsOf, commandCall, mcpCall, type Call } from './items.js';
 import type { Ask, Json, ThreadItem } from './protocol.js';
 
 /** What the user decides about, and how the card says it. */
@@ -44,7 +44,7 @@ export function questionOf(ask: Ask, item: ThreadItem | undefined): Question | n
       return about(call, 'Codex asks for more permissions', true);
     }
     case 'mcpTool':
-      return about(mcpCall(item?.id ?? NAMELESS, ask.server, ask.tool, ask.params), `Codex wants to use ${ask.tool} of ${ask.server}`, ask.forSession);
+      return about(mcpCall(item?.id ?? NAMELESS, ask.server, ask.tool, ask.params), `Codex wants to use ${ask.tool} of ${ask.server === CODEX_TOOL_SERVER ? 'Orbital' : ask.server}`, ask.forSession);
   }
 }
 

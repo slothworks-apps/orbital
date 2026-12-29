@@ -35,11 +35,18 @@ export interface IssuedToolServer {
 
 export interface ToolServerOptions {
   /**
-   * The agent's own id of a call, which the protocol does not carry: the one
-   * its row in the transcript has. Without it a tool that needs to know its
-   * row, as `show_view` does, refuses.
+   * Whose call it is, which the protocol does not say. A call the driver
+   * cannot place, or one of a driver that places none, counts as a
+   * subagent's: what only the main loop may do is refused.
    */
-  callId?: (call: ToolServerCall) => string | undefined | Promise<string | undefined>;
+  identify?: (call: ToolServerCall) => CallOrigin | undefined;
+}
+
+export interface CallOrigin {
+  /** The id its row in the transcript has. Without it a tool that needs to know its row, as `show_view` does, refuses. */
+  id?: string;
+  /** A subagent makes it, not the session's main loop. */
+  subagent: boolean;
 }
 
 /** A call as it came over the protocol. */
@@ -180,7 +187,9 @@ export class ToolServers {
         tool.name,
         { description: tool.description, inputSchema: tool.inputSchema },
         async (args: Record<string, unknown>, extra: { signal: AbortSignal; _meta?: Record<string, unknown> }) => {
-          const id = await entry.opts.callId?.({ name: tool.name, args, meta: extra._meta });
+          const { id, subagent } = entry.opts.identify?.({ name: tool.name, args, meta: extra._meta }) ?? { subagent: true };
+          const refusal = tool.beforeCall?.({ id: id ?? '', input: args, subagent }) ?? null;
+          if (refusal !== null) return { content: [{ type: 'text' as const, text: refusal }], isError: true };
           return tool.handler(args, { ...(id !== undefined ? { id } : {}), signal: extra.signal });
         },
       );

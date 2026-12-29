@@ -1,7 +1,8 @@
 import { orbitalTools } from '../../runner/orbitalTools.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
-import type { IssuedToolServer, ToolServerCall } from '../toolServer.js';
+import type { IssuedToolServer, ToolServerOptions } from '../toolServer.js';
 import type { DriverStart } from '../types.js';
+import { CODEX_TOOL_SERVER } from './items.js';
 
 /** A session's tools as its Codex reaches them, for as long as the process lives. */
 export interface SessionToolServer extends IssuedToolServer {
@@ -13,22 +14,34 @@ export interface SessionToolServer extends IssuedToolServer {
 /** Longer than anyone leaves a view waiting for them: a tool's answer can be the user's. */
 const TOOL_TIMEOUT_SEC = 7 * 24 * 60 * 60;
 
-/**
- * Has the session's tools served, or null when it was given none. `callId`
- * finds the row of a call, which Codex does not name to the server.
- */
-export function serveTools(
-  { sessionId, tools, issueToolServer }: DriverStart, callId: (call: ToolServerCall) => Promise<string | undefined>,
-): SessionToolServer | null {
-  const given = orbitalTools(sessionId, tools);
+/** Orbital's texts name its tools as Claude's CLI does; Codex has them under its own server's name. */
+export function namedForCodex(text: string): string {
+  return text.replaceAll(`mcp__${ORBITAL_MCP_SERVER}__`, `mcp__${CODEX_TOOL_SERVER}__`);
+}
+
+/** Has the session's tools served, or null when it was given none. `threadId` is its main loop's. */
+export function serveTools({ sessionId, tools, issueToolServer }: DriverStart, threadId: () => string | null): SessionToolServer | null {
+  const all = orbitalTools(sessionId, tools);
+  const given = {
+    ...all,
+    tools: all.tools.map((tool) => ({ ...tool, description: namedForCodex(tool.description) })),
+    ...(all.instructions !== undefined ? { instructions: namedForCodex(all.instructions) } : {}),
+  };
   if (!issueToolServer || given.tools.length === 0) return null;
   const quiet = new Set(given.tools.filter(({ asks }) => !asks).map(({ name }) => name));
-  const issued = issueToolServer(given, { callId });
+  const issued = issueToolServer(given, { identify: originOf(threadId) });
   return {
-    name: ORBITAL_MCP_SERVER, url: issued.url, token: issued.token,
+    name: CODEX_TOOL_SERVER, url: issued.url, token: issued.token,
     revoke: () => issued.revoke(), needsNoCard: (tool) => quiet.has(tool),
   };
 }
+
+/** Codex says with each call which thread makes it, a subagent having one of its own, and by which item. */
+const originOf = (main: () => string | null): ToolServerOptions['identify'] => ({ meta }) => {
+  const { threadId, callId } = meta ?? {};
+  if (typeof threadId !== 'string') return undefined;
+  return { subagent: threadId !== main(), ...(typeof callId === 'string' ? { id: callId } : {}) };
+};
 
 /**
  * The server as Codex's configuration of one thread. Sent over stdio with the

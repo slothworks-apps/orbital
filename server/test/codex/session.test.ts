@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
+import { CODEX_TOOL_SERVER } from '../../src/providers/codex/items.js';
 import type { AppServer } from '../../src/providers/codex/process.js';
 import type { IssuedToolServer, ToolServerOptions } from '../../src/providers/toolServer.js';
 import type { SessionTools } from '../../src/providers/tools.js';
@@ -93,9 +94,9 @@ async function started({ tools = false } = {}) {
 const command = (id: string) => ({ id, type: 'commandExecution', command: 'ls', status: 'inProgress' });
 const commandAsk = (itemId: string, more: object = {}) => ({ itemId, command: 'ls', cwd: '/p', availableDecisions: ['accept', 'cancel'], ...more });
 const mcpItem = (id: string, name: string, more: object = {}) =>
-  ({ id, type: 'mcpToolCall', server: 'orbital', tool: name, status: 'inProgress', arguments: {}, ...more });
+  ({ id, type: 'mcpToolCall', server: CODEX_TOOL_SERVER, tool: name, status: 'inProgress', arguments: {}, ...more });
 const mcpAsk = (name: string, more: object = {}) => ({
-  serverName: 'orbital', environmentId: null, _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: name, tool_params: {} }, ...more,
+  serverName: CODEX_TOOL_SERVER, environmentId: null, _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: name, tool_params: {} }, ...more,
 });
 const elicitation = 'mcpServer/elicitation/request';
 const approval = 'item/commandExecution/requestApproval';
@@ -268,33 +269,19 @@ describe('a yes without the user', () => {
 
   it('nor to a form of a server, which is declined', async () => {
     const s = await started({ tools: true });
-    await s.ask(1, elicitation, { serverName: 'orbital', mode: 'form', message: 'Your password?', _meta: null });
+    await s.ask(1, elicitation, { serverName: CODEX_TOOL_SERVER, mode: 'form', message: 'Your password?', _meta: null });
     expect(s.asked).toHaveLength(0);
     expect(s.answersTo(1)).toMatchObject([{ action: 'decline' }]);
   });
 });
 
-describe('the row of a call that reached Orbital’s tools', () => {
-  it('is found whichever comes first, and is another one for the same call made twice', async () => {
+describe('a call that reached Orbital’s tools', () => {
+  it('is the main loop’s only when Codex says its thread makes it', async () => {
     const s = await started({ tools: true });
-    await s.turn('one');
-    const call = { name: 'look', args: {} };
-    const early = s.served.opts!.callId!(call);
-    await settled();
-    await s.begins(mcpItem('first', 'look'));
-    await expect(early).resolves.toBe('first');
-    await s.begins(mcpItem('second', 'look'));
-    await expect(s.served.opts!.callId!(call)).resolves.toBe('second');
-  });
-
-  it('is not one a cut turn left behind', async () => {
-    const s = await started({ tools: true });
-    await s.turn('one');
-    await s.begins(mcpItem('old', 'look'));
-    await s.turnEnds('one', 'interrupted');
-    await s.turn('two');
-    const found = s.served.opts!.callId!({ name: 'look', args: {} });
-    await s.begins(mcpItem('new', 'look'));
-    await expect(found).resolves.toBe('new');
+    const whose = (meta?: Record<string, unknown>) => s.served.opts!.identify!({ name: 'look', args: {}, meta });
+    expect(whose({ threadId: THREAD, callId: 'i' })).toEqual({ id: 'i', subagent: false });
+    expect(whose({ threadId: 'child', callId: 'i' })).toEqual({ id: 'i', subagent: true });
+    expect(whose({ callId: 'i' })).toBeUndefined();
+    expect(whose()).toBeUndefined();
   });
 });

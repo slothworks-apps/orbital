@@ -214,13 +214,20 @@ describe('a call that waits for the user', () => {
     expect(calls[0].signal!.aborted).toBe(true);
   });
 
-  it('knows the agent\'s id of the call where the driver can tell it', async () => {
-    const { tools, calls } = waiting();
-    const callId = vi.fn(async () => 'item_1');
-    const client = await connect(acme.starts[0].issueToolServer!(tools, { callId }));
-    client.callTool({ name: 'wait', _meta: { turn: 't1' } }).catch(() => {});
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].id).toBe('item_1');
-    expect(callId).toHaveBeenCalledWith(expect.objectContaining({ name: 'wait', args: {}, meta: expect.objectContaining({ turn: 't1' }) }));
+  it('knows whose it is where the driver can tell, and is a subagent\'s where nobody can', async () => {
+    const seen: { id: string; subagent: boolean }[] = [];
+    const calls: ToolCall[] = [];
+    const guarded = named('guarded', async (_args, call) => { calls.push(call!); return 'ran'; });
+    guarded.tools[0].beforeCall = ({ id, subagent }) => { seen.push({ id, subagent }); return subagent ? 'Not for a subagent.' : null; };
+    const client = await connect(acme.starts[0].issueToolServer!(guarded, {
+      identify: ({ meta }) => (meta?.who === undefined ? undefined : { id: 'item_1', subagent: meta.who === 'sub' }),
+    }));
+    const call = (_meta: Record<string, unknown>) => client.callTool({ name: 'guarded', _meta });
+    expect(await call({ who: 'main' })).toMatchObject({ content: [{ text: 'ran' }] });
+    const refused = { isError: true, content: [{ text: 'Not for a subagent.' }] };
+    expect(await call({ who: 'sub' })).toMatchObject(refused);
+    expect(await call({})).toMatchObject(refused);
+    expect(calls.map(({ id }) => id)).toEqual(['item_1']);
+    expect(seen.map(({ subagent }) => subagent)).toEqual([false, true, true]);
   });
 });

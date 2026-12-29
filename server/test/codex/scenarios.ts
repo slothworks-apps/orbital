@@ -177,8 +177,8 @@ export const SCENARIOS: Scenario[] = [
   {
     name: 'orbital-tools',
     model: by({
-      list: () => [{ call: 'list_sessions', args: {}, namespace: 'mcp__orbital' }],
-      archive: () => [{ call: 'archive_session', args: { sessionId: 'x' }, namespace: 'mcp__orbital' }],
+      list: () => [{ call: 'list_sessions', args: {}, namespace: 'mcp__io_slothworks_orbital' }],
+      archive: () => [{ call: 'archive_session', args: { sessionId: 'x' }, namespace: 'mcp__io_slothworks_orbital' }],
     }),
     async run(s) {
       await s.start('list the sessions');

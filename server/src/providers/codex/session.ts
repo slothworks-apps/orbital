@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ChatMessage } from '../../types.js';
-import type { ToolServerCall } from '../toolServer.js';
 import type {
   DecisionResult, DriverEvent, DriverHost, DriverSession, DriverStart, HistoryPage, UserTurn,
 } from '../types.js';
@@ -12,13 +11,10 @@ import { approvalPolicyFor } from './modes.js';
 import { CodexUnavailableError, connect, greet, whileStarting, type Connection, type StartAppServer } from './process.js';
 import { ask, notification, openThread, turn as readTurn, record, type Ask, type ThreadItem, type Turn, type UserInput } from './protocol.js';
 import { DisconnectedError, RpcError } from './rpc.js';
-import { serveTools, toolServerConfig, type SessionToolServer } from './tools.js';
+import { namedForCodex, serveTools, toolServerConfig, type SessionToolServer } from './tools.js';
 
 /** The longest an interrupt waits for the turn to be over: the user pressed Stop, and the session is theirs either way. */
 const INTERRUPT_END_MS = 10_000;
-
-/** The longest a call that reached Orbital's tools waits to hear from Codex which one it is. */
-const CALL_ID_MS = 2000;
 
 /** A thread that never ran a turn was never written down, so there is nothing to go on from. */
 const NEVER_WRITTEN = /no rollout found/i;
@@ -89,8 +85,6 @@ export class CodexSession implements DriverSession {
   /** The items an ask already named: a second one about the same needs an id of its own. */
   private readonly askedItems = new Set<string>();
   private toolServer: SessionToolServer | null = null;
-  /** The calls of Orbital's tools that reached them, by their items. */
-  private readonly servedCalls = new Set<string>();
 
   constructor(private readonly start: DriverStart, private readonly host: DriverHost, private readonly appServer: () => StartAppServer) {
     this.model = start.model ?? null;
@@ -226,7 +220,7 @@ export class CodexSession implements DriverSession {
   private async open(): Promise<void> {
     const { rpc } = this.connection!;
     await greet(rpc);
-    this.toolServer = serveTools(this.start, (call) => this.callIdOf(call));
+    this.toolServer = serveTools(this.start, () => this.threadId);
     const thread = await whileStarting('the conversation', this.openThread());
     if (this.closed) return;
     this.threadId = thread.id;
@@ -243,7 +237,7 @@ export class CodexSession implements DriverSession {
     const options = {
       cwd, permissions: permissionMode, approvalPolicy: approvalPolicyFor(permissionMode),
       ...(model !== undefined ? { model } : {}),
-      ...(appendix !== null ? { developerInstructions: appendix } : {}),
+      ...(appendix !== null ? { developerInstructions: namedForCodex(appendix) } : {}),
       ...(this.toolServer ? { config: toolServerConfig(this.toolServer) } : {}),
     };
     let answer: unknown;
@@ -390,7 +384,6 @@ export class CodexSession implements DriverSession {
     if (turn.status !== 'completed') {
       this.items.clear();
       this.shownCalls.clear();
-      this.servedCalls.clear();
     }
     const failed = failureRow(turn, now());
     if (failed) this.emit({ type: 'notice', row: failed });
@@ -432,7 +425,6 @@ export class CodexSession implements DriverSession {
 
   private itemCompleted(item: ThreadItem): void {
     this.items.delete(item.id);
-    this.servedCalls.delete(item.id);
     if (item.type === 'userMessage') {
       this.cutStreams();
       // The user's own messages are the Runner's to show, but one it does not know of.
@@ -504,20 +496,6 @@ export class CodexSession implements DriverSession {
     const item = this.itemOf(about);
     return item?.type === 'mcpToolCall' && item.pluginId === null && item.environmentId === null &&
       this.toolServer.needsNoCard(about.tool);
-  }
-
-  /**
-   * The id of the row a call of Orbital's tools has. The call comes over HTTP
-   * and its item over stdio, so either can be first.
-   */
-  private async callIdOf({ name, args }: ToolServerCall): Promise<string | undefined> {
-    const find = () => [...this.items.values()].find((item) =>
-      item.type === 'mcpToolCall' && item.server === this.toolServer?.name && item.tool === name &&
-      !this.servedCalls.has(item.id) && isDeepStrictEqual(item.arguments ?? {}, args ?? {}));
-    await this.until(() => find() !== undefined, CALL_ID_MS);
-    const id = find()?.id;
-    if (id !== undefined) this.servedCalls.add(id);
-    return id;
   }
 
   /** The item an ask is about. One for an MCP call names no item, so it is known by what it calls. */

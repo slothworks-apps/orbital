@@ -1,5 +1,6 @@
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
+import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { ChatMessage, ImageRefEntry } from '../../types.js';
 import { record, type FileChange, type ThreadItem, type Turn } from './protocol.js';
 
@@ -20,6 +21,13 @@ export interface ItemRows {
 /** The tools by the names Codex gives them to its model. */
 export const COMMAND_TOOL = 'exec_command';
 export const PATCH_TOOL = 'apply_patch';
+
+/**
+ * Orbital's MCP server in Codex's configuration. Not `orbital`: Codex merges
+ * what a thread brings into what the user has under the same name, and a
+ * server of the user's called that would stop the session from starting.
+ */
+export const CODEX_TOOL_SERVER = 'io_slothworks_orbital';
 
 /** A tool call an item makes, or one the user is asked about. */
 export interface Call {
@@ -109,9 +117,12 @@ function changeCalls(id: string, changes: FileChange[]): Call[] {
 
 const SCREENSHOT = /screenshot/i;
 
-export function mcpCall(id: string, server: string, tool: string, args: unknown): Call {
+export function mcpCall(id: string, calledServer: string, tool: string, args: unknown): Call {
+  // Orbital's own tools wear one name whoever calls them: their rows are known by it.
+  const own = calledServer === CODEX_TOOL_SERVER;
+  const server = own ? ORBITAL_MCP_SERVER : calledServer;
   return {
-    id, toolName: tool, action: { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) },
+    id, toolName: own ? `mcp__${server}__${tool}` : tool, action: { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) },
     toolInput: record(args) ?? { arguments: args },
   };
 }

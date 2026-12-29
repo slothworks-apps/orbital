@@ -53,12 +53,15 @@ its own and takes tools from an MCP server. Codex speaks MCP over HTTP.
 
 ## Consequences
 
-- MCP does not carry the agent's own id of a call. A driver that can find it passes
-  `callId`; without it `show_view` refuses, since a view belongs to a row.
-- A subagent's call cannot be told from the main loop's, so a tool's `beforeCall` is
-  not asked here. The progress list, the notes, the alerts and the views refuse a
-  subagent that way, so for such an agent they do not, until its driver can tell the
-  two apart and asks `beforeCall` itself.
+- MCP does not say which call of the agent it is, nor who in the session makes it. A
+  driver that can tell passes `identify`; Codex names its thread and the call's id
+  with each one, and a subagent has a thread of its own. A tool's `beforeCall` is
+  asked with that, so the progress list, the notes, the alerts and the views refuse
+  a subagent as they do Claude's. **A call nobody can place counts as a subagent's.**
+- An agent that merges the server into the user's configuration needs a name nobody
+  else has. Codex gets it as `io_slothworks_orbital`, and Orbital's texts are sent to
+  it with that name in place of `orbital`; the rows wear the one name Claude's have,
+  since the clients know a view or a note by it.
 - Asking the user, by each tool's `asks`, is the driver's to do.
 - A process of the same user that reads the agent's memory has the token. It could
   read the API token's file as well.

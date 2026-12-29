@@ -41,8 +41,7 @@ export interface OrbitalTool<Shape extends z.ZodRawShape = any> {
   alwaysLoad?: boolean;
   /**
    * Sees each call before it runs, and refuses it with the words it returns.
-   * Only an agent that announces its calls and tells a subagent's from the
-   * main loop's has it asked. Tools that share one function are announced to it as one group.
+   * Asked for every provider. Tools that share one function are announced to it as one group.
    */
   beforeCall?: (attempt: ToolAttempt) => string | null;
 }

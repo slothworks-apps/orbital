@@ -53,7 +53,7 @@ own judgement runs without an account.
 | another process reading a running thread | can, but calls the running turn `interrupted` |
 | closing stdin | the process ends at once |
 
-Building the driver showed more. All but the last two rows are in the recordings:
+Building the driver showed more. All but the last three rows are in the recordings:
 
 | found | so |
 |---|---|
@@ -65,7 +65,8 @@ Building the driver showed more. All but the last two rows are in the recordings
 | a refused command lets the turn go on only with `decline`, which Codex does not list; `cancel` ends it | a user's no is `decline` |
 | a command running when its turn is interrupted is not in the history | its row goes when the conversation is read again |
 | a thread that never ran a turn cannot be resumed | the driver starts a new one and tells its new id |
-| a stdio server named `orbital` in the user's own configuration stops the thread from starting | the session says so; not solved |
+| a stdio server named `orbital` in the user's own configuration stops the thread from starting | Orbital's server has a name of its own there, `io_slothworks_orbital` |
+| an MCP call carries its item's id and its thread's, and a subagent has a thread of its own | the tools only the main loop may use refuse a subagent |
 
 Not tried, for want of an account: login, real limits, a generated image, how the
 models behave.
