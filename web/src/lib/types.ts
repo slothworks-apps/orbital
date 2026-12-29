@@ -8,6 +8,7 @@ import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
 import type { ProgressRow } from './progressList'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import type { VIEW_TOOL } from '@orbital/shared/views'
+import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
 
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended'
 export type SessionSource = 'terminal' | 'web'
@@ -80,6 +81,8 @@ export interface ClaudeDirInfo extends ClaudeDirName {
  */
 export interface RecentTool {
   name: string
+  /** Absent from an older server or group member: read it through `recentToolKind`. */
+  kind?: ToolActionKind
   summary: string | null
   at: number
 }
@@ -769,6 +772,8 @@ export interface PendingVerdictDecision {
   createdAt: number
   /** The tool being asked about. */
   toolName?: string
+  /** What the call would do. Absent from an older server: read it through `actionOf`. */
+  action?: ToolAction
   /**
    * The CLI bridge's own prompt copy, when it sent any. Preferred over
    * anything reconstructed here: the bridge writes the sentence the terminal
@@ -883,6 +888,12 @@ export interface ChatMessage {
   text?: string
   toolName?: string
   toolInput?: unknown
+  /**
+   * `tool_use` rows only: what the call does. Absent from an older server:
+   * read it through `actionOf` (`shared/src/toolActions.ts`). Mirrors
+   * `server/src/types.ts`.
+   */
+  action?: ToolAction
   toolUseId?: string
   timestamp?: string
   /** Resolved model that produced this assistant message. */

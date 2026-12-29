@@ -7,6 +7,7 @@ import { command, matches } from '../lib/keymap'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { openToolUse } from './Transcript'
+import { actionOf } from '@orbital/shared/toolActions'
 import { salientInput } from './ToolRow'
 
 export interface StopDialogProps {
@@ -69,7 +70,7 @@ export function StopDialog({ open, sessionId, onClose }: StopDialogProps) {
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [open, handleStop])
 
-  const toolTarget = openTool ? salientInput(openTool.toolName, openTool.toolInput) : null
+  const toolTarget = openTool ? salientInput(actionOf(openTool), openTool.toolInput) : null
 
   return (
     <Dialog

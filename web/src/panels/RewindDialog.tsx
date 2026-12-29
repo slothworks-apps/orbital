@@ -8,6 +8,7 @@ import { useNow } from '../lib/useNow'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { openToolUse } from './Transcript'
+import { actionOf } from '@orbital/shared/toolActions'
 import { salientInput } from './ToolRow'
 
 /**
@@ -31,7 +32,7 @@ export function RewindDialog({ sessionId }: { sessionId: string }) {
   const openTool = open ? openToolUse(messages) : undefined
   const turn = openTool
     ? {
-        label: [openTool.toolName, salientInput(openTool.toolName, openTool.toolInput)].filter(Boolean).join(': '),
+        label: [openTool.toolName, salientInput(actionOf(openTool), openTool.toolInput)].filter(Boolean).join(': '),
         startedAt: openTool.timestamp ? Date.parse(openTool.timestamp) : undefined,
       }
     : null

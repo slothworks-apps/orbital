@@ -12,9 +12,6 @@ import { digitFromEvent, type KeyboardEventLike } from './keymap'
  * says what the next value should be.
  */
 
-/** The tool whose calls become a card instead of a `ToolRow`. */
-export const QUESTION_TOOL_NAME = 'AskUserQuestion'
-
 /** Canvas 9d METRICS: "free-text cap — 500 chars". */
 export const FREE_TEXT_CAP = 500
 

@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { api } from '../lib/api'
+import { actionOf } from '@orbital/shared/toolActions'
 import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import { formatDuration } from '../lib/format'
 import { ideHere } from '../lib/devices'
@@ -185,8 +186,8 @@ function SubStep({ id, session, parent, index, sub }: { id: string; session: Api
 function FileBlock({ id, session, call, inset = false, children }: { id: string; session: ApiSession; call: StepCall; inset?: boolean; children?: ReactNode }) {
   const failed = call.result?.isError === true
   const change = useMemo(
-    () => describeFileChange(call.call.toolName, call.call.toolInput, call.result?.text, failed),
-    [call.call.toolName, call.call.toolInput, call.result?.text, failed],
+    () => describeFileChange(actionOf(call.call), call.call.toolInput, call.result?.text, failed),
+    [call.call, call.result?.text, failed],
   )
   const counts = change ? changeCounts(change) : null
   const path = pathOf(call)

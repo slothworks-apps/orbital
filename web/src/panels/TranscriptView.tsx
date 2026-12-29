@@ -26,8 +26,7 @@ import { compactionOrdinals, newestFailedCompactionId } from '../lib/compaction'
 import { QuestionCard } from './QuestionCard'
 import { PermissionCard } from './PermissionCard'
 import { ToolRow, salientInput, toolDurationMs } from './ToolRow'
-import { QUESTION_TOOL_NAME } from '../lib/questionCard'
-import { PLAN_TOOL_NAME } from '../lib/decisionCard'
+import { actionOf } from '@orbital/shared/toolActions'
 import { limitResetLabel } from '../lib/limits'
 import { loginNoticePlaces } from '../lib/profileLogin'
 import { LoginLostRow, LoginRestoredRow } from './LoginNotice'
@@ -239,12 +238,13 @@ export function groupToolRuns(
       groups.push({ kind: 'alert', key: item.key, item, proposalId })
       continue
     }
-    if (item.toolUse.toolName === QUESTION_TOOL_NAME) {
+    const { kind } = actionOf(item.toolUse)
+    if (kind === 'question') {
       groups.push({ kind: 'question', key: item.key, item })
       continue
     }
     if (
-      item.toolUse.toolName === PLAN_TOOL_NAME ||
+      kind === 'plan' ||
       (pendingDecisionId !== undefined && item.toolUse.toolUseId === pendingDecisionId)
     ) {
       groups.push({ kind: 'decision', key: item.key, item })
@@ -680,7 +680,7 @@ function ToolRunGroup({
   const open = toggled ?? defaultOpen.current
   const stack = usePresence(open, FOLD_MS, FOLD_MS)
   const rightSlot = unfinished ? 'running' : failed > 0 ? `${failed} failed` : ''
-  const liveLabel = leadingEdge ? salientInput(leadingEdge.toolUse.toolName, leadingEdge.toolUse.toolInput) : ''
+  const liveLabel = leadingEdge ? salientInput(actionOf(leadingEdge.toolUse), leadingEdge.toolUse.toolInput) : ''
   const liveRunning = leadingEdge !== undefined && !leadingEdge.toolResult
   const liveDuration = leadingEdge
     ? formatToolDuration(toolDurationMs(leadingEdge.toolUse, leadingEdge.toolResult))

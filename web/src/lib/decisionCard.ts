@@ -11,9 +11,6 @@ import { chordLabel } from './keymap'
  * kinds that are answered with a verdict rather than with words.
  */
 
-/** The tool whose call is a plan waiting for approval rather than a permission ask. */
-export const PLAN_TOOL_NAME = 'ExitPlanMode'
-
 /** The refusal field's cap, in step with the question card's own free-text cap. */
 export const DECLINE_TEXT_CAP = 500
 

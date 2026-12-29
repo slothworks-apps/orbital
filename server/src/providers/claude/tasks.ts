@@ -1,5 +1,5 @@
+import { toolActionOf } from '@orbital/shared/toolActions';
 import { TASK_LAUNCHING_TOOLS, type LaunchingCall } from '../../transcript/backgroundTasks.js';
-import { SUBAGENT_TOOLS } from '../../transcript/subagents.js';
 
 /**
  * How many `Bash`/`Monitor` calls a session remembers for the background
@@ -95,7 +95,7 @@ export class TaskCalls {
     const content = msg.message?.content;
     if (!Array.isArray(content)) return;
     for (const block of content) {
-      if (block?.type === 'tool_use' && SUBAGENT_TOOLS.has(block.name) && typeof block.id === 'string') {
+      if (block?.type === 'tool_use' && toolActionOf(block.name).kind === 'subagent' && typeof block.id === 'string') {
         this.parents.set(block.id, parent);
       }
     }

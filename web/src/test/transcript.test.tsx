@@ -216,7 +216,11 @@ describe('MessageView images', () => {
 // ToolRow
 // ---------------------------------------------------------------------------
 
-import { ToolRow, salientInput, toolDurationMs } from '../panels/ToolRow'
+import { toolActionOf } from '@orbital/shared/toolActions'
+import { ToolRow, salientInput as salientInputOf, toolDurationMs } from '../panels/ToolRow'
+
+/** By Claude's tool name, as the calls below are written; the code reads the action. */
+const salientInput = (tool: string, input: unknown) => salientInputOf(toolActionOf(tool, input), input)
 
 function makeToolUse(overrides: Partial<ChatMessage> & { id: string }): ChatMessage {
   return {
@@ -898,6 +902,15 @@ describe('pairMessages', () => {
       },
     ]
     expect(groupToolRuns(pairMessages(messages), 'tu1').map((g) => g.kind)).toEqual(['question'])
+  })
+
+  it('goes by what a call does, not by what its tool is called', () => {
+    const messages: ChatMessage[] = [
+      { id: '1', role: 'tool_use', toolName: 'request_user_input', action: { kind: 'question' }, toolInput: {}, toolUseId: 'tu1' },
+      { id: '2', role: 'tool_use', toolName: 'propose_plan', action: { kind: 'plan' }, toolInput: {}, toolUseId: 'tu2' },
+      { id: '3', role: 'tool_use', toolName: 'apply_patch', action: { kind: 'edit', change: 'write' }, toolInput: {}, toolUseId: 'tu3' },
+    ]
+    expect(groupToolRuns(pairMessages(messages)).map((g) => g.kind)).toEqual(['question', 'decision', 'tools'])
   })
 
   it('leaves a tool_use with no matching tool_result as a running item', () => {
