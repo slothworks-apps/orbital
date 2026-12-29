@@ -1,6 +1,10 @@
 import type { DecisionRequest, DecisionResult } from '../types.js';
 import { CODEX_TOOL_SERVER, PATCH_TOOL, callsOf, commandCall, mcpCall, type Call } from './items.js';
 import type { Ask, Json, ThreadItem } from './protocol.js';
+import { answerToQuestions } from './questions.js';
+
+/** An ask that is a yes or a no. */
+export type Approval = Exclude<Ask, { kind: 'questions' }>;
 
 /** What the user decides about, and how the card says it. */
 export type Question = Pick<DecisionRequest, 'toolName' | 'input' | 'action' | 'title' | 'description' | 'offersSession'> & {
@@ -15,7 +19,7 @@ const NAMELESS = '';
  * holds what the ask itself leaves out: a file change is asked about by id
  * alone. Null when an ask cannot be shown, so nobody could decide it.
  */
-export function questionOf(ask: Ask, item: ThreadItem | undefined): Question | null {
+export function questionOf(ask: Approval, item: ThreadItem | undefined): Question | null {
   const known = item ? callsOf(item) : [];
   const common = { ...(ask.reason ? { description: ask.reason } : {}) };
   const about = (call: Call, title: string, offersSession: boolean): Question => ({
@@ -68,6 +72,8 @@ export function answerTo(ask: Ask, result: DecisionResult): unknown {
       return result.allowed
         ? { action: 'accept', content: {}, _meta: forSession ? { persist: 'session' } : null }
         : { action: refusal, content: null, _meta: null };
+    case 'questions':
+      return answerToQuestions(ask.questions, result);
   }
 }
 

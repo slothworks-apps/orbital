@@ -1,7 +1,8 @@
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
-import type { ChatMessage, ImageRefEntry } from '../../types.js';
+import type { ChatMessage, CompactionMark, ImageRefEntry, NoticeLevel } from '../../types.js';
+import { ASK_USER_TOOL, cardQuestions } from './questions.js';
 import { record, type FileChange, type ThreadItem, type Turn } from './protocol.js';
 
 /**
@@ -21,6 +22,10 @@ export interface ItemRows {
 /** The tools by the names Codex gives them to its model. */
 export const COMMAND_TOOL = 'exec_command';
 export const PATCH_TOOL = 'apply_patch';
+export const SPAWN_TOOL = 'spawn_agent';
+
+/** The one row that is no tool of Codex's: its model writes a plan into its answer. */
+export const PLAN_CALL = 'plan';
 
 /**
  * Orbital's MCP server in Codex's configuration. Not `orbital`: Codex merges
@@ -121,11 +126,29 @@ export function mcpCall(id: string, calledServer: string, tool: string, args: un
   // Orbital's own tools wear one name whoever calls them: their rows are known by it.
   const own = calledServer === CODEX_TOOL_SERVER;
   const server = own ? ORBITAL_MCP_SERVER : calledServer;
+  if (own && tool === ASK_USER_TOOL) {
+    return { id, toolName: ASK_USER_TOOL, action: { kind: 'question' }, toolInput: { questions: cardQuestions(args) } };
+  }
   return {
     id, toolName: own ? `mcp__${server}__${tool}` : tool, action: { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) },
     toolInput: record(args) ?? { arguments: args },
   };
 }
+
+/** What the model did with a subagent, by the names of the tools it did it with. */
+const AGENT_TOOLS: Record<string, string> = { interacted: 'followup_task', interrupted: 'interrupt_agent' };
+
+const snakeCase = (word: string): string => word.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+function spawnCall(id: string, description: string): Call {
+  return { id, toolName: SPAWN_TOOL, action: { kind: 'subagent', description }, toolInput: { description } };
+}
+
+/** `/root/reader` is the subagent `reader`. */
+export const agentName = (path: string): string => path.split('/').at(-1) || 'subagent';
+
+/** The first line of a subagent's task names it where nothing else does. */
+export const agentNameFromTask = (task: string | null): string => task?.split('\n')[0].trim() || 'subagent';
 
 /** The calls an item makes; none for the user's words and the model's. */
 export function callsOf(item: ThreadItem): Call[] {
@@ -134,7 +157,24 @@ export function callsOf(item: ThreadItem): Call[] {
     case 'userMessage':
     case 'agentMessage':
     case 'reasoning':
+    case 'contextCompaction':
+    case 'hookPrompt':
       return [];
+    case 'plan':
+      return [{ id, toolName: PLAN_CALL, action: { kind: 'plan' }, toolInput: { plan: item.text } }];
+    case 'subAgentActivity': {
+      const name = agentName(item.agentPath);
+      if (item.does === 'started') return [spawnCall(id, name)];
+      const toolName = AGENT_TOOLS[item.does];
+      // That it is over is on its moon.
+      return toolName === undefined ? [] : [{ id, toolName, action: { kind: 'other', label: name }, toolInput: { target: name } }];
+    }
+    case 'collabAgentToolCall':
+      if (item.tool === 'spawnAgent') return [spawnCall(id, agentNameFromTask(item.prompt))];
+      return [{
+        id, toolName: item.tool === 'wait' ? 'wait_agent' : snakeCase(item.tool), action: { kind: 'other' },
+        toolInput: item.prompt !== null ? { message: item.prompt } : {},
+      }];
     case 'commandExecution':
       return [commandCall(id, item.command, item.cwd)];
     case 'fileChange':
@@ -192,6 +232,8 @@ function resultOf(item: ThreadItem, images?: ImageWriter): { text?: string; isEr
       if (item.status === 'declined') return { text: 'Declined.', isError: true };
       const failed = item.status === 'failed' || (item.exitCode ?? 0) !== 0;
       const output = item.output ?? '';
+      // Codex's word for one that did not end by itself.
+      if (item.exitCode !== null && item.exitCode < 0) return { text: `Stopped before it ended.${output ? `\n${output}` : ''}`, isError: true };
       return failed && item.exitCode !== null
         ? { text: `Exit code ${item.exitCode}${output ? `\n${output}` : ''}`, isError: true }
         : { text: output, isError: failed };
@@ -209,6 +251,8 @@ function resultOf(item: ThreadItem, images?: ImageWriter): { text?: string; isEr
           b.type === 'image' && typeof b.data === 'string' && typeof b.mimeType === 'string' ? kept(images, b.mimeType, b.data) : []),
       };
     }
+    case 'collabAgentToolCall':
+      return { isError: item.status === 'failed' };
     case 'imageGeneration': {
       if (item.failed) return { text: 'The image was not made.', isError: true };
       const { result } = item;
@@ -252,6 +296,15 @@ export function rowsOf(item: ThreadItem, { images, now }: RowContext): ItemRows 
       const text = reasoningText(item);
       return { calls: [], outcome: text === '' ? [] : [{ id, role: 'thinking', text, ...at(ended) }] };
     }
+    case 'contextCompaction':
+      return { calls: [], outcome: [compactionRow(id, ended)] };
+    case 'hookPrompt': {
+      const said = item.texts.join('\n');
+      return { calls: [], outcome: said === '' ? [] : [hookNoticeRow(id, hookEvent(item.hook), 'blocked', said, ended)] };
+    }
+    case 'plan':
+      // What became of it is not the item's to say (`plan.ts`).
+      return { calls: callsOf(item).map((call) => callRow(call, started)), outcome: [] };
     default: {
       const calls = callsOf(item);
       const over = !('status' in item) || item.status !== 'inProgress';
@@ -272,8 +325,28 @@ function reasoningText({ summary, content }: { summary: string[]; content: strin
 }
 
 /** A row of Codex, or of Orbital about it, that is no part of the conversation. */
-export function noticeRow(id: string, text: string, timestamp?: string): ChatMessage {
-  return { id, role: 'notice', text, ...at(timestamp), notice: { level: 'warning' } };
+export function noticeRow(id: string, text: string, timestamp?: string, level: NoticeLevel = 'warning'): ChatMessage {
+  return { id, role: 'notice', text, ...at(timestamp), notice: { level } };
+}
+
+/** The mark of a compaction. From the history it has no sizes, which Codex does not keep. */
+export function compactionRow(id: string, timestamp?: string, facts: Partial<CompactionMark> = {}): ChatMessage {
+  return {
+    id, role: 'compaction', ...at(timestamp),
+    compaction: { outcome: 'success', trigger: 'auto', preTokens: null, postTokens: null, durationMs: null, ...facts },
+  };
+}
+
+/** The event in a hook's id: `stop:3:<path>` is `Stop`, `pre_tool_use:…` is `PreToolUse`. */
+function hookEvent(hookId: string | null): string {
+  const words = (hookId?.split(':')[0] ?? '').split(/[_-]/).filter(Boolean);
+  return words.length === 0 ? 'A' : words.map((word) => word[0].toUpperCase() + word.slice(1)).join('');
+}
+
+/** What a hook said, or how it ended where it said nothing. */
+export function hookNoticeRow(id: string, event: string, how: string | null, text: string, timestamp?: string): ChatMessage {
+  const lead = [event, 'hook', ...(how !== null ? [how] : [])].join(' ');
+  return noticeRow(id, text === '' ? `${lead}.` : `${lead}: ${text}`, timestamp, how !== null ? 'warning' : 'notice');
 }
 
 /** What a turn that failed says, live and from the history. Null for one that did not. */

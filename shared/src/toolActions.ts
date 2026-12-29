@@ -129,11 +129,11 @@ export function actionOf(call: ReportedCall): ToolAction {
 }
 
 /**
- * The tools that can start a background task. By Claude's names, as all of
- * background task tracking is until another provider has it (spec
- * 2026-12-29-more-than-one-ai-provider-design § 2b).
+ * The tools that can start a background task, by the names their agents have
+ * for them: Claude's two, and Codex's command, which becomes a task when it
+ * outlives its turn.
  */
-export const TASK_LAUNCHING_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
+export const TASK_LAUNCHING_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor', 'exec_command']);
 
 /** Whether the call takes a screenshot, whose image is in its result. */
 export function takesScreenshot(action: ToolAction): boolean {

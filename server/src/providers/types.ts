@@ -89,7 +89,11 @@ export interface HistoryPage {
 export interface SessionControls {
   /** Changes the model from the next turn on, and how hard it thinks where the provider has levels of it. */
   setModel(model: string, effort?: string): Promise<void>;
-  /** Changes the permission mode at once, mid-turn included. The request leaves before this returns. */
+  /**
+   * Changes the permission mode at once, mid-turn included, or from the next
+   * turn on where the agent cannot do that; a row then says so. The request
+   * leaves before this returns.
+   */
   setMode(mode: PermissionMode): Promise<void>;
   /** The slash commands the agent honours, or null when it cannot say. */
   commands(): Promise<SessionCommand[] | null>;

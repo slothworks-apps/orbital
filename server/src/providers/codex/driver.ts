@@ -4,7 +4,7 @@ import type { DriverModes } from '../modes.js';
 import type { DriverHistory, DriverHost, DriverSession, DriverStart, ProviderCheck, ProviderDriver } from '../types.js';
 import { CodexReader, historyPage } from './history.js';
 import { lacksLogin, readModels } from './models.js';
-import { CODEX_MODES, readModes } from './modes.js';
+import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError } from './rpc.js';
 import { CodexSession } from './session.js';
@@ -32,10 +32,9 @@ export interface CodexDriverDeps {
 export class CodexDriver implements ProviderDriver {
   readonly id = CODEX_PROVIDER;
   readonly name = 'Codex';
-  /** What the first part has (spec 2026-12-29-codex-a-working-session-design § What the user gets). */
-  readonly capabilities: Capabilities = { ...NO_CAPABILITIES, setModel: true };
   readonly history: DriverHistory;
   private known: DriverModes = CODEX_MODES;
+  private compacts = true;
   private readonly sessions = new Set<CodexSession>();
   /** One reader per Codex directory. */
   private readonly readers = new Map<string, CodexReader>();
@@ -57,13 +56,18 @@ export class CodexDriver implements ProviderDriver {
     };
   }
 
+  /** What the driver has (spec 2026-12-29-codex-control-design § Capabilities), as far as the installed Codex does (`check`). */
+  get capabilities(): Capabilities {
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts };
+  }
+
   /** The last modes Codex told of (`check`), or the ones every Codex has. */
   get modes(): DriverModes {
     return this.known;
   }
 
   start(start: DriverStart, host: DriverHost): DriverSession {
-    const session = new CodexSession(start, host, () => this.appServer());
+    const session = new CodexSession(start, host, () => this.appServer(), () => this.modes);
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
     return session;
@@ -77,8 +81,11 @@ export class CodexDriver implements ProviderDriver {
   async check(): Promise<ProviderCheck> {
     try {
       return await this.reader().ask(async (rpc) => {
-        const [models, modes, loggedOut] = await Promise.all([readModels(rpc), readModes(rpc), lacksLogin(rpc)]);
+        const [models, modes, loggedOut, compacts] = await Promise.all([
+          readModels(rpc), readModes(rpc), lacksLogin(rpc), hasMethod(rpc, 'thread/compact/start'),
+        ]);
         this.known = modes;
+        this.compacts = compacts;
         return loggedOut ? { status: 'not_logged_in', message: NOT_LOGGED_IN } : { status: 'ready', models };
       });
     } catch (error) {

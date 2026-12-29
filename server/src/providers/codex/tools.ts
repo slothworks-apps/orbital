@@ -1,6 +1,7 @@
 import { orbitalTools } from '../../runner/orbitalTools.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { IssuedToolServer, ToolServerOptions } from '../toolServer.js';
+import type { OrbitalTool } from '../tools.js';
 import type { DriverStart } from '../types.js';
 import { CODEX_TOOL_SERVER } from './items.js';
 
@@ -19,15 +20,17 @@ export function namedForCodex(text: string): string {
   return text.replaceAll(`mcp__${ORBITAL_MCP_SERVER}__`, `mcp__${CODEX_TOOL_SERVER}__`);
 }
 
-/** Has the session's tools served, or null when it was given none. `threadId` is its main loop's. */
-export function serveTools({ sessionId, tools, issueToolServer }: DriverStart, threadId: () => string | null): SessionToolServer | null {
+/** Has the session's tools served, and the driver's `own` with them, or null where Orbital serves none. `threadId` is its main loop's. */
+export function serveTools(
+  { sessionId, tools, issueToolServer }: DriverStart, threadId: () => string | null, own: OrbitalTool[],
+): SessionToolServer | null {
   const all = orbitalTools(sessionId, tools);
   const given = {
     ...all,
-    tools: all.tools.map((tool) => ({ ...tool, description: namedForCodex(tool.description) })),
+    tools: [...all.tools, ...own].map((tool) => ({ ...tool, description: namedForCodex(tool.description) })),
     ...(all.instructions !== undefined ? { instructions: namedForCodex(all.instructions) } : {}),
   };
-  if (!issueToolServer || given.tools.length === 0) return null;
+  if (!issueToolServer) return null;
   const quiet = new Set(given.tools.filter(({ asks }) => !asks).map(({ name }) => name));
   const issued = issueToolServer(given, { identify: originOf(threadId) });
   return {
@@ -52,5 +55,9 @@ const originOf = (main: () => string | null): ToolServerOptions['identify'] => (
 export function toolServerConfig({ name, url, token }: SessionToolServer): Record<string, unknown> {
   return {
     [`mcp_servers.${name}`]: { url, http_headers: { Authorization: `Bearer ${token}` }, tool_timeout_sec: TOOL_TIMEOUT_SEC },
+    // Given to the model as they are. Through `exec`, which has every other
+    // tool, a call that waits for the user has the model ask twice a minute
+    // whether it is done (adr codex-asks-through-a-tool-of-orbitals).
+    'features.code_mode.direct_only_tool_namespaces': [`mcp__${name}`],
   };
 }
