@@ -10,6 +10,7 @@ related:
   - runner-pins-the-session-id
   - helper-queries-run-under-the-sessions-account
   - a-paid-slothworks-relay-with-push
+  - operations-a-provider-lacks-are-refused-in-one-hook
 tags:
   - sessions
   - server
@@ -241,6 +242,36 @@ name as it does today.
   the numbers.
 - The server refuses an operation the session's provider lacks, with a message
   that names it, so an older phone or group member cannot do harm.
+
+Settled while building it:
+
+- **Capabilities** (`shared/src/providers.ts`): `setModel`, `setMode`,
+  `commands`, `contextReport`, `stopTask`, `mcp`, `rewind`, `fork`, `compact`
+  and `helperQueries`. Each hides at least one control that exists. Step 3 adds
+  its own when a control needs one.
+- **`helperQueries`** covers Orbital's own questions about a session: its name,
+  a walkthrough's narration, a handoff's summary, a harness's reviewer. They run
+  on Claude today, so a driver may claim it only once they can run on its own
+  provider.
+- **A session without the field**, or whose field does not name a capability,
+  has it: it comes from an Orbital that offered it for every session.
+- **The refusal** is a `409` with `unsupported_by_provider`, given in one place
+  ([[operations-a-provider-lacks-are-refused-in-one-hook]]).
+- **A provider without a driver here** has no capabilities. Its sessions are
+  read and labelled, and nothing starts Claude on them.
+- **Cost**: a session's cost has `known`, a total has `costPartial`. An unknown
+  cost is zero in the number fields. The average per session counts only
+  sessions with a known price, and two totals are not compared when either is
+  partial. How this is worded on screen is left to the visual design; until
+  then the interface shows the number alone.
+- **`provider_session_id`** exists and nothing writes it yet: Claude runs under
+  the id Orbital chose.
+- **A directory of another provider** is stored and listed, but Orbital reads no
+  Claude files in it and hands no Claude environment out for it.
+
+Left to step 3, since it needs a second real provider: a new session's fallback
+to the default directory may land on one of another provider, and a fork or a
+spawn sent to another device does not say which provider it is for.
 
 ## Step 3: Codex, as complete as its agent allows
 
