@@ -8,7 +8,12 @@ import { MAX_RECORDING_MS } from '@orbital/shared/dictation'
 import { createSpeechTracker, levelFromRms, rmsDb } from './level'
 import { WAV_RATE, encodeWav } from './wav'
 
-export type RecordingEnd = 'pause' | 'max'
+/**
+ * Why a recording should end: a pause after speech, `MAX_RECORDING_MS`, or
+ * the microphone or the audio taken away (a phone call, the device
+ * unplugged) — the last is treated like leaving the app.
+ */
+export type RecordingEnd = 'pause' | 'max' | 'interrupted'
 
 export type Recording = {
   /** 0..1, smoothed; 0 at or below the gate. */
@@ -26,19 +31,45 @@ export type Recording = {
 export type RecordingOptions = {
   /** Ends the recording after this much silence following speech; null never does. */
   endOnPauseMs: number | null
-  /** Called once a recording should end — after the pause or at `MAX_RECORDING_MS`; the caller then stops it. */
+  /** Called once a recording should end; the caller then stops or cancels it. */
   onEnd: (reason: RecordingEnd) => void
 }
 
 /** Frames the worklet collects before posting them, so the main thread is not woken every render quantum. */
 const WORKLET_BATCH_FRAMES = 512
+/** How long stop waits for the worklet's last partial batch before it gives up on it. */
+const FLUSH_TIMEOUT_MS = 250
 
-/** The worklet: copies its input's first channel out in batches of `WORKLET_BATCH_FRAMES`. */
+/** What the worklet posts: frames of one take; `flushed` marks the answer to a flush. */
+type WorkletBatch = { take: number; samples: Float32Array; flushed: boolean }
+/** What the worklet is told: a new take starts (drop the partial batch), or post the partial batch now. */
+type WorkletCommand = { type: 'take' | 'flush'; take: number }
+
+/**
+ * The worklet: copies its input's first channel out in batches of
+ * `WORKLET_BATCH_FRAMES`, each tagged with its take, so frames of a take
+ * that was restarted can be told apart and dropped.
+ */
 const WORKLET_SOURCE = `
 class OrbitalDictationCapture extends AudioWorkletProcessor {
   constructor() {
     super()
+    this.take = 0
     this.batch = new Float32Array(${WORKLET_BATCH_FRAMES})
+    this.filled = 0
+    this.port.onmessage = (event) => {
+      const { type, take } = event.data
+      if (type === 'take') {
+        this.take = take
+        this.filled = 0
+      } else if (type === 'flush' && take === this.take) {
+        this.post(true)
+      }
+    }
+  }
+  post(flushed) {
+    const samples = this.batch.slice(0, this.filled)
+    this.port.postMessage({ take: this.take, samples, flushed }, [samples.buffer])
     this.filled = 0
   }
   process(inputs) {
@@ -50,11 +81,7 @@ class OrbitalDictationCapture extends AudioWorkletProcessor {
         this.batch.set(channel.subarray(read, read + n), this.filled)
         this.filled += n
         read += n
-        if (this.filled === this.batch.length) {
-          this.port.postMessage(this.batch, [this.batch.buffer])
-          this.batch = new Float32Array(${WORKLET_BATCH_FRAMES})
-          this.filled = 0
-        }
+        if (this.filled === this.batch.length) this.post(false)
       }
     }
     return true
@@ -64,24 +91,36 @@ registerProcessor('orbital-dictation-capture', OrbitalDictationCapture)
 `
 const WORKLET_NAME = 'orbital-dictation-capture'
 
+function sourceOrClose(ctx: AudioContext, stream: MediaStream): MediaStreamAudioSourceNode {
+  try {
+    return ctx.createMediaStreamSource(stream)
+  } catch (error) {
+    void ctx.close()
+    throw error
+  }
+}
+
 /**
  * An AudioContext at `WAV_RATE` fed by `stream`, where the browser can
  * resample the microphone itself; otherwise one at the device's rate, and
  * the recording is resampled on stop.
  */
 function openContext(stream: MediaStream): { ctx: AudioContext; source: MediaStreamAudioSourceNode } {
+  let ctx: AudioContext | undefined
   try {
-    const ctx = new AudioContext({ sampleRate: WAV_RATE })
-    try {
-      return { ctx, source: ctx.createMediaStreamSource(stream) }
-    } catch {
-      void ctx.close()
-    }
+    ctx = new AudioContext({ sampleRate: WAV_RATE })
   } catch {
     // No AudioContext at a chosen rate here.
   }
-  const ctx = new AudioContext()
-  return { ctx, source: ctx.createMediaStreamSource(stream) }
+  if (ctx) {
+    try {
+      return { ctx, source: sourceOrClose(ctx, stream) }
+    } catch {
+      // This engine cannot feed a microphone into a context at another rate.
+    }
+  }
+  ctx = new AudioContext()
+  return { ctx, source: sourceOrClose(ctx, stream) }
 }
 
 async function loadWorklet(ctx: AudioContext): Promise<void> {
@@ -128,8 +167,16 @@ export async function startRecording(options: RecordingOptions): Promise<Recordi
   let node: AudioWorkletNode
   try {
     ;({ ctx, source } = openContext(stream))
+    // A WebView may hand out a context suspended until it is resumed.
+    ctx.resume().catch(() => {})
     await loadWorklet(ctx)
-    node = new AudioWorkletNode(ctx, WORKLET_NAME, { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 })
+    node = new AudioWorkletNode(ctx, WORKLET_NAME, {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      // A stereo microphone is mixed down to the one channel the worklet reads.
+      channelCount: 1,
+      channelCountMode: 'explicit',
+    })
   } catch (error) {
     stream.getTracks().forEach((track) => track.stop())
     void ctx?.close()
@@ -139,25 +186,39 @@ export async function startRecording(options: RecordingOptions): Promise<Recordi
   const maxFrames = Math.round((MAX_RECORDING_MS * rate) / 1000)
   const speech = createSpeechTracker(options.endOnPauseMs)
 
+  let take = 0
   let chunks: Float32Array[] = []
   let frames = 0
   let level = 0
   let ended = false
+  let interrupted = false
+  let stopping = false
   let closed = false
+  let onFlushed: (() => void) | null = null
 
-  const end = (reason: RecordingEnd) => {
+  const command = (type: WorkletCommand['type']) => node.port.postMessage({ type, take } satisfies WorkletCommand)
+
+  const end = (reason: Exclude<RecordingEnd, 'interrupted'>) => {
     if (ended) return
     ended = true
     options.onEnd(reason)
   }
 
-  node.port.onmessage = (event: MessageEvent<Float32Array>) => {
-    if (closed) return
-    const chunk = event.data
+  // Not guarded by `ended`: a take that already paused can still lose its microphone before the caller stops it.
+  const interrupt = () => {
+    if (closed || interrupted) return
+    interrupted = true
+    options.onEnd('interrupted')
+  }
+
+  node.port.onmessage = (event: MessageEvent<WorkletBatch>) => {
+    const batch = event.data
+    if (closed || batch.take !== take) return
+    if (batch.flushed) onFlushed?.()
     // Past the limit nothing more is kept, whether or not the caller has stopped yet.
     const room = maxFrames - frames
-    if (room <= 0) return
-    const kept = chunk.length > room ? chunk.subarray(0, room) : chunk
+    if (room <= 0 || batch.samples.length === 0) return
+    const kept = batch.samples.length > room ? batch.samples.subarray(0, room) : batch.samples
     chunks.push(kept)
     frames += kept.length
     const db = rmsDb(kept)
@@ -170,21 +231,46 @@ export async function startRecording(options: RecordingOptions): Promise<Recordi
   // A worklet node is only pulled while it leads to the destination; it writes silence there.
   node.connect(ctx.destination)
 
+  for (const track of stream.getAudioTracks()) track.addEventListener('ended', interrupt)
+  // `interrupted` is Safari's state for a context taken by a call or another app; not in the DOM types.
+  ctx.onstatechange = () => {
+    const state: string = ctx.state
+    if (state === 'interrupted' || state === 'closed') interrupt()
+  }
+
   const close = () => {
     if (closed) return
     closed = true
+    onFlushed = null
     node.port.onmessage = null
+    ctx.onstatechange = null
+    for (const track of stream.getAudioTracks()) track.removeEventListener('ended', interrupt)
     source.disconnect()
     node.disconnect()
     stream.getTracks().forEach((track) => track.stop())
     void ctx.close()
   }
 
+  /** The worklet's partial batch of this take, received; or `FLUSH_TIMEOUT_MS` gone by. */
+  const flush = () =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(done, FLUSH_TIMEOUT_MS)
+      function done() {
+        clearTimeout(timer)
+        onFlushed = null
+        resolve()
+      }
+      onFlushed = done
+      command('flush')
+    })
+
   return {
     level: () => (closed ? 0 : level),
     elapsedMs: () => (frames * 1000) / rate,
     restart() {
-      if (closed) return
+      if (closed || stopping) return
+      take += 1
+      command('take')
       chunks = []
       frames = 0
       level = 0
@@ -197,7 +283,10 @@ export async function startRecording(options: RecordingOptions): Promise<Recordi
     },
     async stop() {
       // A second stop, or one after cancel, has nothing left to give.
-      if (closed) return null
+      if (closed || stopping) return null
+      stopping = true
+      await flush()
+      if (closed) return null // cancelled while the flush was out
       close()
       const recorded = chunks
       chunks = []
