@@ -6,6 +6,8 @@ status: done
 domain: sessions
 related:
   - why-orbital
+  - 2026-12-29-codex-a-working-session-design
+  - 2026-12-29-codex-control-design
   - feature-parity-with-the-claude-code-cli
   - helper-queries-run-under-the-sessions-account
 tags:
@@ -20,6 +22,12 @@ Code, and what would such a session lack?
 Read on 2026-12-29 from vendor docs, source, package types and changelogs.
 **No agent was run and no login was made**, so wire behaviour is unproven.
 Nothing about the design is decided here.
+
+The Codex column was tried later the same day with the real `codex app-server`
+0.180.0 and a made-up model on localhost, still without an account: every row
+under Lifecycle to Agents and context that Orbital's driver uses
+([[2026-12-29-codex-a-working-session-design]], [[2026-12-29-codex-control-design]]).
+How a real model uses any of it is not known.
 
 ## Answer
 
@@ -65,24 +73,24 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | **Control** | | | | | |
 | Approve or deny a tool call | ✅ | 🟡 asked only when the policy requires it | ✅ | ✅ | unattended only |
 | Edit the input while approving | ✅ | ❌ | ❌ | ❌ | hide |
-| Permission modes, switched mid-session | ✅ | ✅ policy and sandbox, other words | ✅ | 🟡 | fixed at launch |
-| Plan mode with approval | ✅ | 🟡 🧪 no approval request | 🟡 approval over ACP ❓ | ✅ | hide |
-| Multiple-choice questions | ✅ | 🟡 🧪 in plan mode only | ✅ | ✅ | questions as text |
+| Permission modes, switched mid-session | ✅ | ✅ policy and sandbox, other words; from the next turn on | ✅ | 🟡 | fixed at launch |
+| Plan mode with approval | ✅ | ✅ 🧪 the turn ends with the plan and Orbital asks; only instructions, so it needs the read-only sandbox | 🟡 approval over ACP ❓ | ✅ | hide |
+| Multiple-choice questions | ✅ | ✅ 🧪 own ones in plan mode only, elsewhere through a tool of Orbital's | ✅ | ✅ | questions as text |
 | Switch model mid-session | ✅ | ✅ | ✅ | ✅ | resume with another |
 | Effort level | ✅ | ✅ | ✅ | ✅ | hide |
 | Sandbox | ✅ | ✅ | ✅ | 🟡 off by default, fixed at launch | hide |
 | **Extension** | | | | | |
 | MCP servers, status and login | ✅ | ✅ | 🟡 run, no status over ACP | ✅ | hide the dialog |
 | Orbital's own tools | ✅ in process | ✅ 🧪, or local MCP | 🟡 local MCP | 🟡 local MCP | no harness, notes, views |
-| Hooks | ✅ | 🟡 commands, trusted first | 🟡 commands | ✅ | nothing |
+| Hooks | ✅ | 🟡 commands, trusted first; reported while they run, cannot be cancelled | 🟡 commands | ✅ | nothing |
 | Commands, skills, plugins | ✅ | 🟡 each command mapped by hand | ✅ | ✅ | empty list |
 | Instruction file | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md`, `GEMINI.md` | `AGENTS.md`, `CLAUDE.md` | – |
 | Append to the system prompt | ✅ | ✅ | 🟡 undocumented | ✅ | first message |
 | **Agents and context** | | | | | |
-| Subagents, with activity | ✅ | ✅ threads of their own | 🟡 text only from files on disk | ✅ | no moons |
-| Background tasks, list and stop | ✅ | ✅ 🧪 | 🟡 stop all only | ✅ | may read as done early |
+| Subagents, with activity | ✅ | ✅ threads of their own; the task given to one is encrypted | 🟡 text only from files on disk | ✅ | no moons |
+| Background tasks, list and stop | ✅ | ✅ 🧪 their end starts no turn, and they die with the process | 🟡 stop all only | ✅ | may read as done early |
 | Context usage | ✅ | ✅ | ✅ | 🟡 | hide |
-| Compaction, with events | ✅ | ✅ | 🟡 event ❓ | ✅ | hide |
+| Compaction, with events | ✅ | ✅ sizes only from the context readings around it | 🟡 event ❓ | ✅ | hide |
 | **Data** | | | | | |
 | Transcripts on disk | 🟡 undocumented | 🟡 undocumented; readable over the API | 🟡 undocumented | 🟡 undocumented | no history |
 | Tokens / cost | ✅ | ✅ / 🟡 estimate | ✅ / 🟡 | ✅ / 🟡 may be missing | show unknown |
@@ -151,6 +159,10 @@ read by the UI, and an "unknown" tool kind that keeps the raw data.
 ## Open until an agent is run
 
 - Codex: whether a second client may share the terminal's daemon.
+- Codex, with an account: whether the models use plan mode's questions and Orbital's
+  `ask_user` when they should, how they take tools given to them directly, whether
+  a compaction OpenAI's server does is reported the same, limits, and a model
+  swapped for another.
 - Antigravity: how a finished plan is approved over ACP, and whether compaction
   is reported.
 - Grok Build: which internal route 2.x takes, what `x.ai/*` carries there, and

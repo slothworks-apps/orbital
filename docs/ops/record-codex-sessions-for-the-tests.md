@@ -6,6 +6,7 @@ status: in-force
 domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
+  - 2026-12-29-codex-control-design
   - record-claude-sessions-for-the-tests
 tags:
   - tests
@@ -64,6 +65,11 @@ written: paths, ids, times, ports, and what Codex says about the computer. Read
 the diff of both the `.jsonl` files and `expected.json` before you commit: the
 second is what Orbital does today, right or wrong, and from now on it is held to
 it.
+
+A scenario can bring lines of Codex's configuration (`config`) and hooks (`hooks`),
+which are trusted in the throwaway `CODEX_HOME` first: Codex runs no other. What the
+scenario itself does without Codex hearing of it, like a mode changed during a turn,
+is in the recording too, so that the replay does it at the same moment.
 
 Raise `LOWEST_CODEX_VERSION` only when the driver starts to need something an
 older Codex does not have, not with every recording.
