@@ -53,7 +53,7 @@ function given<K extends string>(key: K, value: string | undefined): { [P in K]?
 }
 
 /**
- * Claude's tool names and inputs as actions, the only place that knows them.
+ * Claude's tool names and inputs as actions, the only place that maps them.
  * `name` and `input` are whatever the CLI or the model wrote, so nothing is
  * assumed of either. `Task` is what older versions of the CLI called `Agent`,
  * and their transcripts are still on disk.
