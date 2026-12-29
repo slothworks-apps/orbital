@@ -24,7 +24,9 @@ files, without asking a process:
   (`lsof` on macOS, `/proc/locks` on Linux);
 - **working:** open, and the last turn in its file has begun and not ended.
 
-Changes come from watching both folders.
+Changes come from watching both folders. macOS tells of writes to a file only once it is
+closed, so the sessions known to be open are also looked at every 20 seconds, in the same
+files. The end of a turn can show that much later.
 
 ## Ruled out
 
