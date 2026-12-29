@@ -5,6 +5,7 @@ import type { DriverHistory, DriverHost, DriverSession, DriverStart, ProviderChe
 import { CodexReader, historyPage } from './history.js';
 import { lacksLogin, readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
+import { OutputFiles } from './outputs.js';
 import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError } from './rpc.js';
 import { CodexSession } from './session.js';
@@ -24,6 +25,12 @@ export interface CodexDriverDeps {
   codexHome?: () => string | undefined;
   /** Where the images in a conversation read from Codex are kept. */
   images?: ImageWriter;
+  /**
+   * A directory of the driver's own for the output of background commands,
+   * where no sandbox of theirs lets them write (`OutputFiles`); absent, no
+   * output is kept.
+   */
+  outputDir?: string;
   /** Starts the process: a recording in tests. */
   startAppServer?: () => StartAppServer;
 }
@@ -39,7 +46,10 @@ export class CodexDriver implements ProviderDriver {
   /** One reader per Codex directory. */
   private readonly readers = new Map<string, CodexReader>();
 
+  private readonly outputs: OutputFiles | null;
+
   constructor(private readonly deps: CodexDriverDeps = {}) {
+    this.outputs = deps.outputDir !== undefined ? new OutputFiles(deps.outputDir) : null;
     this.history = {
       page: async ({ providerSessionId }, request) => {
         const running = [...this.sessions].find((session) => session.holds(providerSessionId));
@@ -67,7 +77,7 @@ export class CodexDriver implements ProviderDriver {
   }
 
   start(start: DriverStart, host: DriverHost): DriverSession {
-    const session = new CodexSession(start, host, () => this.appServer(), () => this.modes);
+    const session = new CodexSession(start, host, () => this.appServer(), () => this.modes, this.outputs);
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
     return session;
@@ -92,6 +102,10 @@ export class CodexDriver implements ProviderDriver {
       const status = error instanceof CodexUnavailableError ? error.status : 'failed';
       return { status, message: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  forget(sessionIds: readonly string[]): void {
+    this.outputs?.forget(sessionIds);
   }
 
   /** Ends what the driver keeps running for itself. The sessions are the Runner's to end. */

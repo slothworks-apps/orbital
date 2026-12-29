@@ -61,8 +61,12 @@ describe('the codex to run', () => {
     expect(findCodex({ pathVar: undefined, home: '/h', isExecutable: there() })).toBeNull();
   });
 
-  it('gets nothing of Orbital’s environment', () => {
-    expect(codexEnv({ PATH: '/a', ORBITAL_API_TOKEN: 'x', ORBITAL_DATA_DIR: 'y' }, '/home')).toEqual({ PATH: '/a', CODEX_HOME: '/home' });
+  it('gets nothing of Orbital’s environment, and none of Claude’s keys', () => {
+    const kept = { PATH: '/a', OPENAI_API_KEY: 'theirs' };
+    expect(codexEnv({
+      ...kept, ORBITAL_API_TOKEN: 'x', ORBITAL_DATA_DIR: 'y', ORBITAL_USE_API_KEY: '1',
+      ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', CLAUDE_CONFIG_DIR: '/c',
+    }, '/home')).toEqual({ ...kept, CODEX_HOME: '/home' });
   });
 });
 

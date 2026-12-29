@@ -26,6 +26,7 @@ import {
   ASK_USER_TOOL, CODEX_QUESTION_TOOL, answerToQuestions, answersEnvelope, askUserTool, askable, type CardQuestion,
 } from './questions.js';
 import { DisconnectedError, RpcError } from './rpc.js';
+import type { OutputFiles } from './outputs.js';
 import { Terminals } from './terminals.js';
 import { namedForCodex, serveTools, toolServerConfig, type SessionToolServer } from './tools.js';
 
@@ -119,7 +120,7 @@ export class CodexSession implements DriverSession {
 
   constructor(
     private readonly start: DriverStart, private readonly host: DriverHost, private readonly appServer: () => StartAppServer,
-    private readonly modes: () => DriverModes,
+    private readonly modes: () => DriverModes, outputs: OutputFiles | null = null,
   ) {
     this.model = start.model ?? null;
     this.effort = start.effort ?? null;
@@ -133,7 +134,7 @@ export class CodexSession implements DriverSession {
     this.agents = new Agents(start.sessionId, {
       ...loop, emitTask: (event) => this.emit({ type: 'task', event }), registered: () => this.moved(),
     });
-    this.terminals = new Terminals(start.sessionId, (event) => this.emit({ type: 'task', event }));
+    this.terminals = new Terminals(start.sessionId, (event) => this.emit({ type: 'task', event }), outputs);
     this.hooks = new Hooks(emit, () => this.newId(), now);
     this.compactions = new Compactions(emit);
     this.exited = this.live();
@@ -302,6 +303,7 @@ export class CodexSession implements DriverSession {
     } finally {
       this.gone = true;
       this.toolServer?.revoke();
+      this.terminals.close();
       this.moved();
       this.onGone(why);
     }

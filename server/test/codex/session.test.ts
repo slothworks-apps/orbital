@@ -1,6 +1,7 @@
-import { readFileSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
 import { CODEX_TOOL_SERVER } from '../../src/providers/codex/items.js';
 import type { AppServer } from '../../src/providers/codex/process.js';
@@ -14,6 +15,8 @@ import type { DecisionRequest, DecisionResult, DriverEvent, DriverStart } from '
  */
 
 const THREAD = 'thread';
+const outputDir = mkdtempSync(join(tmpdir(), 'codex-outputs-'));
+afterAll(() => { rmSync(outputDir, { recursive: true, force: true }); });
 const settled = () => new Promise((resolve) => { setImmediate(resolve); });
 
 // Only what the driver waits by: an answer still comes when it comes.
@@ -37,6 +40,7 @@ async function started({ tools = false, mode = ':workspace' } = {}) {
   let say: (message: object) => void = () => {};
   let die: (why: string) => void = () => {};
   const driver = new CodexDriver({
+    outputDir,
     startAppServer: () => (onLine): AppServer => {
       say = (message) => onLine(JSON.stringify(message));
       const exited = new Promise<{ why: string }>((resolve) => { die = (why) => resolve({ why }); });
@@ -438,14 +442,10 @@ describe('a command that is open when its turn ends', () => {
     await s.reply('thread/backgroundTerminals/list', listed);
     await s.tell('item/commandExecution/outputDelta', { turnId: 'one', itemId: 'c', delta: 'late\n' });
     const { outputPath } = s.session.launchingCall!('c')!;
-    try {
-      expect(readFileSync(outputPath!, 'utf8')).toBe('late\n');
-      await s.ends(over('early\nlate\n', 3));
-      expect(readFileSync(outputPath!, 'utf8')).toBe('early\nlate\n[exited with code 3]\n');
-      expect(s.tasks().at(-1)).toMatchObject({ subtype: 'task_notification', status: 'failed' });
-    } finally {
-      rmSync(dirname(outputPath!), { recursive: true });
-    }
+    expect(readFileSync(outputPath!, 'utf8')).toBe('late\n');
+    await s.ends(over('early\nlate\n', 3));
+    expect(readFileSync(outputPath!, 'utf8')).toBe('early\nlate\n[exited with code 3]\n');
+    expect(s.tasks().at(-1)).toMatchObject({ subtype: 'task_notification', status: 'failed' });
   });
 
   it('is not said to be stopped when Codex did not stop it', async () => {
@@ -454,16 +454,12 @@ describe('a command that is open when its turn ends', () => {
     await s.begins(command('c'));
     await s.turnEnds('one');
     await s.reply('thread/backgroundTerminals/list', listed);
-    try {
-      const stopped = s.session.stopTask!('c');
-      await settled();
-      await s.reply('thread/backgroundTerminals/terminate', { result: { terminated: false } });
-      expect(await stopped).toBe(false);
-      await s.ends(over(''));
-      expect(s.tasks().at(-1)).toMatchObject({ status: 'completed' });
-    } finally {
-      rmSync(dirname(s.session.launchingCall!('c')!.outputPath!), { recursive: true });
-    }
+    const stopped = s.session.stopTask!('c');
+    await settled();
+    await s.reply('thread/backgroundTerminals/terminate', { result: { terminated: false } });
+    expect(await stopped).toBe(false);
+    await s.ends(over(''));
+    expect(s.tasks().at(-1)).toMatchObject({ status: 'completed' });
   });
 });
 

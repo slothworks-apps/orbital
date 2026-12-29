@@ -96,9 +96,23 @@ At the end of a turn, the driver asks Codex what still runs
 (`thread/backgroundTerminals/list`) and lists it as **kept** shells: nothing waits for
 them, so the session asks for the user, but is not put to sleep, which would end them.
 Only at the end: within a turn, the row already says that it runs. The output is
-written to a private file in the system's temporary directory as it comes, for the
-output view, and stays there after the end, as Claude's does. Stop ends one command. Closing the session ends all of them, and
-they are marked ended.
+written to a file as it comes, for the output view, and stays there after the end.
+Stop ends one command. Closing the session ends all of them, and they are marked
+ended.
+
+The files are under Orbital's data directory (`codex-output/<session>/`, for the user
+alone), never in the system's temporary directory: Codex's workspace sandbox lets
+commands write there, and Orbital writes outside that sandbox. A command could swap
+the file for a link and have Orbital append its words to a file of the user's. Each
+file is therefore also made new, never through a link, and written through the
+descriptor that made it; the output view opens no link either, for any provider. The
+files go when their session is deleted and when the server starts. In full access, or
+where the session's folder contains the data directory, commands can write there too.
+Orbital's own writes still cannot be led elsewhere, but the sandbox protects nothing
+else of Orbital's then.
+
+Codex and its commands get none of Claude's environment (`ANTHROPIC_*`, `CLAUDE*`),
+however Claude is billed: a key there would be one more thing a command could send away.
 
 ### Subagents
 

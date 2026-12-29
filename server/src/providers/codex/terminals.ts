@@ -1,11 +1,9 @@
-import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { OUTPUT_TAIL_BYTES } from '../../files/taskOutput.js';
 import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
 import type { TaskEvent } from '../../transcript/subagents.js';
 import { COMMAND_TOOL, commandAsWritten } from './items.js';
 import type { OpenCommand } from './loop.js';
+import type { OutputFile, OutputFiles } from './outputs.js';
 
 /**
  * Commands that outlive their turn, as background tasks. Codex never says
@@ -22,8 +20,8 @@ interface Task {
   threadId: string;
   command: string;
   processId: string;
-  /** Null when no file could be written: the task then has no output to open. */
-  path: string | null;
+  /** Null when no file could be made: the task then has no output to open. */
+  file: OutputFile | null;
   written: string;
   stopping: boolean;
 }
@@ -32,9 +30,11 @@ export class Terminals {
   /** What each command wrote so far: only once it outlives its turn is it known to be needed. */
   private readonly outputs = new Map<string, string>();
   private readonly tasks = new Map<string, Task>();
-  private dir: string | null = null;
 
-  constructor(private readonly sessionId: string, private readonly emit: (event: TaskEvent) => void) {}
+  /** Without `files`, no output is kept. */
+  constructor(
+    private readonly sessionId: string, private readonly emit: (event: TaskEvent) => void, private readonly files: OutputFiles | null,
+  ) {}
 
   has(itemId: string): boolean {
     return this.tasks.has(itemId);
@@ -58,15 +58,11 @@ export class Terminals {
   /** The turn is over, and this command is not. */
   outlives(threadId: string, item: OpenCommand, processId: string): void {
     if (this.tasks.has(item.id)) return;
-    const task: Task = { threadId, command: commandAsWritten(item.command), processId, path: null, written: '', stopping: false };
+    const task: Task = { threadId, command: commandAsWritten(item.command), processId, file: null, written: '', stopping: false };
     try {
-      // Readable by the user alone, like everything their commands say.
-      this.dir ??= mkdtempSync(join(tmpdir(), 'orbital-codex-'));
-      task.path = join(this.dir, `${this.tasks.size + 1}.output`);
-      writeFileSync(task.path, '', { mode: 0o600 });
+      task.file = this.files?.create(this.sessionId) ?? null;
     } catch (error) {
       console.warn('orbital: no file for the output of a command:', error);
-      task.path = null;
     }
     this.append(task, this.outputs.get(item.id) ?? '');
     this.outputs.delete(item.id);
@@ -95,6 +91,12 @@ export class Terminals {
     });
     // The launching call is still asked for, and the text is in the file.
     task.written = '';
+    task.file?.close();
+  }
+
+  /** The process is gone, and its commands with it. */
+  close(): void {
+    for (const { file } of this.tasks.values()) file?.close();
   }
 
   /** What to ask Codex with to stop a task; null for one it does not have. */
@@ -113,21 +115,20 @@ export class Terminals {
 
   launchingCall(itemId: string): LaunchingCall | undefined {
     const task = this.tasks.get(itemId);
-    return task && { name: COMMAND_TOOL, input: { command: task.command }, ...(task.path !== null ? { outputPath: task.path } : {}) };
+    return task && { name: COMMAND_TOOL, input: { command: task.command }, ...(task.file ? { outputPath: task.file.path } : {}) };
   }
 
   private append(task: Task, text: string): void {
     task.written = (task.written + text).slice(-OUTPUT_TAIL_BYTES);
-    this.toFile(task, () => { if (text !== '') appendFileSync(task.path!, text); });
+    this.toFile(() => task.file?.append(text));
   }
 
   private rewrite(task: Task, text: string): void {
     task.written = text.slice(-OUTPUT_TAIL_BYTES);
-    this.toFile(task, () => writeFileSync(task.path!, text));
+    this.toFile(() => task.file?.rewrite(text));
   }
 
-  private toFile(task: Task, write: () => void): void {
-    if (task.path === null) return;
+  private toFile(write: () => void): void {
     try {
       write();
     } catch (error) {

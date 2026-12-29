@@ -938,6 +938,7 @@ export async function buildServer(overrides: {
   const codex = new CodexDriver({
     isOn: () => settingsStore.get(CODEX_ENABLED_KEY) === 'true',
     codexPath: () => settingsStore.get(CODEX_PATH_KEY),
+    outputDir: join(dataDir, 'codex-output'),
     images,
   });
   const runner = new Runner({
@@ -1376,6 +1377,7 @@ export async function buildServer(overrides: {
       });
     });
     views.forget(swept);
+    codex.forget(swept);
     // Their setup rows went with them; a queue still being handed over stops.
     setups.forget(swept);
     for (const id of swept) hub.publish('sessions', { event: 'remove', sessionId: id });

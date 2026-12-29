@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Hub } from '../../src/api/hub.js';
 import type { ImageStore } from '../../src/images/store.js';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
@@ -58,6 +61,7 @@ export class Stage {
   readonly runner: Runner;
   readonly driver: CodexDriver;
   readonly id = SESSION_ID;
+  private readonly outputDir = mkdtempSync(join(tmpdir(), 'codex-outputs-'));
   /** What the server keeps of both, which says whether the session still works. */
   private readonly agents = new SubagentStore();
   private readonly tasks = new BackgroundTaskStore();
@@ -86,7 +90,7 @@ export class Stage {
         logged('onProviderSession')(sessionId, threadId);
       },
     };
-    this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images });
+    this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images, outputDir: this.outputDir });
     this.runner = new Runner({
       ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => SESSION_ID, cwdOf: () => cwd,
       hasLiveBackgroundWork: (id) => this.agents.running(id).length > 0 || this.tasks.awaited(id).length > 0,
@@ -218,6 +222,7 @@ export class Stage {
 
   dispose(): void {
     this.tasks.dispose();
+    rmSync(this.outputDir, { recursive: true, force: true });
   }
 
   until<T>(wait: Wait<T>): Promise<T> {

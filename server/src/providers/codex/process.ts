@@ -56,12 +56,12 @@ export interface AppServer {
 /** Starts one and gives each line it writes to `onLine`, none before this returns. */
 export type StartAppServer = (onLine: (line: string) => void) => AppServer;
 
-/**
- * The environment Codex and every command it runs get. Without anything of
- * Orbital's: its variables hold paths and tokens that open Orbital's own API.
- */
+/** Orbital's variables hold paths and tokens that open its own API; Claude's hold its keys and logins. */
+const NOT_FOR_CODEX = /^(?:ORBITAL_|ANTHROPIC_|CLAUDE)/;
+
+/** The environment Codex and every command it runs get, however Claude is paid for. */
 export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string): NodeJS.ProcessEnv {
-  const kept = Object.entries(env).filter(([name]) => !name.startsWith('ORBITAL_'));
+  const kept = Object.entries(env).filter(([name]) => !NOT_FOR_CODEX.test(name));
   return { ...Object.fromEntries(kept), ...(codexHome ? { CODEX_HOME: codexHome } : {}) };
 }
 

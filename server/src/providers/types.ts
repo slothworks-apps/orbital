@@ -51,6 +51,8 @@ export interface ProviderDriver {
   check?(): Promise<ProviderCheck>;
   /** Ends what the driver keeps running for itself: the server closes, or the provider was switched off. */
   dispose?(): void;
+  /** These sessions were deleted: what the driver keeps of them beside the conversation goes. */
+  forget?(sessionIds: readonly string[]): void;
   /**
    * What its sessions have, for the clients and the routes to go by. One named
    * after a member of `SessionControls` is true exactly when its sessions
