@@ -3,11 +3,13 @@ import { and, eq, gte, lt, lte, notInArray, type SQL } from 'drizzle-orm';
 import { harnessMessages, sessions, sessionStats } from '../db/schema.js';
 import { computeStats, type StatsRollup } from '../stats/compute.js';
 import { sessionCost } from '../stats/pricing.js';
+import type { TakenCost } from '../stats/taken.js';
 import { buildTimeline, type SessionTimeline } from '../stats/messages.js';
 import {
   cacheRatioSeries,
   daySeries,
   deltaVsPrevious,
+  providerStats,
   toolLeaderboard,
   windowTotals,
   type WindowRow,
@@ -42,6 +44,7 @@ interface JoinedRow {
   lastAt: number;
   firstAt: number | null;
   rollup: StatsRollup;
+  takenCost: TakenCost | null;
   permissionTimed: boolean;
 }
 
@@ -104,6 +107,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
       humanWaitMs: sessionStats.humanWaitMs,
       humanBreakdown: sessionStats.humanBreakdown,
       permissionBreakdown: sessionStats.permissionBreakdown,
+      takenCost: sessionStats.takenCost,
     })
     .from(sessionStats)
     .innerJoin(sessions, eq(sessions.id, sessionStats.sessionId))
@@ -130,6 +134,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
       toolCalls: r.toolCalls, toolErrors: r.toolErrors, toolBreakdown: r.toolBreakdown,
       humanWaitMs: r.humanWaitMs, humanBreakdown: r.humanBreakdown, permissionBreakdown: r.permissionBreakdown,
     },
+    takenCost: r.takenCost,
     permissionTimed: isPermissionTimed(r.source),
   }));
 }
@@ -143,6 +148,7 @@ function toWindowRow(r: JoinedRow): WindowRow {
     // an unresolved model prices as DEFAULT_PRICING, same as an unrecognised one.
     model: r.model ?? '',
     provider: r.provider,
+    takenCost: r.takenCost,
     rollup: r.rollup,
     wallClockMs: r.firstAt !== null ? Math.max(0, r.lastAt - r.firstAt) : undefined,
     permissionTimed: r.permissionTimed,
@@ -175,6 +181,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     }
     const project = q.project || null;
     const model = q.model || null;
+    const provider = q.provider || null;
     const now = Date.now();
     const windowMs = window === 'all' ? null : WINDOW_MS[window];
     const windowStart = windowMs === null ? null : now - windowMs;
@@ -184,8 +191,8 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     if (project) conditions.push(eq(sessions.projectDir, project));
     if (model) conditions.push(eq(sessions.resolvedModel, model));
 
-    const rows = fetchJoinedRows(ctx, conditions);
-    const windowRows = rows.map(toWindowRow);
+    const ofAll = fetchJoinedRows(ctx, conditions).map(toWindowRow);
+    const windowRows = provider ? ofAll.filter((row) => row.provider === provider) : ofAll;
     const totals = windowTotals(windowRows);
 
     // `all` has no "same length" window before it to compare against.
@@ -198,6 +205,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
       ];
       if (project) prevConditions.push(eq(sessions.projectDir, project));
       if (model) prevConditions.push(eq(sessions.resolvedModel, model));
+      if (provider) prevConditions.push(eq(sessions.provider, provider));
       previousTotals = windowTotals(fetchJoinedRows(ctx, prevConditions).map(toWindowRow));
       // Two totals that miss different sessions do not compare.
       costDeltaPct = totals.costPartial || previousTotals.costPartial
@@ -206,13 +214,15 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     }
 
     return {
-      filters: { window, project, model },
-      sessionCount: rows.length,
+      filters: { window, project, model, provider },
+      sessionCount: windowRows.length,
       windowStart,
       windowEnd: now,
       totals,
       previousTotals,
       costDeltaPct,
+      // Without the provider's own filter: this is also what there is to filter by.
+      byProvider: providerStats(ofAll, (id) => ctx.runner.providers.nameOf(id)),
       daySeries: daySeries(windowRows),
       cacheRatioSeries: cacheRatioSeries(windowRows),
       toolLeaderboard: toolLeaderboard(windowRows),
@@ -262,14 +272,16 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // The pricing table matches on the id the CLI actually ran, not the
     // requested value (`opus[1m]` vs `claude-opus-5`) — same as the overview.
     const pricingModel = sessionRow.resolvedModel ?? '';
-    const { known, main: mainCost, subagents: subagentTotal } = sessionCost(rollup, pricingModel, sessionRow.provider);
+    const { known, main: mainCost, subagents: subagentTotal, estimated, partial, split } =
+      sessionCost(rollup, pricingModel, sessionRow.provider, statsRow?.takenCost);
 
     // The on-demand timeline (Ruling 7): re-read the transcript + its
     // subagent files through Task 3's helper and recompute — never the
     // stored rollup, which is what `rollup` above already is. A session with
-    // no `project_dir` yet (just launched) has no file to read at all.
+    // no `project_dir` yet (just launched) has no file to read at all, nor has
+    // one whose provider keeps the conversation: it has no messages here.
     let timeline: SessionTimeline = { messages: [], subagents: [], offMessageCost: 0, unmatchedSubagentCost: 0 };
-    if (wantTimeline && sessionRow.projectDir) {
+    if (wantTimeline && sessionRow.projectDir && !ctx.runner.providers.historyOf(sessionRow.provider)) {
       try {
         const path = ctx.transcriptPath(id, sessionRow.projectDir, sessionRow.claudeDirId);
         const stats = computeStats(readSessionEntries(path), readPermissionWaits(db, id));
@@ -315,6 +327,9 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         total: mainCost.total + subagentTotal,
         // False where the session's provider has no known price: the zeros above are then no amount.
         known,
+        estimated: estimated > 0,
+        partial,
+        split,
       },
       messages: timeline.messages,
       subagents: timeline.subagents,

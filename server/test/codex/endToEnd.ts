@@ -222,6 +222,7 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   await orbital.ok('PATCH', '/api/settings', { [CODEX_PATH_KEY]: folder.codex });
   const ready = await until('Codex to be ready', async () => { const c = await codex(); return c.status !== 'checking' && c; });
   check('it is ready, with models and modes', ready.status === 'ready' && ready.models!.length > 0 && ready.modes.list.length > 0, ready);
+  check('and says which Codex it found', /^\d+\.\d+\.\d+$/.test(ready.program?.version ?? '') && existsSync(ready.program!.path) && !!ready.lowestVersion, ready);
 
   console.log('A launch');
   const [first] = ready.models!;
@@ -316,18 +317,22 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
 
   console.log('What it lacks, and what reads all of it');
   for (const [method, rest, body] of [
-    ['POST', '/rewind', { uuid: 'x' }], ['POST', '/retitle', {}], ['GET', '/mcp', undefined], ['GET', '/context-report', undefined],
+    ['POST', '/rewind', { uuid: 'x' }], ['POST', '/retitle', {}],
   ] as const) {
     const res = await session.refused(method, rest, body);
     check(`${rest} is refused by capability`, res.status === 422 && res.body.error === 'unsupported_by_provider', res);
   }
-  for (const rest of ['/media?views=1', '/walkthrough', '/walkthrough/summary', '/progress-calls', '/harness', '/notes']) {
+  for (const rest of ['/media?views=1', '/walkthrough', '/walkthrough/summary', '/progress-calls', '/harness', '/notes', '/mcp', '/context-report']) {
     const res = await session.refused('GET', rest);
     check(`${rest} answers`, res.status === 200, res);
   }
   const cost = await orbital.call('GET', `/api/stats/sessions/${session.id}`);
-  check('its stats answer', cost.status === 200, cost);
-  check('and so do all of them', (await orbital.call('GET', '/api/stats/overview')).status === 200);
+  check('its stats have its turns, its time and an estimated cost',
+    cost.body.session.turns > 5 && cost.body.rollup.apiMs > 0 && cost.body.rollup.toolCalls > 0 && cost.body.cost.known && cost.body.cost.estimated && cost.body.cost.total > 0, cost);
+  const { byProvider, totals } = await orbital.ok('GET', '/api/stats/overview?provider=codex');
+  const all = byProvider.find((it: { provider: string }) => it.provider === 'codex');
+  check('and are in those of all, by provider', all?.name === 'Codex' && all.tokens > 0 && all.cost >= cost.body.cost.total && all.cost === totals.costTotal, { all, totals });
+  check('the context of a model it ran on is known', (await codex()).models!.find(({ id }) => id === first.id)!.contextWindow! > 0, await codex());
 
   console.log('Asleep, restarted and going on');
   await session.post('/end');

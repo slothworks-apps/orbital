@@ -131,7 +131,7 @@ import {
   NOTIFICATION_SETTING_KEYS, NOTIFICATIONS_TIP_ENDED, NOTIFICATIONS_TIP_KEY,
 } from '@orbital/shared/notifications';
 import { keepBooks } from '../conversation/bookkeeping.js';
-import { ProviderConversations } from '../conversation/provider.js';
+import { ProviderConversations, conversationSources } from '../conversation/provider.js';
 import { choiceRefusal, effortOn } from './launchChoice.js';
 import { childMode } from '../providers/modes.js';
 import { launchMode, resumeOn } from './launchMode.js';
@@ -966,12 +966,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   });
 
   /** The conversations with no transcript file: their provider is asked for them. */
-  const conversations = new ProviderConversations((id) => {
-    const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
-      .from(sessions).where(eq(sessions.id, id)).get();
-    const history = row ? ctx.runner.providers.historyOf(row.provider) : null;
-    return history && { history, providerSessionId: row!.providerSessionId };
-  });
+  const conversations = new ProviderConversations(conversationSources(db, ctx.runner.providers));
   const keptBooks = keepBooks({
     db, hub: ctx.hub,
     keeps: (id) => conversations.keeps(id),

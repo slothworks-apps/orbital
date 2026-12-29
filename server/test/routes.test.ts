@@ -4538,7 +4538,7 @@ describe('GET /api/stats/overview', () => {
     const res = await app.inject({ method: 'GET', url: '/api/stats/overview' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.filters).toEqual({ window: '7d', project: null, model: null });
+    expect(body.filters).toEqual({ window: '7d', project: null, model: null, provider: null });
     expect(body.sessionCount).toBe(1);
     expect(body.totals.sessionCount).toBe(1);
     // A same-length previous window exists for every window but 'all'.

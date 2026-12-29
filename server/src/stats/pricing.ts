@@ -1,5 +1,6 @@
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import type { StatsRollup, SubagentModelUsage } from './compute.js';
+import type { TakenCost } from './taken.js';
 
 /** USD per million tokens. Ships with the build — see the task report for sourcing. */
 export interface ModelPricing {
@@ -73,13 +74,12 @@ export function pricingFor(model: string): ModelPricing {
 }
 
 /**
- * Whether a provider's sessions have a known price (spec
+ * Whether a provider's sessions are priced here (spec
  * 2026-12-29-more-than-one-ai-provider-design § 2c). `MODEL_PRICING` and its
  * fallback are Claude's, so nothing else may be priced by them, whatever its
- * model is called. A session without a price costs an unknown amount: it adds
- * nothing to a total, and the total says it is partial.
+ * model is called.
  */
-export function hasKnownPrice(provider: string): boolean {
+export function isPricedHere(provider: string): boolean {
   return provider === DEFAULT_PROVIDER;
 }
 
@@ -181,8 +181,37 @@ export function costOfSubagentUsage(subagentUsage: Record<string, SubagentModelU
 
 const NO_COST: CostSplit = { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0 };
 
-/** A session's cost in both halves; `known` is false, and every number zero, where its provider has no price. */
-export function sessionCost(rollup: StatsRollup, model: string, provider: string): { known: boolean; main: CostSplit; subagents: number } {
-  if (!hasKnownPrice(provider)) return { known: false, main: NO_COST, subagents: 0 };
-  return { known: true, main: costOf(rollup, model), subagents: costOfSubagentUsage(rollup.subagentUsage) };
+/** What a session cost, as far as it is known. */
+export interface SessionCost {
+  /** False: nothing of it is, and every number is zero. */
+  known: boolean;
+  main: CostSplit;
+  subagents: number;
+  /** How much of `main` and `subagents` together is an estimate. */
+  estimated: number;
+  /** A part of it has no price: the rest is the least it can be. */
+  partial: boolean;
+  /** False where of `main` only the total is known. */
+  split: boolean;
+}
+
+/**
+ * Claude's sessions are priced here, from their tokens, at every read. Another
+ * provider's cost what its driver counted (`taken`), and an unknown amount
+ * where it counted nothing.
+ */
+export function sessionCost(rollup: StatsRollup, model: string, provider: string, taken: TakenCost | null = null): SessionCost {
+  if (isPricedHere(provider)) {
+    return {
+      known: true, main: costOf(rollup, model), subagents: costOfSubagentUsage(rollup.subagentUsage),
+      estimated: 0, partial: false, split: true,
+    };
+  }
+  if (!taken || (taken.priced === 0 && taken.unpriced > 0)) {
+    return { known: false, main: NO_COST, subagents: 0, estimated: 0, partial: false, split: false };
+  }
+  return {
+    known: true, main: { ...NO_COST, total: taken.main }, subagents: taken.subagents,
+    estimated: taken.estimated, partial: taken.unpriced > 0, split: false,
+  };
 }

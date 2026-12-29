@@ -174,7 +174,7 @@ interface PendingUse {
   turnIndex: number;
 }
 
-function emptyRollup(): StatsRollup {
+export function emptyRollup(): StatsRollup {
   return {
     apiMs: 0, localToolMs: 0, mcpMs: 0, subagentMs: 0, turns: 0,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
@@ -185,7 +185,7 @@ function emptyRollup(): StatsRollup {
   };
 }
 
-function emptyToolStat(): ToolStat {
+export function emptyToolStat(): ToolStat {
   return { calls: 0, errors: 0, ms: 0, resultChars: 0, buckets: new Array(HIST_BUCKET_COUNT).fill(0) };
 }
 
@@ -338,7 +338,7 @@ export function computeStats(
   /** The last timestamp seen in each agent's sidechain, for `sidechainActiveMs`. */
   const sidechainLastTs = new Map<string, number>();
   /** Permission wait to cut out of each main-chain tool run, by its tool_use id. */
-  const waitByUse = bankPermissionWaits(entries, permissionWaits, rollup);
+  const waitByUse = bankPermissionWaits(permissionWaits, permissionWaits.length > 0 ? toolNamesIn(entries) : () => undefined, rollup);
 
   /**
    * Banks a request's usage in the totals, once per request; the tokens it
@@ -564,22 +564,8 @@ export function computeStats(
   return { rollup, turns, trace };
 }
 
-/**
- * Banks every permission wait in `humanWaitMs` and `permissionBreakdown`, and
- * returns how much to cut out of each main-chain tool run: the prompted call's
- * own for a main-loop prompt, the dispatching `Agent` call's for a subagent's.
- * A wait is banked whether or not its run is ever found — the user waited all
- * the same.
- */
-function bankPermissionWaits(
-  entries: TranscriptEntry[],
-  waits: PermissionWait[],
-  rollup: StatsRollup,
-): Map<string, number> {
-  const cut = new Map<string, number>();
-  if (waits.length === 0) return cut;
-  // The prompted tool's name as the transcript wrote it, sidechains included:
-  // a subagent's tool_use lives only there.
+/** The tools' names as the transcript wrote them, sidechains included: a subagent's tool_use lives only there. */
+function toolNamesIn(entries: TranscriptEntry[]): (toolUseId: string) => string | undefined {
   const names = new Map<string, string>();
   for (const entry of entries) {
     if (entry.type !== 'assistant') continue;
@@ -589,10 +575,26 @@ function bankPermissionWaits(
       }
     }
   }
+  return (toolUseId) => names.get(toolUseId);
+}
+
+/**
+ * Banks every permission wait in `humanWaitMs` and `permissionBreakdown`, and
+ * returns how much to cut out of each main-chain tool run: the prompted call's
+ * own for a main-loop prompt, the dispatching `Agent` call's for a subagent's.
+ * A wait is banked whether or not its run is ever found — the user waited all
+ * the same. `nameOf` is the prompted tool's name as the conversation has it.
+ */
+export function bankPermissionWaits(
+  waits: PermissionWait[],
+  nameOf: (toolUseId: string) => string | undefined,
+  rollup: StatsRollup,
+): Map<string, number> {
+  const cut = new Map<string, number>();
   for (const wait of waits) {
     const ms = Math.max(0, wait.answeredAt - wait.shownAt);
     rollup.humanWaitMs += ms;
-    const stat = (rollup.permissionBreakdown[names.get(wait.toolUseId) || wait.toolName] ??= emptyToolStat());
+    const stat = (rollup.permissionBreakdown[nameOf(wait.toolUseId) || wait.toolName] ??= emptyToolStat());
     stat.calls++;
     if (wait.outcome !== 'allowed') stat.errors++;
     stat.ms += ms;

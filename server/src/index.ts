@@ -34,6 +34,8 @@ import { batchSessionIds, watchProjects } from './watcher/projects.js';
 import { LiveRegistries, SessionRegistry, type LiveSession } from './watcher/registry.js';
 import { TranscriptTail } from './watcher/tail.js';
 import { LiveSessionStats } from './watcher/liveStats.js';
+import { conversationSources } from './conversation/provider.js';
+import { KeptSessionStats } from './stats/keptStats.js';
 import { recordPermissionWait } from './stats/store.js';
 import { Hub } from './api/hub.js';
 import { Runner, type QueryFn } from './runner/runner.js';
@@ -873,6 +875,7 @@ export async function buildServer(overrides: {
     // 2026-09-20-session-stats-design § Evaluation cadence). `liveStats`
     // is declared below, like `runner` in `publishCtx`.
     liveStats.end(sessionId);
+    void keptStats.recompute(sessionId);
     harness.forget(sessionId);
     // Both topics: the selected session's panel listens on `session:<id>`,
     // the map on `sessions`.
@@ -1040,6 +1043,8 @@ export async function buildServer(overrides: {
     },
     onTurnUsage: (modelUsage) => recordContextWindows(settingsStore, modelUsage),
     contextWindows,
+    // Told once a turn is over and all of it can be read.
+    onUsage: (sessionId) => { void keptStats.recompute(sessionId); },
     // How full the session's context is, stored on the row and republished on
     // the `sessions` topic — the map subscribes to `session:<id>` only for the
     // selected session, so a map-wide indicator has to ride the `ApiSession`
@@ -1269,6 +1274,7 @@ export async function buildServer(overrides: {
       for (const row of back) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
       federation.providerShown(provider, true);
     }
+    if (changed.shown.length > 0) void keptStats.fill();
   };
 
   /** Whether a provider keeps its sessions' conversations itself: there is no transcript file to read. */
@@ -1421,6 +1427,12 @@ export async function buildServer(overrides: {
   // counts turns off what the tail reads and reparses on the cadence, and
   // writes a final rollup when a session ends.
   const liveStats = new LiveSessionStats({ db, transcriptPathOf, onStats: statsWritten });
+  // The same for the sessions whose provider keeps the conversation.
+  const keptStats: KeptSessionStats = new KeptSessionStats({
+    db, sourceOf: conversationSources(db, runner.providers), onStats: statsWritten,
+    providers: () => runner.providers.list().filter((driver) => driver.history && (driver.off?.() ?? null) === null).map(({ id }) => id),
+  });
+  void keptStats.fill();
 
   // The live feed for a session the Runner does not own: a transcript tail
   // per subscribed `session:<id>` topic, publishing whatever a CLI appends to
@@ -2111,6 +2123,7 @@ export async function buildServer(overrides: {
     // First, while the db is still open — and guarded, so nothing it throws
     // can skip the runner and the db below and leave close hanging.
     sharedSettings.stop();
+    keptStats.close();
     try {
       federation.stop();
     } catch (err) {

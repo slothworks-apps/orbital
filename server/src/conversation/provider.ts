@@ -3,6 +3,10 @@
  * driver's history to ask, a page at a time and never at once.
  */
 
+import { eq } from 'drizzle-orm';
+import type { OrbitalDb } from '../db/database.js';
+import { sessions } from '../db/schema.js';
+import type { ProviderRegistry } from '../providers/registry.js';
 import type { DriverHistory } from '../providers/types.js';
 import type { ChatMessage } from '../types.js';
 
@@ -22,6 +26,18 @@ export interface ConversationPage {
   start: boolean;
   /** The ids of every message read on the way, by which a sent one is known to be in the conversation. */
   uuids: ReadonlySet<string>;
+}
+
+/** Where each session's conversation is, by its row; null for one in a file, or that is not there. */
+export function conversationSources(
+  db: OrbitalDb, providers: Pick<ProviderRegistry, 'historyOf'>,
+): (sessionId: string) => ConversationSource | null {
+  return (sessionId) => {
+    const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
+      .from(sessions).where(eq(sessions.id, sessionId)).get();
+    const history = row ? providers.historyOf(row.provider) : null;
+    return history && { history, providerSessionId: row!.providerSessionId };
+  };
 }
 
 const NOTHING: ConversationPage = { messages: [], until: null, start: true, uuids: new Set() };

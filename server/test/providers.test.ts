@@ -340,4 +340,25 @@ describe('the cost of a provider without a known price', () => {
     expect((await call('GET', '/api/stats/sessions/acme')).json().cost).toMatchObject({ known: false, total: 0 });
     expect((await call('GET', '/api/stats/sessions/claude')).json().cost).toMatchObject({ known: true, total: alone.costTotal });
   });
+
+  it('is what its driver counted, an estimate or a part of it as that, by provider and by the filter', async () => {
+    store('claude', 'full');
+    const db = openDb(dbPath);
+    const taken = { main: 2, subagents: 1, estimated: 3, priced: 2, unpriced: 1 };
+    db.update(sessionStats).set({ takenCost: taken }).where(eq(sessionStats.sessionId, 'full')).run();
+    db.$client.close();
+    const overview = async (query = '') => (await call('GET', `/api/stats/overview?window=all${query}`)).json();
+    const all = await overview();
+    const claude = all.byProvider.find((it: { provider: string }) => it.provider === 'claude');
+    expect(claude).toMatchObject({ name: 'Claude', sessionCount: 1, tokens: 2_000_000, costEstimated: 0, unpricedSessions: 0 });
+    expect(all.byProvider.find((it: { provider: string }) => it.provider === 'full')).toMatchObject({ cost: 3, costEstimated: 3, unpricedSessions: 1 });
+    expect(all.totals).toMatchObject({ costTotal: claude.cost + 3, costEstimated: 3, costPartial: true, unpricedSessions: 1 });
+    const one = await overview('&provider=full');
+    expect(one).toMatchObject({ filters: { provider: 'full' }, sessionCount: 1, totals: { costTotal: 3 }, byProvider: all.byProvider });
+    expect((await call('GET', '/api/stats/sessions/full')).json().cost)
+      .toMatchObject({ known: true, mainTotal: 2, subagentTotal: 1, total: 3, estimated: true, partial: true, split: false });
+    // Nothing priced is not zero.
+    store('acme');
+    expect((await overview()).byProvider.find((it: { provider: string }) => it.provider === 'acme')).toMatchObject({ cost: null, unpricedSessions: 1 });
+  });
 });

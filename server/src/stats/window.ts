@@ -1,7 +1,9 @@
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { ProviderStats } from '@orbital/shared/stats';
 import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import { toolKind, type StatsRollup } from './compute.js';
 import { sessionCost } from './pricing.js';
+import type { TakenCost } from './taken.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
@@ -22,6 +24,8 @@ export interface WindowRow {
   model: string;
   /** Whose prices apply (`sessionCost`). Absent reads as Claude's. */
   provider?: string;
+  /** What the provider's driver counted, where the prices here are not its. */
+  takenCost?: TakenCost | null;
   rollup: StatsRollup;
   wallClockMs?: number;
   /**
@@ -271,8 +275,12 @@ export interface WindowTotals {
   costTotal: number;
   /** Over the sessions with a known price alone; null when there is none. */
   costPerSession: number | null;
-  /** The window holds sessions whose cost is not known: `costTotal` is what the others cost. */
+  /** Something in the window has no known cost: `costTotal` is what the rest costs. */
   costPartial: boolean;
+  /** How much of `costTotal` is an estimate. */
+  costEstimated: number;
+  /** Sessions whose cost is not known, or only in part. */
+  unpricedSessions: number;
   sessionCount: number;
   /** Every human wait in the window; beside `busyMs`, never inside it. */
   humanWaitMs: number;
@@ -306,7 +314,9 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
   let subagentMs = 0;
   let wallClockMs = 0;
   let costTotal = 0;
+  let costEstimated = 0;
   let pricedSessions = 0;
+  let unpricedSessions = 0;
   let humanWaitMs = 0;
   let questionCount = 0;
   let planCount = 0;
@@ -332,9 +342,11 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     wallClockMs += row.wallClockMs ?? 0;
     // Main thread priced by the session's own model, subagents priced per
     // their own model ids — subagents often run cheaper models (Ruling 11).
-    const cost = sessionCost(row.rollup, row.model, row.provider ?? DEFAULT_PROVIDER);
+    const cost = sessionCost(row.rollup, row.model, row.provider ?? DEFAULT_PROVIDER, row.takenCost);
     costTotal += cost.main.total + cost.subagents;
+    costEstimated += cost.estimated;
     if (cost.known) pricedSessions++;
+    if (!cost.known || cost.partial) unpricedSessions++;
   }
 
   const pricedTotal = inputTokens + cacheReadTokens + cacheCreationTokens;
@@ -352,7 +364,9 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     wallClockMs,
     costTotal,
     costPerSession: pricedSessions > 0 ? costTotal / pricedSessions : null,
-    costPartial: pricedSessions < rows.length,
+    costPartial: unpricedSessions > 0,
+    costEstimated,
+    unpricedSessions,
     sessionCount: rows.length,
     humanWaitMs,
     questionCount,
@@ -360,6 +374,26 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     permissionCount,
     timedSessionCount,
   };
+}
+
+/** The window by provider, the one with the most sessions first. */
+export function providerStats(rows: WindowRow[], nameOf: (provider: string) => string): ProviderStats[] {
+  const byProvider = new Map<string, WindowRow[]>();
+  for (const row of rows) {
+    const provider = row.provider ?? DEFAULT_PROVIDER;
+    const its = byProvider.get(provider);
+    if (its) its.push(row);
+    else byProvider.set(provider, [row]);
+  }
+  return [...byProvider].map(([provider, its]) => {
+    const totals = windowTotals(its);
+    return {
+      provider, name: nameOf(provider), sessionCount: totals.sessionCount,
+      tokens: totals.inputTokens + totals.cacheReadTokens + totals.cacheCreationTokens + totals.outputTokens,
+      cost: totals.costPerSession === null ? null : totals.costTotal,
+      costEstimated: totals.costEstimated, unpricedSessions: totals.unpricedSessions,
+    };
+  }).sort((a, b) => b.sessionCount - a.sessionCount || a.name.localeCompare(b.name));
 }
 
 /**

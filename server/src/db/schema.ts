@@ -23,6 +23,7 @@ import type {
   TagRule,
   TitleSource,
 } from '../types.js';
+import type { TakenCost } from '../stats/taken.js';
 import type { PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
 import type {
   HarnessEventKind, HarnessInput, HarnessMessageKind, HarnessOptions, HarnessStep, PauseKind, StepState,
@@ -425,6 +426,11 @@ export const sessionStats = sqliteTable('session_stats', {
     .$type<Record<string, ToolStat>>()
     .notNull()
     .default({}),
+  /**
+   * What the session's driver counted its answers to cost. Null for Claude's,
+   * whose tokens are priced at read time, and where it was not told.
+   */
+  takenCost: text('taken_cost', { mode: 'json' }).$type<TakenCost>(),
 });
 
 /**
