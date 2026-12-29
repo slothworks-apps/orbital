@@ -32,6 +32,7 @@ const TAG_ROUTES: ReadonlySet<string> = new Set(['/api/tags', '/api/tags/:id']);
 export function registerFederationRoutes(
   app: FastifyInstance, federation: FederationService, selfId: () => string | null, imagesDir: string,
   images: Pick<ImageStore, 'bytes'>, senderOf: (req: FastifyRequest) => SenderSession | null = () => null,
+  bySession: (req: FastifyRequest) => boolean = () => false,
 ): void {
   /** Requests answered with one device's list alone: a member's reply, or this device's own by name. */
   const unmerged = new WeakSet<FastifyRequest>();
@@ -131,6 +132,7 @@ export function registerFederationRoutes(
     const spawned = req.method === 'POST' && path === '/api/sessions' && isObject(body) && typeof body.sessionId === 'string'
       ? body.sessionId : null;
     if (spawned !== null) federation.expect(link, spawned);
+    const asked = { bySession: bySession(req) };
     const tagIds = isObject(body) ? body.tagIds : undefined;
     // A read of a member's session is kept, and answered from what was kept while the member is offline.
     let res: ReadResponse | null = null;
@@ -140,8 +142,8 @@ export function registerFederationRoutes(
         : req.method === 'GET' && sessionId
           ? await federation.read(link, sessionId, url)
           : req.method === 'POST' && path === '/api/sessions'
-            ? await launchOnMember((method, to, sent) => federation.request(link, method, to, sent), body)
-            : await federation.request(link, req.method as HttpMethod, url, body);
+            ? await launchOnMember((method, to, sent) => federation.request(link, method, to, sent, asked), body)
+            : await federation.request(link, req.method as HttpMethod, url, body, asked);
     } finally {
       // A spawn that failed, by answer or by a throw, leaves no id expected of the member.
       if (spawned !== null && (res === null || res.status >= 300)) federation.unexpect(link, spawned);

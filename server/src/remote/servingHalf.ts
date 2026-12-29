@@ -83,8 +83,8 @@ export function carriesMachine(session: { machine?: unknown }): boolean {
   return session.machine !== undefined && session.machine !== null;
 }
 
-/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. */
-export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string }) => Promise<{ statusCode: number; body: string }>;
+/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. `bySession`: a session of that member's did. */
+export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string; bySession?: boolean }) => Promise<{ statusCode: number; body: string }>;
 
 export type ServingHalfOptions = {
   deviceId: string;
@@ -343,7 +343,7 @@ export class ServingHalf implements ChannelServer {
 
     const asked = this.connection;
     try {
-      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId });
+      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId, bySession: msg.bySession === true });
       if (this.connection !== asked) return;
       let body: unknown = res.body;
       try {

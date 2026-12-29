@@ -78,15 +78,18 @@ describe('the login routes', () => {
 
   it('let a session read another provider\'s account and change nothing of it', async () => {
     const { app } = await routes();
-    const asSession = async (method: string, url: string, payload?: unknown) => {
-      const res = await app.inject(remoteInjectOptions({ method, url, payload, control: CONTROL_KEY }, undefined));
+    const asSession = async (method: string, url: string, payload?: unknown, device?: string) => {
+      const res = await app.inject(remoteInjectOptions({ method, url, payload, control: CONTROL_KEY, ...(device ? { device } : {}) }, undefined));
       return [res.statusCode, res.json().error];
     };
     expect(await asSession('GET', '/api/claude-dirs/2/login')).toEqual([200, undefined]);
     for (const [method, url, payload] of [
       ['POST', '/api/claude-dirs/2/login', { kind: 'claude' }], ['POST', '/api/claude-dirs/2/login/code', { kind: 'claude', code: 'abc' }],
       ['DELETE', '/api/claude-dirs/2/login/claude', undefined], ['POST', '/api/claude-dirs/2/logout', undefined],
-    ] as const) expect(await asSession(method, url, payload)).toEqual([403, 'not_for_a_session']);
+    ] as const) {
+      expect(await asSession(method, url, payload)).toEqual([403, 'not_for_a_session']);
+      expect(await asSession(method, url, payload, 'dev-pixel')).toEqual([403, 'not_for_a_session']);
+    }
   });
 
   it('start a session\'s login, one carrying the control key, with BROWSER silenced; a wrong key is this Mac\'s web', async () => {

@@ -218,7 +218,8 @@ provider) and `account` (the e-mail; null until it was read, when logged out, or
 `provider`; `PATCH` takes `name`, `path` and `isDefault: true`. Those of a provider that is
 switched off are not listed. `GET /api/sessions/defaults` has `defaultProfiles` and
 `lastProfiles` by provider. A launch takes `claudeDirId`; one that is not of the session's
-provider gives way to that provider's default.
+provider gives way to that provider's default. A default is always a profile of its own
+provider: `PATCH /api/settings` answers 400 `unknown_claude_dir` for another's.
 
 A login has Claude's routes and topic (`claude-dir-logins`). Its kind is `claude`, which
 means the profile's own login.
@@ -235,7 +236,7 @@ a Codex set up with a provider of its own, which has nothing to log in to.
 
 | who | may not |
 |---|---|
-| an agent's tools | log in or out, add, change or remove a profile of Codex (403 `not_for_a_session`) |
+| an agent's tools | log in or out, add, change or remove a profile of Codex, here or on another device of the group (403 `not_for_a_session`); choose the default one (`default_profile_codex` is refused in `update_settings`) |
 | another device, the phone included | log out; add a Codex profile or change its path (403 `not_allowed`) |
 
 `GET /api/limits` has a row per profile, with `provider`. `tracked: false` is an account with

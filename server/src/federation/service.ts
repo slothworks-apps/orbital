@@ -356,8 +356,8 @@ export class FederationService implements LimitsMembers {
     }
   }
 
-  async request(link: MemberLink, method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {
-    return this.localizeAnswer(link, await this.ask(link, method, path, body), sessionOfRequest(path));
+  async request(link: MemberLink, method: HttpMethod, path: string, body?: unknown, opts?: { bySession?: boolean }): Promise<TunnelResponse> {
+    return this.localizeAnswer(link, await this.ask(link, method, path, body, opts), sessionOfRequest(path));
   }
 
   /**
@@ -380,11 +380,11 @@ export class FederationService implements LimitsMembers {
   }
 
   /** The member's answer as it came; 409 while it is offline, 502 when the channel failed. */
-  private async ask(link: MemberLink, method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {
+  private async ask(link: MemberLink, method: HttpMethod, path: string, body?: unknown, opts?: { bySession?: boolean }): Promise<TunnelResponse> {
     const channel = link.channel;
     if (!channel?.ready) return { status: 409, body: { error: 'member_offline' } };
     try {
-      return await channel.request(method, path, body);
+      return await channel.request(method, path, body, opts);
     } catch (err) {
       if (err instanceof TunnelError) return { status: 502, body: { error: 'member_unreachable' } };
       throw err;

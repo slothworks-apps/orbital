@@ -137,13 +137,13 @@ import { childMode } from '../providers/modes.js';
 import { launchMode, resumeOn } from './launchMode.js';
 import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
 import {
-  DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
   lastProfileKey,
   isClaudes,
   type ClaudeDirContext,
   type ClaudeDirsService,
 } from '../claudeDirs/service.js';
+  providerOfDefaultKey,
 
 export interface RouteContext {
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
@@ -4040,7 +4040,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       progressListEnabled: ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) === 'true',
       claudeDirs: claudeDirs.map(({ id, name, path, account, exists, provider }) => ({ id, name, path, account, exists, provider })),
       defaultClaudeDir: ctx.claudeDirs.defaultId(),
-      lastClaudeDir: Number.isInteger(last) && ctx.claudeDirs.has(last) ? last : null,
+      lastClaudeDir: ctx.claudeDirs.isProfileOf(DEFAULT_PROVIDER, last) ? last : null,
       defaultProfiles: byProvider((provider) => claudeDirs.find((d) => d.provider === provider && d.isDefault)?.id),
       lastProfiles: byProvider((provider) => {
         const id = Number(ctx.settings.get(isClaudes({ provider }) ? LAST_CLAUDE_DIR_KEY : lastProfileKey(provider)) || NaN);
@@ -4327,16 +4327,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
-    // The default must name a configured directory; nothing is saved when it does not.
+    // A provider's default must name a configured profile of its own; nothing is saved when it does not.
     const patch = req.body as Record<string, string>;
     // The views' CDN hosts are stored only as `readCdnHosts` reads them back:
     // a list it would quietly shorten or rewrite is refused instead.
     if (VIEWS_CDN_HOSTS_KEY in patch && !cdnHostsRoundTrip(patch[VIEWS_CDN_HOSTS_KEY])) {
       return reply.code(400).send({ error: 'invalid_cdn_hosts' });
     }
-    if (DEFAULT_CLAUDE_DIR_KEY in patch && ctx.claudeDirs.resolveId(patch[DEFAULT_CLAUDE_DIR_KEY]) === null) {
-      return reply.code(400).send({ error: 'unknown_claude_dir' });
-    }
+    const isNoDefault = ([key, id]: [string, unknown]) => {
+      const provider = providerOfDefaultKey(key);
+      return provider !== null && !ctx.claudeDirs.isProfileOf(provider, id);
+    };
+    if (Object.entries(patch).some(isNoDefault)) return reply.code(400).send({ error: 'unknown_claude_dir' });
     // One relay per group: while this device is in one the URL and secret
     // stay, and moving a whole group is not built yet (idea move-a-group-to-another-relay).
     const relayChange = ['remote_relay_url', 'remote_relay_secret']

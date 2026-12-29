@@ -21,7 +21,7 @@ import {
 
 import { DEFAULT_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY, defaultProfileKey } from './keys.js';
 
-export { DEFAULT_CLAUDE_DIR_KEY, LAST_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY, defaultProfileKey, lastProfileKey } from './keys.js';
+export { DEFAULT_CLAUDE_DIR_KEY, LAST_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY, defaultProfileKey, lastProfileKey, providerOfDefaultKey } from './keys.js';
 
 /** The name the first directory of each provider is seeded with. */
 export const FIRST_CLAUDE_DIR_NAME = 'Personal';
@@ -147,11 +147,17 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     return this.get(id) !== undefined;
   }
 
-  /** `default_claude_dir` while it names a configured directory, else the first one. */
+  /** `default_claude_dir` while it names a configured directory of Claude's, else the first of them. */
   defaultId(): number {
-    const stored = Number(this.deps.settings.get(DEFAULT_CLAUDE_DIR_KEY));
-    if (Number.isInteger(stored) && this.has(stored)) return stored;
-    return this.list()[0]?.id ?? FIRST_CLAUDE_DIR_ID;
+    const stored = this.deps.settings.get(DEFAULT_CLAUDE_DIR_KEY);
+    if (this.isProfileOf(DEFAULT_PROVIDER, stored)) return Number(stored);
+    return this.list().find(isClaudes)?.id ?? FIRST_CLAUDE_DIR_ID;
+  }
+
+  /** Whether `id`, as a setting holds it, is a configured profile of the provider. */
+  isProfileOf(provider: string, id: unknown): boolean {
+    const wanted = typeof id === 'string' && id !== '' ? Number(id) : id;
+    return typeof wanted === 'number' && Number.isInteger(wanted) && this.get(wanted)?.provider === provider;
   }
 
   /**

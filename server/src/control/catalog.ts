@@ -12,7 +12,8 @@
  */
 
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork';
-import { CODEX_PATH_KEY } from '@orbital/shared/providers';
+import { CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import { providerOfDefaultKey } from '../claudeDirs/keys.js';
 import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from '@orbital/shared/alerts';
 
@@ -66,8 +67,8 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     does: 'Starts a new session (a new planet) with its first message, or resumes one by id.',
     params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'provider?: string — the agent to run it on, one of list_providers; absent, Claude', 'effort?: string — one of the model\'s efforts in list_providers', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'],
     // The steps a launch arms to ring are the user's to pick (ADR
-    // an-armed-alert-may-be-loud): refused here, because a launch forwarded
-    // to another device of the group no longer says it came from a session.
+    // an-armed-alert-may-be-loud): refused here, because an older device of
+    // the group does not know that a launch came from a session.
     deniedKeys: (key) => key === 'ringSteps' },
   { name: 'create_directory', area: 'sessions', method: 'POST', path: '/api/directory',
     does: 'Creates a project directory and its parents.', params: ['path: string — absolute'] },
@@ -196,7 +197,9 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     // are the armed alert's switch and sound: a loud sound is the user's to
     // ask for (spec 2026-12-21-armed-alert-design § 7).
     deniedKeys: (key) => key.startsWith('remote_') || key === 'claude_executable_path' || key === CODEX_PATH_KEY || key === BROWSER_BRIDGE_SETTING
-      || key === ARMED_ALERTS_ENABLED_KEY || key === ARMED_ALERT_SOUND_KEY },
+      || key === ARMED_ALERTS_ENABLED_KEY || key === ARMED_ALERT_SOUND_KEY
+      // Whose account a provider beside Claude runs on is arranged by the user alone, as its profiles are.
+      || (providerOfDefaultKey(key) ?? DEFAULT_PROVIDER) !== DEFAULT_PROVIDER },
   { name: 'session_instruction_tips', area: 'settings', method: 'GET', path: '/api/session-instructions/tips', does: 'The tips Orbital adds to every session\'s instructions.' },
 
   // mcp

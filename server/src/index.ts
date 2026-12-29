@@ -117,7 +117,7 @@ import { MemberSnapshotStore } from './federation/store.js';
 import { MessageSenders } from './messages/senders.js';
 import { registerUnknownProviderGuard } from './api/providerGuard.js';
 import { HiddenSessions } from './providers/hidden.js';
-import { callerSession, remoteInjectOptions } from './remote/inject.js';
+import { callerSession, isControlRequest, remoteInjectOptions } from './remote/inject.js';
 import { registerServerUpdateRoutes } from './api/serverUpdate.js';
 import {
   AptUpdateBackend, chooseUpdateBackend, DesktopUpdateBackend, NoUpdateBackend, PACKAGE_ROOT, runningVersion,
@@ -2058,8 +2058,9 @@ export async function buildServer(overrides: {
     db, hub, dataDir, images, imagesDir, transcriptPath, trees, presence,
     serverVersion: version ?? 'dev',
     osVersion,
-    inject: async (req) => {
-      const res = await app.inject(remoteInjectOptions(req, apiToken));
+    // What another device's session asks is a session's here too.
+    inject: async ({ bySession, ...req }) => {
+      const res = await app.inject(remoteInjectOptions({ ...req, ...(bySession ? { control: controlKey } : {}) }, apiToken));
       return { statusCode: res.statusCode, body: res.body };
     },
     settings: settingsStore,
@@ -2239,7 +2240,7 @@ export async function buildServer(overrides: {
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,
     },
-  });
+  }, (req) => isControlRequest(req.headers, controlKey));
   // The session's own way into these routes (spec
   // 2026-10-13-orbital-controls-itself-design): in-process like a phone's
   // request, with the token, but not through the phone's allowlist — the

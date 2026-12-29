@@ -101,7 +101,7 @@ profile's login and Claude Design sign-in: read, start, enter the code,
 cancel), models (list, validate a custom id; those of Codex are in
 `list_providers`), slash commands and skills (list, read) — areas
 `claude_dirs`, `models`, `commands`. A session may not log a Codex profile in or out, nor add,
-change or remove one.
+change or remove one, nor make one the default.
 
 ## Files, editor, git
 

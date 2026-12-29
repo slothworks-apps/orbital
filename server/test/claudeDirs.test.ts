@@ -254,6 +254,19 @@ describe('the directories service', () => {
     expect(dirs.envFor(2)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
   });
 
+  it('never makes a profile of another provider the default of Claude', () => {
+    const db = openTmpDb('dirs');
+    const { dirs, store } = service(db);
+    db.insert(claudeDirs).values([
+      { id: 2, name: 'Acme', path: makeTmpDir('acme'), createdAt: 1, provider: 'acme' }, { id: 3, name: 'Work', path: makeTmpDir('work'), createdAt: 1 },
+    ]).run();
+    expect(dirs.remove(1)).toEqual({ ok: true });
+    expect([dirs.defaultId(), store.get('default_claude_dir')]).toEqual([3, '3']);
+    store.set('default_claude_dir', '2');
+    expect([dirs.defaultId(), dirs.resolveId(undefined)]).toEqual([3, 3]);
+    expect([dirs.isProfileOf('acme', '2'), dirs.isProfileOf('acme', '3'), dirs.isProfileOf('claude', '')]).toEqual([true, false, false]);
+  });
+
   it('adds, defaults, refuses an unknown id, and never removes the last directory', () => {
     const db = openTmpDb('dirs');
     const { dirs, store, started, stopped } = service(db);
