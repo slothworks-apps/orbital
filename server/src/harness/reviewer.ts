@@ -8,6 +8,7 @@
 
 import { shellCommandOf, toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import type { TitleQueryFn } from '../titler/titler.js';
+import type { AskProvider } from '../providers/ownQuestions.js';
 import type { HarnessStep, StepReview, StepState } from './types.js';
 
 /** The step's patch as the reviewer is shown it; it can read more itself. */
@@ -116,11 +117,22 @@ export function reviewerMayRun(command: string): boolean {
 export async function askReviewer(
   queryFn: TitleQueryFn, prompt: string,
   opts: {
-    cwd: string; model: string; abortController?: AbortController; claudeExecutablePath?: string | null;
+    cwd: string;
+    /** Empty, only with `own`: the provider's default. */
+    model: string;
+    abortController?: AbortController; claudeExecutablePath?: string | null;
     /** The session's Claude directory environment (adr helper-queries-run-under-the-sessions-account). */
     env?: Record<string, string>;
+    /** The session's own provider, where that is not Claude. */
+    own?: AskProvider | null;
   },
 ): Promise<string> {
+  if (opts.own) {
+    return opts.own({
+      prompt, systemPrompt: REVIEWER_SYSTEM_PROMPT, cwd: opts.cwd, looksAround: true,
+      ...(opts.model ? { model: opts.model } : {}), signal: opts.abortController?.signal,
+    });
+  }
   const options: Record<string, unknown> = {
     cwd: opts.cwd,
     model: opts.model,

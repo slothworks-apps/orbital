@@ -184,7 +184,7 @@ export function registerHarnessRoutes(
     if (!description && !sessionId) return reply.code(400).send({ error: 'describe the work or pick a session' });
     let messages: ChatMessage[] | undefined;
     if (sessionId) {
-      // The draft is asked of Claude, with the session's conversation in it.
+      // The draft is asked of the session's provider, with the conversation in it.
       const refusal = sessionRefusal(
         ctx.db, ctx.runner.providers, sessionId, { operation: 'Drafting a harness from the session', capability: 'helperQueries' },
       );
@@ -195,7 +195,10 @@ export function registerHarnessRoutes(
     }
     let result;
     try {
-      result = await harness.draft({ description, messages, model: isDraftModel(body.model) ? body.model : DEFAULT_DRAFT_MODEL });
+      result = await harness.draft({
+        description, messages, model: isDraftModel(body.model) ? body.model : DEFAULT_DRAFT_MODEL,
+        ...(sessionId ? { sessionId } : {}),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       ctx.errors.record({

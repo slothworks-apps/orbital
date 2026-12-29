@@ -95,13 +95,10 @@ export class CodexDriver implements ProviderDriver {
   }
 
   /**
-   * What the driver has, as far as the installed Codex does (`check`). A
-   * client offers what is named here, so a member of the driver that no route
-   * leads to yet is not: `history.rewindPlace` and `helperQuery`
-   * (spec 2026-12-29-codex-history-and-account-design § Wiring).
+   * What the driver has, as far as the installed Codex does (`check`).
    */
   get capabilities(): Capabilities {
-    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, commands: true, contextReport: true, mcp: true, compact: this.compacts, fork: true };
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, commands: true, contextReport: true, mcp: true, compact: this.compacts, fork: true, helperQueries: true };
   }
 
   /** The last modes Codex told of (`check`), or the ones every Codex has. */

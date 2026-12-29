@@ -714,7 +714,7 @@ export const narrations = sqliteTable(
   {
     sessionId: text('session_id').primaryKey(),
     status: text('status').$type<'running' | 'done' | 'failed'>().notNull(),
-    /** The model the query was asked on, as the setting named it. */
+    /** The model the query was asked on, as the setting named it; empty for a provider's own default. */
     model: text('model').notNull(),
     /** `NarrationIntent[]` as JSON text. Read it through `NarrationStore`, never raw. */
     intents: text('intents'),

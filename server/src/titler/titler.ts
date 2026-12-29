@@ -6,6 +6,7 @@
  * answer (`parseTitleReply`) are both testable without a CLI.
  */
 
+import type { AskProvider } from '../providers/ownQuestions.js';
 import type { ChatMessage, TitleSource } from '../types.js';
 import { cleanTitle, derivedTitle, isBareSlashCommand, TITLE_MAX_CHARS, truncateTitle } from '../transcript/parser.js';
 
@@ -239,6 +240,8 @@ export interface SessionTitlerDeps {
    * helper-queries-run-under-the-sessions-account). Absent, the SDK's default.
    */
   envFor?: (sessionId: string) => Record<string, string> | undefined;
+  /** Asks the session's own provider, where that is not Claude: nothing of the session goes to `queryFn` then. Absent or null, it is. */
+  askOwn?: (sessionId: string) => AskProvider | null;
   /** Whether the session's provider answers such calls at all; one that does not keeps its derived title. Absent, every one does. */
   mayAsk?: (sessionId: string) => boolean;
   /** The user's own rules for names (`NAME_RULES_KEY`), read at every call. */
@@ -294,7 +297,7 @@ export class SessionTitler {
     const reply = await this.ask(
       buildTitlePrompt(session.title, messages),
       TITLE_SYSTEM_PROMPT,
-      this.deps.envFor?.(sessionId),
+      sessionId,
     );
 
     const title = parseTitleReply(reply) ?? session.title;
@@ -334,7 +337,7 @@ export class SessionTitler {
       if (!session || !isFirst(session)) return false;
       const subject = firstMessageSubject(text);
       if (!subject) return false;
-      const reply = await this.ask(subject, FIRST_TITLE_SYSTEM_PROMPT, this.deps.envFor?.(sessionId));
+      const reply = await this.ask(subject, FIRST_TITLE_SYSTEM_PROMPT, sessionId);
       const title = parseTitleReply(reply);
       if (!title || this.closing.signal.aborted) return false;
       return this.deps.applyTitle(sessionId, title, { onlyOverDerived: true });
@@ -348,7 +351,11 @@ export class SessionTitler {
     }
   }
 
-  private async ask(prompt: string, systemPrompt: string, env: Record<string, string> | undefined): Promise<string> {
+  private async ask(prompt: string, instructions: string, sessionId: string): Promise<string> {
+    const systemPrompt = withUserRules(instructions, this.deps.userRules?.());
+    const own = this.deps.askOwn?.(sessionId);
+    if (own) return own({ prompt, systemPrompt, small: true, signal: this.closing.signal });
+    const env = this.deps.envFor?.(sessionId);
     const parts: string[] = [];
     const options: Record<string, unknown> = {
       model: this.deps.model ?? 'haiku',
@@ -356,7 +363,7 @@ export class SessionTitler {
       allowedTools: [],
       // A classifier must not inherit the repo's instructions.
       settingSources: [],
-      systemPrompt: withUserRules(systemPrompt, this.deps.userRules?.()),
+      systemPrompt,
       // Without this the CLI writes a transcript under `~/.claude/projects/`
       // like any other session — and the watcher, which cannot tell the two
       // apart, indexes every title call as a planet named "Current name: …".

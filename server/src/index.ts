@@ -84,6 +84,7 @@ import { AlertsService } from './alerts/service.js';
 import { RewindStore } from './rewind/store.js';
 import { askWatcher } from './harness/watcher.js';
 import { askOnce } from './harness/ask.js';
+import { ownQuestions, type AskProvider } from './providers/ownQuestions.js';
 import { checkDuplicates, DUPLICATE_CHECK_TIMEOUT_MS, DUPLICATE_SYSTEM_PROMPT, listIssues } from './issues/duplicates.js';
 import { DRAFT_SYSTEM_PROMPT } from './harness/drafter.js';
 import { askReviewer } from './harness/reviewer.js';
@@ -472,14 +473,21 @@ export async function buildServer(overrides: {
   const envForDir = (claudeDirId: number): Record<string, string> => claudeDirs.envFor(claudeDirId);
   /**
    * The environment of Orbital's own question about a session. The question
-   * carries the session's content and is asked of Claude, so a session whose
-   * provider has no such questions throws instead: its content goes to no
-   * other provider (adr helper-queries-run-under-the-sessions-account).
+   * carries the session's content and is asked of Claude, so for a session
+   * on another provider this throws, and `askOwn` is the way: its content goes
+   * to no other provider (adr orbitals-own-questions-go-to-the-sessions-provider).
    */
   const envForHelper = (sessionId: string) => {
     const refusal = helperRefusal(sessionId);
     if (refusal) throw refusal;
+    if (askOwn(sessionId)) throw new Error('A question about this session is its own provider\'s to answer.');
     return envForDir(dirOfSession(sessionId));
+  };
+  /** Asks a session's own provider where that is not Claude; null where `envForHelper` says how. */
+  const askOwn = (sessionId: string) => ownQuestions(db, runner.providers)(sessionId);
+  const askedUnder = (sessionId: string): { own: AskProvider } | { env: Record<string, string> } => {
+    const own = askOwn(sessionId);
+    return own ? { own } : { env: envForHelper(sessionId) };
   };
   const helperRefusal = (sessionId: string) =>
     sessionRefusal(db, runner.providers, sessionId, { operation: 'A question of Orbital\'s own', capability: 'helperQueries' });
@@ -673,6 +681,7 @@ export async function buildServer(overrides: {
     queryFn: overrides.titleQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
     envFor: envForHelper,
+    askOwn,
     mayAsk: (sessionId) => helperRefusal(sessionId) === null,
     userRules: () => settingsStore.get(NAME_RULES_KEY),
     readSession: (sessionId) =>
@@ -743,13 +752,11 @@ export async function buildServer(overrides: {
     // Both read the session's work, so both run under its directory (adr
     // helper-queries-run-under-the-sessions-account).
     askWatcher: (prompt, sessionId) =>
-      askWatcher(overrides.titleQueryFn ?? query, prompt, {
-        claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
-      }),
+      askWatcher(overrides.titleQueryFn ?? query, prompt, { claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId) }),
     canAskWatcher: (sessionId) => helperRefusal(sessionId) === null,
     askReviewer: (prompt, cwd, { model, abortController, sessionId }) =>
       askReviewer(overrides.titleQueryFn ?? query, prompt, {
-        cwd, model, abortController, claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
+        cwd, model, abortController, claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId),
       }),
     // The reviewer's default: the model the session asked for, else the one that ran.
     modelOf: (sessionId) => {
@@ -757,13 +764,17 @@ export async function buildServer(overrides: {
         .from(sessions).where(eq(sessions.id, sessionId)).get();
       return row?.model ?? row?.resolvedModel ?? null;
     },
+    runsOnClaude: (sessionId) => isClaudes({ provider: providerOf(sessionId) }),
     // The user picks the model per draft (spec 2026-10-02-harness-redesign-design § Drafting model).
-    // A template is about no session: the default directory's account.
-    askDrafter: (prompt, model) =>
-      askOnce(overrides.titleQueryFn ?? query, prompt, {
+    // A template about no session: the default directory's account.
+    askDrafter: async (prompt, model, sessionId) => {
+      const own = sessionId ? askOwn(sessionId) : null;
+      if (own) return own({ prompt, systemPrompt: DRAFT_SYSTEM_PROMPT });
+      return askOnce(overrides.titleQueryFn ?? query, prompt, {
         systemPrompt: DRAFT_SYSTEM_PROMPT, model, claudeExecutablePath: claudeCli.path,
         env: envForDir(claudeDirs.defaultId()),
-      }),
+      });
+    },
     publish: (sessionId, h) => {
       hub.publish(`session:${sessionId}`, { event: 'harness', harness: h });
       // A step ticked, the checklist done or gone: the armed alerts decide.
@@ -809,6 +820,7 @@ export async function buildServer(overrides: {
     queryFn: overrides.narrateQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
     envFor: envForHelper,
+    askOwn,
     model: () => settingsStore.get('narrate_model'),
     onFinish: (sessionId) => hub.publish(`session:${sessionId}`, { event: 'walkthrough_narration' }),
     onError: (sessionId, err) =>
@@ -2088,7 +2100,7 @@ export async function buildServer(overrides: {
             message: failure.message, detail: failure.detail, context: { reason: failure.reason },
           }),
         },
-        { prompt, recentNames, env: envForHelper(sessionId) },
+        { prompt, recentNames, ...askedUnder(sessionId) },
       ),
     spawnOnMember: async (machine, body) => {
       const link = federation.link(machine);
@@ -2100,7 +2112,7 @@ export async function buildServer(overrides: {
       writeHandoff: (sessionId, opts) =>
         writeHandoff(overrides.titleQueryFn ?? query, {
           sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
-          claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
+          claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId),
         }),
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,

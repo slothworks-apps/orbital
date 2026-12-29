@@ -102,6 +102,8 @@ export interface HarnessDeps {
   cwdOf(sessionId: string): string | undefined;
   /** The session's model — the one asked for, else the one that ran — or null. The reviewer's default. */
   modelOf?(sessionId: string): string | null;
+  /** Whether the session's provider is Claude, whose models a harness can name and has a fallback in. Absent, it is. */
+  runsOnClaude?(sessionId: string): boolean;
   /** Facts about the live session, from the Runner. */
   decisionPending(sessionId: string): boolean;
   backgroundWork(sessionId: string): boolean;
@@ -119,8 +121,8 @@ export interface HarnessDeps {
   askWatcher(prompt: string, sessionId: string): Promise<string>;
   /** Whether the watcher may be asked about the session at all; absent, it may. */
   canAskWatcher?(sessionId: string): boolean;
-  /** The template drafter's one-shot model call on `model`; returns the raw reply. */
-  askDrafter(prompt: string, model: string): Promise<string>;
+  /** The template drafter's one-shot model call on `model`, or about a session on what it runs on; returns the raw reply. */
+  askDrafter(prompt: string, model: string, sessionId?: string): Promise<string>;
   /**
    * The lucky reviewer: a read-only agent in the session's directory; returns
    * its final text, run under the session's Claude directory. Aborting the
@@ -506,14 +508,14 @@ export class HarnessService {
    * A model's draft of a template, not saved (spec 2026-09-30-assisted-
    * harness-templates-design § The drafter). Throws when the call fails.
    */
-  async draft(input: { description?: string; messages?: ChatMessage[]; model?: string }): Promise<ParsedDraft> {
+  async draft(input: { description?: string; messages?: ChatMessage[]; model?: string; sessionId?: string }): Promise<ParsedDraft> {
     const prompt = buildDraftPrompt({
       description: input.description,
       digest: input.messages?.length ? digestTranscript(input.messages) : undefined,
       existing: this.listTemplates().map((t) => t.name),
     });
     const model = input.model ?? DEFAULT_DRAFT_MODEL;
-    return draftTemplate((p) => this.deps.askDrafter(p, model), prompt);
+    return draftTemplate((p) => this.deps.askDrafter(p, model, input.sessionId), prompt);
   }
 
   /** Sessions running it keep their snapshot. */
@@ -1268,9 +1270,11 @@ export class HarnessService {
     if (uuid !== null || opts.revive) await this.stepStarted(h.sessionId, index, uuid);
   }
 
-  /** The reviewer's model: the harness's choice, else the session's, else the fallback. */
+  /** The reviewer's model: the harness's choice, else the session's, else the fallback. The first and the last are Claude's; empty is the provider's default. */
   private reviewerModel(h: SessionHarness): string {
-    return h.options.reviewerModel ?? this.deps.modelOf?.(h.sessionId) ?? FALLBACK_REVIEWER_MODEL;
+    const its = this.deps.modelOf?.(h.sessionId);
+    if (this.deps.runsOnClaude?.(h.sessionId) === false) return its ?? '';
+    return h.options.reviewerModel ?? its ?? FALLBACK_REVIEWER_MODEL;
   }
 
   /**
