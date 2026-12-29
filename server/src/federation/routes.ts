@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HttpMethod } from '@orbital/shared/remote/channel';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import { IMAGE_CONTENT_TYPES, IMAGE_REF_RE } from '../api/routes.js';
 import type { ImageStore } from '../images/store.js';
 import { DEVICE_HEADER } from '../remote/inject.js';
@@ -22,13 +23,15 @@ import type { FederationService, ReadResponse, Session } from './service.js';
 export const AS_OF_HEADER = 'x-orbital-as-of';
 
 const IMAGE_PATH = /^\/api\/images\/([^/]+)$/;
+/** The requests that carry a message into a session, or start one with it. */
+const SENDS = /^\/api\/sessions(?:\/[^/]+\/messages)?$/;
 const TAGS_PATH = /^\/api\/sessions\/[^/]+\/tags$/;
 /** The routes that change this device's tags, as Fastify names them. */
 const TAG_ROUTES: ReadonlySet<string> = new Set(['/api/tags', '/api/tags/:id']);
 
 export function registerFederationRoutes(
   app: FastifyInstance, federation: FederationService, selfId: () => string | null, imagesDir: string,
-  images: Pick<ImageStore, 'bytes'>,
+  images: Pick<ImageStore, 'bytes'>, senderOf: (req: FastifyRequest) => SenderSession | null = () => null,
 ): void {
   /** Requests answered with one device's list alone: a member's reply, or this device's own by name. */
   const unmerged = new WeakSet<FastifyRequest>();
@@ -111,6 +114,12 @@ export function registerFederationRoutes(
       const sent = await federation.upload(link, refs, (ref) => images.bytes(ref));
       if (!sent) return reply.code(502).send({ error: 'attachment_not_sent' });
       body = { ...body, attachments: sent };
+    }
+    // Who wrote a message is this device's word to the member, never the request's own.
+    if (isObject(body) && req.method === 'POST' && SENDS.test(path)) {
+      const { from: _from, ...others } = body;
+      const sender = senderOf(req);
+      body = sender ? { ...others, from: sender } : others;
     }
     // A spawn's tag is this device's; the member gets its own of that name.
     if (isObject(body) && req.method === 'POST' && path === '/api/sessions' && typeof body.tagId === 'number') {

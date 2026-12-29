@@ -19,6 +19,7 @@ import type { SessionKeeper } from './sessionsTools.js';
 import type { ControlCall } from './controlTools.js';
 import type { Crossing } from '@orbital/shared/crossing';
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
@@ -201,9 +202,9 @@ export interface PendingDecision {
   displayName?: string;
   /** The bridge's subtitle, when it wrote one. */
   description?: string;
-  /**
   /** What of the ask lies outside the agent's sandbox, for an agent that has one. */
   crossing?: Crossing;
+  /**
    * The ask must open on its decline option and offer no one-key approve
    * (the SDK's `defaultToNo`). Carried so the card cannot be approved by a
    * stray keystroke on the asks the CLI flagged as dangerous.
@@ -1673,8 +1674,8 @@ export class Runner {
             ...(request.title !== undefined ? { title: request.title } : {}),
             ...(request.displayName !== undefined ? { displayName: request.displayName } : {}),
             ...(request.description !== undefined ? { description: request.description } : {}),
-            ...(request.defaultToNo ? { defaultToNo: true } : {}),
             ...(request.crossing ? { crossing: request.crossing } : {}),
+            ...(request.defaultToNo ? { defaultToNo: true } : {}),
             ...(request.offersSession ? { offersSession: true } : {}),
           }),
     };
@@ -2092,9 +2093,10 @@ export class Runner {
   /**
    * Sends one turn, or settles the parked decision with it. Returns the uuid
    * the turn's entry is written under — a rewind names the turn by it before
-   * the file is read again — and null when no turn was started.
+   * the file is read again — and null when no turn was started. `by` is a
+   * message from another session, under the uuid its sender is recorded by.
    */
-  send(sessionId: string, text: string, attachments?: string[]): string | null {
+  send(sessionId: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): string | null {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error(`session ${sessionId} is not active`);
     // Composer text settles a parked decision instead of starting a turn: the
@@ -2141,7 +2143,7 @@ export class Runner {
       this.resumeAfterAnswer(sessionId);
       return null;
     }
-    const uuid = randomUUID();
+    const uuid = by?.uuid ?? randomUUID();
     const turn = this.userTurn(text, attachments, uuid);
     // Nothing to say: leave the session exactly as it was. Flipping it to
     // `working` first would strand it there — no turn is running, so no
@@ -2165,7 +2167,7 @@ export class Runner {
     s.turnPrompt = text;
     this.setStatus(sessionId, 'working');
     s.agent?.send(turn);
-    const sent = this.noteSentTurn(s, uuid, text, attachments, inFlight);
+    const sent = this.noteSentTurn(s, uuid, text, attachments, inFlight, by?.from);
     // Held behind the turn in flight, it reaches every open client now, from
     // whichever path sent it — the control API's, a harness's, a limit
     // wait's — and not only once one reads the transcript again.
@@ -2456,7 +2458,7 @@ export class Runner {
     throw new Error(`the session's claude process did not exit within ${timeoutMs / 1000} s`);
   }
 
-  private noteSentTurn(s: ManagedSession, uuid: string, text: string, attachments: string[] | undefined, inFlight: boolean): ChatMessage {
+  private noteSentTurn(s: ManagedSession, uuid: string, text: string, attachments: string[] | undefined, inFlight: boolean, from?: SenderSession): ChatMessage {
     const images = (attachments ?? []).flatMap((ref) => this.images?.entry(ref) ?? []);
     const row: ChatMessage = {
       id: `${QUEUED_TURN_PREFIX}${uuid}`,
@@ -2464,6 +2466,7 @@ export class Runner {
       text,
       timestamp: new Date().toISOString(),
       uuid,
+      ...(from ? { fromSession: from } : {}),
       ...(images.length > 0 ? { images } : {}),
     };
     s.sentTurns.set(uuid, { row, due: s.results + (inFlight ? 2 : 1) });

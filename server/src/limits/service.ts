@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { LIMITS_TOPIC, isWeeklyAllKind, memberLimitsEntries } from '@orbital/shared/limits';
 import type { MachineRef } from '@orbital/shared/remote/device';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { OrbitalDb } from '../db/database.js';
 import { limitWaits, sessions } from '../db/schema.js';
 import type { QueryFn } from '../providers/claude/sdk.js';
@@ -23,6 +24,7 @@ import {
   readUsageAnswer,
   windowKeyOf,
   waitFromLimitHit,
+  turnsBySender,
   whatFiringSends,
   workedRecently,
   type ClaudeDirLimits,
@@ -159,7 +161,7 @@ export interface LimitsServiceDeps {
  * session (send if live, revive if not). `start()` is called once it is.
  */
 export class LimitsService {
-  deliver?: (sessionId: string, text: string, attachments: string[]) => Promise<DeliveryResult>;
+  deliver?: (sessionId: string, text: string, attachments: string[], from?: SenderSession) => Promise<DeliveryResult>;
   /** The other members' limits, merged into this device's answer; assigned once the federation exists. */
   members?: LimitsMembers;
 
@@ -526,10 +528,10 @@ export class LimitsService {
   }
 
   /** A message written to a waiting session: kept for the reset. False when there is no wait. */
-  queue(sessionId: string, text: string, attachments?: string[]): boolean {
+  queue(sessionId: string, text: string, attachments?: string[], from?: SenderSession): boolean {
     const w = this.waits.get(sessionId);
     if (!w) return false;
-    w.queued = [...w.queued, attachments?.length ? { text, attachments } : { text }];
+    w.queued = [...w.queued, { text, ...(attachments?.length ? { attachments } : {}), ...(from ? { from } : {}) }];
     this.deps.db.update(limitWaits).set({ queued: w.queued }).where(eq(limitWaits.sessionId, sessionId)).run();
     this.changed(sessionId);
     return true;
@@ -650,9 +652,14 @@ export class LimitsService {
       this.changed(w.sessionId);
       return;
     }
-    const send = whatFiringSends(w, {
+    const settings = {
       autoContinue: autoContinueOf(this.deps.settings.get(AUTO_CONTINUE_KEY)),
       continueText: continueTextOf(this.deps.settings.get(CONTINUE_TEXT_KEY)),
+    };
+    const turns = w.queued.length > 0 ? turnsBySender(w.queued) : [[]];
+    const sends = turns.flatMap((queued) => {
+      const send = whatFiringSends({ cancelled: w.cancelled, queued }, settings);
+      return send ? [{ ...send, from: queued[0]?.from }] : [];
     });
     const topic = `session:${w.sessionId}`;
     const resetsAt = new Date(w.resetsAt).toISOString();
@@ -661,18 +668,18 @@ export class LimitsService {
     // made after it: "· continued" is said only of a turn that started (a
     // session whose folder is gone starts none).
     const noticeAt = new Date(this.now()).toISOString();
-    let continued = false;
-    let sentTurn: Record<string, unknown> | null = null;
-    if (send && this.deliver) {
+    const sent: string[] = [];
+    const sentTurns: Record<string, unknown>[] = [];
+    const { deliver } = this;
+    for (const [i, send] of deliver ? sends.entries() : []) {
       try {
-        const deliver = this.deliver;
         const delivery = await deliverOwnTurn(
-          (id, text) => deliver(id, text, send.attachments),
-          (_id, payload) => { sentTurn = payload; },
-          { sessionId: w.sessionId, text: send.text, id: `${w.sessionId}:limit-sent:${seq}` },
+          (id, text) => deliver!(id, text, send.attachments, ...(send.from ? [send.from] : [])),
+          (_id, payload) => { sentTurns.push(payload); },
+          { sessionId: w.sessionId, text: send.text, id: `${w.sessionId}:limit-sent:${seq}${i > 0 ? `:${i}` : ''}`, from: send.from },
           this.now,
         );
-        continued = startedTurn(delivery.outcome);
+        if (startedTurn(delivery.outcome)) sent.push(send.text);
         if (delivery.outcome === 'folder_missing') {
           this.deps.onError?.(new Error(FOLDER_NOT_CONTINUED), 'continuing after a usage limit reset', w.sessionId);
         }
@@ -680,6 +687,7 @@ export class LimitsService {
         this.deps.onError?.(err, 'continuing after a usage limit reset', w.sessionId);
       }
     }
+    const continued = sent.length > 0;
     const notice: ChatMessage = {
       id: `${w.sessionId}:limit-reset:${seq}`,
       role: 'notice',
@@ -688,11 +696,11 @@ export class LimitsService {
       notice: {
         level: 'info',
         kind: 'limit_reset',
-        limitReset: { resetsAt, windowLabel: w.windowLabel, continued, sent: continued ? (send?.text ?? null) : null },
+        limitReset: { resetsAt, windowLabel: w.windowLabel, continued, sent: continued ? sent.join('\n\n') : null },
       },
     };
     this.deps.hub.publish(topic, { event: 'message', message: notice });
-    if (sentTurn) this.deps.hub.publish(topic, sentTurn);
+    for (const turn of sentTurns) this.deps.hub.publish(topic, turn);
     this.changed(w.sessionId);
   }
 

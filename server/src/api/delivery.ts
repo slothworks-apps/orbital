@@ -1,3 +1,4 @@
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { ChatMessage } from '../types.js';
 
 /**
@@ -35,7 +36,7 @@ export function startedTurn(outcome: DeliveryOutcome): boolean {
 export async function deliverOwnTurn(
   deliver: (sessionId: string, text: string) => Promise<DeliveryResult>,
   publish: (sessionId: string, payload: Record<string, unknown>) => void,
-  turn: { sessionId: string; text: string; id: string },
+  turn: { sessionId: string; text: string; id: string; from?: SenderSession },
   now: () => number,
 ): Promise<DeliveryResult> {
   const delivery = await deliver(turn.sessionId, turn.text);
@@ -46,6 +47,7 @@ export async function deliverOwnTurn(
       text: turn.text,
       timestamp: new Date(now()).toISOString(),
       ...(delivery.uuid ? { uuid: delivery.uuid } : {}),
+      ...(turn.from ? { fromSession: turn.from } : {}),
     };
     publish(turn.sessionId, { event: 'message', message });
   }

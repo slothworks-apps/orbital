@@ -9,6 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildRelay } from '@orbital/relay/app';
 import { openRelayStore } from '@orbital/relay/store';
 import { buildServer } from '../src/index.js';
+import type { ProviderDriver } from '../src/providers/types.js';
 import type { QueryFn } from '../src/runner/runner.js';
 import type { RemoteService } from '../src/remote/service.js';
 import type { FederationService } from '../src/federation/service.js';
@@ -62,6 +63,8 @@ export async function startMacAndRelay(
     relayUrl?: string; name?: string; dir?: string;
     /** The runner's SDK seam, for a test that starts a session. */
     queryFn?: QueryFn;
+    /** Providers beside Claude. */
+    drivers?: ProviderDriver[];
   } = {},
 ): Promise<MacAndRelay> {
   let relayUrl = opts.relayUrl;
@@ -87,7 +90,7 @@ export async function startMacAndRelay(
   let federation: FederationService | null = null;
   let hub: Hub | null = null;
   const app = await buildServer({
-    dbPath, claudeDir: join(dir, 'claude'), dataDir: dir, apiToken: opts.apiToken, queryFn: opts.queryFn, exposeRemote: (r) => { remote = r; },
+    dbPath, claudeDir: join(dir, 'claude'), dataDir: dir, apiToken: opts.apiToken, queryFn: opts.queryFn, drivers: opts.drivers, exposeRemote: (r) => { remote = r; },
     exposeFederation: (f) => { federation = f; }, exposeHub: (h) => { hub = h; },
   });
   closers.push(() => app.close());

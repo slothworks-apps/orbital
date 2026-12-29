@@ -109,7 +109,8 @@ import { memberHasGrant, parseGrants } from './remote/grants.js';
 import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import { MemberSnapshotStore } from './federation/store.js';
-import { remoteInjectOptions } from './remote/inject.js';
+import { MessageSenders } from './messages/senders.js';
+import { callerSession, remoteInjectOptions } from './remote/inject.js';
 import { registerServerUpdateRoutes } from './api/serverUpdate.js';
 import {
   AptUpdateBackend, chooseUpdateBackend, DesktopUpdateBackend, NoUpdateBackend, PACKAGE_ROOT, runningVersion,
@@ -1964,7 +1965,14 @@ export async function buildServer(overrides: {
   });
   // Before the routes: a request for a member's session must never reach a
   // local handler, which would answer it as an unknown session of this device.
-  registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images);
+  const senders = new MessageSenders(db, {
+    sessionOf: (id) => federation.senderOf(id),
+    memberName: (id) => federation.memberName(id),
+  });
+  registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
+    const caller = callerSession(req.headers, controlKey);
+    return caller === null ? null : senders.describe(caller);
+  });
   // Updating this server from the group (spec 2026-10-19-headless-server-design § Updating from the group).
   const updates = new UpdateService({
     backend: updateBackend,
@@ -1978,7 +1986,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows,
+    views, notes, alerts, foreign, browser, contextWindows, senders,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.

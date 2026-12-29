@@ -12,6 +12,7 @@
 import { ALERT_EVENT } from '@orbital/shared/alerts';
 import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
+import { DEFAULT_PROVIDER, providerNameOf } from '@orbital/shared/providers';
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence';
 import {
   bytesMatchRef, TunnelError, type BlobResult, type Channel, type FileResult, type HttpMethod, type TunnelResponse,
@@ -222,6 +223,25 @@ export class FederationService implements LimitsMembers {
   /** This device's tags changed: the next session shown reads them again. */
   tagsChanged(): void {
     this.localTagMap = null;
+  }
+
+  /** A member's session as the sender of a message, its tags this device's. */
+  senderOf(sessionId: string): { machine: { id: string; name: string }; title: string; provider: string; providerName: string; tagIds: number[] } | null {
+    const link = this.linkOf(sessionId);
+    const held = link?.sessions.get(sessionId);
+    if (!link || !held) return null;
+    const { title, provider, providerName, tagIds = [] } = this.localize(link, held);
+    // An older Orbital names no provider: all its sessions are Claude's.
+    const id = typeof provider === 'string' ? provider : DEFAULT_PROVIDER;
+    return {
+      machine: { id: link.id, name: link.entry.name }, title: typeof title === 'string' ? title : '',
+      provider: id, providerName: providerNameOf(id, typeof providerName === 'string' ? providerName : null), tagIds,
+    };
+  }
+
+  /** The name of a member that runs sessions; null for any other device, a phone included. */
+  memberName(memberId: string): string | null {
+    return this.links.get(memberId)?.entry.name ?? null;
   }
 
   link(memberId: string): MemberLink | null {

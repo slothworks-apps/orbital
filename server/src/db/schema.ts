@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sql, getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import {
   sqliteTable,
   text,
@@ -961,6 +962,23 @@ export const harnessMessages = sqliteTable(
     at: integer('at').notNull(),
   },
   (table) => [index('idx_harness_messages_session').on(table.sessionId)],
+);
+
+/**
+ * The messages other sessions sent into a session, by the uuid of the user
+ * entry each became, with the sender as it was then (adr
+ * a-message-from-another-session-is-known-by-orbitals-own-record).
+ */
+export const messageSenders = sqliteTable(
+  'message_senders',
+  {
+    sessionId: text('session_id').notNull(),
+    uuid: text('uuid').notNull(),
+    sender: text('sender', { mode: 'json' }).$type<SenderSession>().notNull(),
+    /** Epoch ms. */
+    at: integer('at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.uuid] })],
 );
 
 /**

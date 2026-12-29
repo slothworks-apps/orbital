@@ -294,6 +294,20 @@ export function waitFromLimitHit(
 }
 
 /**
+ * The queue in turns: what one sender wrote in a row goes as one, so that a
+ * message of another session's is never taken for the user's.
+ */
+export function turnsBySender(queued: QueuedMessage[]): QueuedMessage[][] {
+  const turns: QueuedMessage[][] = [];
+  for (const message of queued) {
+    const last = turns.at(-1);
+    if (last && last[0].from?.id === message.from?.id) last.push(message);
+    else turns.push([message]);
+  }
+  return turns;
+}
+
+/**
  * What a firing wait sends, or null for nothing: the queued messages as one
  * turn, always; otherwise the continuation text, only while the setting is on
  * and the wait was not cancelled.

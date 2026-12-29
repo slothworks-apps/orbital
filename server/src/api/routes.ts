@@ -4,6 +4,7 @@ import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, PROVIDER_UNAVAILABLE, type Capabilities, type Capability } from '@orbital/shared/providers';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -82,6 +83,7 @@ import type { ImageStore } from '../images/store.js';
 import type { FileStore } from '../files/store.js';
 import { NAME_SESSIONS_KEY, type SessionTitler } from '../titler/titler.js';
 import type { HarnessService } from '../harness/service.js';
+import { MessageSenders } from '../messages/senders.js';
 import { PROGRESS_LIST_ENABLED_KEY, type ProgressService } from '../progress/service.js';
 import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
 import { registerStatsRoutes } from './stats.js';
@@ -103,7 +105,7 @@ import { dbFingerprints } from '../mcp/approvals.js';
 import type { McpConfig } from '../mcp/config.js';
 import { registerRemoteRoutes } from './remoteRoutes.js';
 import { memberRefusal } from '../remote/grants.js';
-import { DEVICE_HEADER, isControlRequest } from '../remote/inject.js';
+import { DEVICE_HEADER, callerSession, isControlRequest } from '../remote/inject.js';
 import type { DeliveryOutcome } from './delivery.js';
 import type { Presence } from '../remote/presence.js';
 import type { RemoteService } from '../remote/service.js';
@@ -130,9 +132,9 @@ import {
 import { keepBooks } from '../conversation/bookkeeping.js';
 import { ProviderConversations } from '../conversation/provider.js';
 import { choiceRefusal, effortOn } from './launchChoice.js';
+import { childMode } from '../providers/modes.js';
 import { launchMode, resumeOn } from './launchMode.js';
 import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
-import { childMode } from '../providers/modes.js';
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
@@ -142,6 +144,8 @@ import {
 } from '../claudeDirs/service.js';
 
 export interface RouteContext {
+  /** Who sent the messages other sessions wrote; absent, this device is in no group. */
+  senders?: MessageSenders;
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
@@ -780,6 +784,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // Set on the context, so every session shape built over it carries `setup`.
   const setupStore = ctx.setups ??= new SetupStore(db);
   setupStore.onChange = publishSession;
+  const senders = ctx.senders ?? new MessageSenders(db);
   const worktrees = ctx.worktrees ?? new WorktreeService({
     ctx, trees: ctx.trees, settings: ctx.settings, nameBranch: ctx.nameBranch, errors: ctx.errors,
     inSetup: (id) => setupStore.pending(id),
@@ -819,6 +824,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           ...(rec.attachments.length ? { attachments: rec.attachments } : {}),
           ...(rec.title ? { title: rec.title } : {}),
           ...(harness ? { harness: { plan: harness, text: harness.text } } : {}),
+          ...(rec.launch.from ? { from: rec.launch.from } : {}),
           progressList, progressListChoice,
           launched: true,
         });
@@ -830,8 +836,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     deliver: async (id, message) => {
       const attachments = message.attachments?.length ? message.attachments : undefined;
       // Past the setup guard: this is the queue the guard keeps, going in.
-      const delivery = await deliverNow(id, message.text, attachments);
-      if (delivery.uuid) publishSentTurn(id, delivery.uuid, message.text, attachments);
+      const delivery = await deliverNow(id, message.text, attachments, message.from);
+      if (delivery.uuid) publishSentTurn(id, delivery.uuid, message.text, attachments, message.from);
       return delivery.outcome;
     },
     turnOf: (id) => {
@@ -844,7 +850,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (ctx.harness.get(id)) return 'over';
       return ctx.runner.busy(id) ? 'running' : 'over';
     },
-    toLimitWait: (id, message) => ctx.limits?.queue(id, message.text, message.attachments) ?? false,
+    toLimitWait: (id, message) => ctx.limits?.queue(id, message.text, message.attachments, message.from) ?? false,
     stop: (id) => ctx.runner.stop(id),
   });
   setups.recover();
@@ -1069,7 +1075,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
     });
-    return withHarnessMessages(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
+    return marked(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
   }
 
   /**
@@ -1098,6 +1104,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     });
   }
 
+  /** The user entries that are not the user's: a harness's, and other sessions'. */
+  const marked = (id: string, messages: ChatMessage[]): ChatMessage[] => senders.attach(id, withHarnessMessages(id, messages));
+
   /**
    * One page of a conversation its provider keeps, and Orbital's own rows of
    * the time it covers. A page never begins with one of those, since the page
@@ -1109,11 +1118,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const from = page.start ? -Infinity : Date.parse(page.messages.find((m) => m.timestamp)?.timestamp ?? '');
     const until = page.until === null ? Infinity : Date.parse(page.until);
     const rung = page.messages.length ? (ctx.alerts?.log(id) ?? []).filter(({ at }) => at >= from && at < until) : [];
-    const messages = withHarnessMessages(id, rung.length ? mergeAlertRows(page.messages, rung) : page.messages);
+    const messages = marked(id, rung.length ? mergeAlertRows(page.messages, rung) : page.messages);
     if (before) return { messages };
     return {
       messages,
-      queued: withHarnessMessages(id, ctx.runner.sentTurns(id, (uuid) => page.uuids.has(uuid))),
+      queued: marked(id, ctx.runner.sentTurns(id, (uuid) => page.uuids.has(uuid))),
       liveNotice: ctx.runner.liveNotice(id),
     };
   }
@@ -1158,7 +1167,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     };
     return {
       messages: page,
-      queued: withHarnessMessages(id, ctx.runner.sentTurns(id, holds)),
+      queued: marked(id, ctx.runner.sentTurns(id, holds)),
       liveNotice: ctx.runner.liveNotice(id),
     };
   });
@@ -2009,6 +2018,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       harnessPlan = checked.plan;
     }
     const userPrompt = typeof body.prompt === 'string' ? body.prompt : '';
+    // A kickoff is the harness's own, whoever asked for it.
+    const from = harnessPlan ? undefined : senderOf(req, (req.body as { from?: unknown }).from);
     const run = async (): Promise<LaunchAnswer> => {
       // What the dialog can still fix is answered now; the worktree itself
       // is made after the answer (spec 2026-11-09-worktree-setup-in-background-design).
@@ -2048,10 +2059,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The setup keeps the user's own words, which name the branch and
           // prefill Without a worktree; the harness's first turn goes with it.
           ? beginWorktreeLaunch(check, {
-            ...launch, permissionMode, cwd, sessionId: launchId!, claudeDirId, provider, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
+            ...launch, permissionMode, cwd, sessionId: launchId!, claudeDirId, provider, from, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
             ...(harness ? { harness: { ...harness.plan, text: harness.text } } : {}),
           })
-          : await launchSession({ ...launch, permissionMode, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, tagIds });
+          : await launchSession({ ...launch, permissionMode, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, from, tagIds });
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
@@ -2189,6 +2200,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (!permissionMode || !parent) throw new Error('this session is no longer running');
     const asked = input.provider?.trim() || undefined;
     if (asked !== undefined && !ctx.runner.providers.modesOf(asked)) throw new Error(`this version of Orbital does not know the provider "${asked}"`);
+    const modeOn = (provider: string) => {
+      const modes = ctx.runner.providers.modesOf(provider);
+      return provider === parent.provider ? permissionMode : modes ? childMode(ctx.runner.providers.modesOf(parent.provider), permissionMode, modes) : undefined;
+    };
     /** What the child takes from its parent and the call, once its provider is known. */
     const startsOn = (provider: string) => {
       const same = provider === parent.provider;
@@ -2200,10 +2215,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
       };
     };
-    const modeOn = (provider: string) => {
-      const modes = ctx.runner.providers.modesOf(provider);
-      return provider === parent.provider ? permissionMode : modes ? childMode(ctx.runner.providers.modesOf(parent.provider), permissionMode, modes) : undefined;
-    };
     if (input.machine) {
       // The other member checks the directory and keeps the session; this one only asks.
       if (!input.cwd) throw new Error('cwd is required on another device: a path on that device');
@@ -2211,7 +2222,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const provider = asked ?? parent.provider;
       // The names go as they are: the member has its own tags and profiles.
       const res = await ctx.spawnOnMember(input.machine, {
-        cwd: input.cwd, prompt: input.prompt, requireDirectory: true, ...startsOn(provider),
+        cwd: input.cwd, prompt: input.prompt, requireDirectory: true, ...startsOn(provider), from: senders.describe(parentId),
         // Said where the member would not take it for granted.
         ...(asked !== undefined || !isClaudes({ provider }) ? { provider } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
@@ -2256,7 +2267,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const refusal = await launchRefusal(provider, start);
     if (refusal) throw new Error(refusal.message);
     const sessionId = await launchSession({
-      cwd, prompt: input.prompt, ...start, spawnedBy: parentId,
+      cwd, prompt: input.prompt, ...start, spawnedBy: parentId, from: senders.describe(parentId) ?? undefined,
       tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
       // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
@@ -2345,7 +2356,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string; effort?: string;
-    sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null;
+    sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null; from?: SenderSession;
     progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
   }): string {
     const { sessionId: id, tagIds = [] } = opts;
@@ -2359,6 +2370,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       ...(opts.effort ? { effort: opts.effort } : {}),
       ...(tagId != null ? { tagId } : {}),
       claudeDirId: opts.claudeDirId,
+      ...(opts.from ? { from: opts.from } : {}),
       progressList: opts.progressList, progressListChoice: opts.progressListChoice, harness: opts.harness,
     };
     // One transaction: a session row without its setup record would be an
@@ -2443,6 +2455,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
      * recorded as the harness's once the session exists.
      */
     harness?: { plan: LaunchHarnessPlan; text: string };
+    /** The session that wrote `prompt`, when the user did not. */
+    from?: SenderSession;
     /** Absent: `default_claude_dir`. */
     claudeDirId?: number;
     /** Absent: the one of the session it resumes or was launched as, else its directory's. */
@@ -2458,19 +2472,19 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
   }): Promise<string> {
-    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, permissionMode: askedMode, ...start } = opts;
+    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, from, permissionMode: askedMode, ...start } = opts;
     const askedDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
     const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(askedDirId);
     const claudeDirId = keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : askedDirId;
     const permissionMode = launchMode(ctx, provider, askedMode);
-    // The uuid the kickoff's entry is written under, which the harness records it by.
-    const promptUuid = harness ? randomUUID() : undefined;
+    // The uuid the first prompt's entry is written under, by which it is recorded as the harness's or the sender's.
+    const promptUuid = harness || from ? randomUUID() : undefined;
     if (harness) {
       Object.assign(start, { prompt: harness.text, promptUuid });
       // Just before every spawn of it, a restart's or a Try again's included,
       // so the session's echo of the kickoff never reads as the user's.
       ctx.harness.noteSent(opts.sessionId!, harness.text);
-    }
+    } else if (promptUuid) Object.assign(start, { promptUuid });
     const resumed = opts.resume
       ? db.select(sessionColumns).from(sessions).where(eq(sessions.id, opts.resume)).get() as SessionRow | undefined
       : undefined;
@@ -2490,6 +2504,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
     }
+    if (from && promptUuid && !harness) senders.record(sessionId, promptUuid, from);
     if (launched) {
       db.update(sessions)
         .set({
@@ -2620,13 +2635,27 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * checkout: a revive would start it there. It takes nothing — `in_setup`;
    * the composer's messages are queued for it before they get here.
    */
-  async function deliverToSession(id: string, text: string, attachments?: string[]): Promise<Delivery> {
+  async function deliverToSession(id: string, text: string, attachments?: string[], from?: SenderSession): Promise<Delivery> {
     if (setupStore.pending(id)) return { outcome: 'in_setup', uuid: null };
-    return deliverNow(id, text, attachments);
+    return deliverNow(id, text, attachments, from);
   }
 
   /** `deliverToSession` past its setup guard: the setup's own queue goes in through here. */
-  async function deliverNow(id: string, text: string, attachments?: string[]): Promise<Delivery> {
+  async function deliverNow(id: string, text: string, attachments?: string[], from?: SenderSession): Promise<Delivery> {
+    if (!from) return deliverAs(id, text, attachments);
+    const uuid = randomUUID();
+    senders.record(id, uuid, from);
+    let delivery: Delivery | null = null;
+    try {
+      delivery = await deliverAs(id, text, attachments, { uuid, from });
+      return delivery;
+    } finally {
+      // Not delivered, or taken as the answer to what the session was asking: no entry is written under it.
+      if (delivery?.uuid !== uuid) senders.forget(id, uuid);
+    }
+  }
+
+  async function deliverAs(id: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): Promise<Delivery> {
     // Writing to an ended session reopens it, whichever path below delivers
     // the message — a session someone is typing into is evidently not over
     // (spec 2026-09-24-sessions-end-only-by-hand-design § 1). Only once it
@@ -2636,9 +2665,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // newest leaf is still the old branch, and a plain send or revive would
     // carry on from it (spec 2026-09-29-rewind-design § Runner).
     const pending = rewindStore.pending(id);
-    if (pending) return sendRewind(id, pending, text, attachments, reopen);
+    if (pending) return sendRewind(id, pending, text, attachments, reopen, by?.uuid);
     try {
-      const uuid = ctx.runner.send(id, text, attachments);
+      const uuid = by ? ctx.runner.send(id, text, attachments, by) : ctx.runner.send(id, text, attachments);
       reopen();
       return { outcome: 'sent', uuid };
     } catch {
@@ -2653,7 +2682,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // not lost: the client keeps it and offers where to continue (spec
       // 2026-12-08-move-a-session-to-another-folder-design § The check).
       if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
-      const uuid = randomUUID();
+      const uuid = by?.uuid ?? randomUUID();
       await revive(row, text, attachments, reopen, { promptUuid: uuid });
       return { outcome: 'revived', uuid };
     }
@@ -2665,7 +2694,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const limits = ctx.limits;
     // A wait firing goes into the session the way the composer's text does:
     // sent if the Runner holds it, revived by resuming if not.
-    limits.deliver = (id, text, attachments) => deliverToSession(id, text, attachments.length ? attachments : undefined);
+    limits.deliver = (id, text, attachments, from) => deliverToSession(id, text, attachments.length ? attachments : undefined, from);
 
     // The other members' directories are merged in for this device's own
     // windows; a request that came over a channel gets this device's alone
@@ -2743,6 +2772,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   async function sendRewind(
     id: string, pending: PendingRewind, text: string, attachments: string[] | undefined, reopen: () => void,
+    uuid: string = randomUUID(),
   ): Promise<Delivery> {
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
@@ -2751,7 +2781,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (ctx.registry.get(id)) return { outcome: 'terminal', uuid: null };
     if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
     await stopForRewind(id);
-    const uuid = randomUUID();
     await revive(row, text, attachments, reopen, {
       promptUuid: uuid,
       resumeSessionAt: pending.forkUuid,
@@ -2848,12 +2877,27 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     publishRewindEdge(id);
   }
 
+  /**
+   * The session that wrote a request's message, or undefined for the user: by
+   * the tool call the request comes from, or by the channel of the device it
+   * comes from (`MessageSenders`). `claimed`, the body's `from`, is read from
+   * another device alone; no agent's words reach it, since the device it
+   * runs on writes it.
+   */
+  function senderOf(req: FastifyRequest, claimed: unknown): SenderSession | undefined {
+    const caller = callerSession(req.headers, ctx.controlKey);
+    if (caller !== null) return senders.describe(caller) ?? undefined;
+    const device = req.headers[DEVICE_HEADER];
+    return (typeof device === 'string' ? senders.fromMember(device, claimed) : null) ?? undefined;
+  }
+
   /** What only Orbital answers: sent as a message, it would reach the agent as text. */
   const LOCAL_COMMANDS = new Set(ORBITAL_COMMANDS.map((c) => `/${c.name}`));
 
   app.post('/api/sessions/:id/messages', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { text, attachments } = req.body as { text: string; attachments?: string[] };
+    const { text, attachments, from: claimed } = req.body as { text: string; attachments?: string[]; from?: unknown };
+    const from = senderOf(req, claimed);
     if (invalidAttachments(attachments)) {
       return reply.code(400).send({ error: 'invalid_attachment' });
     }
@@ -2865,13 +2909,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A session waiting for a limit reset does not take the message now: it
     // is held and sent at the reset, in place of the continuation text (spec
     // 2026-10-03-usage-limits-design § Writing to a waiting session).
-    if (ctx.limits?.queue(id, typeof text === 'string' ? text : '', attachments)) {
+    if (ctx.limits?.queue(id, typeof text === 'string' ? text : '', attachments, from)) {
       return { ok: true, queued: true };
     }
     // Nor does a session whose worktree is being set up, or could not be:
     // it goes in after the first prompt, once the session starts (spec
     // 2026-11-09-worktree-setup-in-background-design § Messages).
-    if (setupStore.queue(id, { text: typeof text === 'string' ? text : '', ...(attachments?.length ? { attachments } : {}) })) {
+    if (setupStore.queue(id, { text: typeof text === 'string' ? text : '', ...(attachments?.length ? { attachments } : {}), ...(from ? { from } : {}) })) {
       // A started session's queue a restart left waits for this: it goes in now, ahead of this one.
       setups.resume(id);
       return { ok: true, queued: true };
@@ -2882,12 +2926,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .from(sessions).where(eq(sessions.id, id)).get();
     let delivery: Delivery;
     try {
-      delivery = await deliverToSession(id, text, attachments);
+      delivery = await deliverToSession(id, text, attachments, from);
     } catch (err) {
       if (err instanceof RewindStopError) return reply.code(504).send({ error: 'stop_timeout', message: err.message });
       throw err;
     }
-    if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments);
+    if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments, from);
     if ((delivery.outcome === 'sent' || delivery.outcome === 'revived')
       && launched?.source === 'web' && !launched.purpose) nameFromFirstMessage(id, text);
     return deliveryReply(delivery, reply, 'session is live in a terminal');
@@ -2900,7 +2944,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * was read again. The sender's copy takes this one's place by text and
    * images, so both carry the image entries the same way.
    */
-  function publishSentTurn(id: string, uuid: string, text: string, attachments?: string[]) {
+  function publishSentTurn(id: string, uuid: string, text: string, attachments?: string[], from?: SenderSession) {
     const images = (attachments ?? []).flatMap((ref) => ctx.images.entry(ref) ?? []);
     const turn: ChatMessage = {
       id: `${SENT_TURN_PREFIX}${uuid}`,
@@ -2908,6 +2952,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       text,
       timestamp: new Date().toISOString(),
       uuid,
+      ...(from ? { fromSession: from } : {}),
       ...(images.length > 0 ? { images } : {}),
     };
     ctx.hub.publish(`session:${id}`, { event: 'message', message: turn });
@@ -3550,6 +3595,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned, provider: providerOf(from) }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
+        senders.copy(from, sessionId);
         publishSession(sessionId);
         return sessionId;
       },

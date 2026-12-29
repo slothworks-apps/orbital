@@ -15,8 +15,8 @@ import { textAnswer } from './mainSessionTools.js';
  * an-orbital-session-drives-orbital-through-a-catalog).
  */
 
-/** One request into Orbital's own routes; answered with what the route answered. */
-export type ControlCall = (req: { method: string; url: string; payload?: unknown }) =>
+/** One request into Orbital's own routes, of the session `caller`; answered with what the route answered. */
+export type ControlCall = (req: { method: string; url: string; payload?: unknown; caller: string }) =>
   Promise<{ statusCode: number; body: string }>;
 
 export type ControlRequest =
@@ -163,7 +163,7 @@ function runTool(
       const req = onMachine(controlRequest(callerId, args.operation, args.params, kind, offeredOperations(labsOn)), args.machine);
       if (!req.ok) return textAnswer({ ok: false, text: req.error });
       try {
-        const res = await call(req);
+        const res = await call({ method: req.method, url: req.url, ...(req.payload !== undefined ? { payload: req.payload } : {}), caller: callerId });
         const failed = res.statusCode >= 400;
         if (failed && args.machine) {
           let body: unknown = null;
