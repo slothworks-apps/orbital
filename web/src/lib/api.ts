@@ -60,6 +60,7 @@ import type {
   NotPrimary,
   SessionDefaults,
 } from './types'
+  DecisionVerdict,
 import { markUnauthorized } from './unauthorized'
 import type { ViewPayload } from '@orbital/shared/views'
 import type { SessionNote } from '@orbital/shared/notes'
@@ -733,7 +734,7 @@ export const api = {
   async resolveDecision(
     id: string,
     decisionId: string,
-    verdict: { approved: boolean; message?: string }
+    verdict: DecisionVerdict
   ): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(
       'POST',

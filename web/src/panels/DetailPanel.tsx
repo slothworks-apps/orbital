@@ -1,6 +1,9 @@
 import { isCompactCommand } from '@orbital/shared/compaction'
 import { sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
+import { sessionProviderName } from '../lib/providers'
+import { asksToLeaveSandbox } from '../lib/crossing'
+import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
@@ -25,7 +28,7 @@ import {
 } from '../lib/usage'
 import { api } from '../lib/api'
 import { GLINT_ACCENT_HUE, TopGlint } from '../ui/TopGlint'
-import { composerHintFor, composerPlaceholderFor } from '../lib/decisionCard'
+import { composerHintFor, composerPlaceholderFor, sandboxComposerHint } from '../lib/decisionCard'
 import { reportError, reportFailure } from '../lib/errors'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
@@ -244,6 +247,8 @@ export function DetailPanel({
   const questionTarget = useOrbital(
     useShallow((s) => (id ? questionComposerTarget(s, id) : null)),
   )
+  const denied = useDenial((s) => Boolean(id && s.asked[id]))
+  const answeredNo = useOrbital((s) => (pendingDecision ? s.decisionVerdicts[pendingDecision.id]?.approved === false : true))
 
   // A compaction running in this session (spec
   // 2026-09-28-context-compaction-design): the chip counts it up, the gauge
@@ -762,7 +767,11 @@ export function DetailPanel({
   const sessionTag = session ? primaryTag(session.tagIds, tags) : undefined
   const headerHue = sessionTag?.hue
   const accent = tagColor(headerHue ?? ACCENT_HUE)
+  const sandboxAsk = pendingDecision !== undefined && !isTerminalLive && asksToLeaveSandbox(pendingDecision)
+  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
+  const reasonOffered = denied && answeredNo && !setupWords
   /** The context fill's glow below the first threshold (canvas 1b-alt). */
+    !reasonOffered &&
   const accentSoft55 = `oklch(var(--tb-l) var(--tb-c) ${headerHue ?? ACCENT_HUE} / 0.55)`
   /** The title's rule while it is being edited (9e-4). */
   const accentSoft70 = `oklch(var(--tb-l) var(--tb-c) ${headerHue ?? ACCENT_HUE} / 0.7)`
@@ -1467,7 +1476,7 @@ export function DetailPanel({
                     `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline · # mention${pasteImageHint()}`)
             }
             answering={
-              !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)
+              !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined || reasonOffered)
             }
             hintBright={picking || rewindPicked !== null || rewindPending !== null}
             hintHeld={reviewHeld && !picking && !rewindPicked && !rewindPending}
@@ -1484,6 +1493,8 @@ export function DetailPanel({
                 // Canvas 27a/27c: pick mode's strip. A draft already in the
                 // field stays untouched underneath it.
                 <>
+                : sandboxAsk
+                  ? sandboxComposerHint()
                   <span className="flex text-accent">
                     <RewindGlyph size="strip" />
                   </span>
@@ -1549,6 +1560,8 @@ export function DetailPanel({
                 {!rewindPending && !setupWords && canRewind && (
                   <span className="flex shrink-0">
                     <Tooltip
+                : reasonOffered && session
+                  ? reasonPlaceholder(sessionProviderName(session))
                       title="Rewind"
                       description="Take the conversation back to before one of your messages. Files on disk stay as they are."
                       align="right"

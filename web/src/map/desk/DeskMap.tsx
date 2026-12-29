@@ -47,11 +47,11 @@ import { COMPACT_COMMAND } from '../Planet'
 import { MapShell, useMapInsets } from '../shell/MapShell'
 import { swatch } from '../../lib/palette'
 import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from './order'
+import { toolWord } from '../../lib/toolWords'
 
 const DRAG_THRESHOLD_PX = 3
 /** Canvas `Feature - Desk theme` 41a: mats are 336 px wide, 14 px apart. */
 const MAT_WIDTH_PX = 336
-import { toolWord } from '../../lib/toolWords'
 const MAT_GAP_PX = 14
 const STRIP_WINDOW_MS = 120_000
 /** The card column's gap (`gap-2.5`), which a folded card gives back. */

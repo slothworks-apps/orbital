@@ -18,6 +18,8 @@ import { useMobile } from '../state'
 import { useSessionAsleep, useSessionDeviceName, useSessionReady, useSessionRefusedLine } from '../useDevice'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { FolderMissingSheet } from './FolderMissingSheet'
+import { sessionProviderName } from '../../lib/providers'
+import { useDenial } from '../../store/denial'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -123,6 +125,12 @@ function LiveComposer({ id }: { id: string }) {
     if (questionId) refreshQuestionSetting()
   }, [questionId])
 
+  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
+  const denied = useDenial((s) => id in s.asked)
+  const answeredNo = useOrbital((s) => (pending ? s.decisionVerdicts[pending.id]?.approved === false : true))
+  const provider = useOrbital((s) => sessionProviderName(s.sessions[id] ?? {}))
+  const tellWhy = denied && answeredNo ? provider : null
+
   const { text: placeholder, answering } = composerPlaceholder({
     pending,
     target,
@@ -130,6 +138,7 @@ function LiveComposer({ id }: { id: string }) {
     reopenStep,
     limitWait,
     setup,
+    tellWhy,
   })
 
   // A send waits for its uploads: the well is taken only once every chip has landed.

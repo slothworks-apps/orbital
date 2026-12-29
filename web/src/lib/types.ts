@@ -125,10 +125,10 @@ export interface ApiSession {
   contextUsedTokens?: number | null
   /** The provider whose agent runs the session. Nothing on screen may go by it: ask `sessionHas`. Absent from an older Mac. */
   provider?: string
-  /** How hard the model was asked to think, in the provider's own word, or null. Absent from an older Mac. */
-  effort?: string | null
   /** What to call it, for one this build does not know (`isKnownProvider`): `providerNameOf(provider, providerName)`. Absent from an older Mac. */
   providerName?: string
+  /** How hard the model was asked to think, in the provider's own word, or null. Absent from an older Mac. */
+  effort?: string | null
   /** What can be done with the session, read through `sessionHas`. Absent from an older Mac. Mirrors `server/src/api/shape.ts`. */
   capabilities?: Partial<Capabilities>
   /**
@@ -779,8 +779,6 @@ export interface PendingQuestionDecision {
   createdAt: number
 }
 
-/** A permission prompt or a plan approval: answered yes/no, not in words. */
-export interface PendingVerdictDecision {
 /** The answer to a `PendingVerdictDecision`. Mirrors `server/src/types.ts`. */
 export interface DecisionVerdict {
   approved: boolean
@@ -790,6 +788,8 @@ export interface DecisionVerdict {
   forSession?: boolean
 }
 
+/** A permission prompt or a plan approval: answered yes/no, not in words. */
+export interface PendingVerdictDecision {
   id: string
   kind: 'permission' | 'plan'
   /** The tool's own input, verbatim — `{plan}` for a plan approval. */
@@ -810,12 +810,12 @@ export interface DecisionVerdict {
   description?: string
   /** The CLI flagged this ask as one no stray keystroke may approve. */
   defaultToNo?: boolean
-}
-
   /** The agent takes a yes for the rest of the session too (`DecisionVerdict.forSession`). Mirrors `server/src/types.ts`. */
   offersSession?: boolean
   /** What of the ask lies outside the agent's sandbox, for an agent that has one. Mirrors `server/src/runner/runner.ts`. */
   crossing?: Crossing
+}
+
 /**
  * A generated view that waits on the user (spec
  * 2026-11-18-generated-views-design): the session waits as it does on a
@@ -908,13 +908,13 @@ export interface ChatMessage {
    */
   harnessMessage?: { kind: HarnessMessageKind; step: number }
   /**
-   * The `cwd` of the transcript entry this message came from — what a
-  /**
    * `user` rows only: another session sent this, not the user. Orbital knows it
    * from its own record of the delivery, never from the text. Absent from an older
    * Mac. Mirrors `server/src/types.ts`.
    */
   fromSession?: SenderSession
+  /**
+   * The `cwd` of the transcript entry this message came from — what a
    * relative path in it is resolved against when pressed (spec
    * 2026-10-07-live-working-tree-design § 4). Absent from an older server and
    * on messages Orbital makes itself. Mirrors `server/src/types.ts`.
@@ -1016,12 +1016,12 @@ export interface ChatMessage {
    */
   imageProvenance?: Record<string, ImageProvenance>
   /**
-   * The row is still being streamed: its text is what the `delta` events
-  /**
    * `assistant` rows only: what came of an answer that was cut off. Not in the
    * provider's history, so gone after a reload. Mirrors `server/src/types.ts`.
    */
   cutOff?: true
+  /**
+   * The row is still being streamed: its text is what the `delta` events
    * have delivered so far. Cleared when the complete block replaces it or
    * the turn ends. Never set on a message read from the file (spec:
    * 2026-09-24-streaming-output-design). Mirrors `server/src/types.ts`.

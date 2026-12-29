@@ -8,6 +8,7 @@ import { formatResetAt } from '../lib/limits'
 import type { LimitWait, PendingDecision } from '../lib/types'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { setupComposer } from '../lib/setup'
+import { reasonPlaceholder } from '../store/denial'
 import type { Toast } from '../store/store'
 
 /**
@@ -53,8 +54,11 @@ export function composerPlaceholder(input: {
   /** A worktree launch not started yet: what is written is queued (canvas 66d). */
   setup?: Pick<SessionSetup, 'phase'> | null
   now?: number
+  /** The provider's name while the place for a reason is offered after a denial (canvas 84d). */
+  tellWhy?: string | null
 }): { text: string; answering: boolean } {
   const { pending, target } = input
+  if (input.tellWhy) return { text: reasonPlaceholder(input.tellWhy), answering: true }
   if (pending?.kind === 'question') {
     if (target?.kind === 'question') {
       const { header } = target.question
