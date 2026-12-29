@@ -56,8 +56,9 @@ its own and takes tools from an MCP server. Codex speaks MCP over HTTP.
 - MCP does not carry the agent's own id of a call. A driver that can find it passes
   `callId`; without it `show_view` refuses, since a view belongs to a row.
 - A subagent's call cannot be told from the main loop's, so a tool's `beforeCall` is
-  not asked here. The harness's and the progress list's refusal of subagents does not
-  hold for such an agent until its driver can tell them apart.
+  not asked here. The progress list, the notes, the alerts and the views refuse a
+  subagent that way, so for such an agent they do not, until its driver can tell the
+  two apart and asks `beforeCall` itself.
 - Asking the user, by each tool's `asks`, is the driver's to do.
 - A process of the same user that reads the agent's memory has the token. It could
   read the API token's file as well.
