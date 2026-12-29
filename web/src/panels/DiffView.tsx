@@ -362,7 +362,10 @@ function ContentBody({
 
 /** The micro-label the tool row puts over this block. */
 export function changeSectionLabel(change: FileChange, isError: boolean): string {
-  if (change.kind === 'edit') return isError ? 'PROPOSED DIFF' : 'DIFF'
+  if (change.kind === 'edit') {
+    if (isError) return 'PROPOSED DIFF'
+    return change.whole?.did === 'created' ? 'NEW FILE' : 'DIFF'
+  }
   if (change.kind === 'write') {
     if (change.outcome === 'created') return 'NEW FILE'
     return isError ? 'PROPOSED CONTENTS' : 'CONTENTS WRITTEN'
@@ -387,8 +390,12 @@ export function ChangeView({
         {change.replaceAll && (
           <Note>Applied to every occurrence in the file, not only the one shown.</Note>
         )}
+        {change.whole?.did === 'moved' && change.whole.from && <Note>Moved from {change.whole.from}</Note>}
+        {change.whole?.did === 'deleted' && <Note>The file was deleted.</Note>}
         {change.diff.changed ? (
           <DiffBody diff={change.diff} path={change.path} preview={preview} proposed={isError} />
+        ) : change.whole ? (
+          change.whole.did === 'created' && <Note>The file is empty.</Note>
         ) : (
           <Note>The replacement is identical to what it replaced — nothing changed.</Note>
         )}

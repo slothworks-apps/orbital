@@ -30,8 +30,14 @@ export type ToolAction =
 
 export type ToolActionKind = ToolAction['kind'];
 
-/** `multi` is several replacements in one call. */
-export type EditChange = 'replace' | 'multi' | 'write' | 'notebook';
+/**
+ * `multi` is several replacements in one call. The last four are of an agent
+ * that reports a change as a ready diff: of a file that stays, one it makes,
+ * one it deletes, and one it moves, changed on the way or not.
+ */
+export type EditChange = 'replace' | 'multi' | 'write' | 'notebook' | DiffChange;
+
+export type DiffChange = 'patch' | 'create' | 'delete' | 'move';
 
 export type EditAction = Extract<ToolAction, { kind: 'edit' }>;
 
@@ -174,7 +180,20 @@ export type FileEdit =
   | ({ change: 'replace'; path: string } & Replacement)
   | { change: 'multi'; path: string; edits: Replacement[] }
   | { change: 'write'; path: string; content: string }
-  | { change: 'notebook'; path: string; source: string; mode: 'replace' | 'insert' | 'delete'; cellId: string | null };
+  | { change: 'notebook'; path: string; source: string; mode: 'replace' | 'insert' | 'delete'; cellId: string | null }
+  | DiffEdit;
+
+/**
+ * A change that came as a diff. `diff` is the hunks of a unified one without
+ * file headers, empty when no line changed; `from` is where a moved file was,
+ * and `path` where it is now.
+ */
+export interface DiffEdit {
+  change: DiffChange;
+  path: string;
+  diff: string;
+  from: string | null;
+}
 
 function replacementOf(input: unknown): Replacement | null {
   const before = field(input, 'old_string');
@@ -220,6 +239,13 @@ export function fileEditOf(action: ToolAction, input: unknown): FileEdit | null 
         mode: mode === 'insert' || mode === 'delete' ? mode : 'replace',
         cellId: field(args, 'cell_id') ?? null,
       };
+    }
+    case 'patch':
+    case 'create':
+    case 'delete':
+    case 'move': {
+      const diff = field(args, 'diff');
+      return diff === undefined ? null : { change: action.change, path, diff, from: field(args, 'from') ?? null };
     }
     default:
       // A change a newer Mac names and this phone does not know.

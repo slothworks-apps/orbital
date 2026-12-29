@@ -5,6 +5,7 @@ import {
   DIFF_MAX_LINES,
   DIFF_MAX_RENDERED_LINES,
   diffLines,
+  patchDiff,
   splitLines,
   type DiffLine,
 } from '../lib/diff'
@@ -343,5 +344,22 @@ describe('changeCounts', () => {
       undefined,
     )!
     expect(changeCounts(notebook)).toBeNull()
+  })
+})
+
+describe('patchDiff', () => {
+  it('counts what lies between the hunks as skipped, and reads signs only at the line start', () => {
+    const diff = patchDiff('@@ -3,2 +3,3 @@\n ctx\n+-- x\n b\n@@ -10 +11 @@\n---- old\n+new\n\\ No newline at end of file\n')
+    expect(diff.hunks).toEqual([
+      { skipped: 2, lines: [{ kind: 'context', text: 'ctx' }, { kind: 'add', text: '-- x' }, { kind: 'context', text: 'b' }] },
+      { skipped: 5, lines: [{ kind: 'del', text: '--- old' }, { kind: 'add', text: 'new' }] },
+    ])
+    expect(diff).toMatchObject({ added: 2, removed: 1, changed: true })
+  })
+
+  it('takes a new file, a deleted one, and a move that changed no line', () => {
+    expect(patchDiff('@@ -0,0 +1,2 @@\n+a\n+\n')).toMatchObject({ added: 2, removed: 0, hunks: [{ skipped: 0 }] })
+    expect(patchDiff('@@ -1 +0,0 @@\n-a\n')).toMatchObject({ added: 0, removed: 1, hunks: [{ skipped: 0 }] })
+    expect(patchDiff('')).toMatchObject({ changed: false, hunks: [] })
   })
 })

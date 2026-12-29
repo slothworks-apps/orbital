@@ -92,6 +92,15 @@ describe('fileEditOf', () => {
     expect(edit('MultiEdit', { file_path: FILE, edits: 'no' })).toBeNull();
     expect(edit('MultiEdit', { file_path: FILE, edits: [{ old_string: 'a', new_string: 'b' }, null] })).toBeNull();
     // A change only a newer Mac knows.
-    expect(fileEditOf({ kind: 'edit', change: 'move' as never, path: FILE }, {})).toBeNull();
+    expect(fileEditOf({ kind: 'edit', change: 'merge' as never, path: FILE }, { diff: '' })).toBeNull();
+  });
+
+  it('reads a change that came as a diff', () => {
+    const diff = '@@ -1 +1 @@\n-a\n+b\n';
+    expect(fileEditOf({ kind: 'edit', change: 'patch', path: FILE }, { path: FILE, diff }))
+      .toEqual({ change: 'patch', path: FILE, diff, from: null });
+    expect(fileEditOf({ kind: 'edit', change: 'move', path: '/w/b.ts' }, { path: '/w/b.ts', from: FILE, diff: '' }))
+      .toEqual({ change: 'move', path: '/w/b.ts', diff: '', from: FILE });
+    expect(fileEditOf({ kind: 'edit', change: 'delete', path: FILE }, { path: FILE })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
-import { fileEditOf, type ToolAction } from '@orbital/shared/toolActions'
-import { diffLines, splitLines, type LineDiff } from './diff'
+import { fileEditOf, type DiffEdit, type ToolAction } from '@orbital/shared/toolActions'
+import { diffLines, patchDiff, splitLines, type LineDiff } from './diff'
 
 /**
  * What an editing tool call changed, as far as Orbital can honestly tell
@@ -18,10 +18,22 @@ import { diffLines, splitLines, type LineDiff } from './diff'
  */
 export type FileChange =
   /** Both sides known — a real diff. */
-  | { kind: 'edit'; path: string; diff: LineDiff; replaceAll: boolean }
+  | { kind: 'edit'; path: string; diff: LineDiff; replaceAll: boolean; whole?: WholeFile }
   /** New text known, previous text known only by absence. */
   | { kind: 'write'; path: string; content: string; outcome: WriteOutcome }
   | { kind: 'notebook'; path: string; source: string; mode: NotebookMode; cellId: string | null }
+
+/** What a change that came as a diff did to the file itself, beside its lines. */
+export type WholeFile = { did: 'created' | 'deleted' } | { did: 'moved'; from: string | null }
+
+function wholeFileOf(edit: DiffEdit): { whole?: WholeFile } {
+  switch (edit.change) {
+    case 'create': return { whole: { did: 'created' } }
+    case 'delete': return { whole: { did: 'deleted' } }
+    case 'move': return { whole: { did: 'moved', from: edit.from } }
+    default: return {}
+  }
+}
 
 /**
  * Whether a `Write` landed on a file that did not exist. The only signal the
@@ -58,10 +70,10 @@ export function writeOutcome(resultText: string | undefined, isError?: boolean):
  */
 const diffCache = new WeakMap<object, LineDiff>()
 
-function cachedDiff(key: object, before: string, after: string): LineDiff {
+function cachedDiff(key: object, compute: () => LineDiff): LineDiff {
   const hit = diffCache.get(key)
   if (hit) return hit
-  const computed = diffLines(before, after)
+  const computed = compute()
   diffCache.set(key, computed)
   return computed
 }
@@ -86,13 +98,24 @@ export function describeFileChange(
         kind: 'edit',
         path: edit.path,
         // The input, not `edit`: it is the object that stays the same between renders.
-        diff: cachedDiff(toolInput as object, edit.before, edit.after),
+        diff: cachedDiff(toolInput as object, () => diffLines(edit.before, edit.after)),
         replaceAll: edit.replaceAll,
       }
     case 'write':
       return { kind: 'write', path: edit.path, content: edit.content, outcome: writeOutcome(resultText, isError) }
     case 'notebook':
       return { kind: 'notebook', path: edit.path, source: edit.source, mode: edit.mode, cellId: edit.cellId }
+    case 'patch':
+    case 'create':
+    case 'delete':
+    case 'move':
+      return {
+        kind: 'edit',
+        path: edit.path,
+        diff: cachedDiff(toolInput as object, () => patchDiff(edit.diff)),
+        replaceAll: false,
+        ...wholeFileOf(edit),
+      }
     default:
       return null
   }

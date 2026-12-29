@@ -297,7 +297,9 @@ function summarizeFiles(steps: Step[]): FileSummary[] {
     if (!f) {
       f = { path, steps: [], created: false, fate: null, notApplied: false };
       byPath.set(path, f);
-      if (editOf(call.call)?.change === 'write' && call.result?.text && WRITE_CREATED.test(call.result.text)) f.created = true;
+      const change = editOf(call.call)?.change;
+      if (change === 'create' && call.result && !call.result.isError) f.created = true;
+      if (change === 'write' && call.result?.text && WRITE_CREATED.test(call.result.text)) f.created = true;
     }
     if (!f.steps.includes(step.id)) f.steps.push(step.id);
     // In transcript order: a failure is open until a later call on the path

@@ -9,6 +9,8 @@
  * `the-line-diff-is-ours`.
  */
 
+import { parsePatch } from '../panels/harness/patch'
+
 /** What a rendered row is. */
 export type DiffLineKind = 'context' | 'add' | 'del'
 
@@ -294,6 +296,35 @@ export function diffLines(before: string, after: string): LineDiff {
     truncatedLines: cut.dropped,
     beforeEndsWithNewline,
     afterEndsWithNewline,
+  }
+}
+
+/**
+ * A diff that came ready, as hunks without file headers, in the same shape.
+ * What lies past its last hunk is not known, so nothing is said of it.
+ */
+export function patchDiff(patch: string): LineDiff {
+  const file = parsePatch(`diff --git a/file b/file\n${patch}`).files[0]
+  let next = 1
+  const cut = truncate(file.hunks.map(({ header, lines }) => {
+    // An empty old side is numbered by the line before it.
+    const [, start, count] = /^@@ -(\d+)(?:,(\d+))?/.exec(header)!
+    const from = count === '0' ? Number(start) + 1 : Number(start)
+    const skipped = Math.max(0, from - next)
+    next = from + lines.filter(({ kind }) => kind !== 'add').length
+    return { skipped, lines: lines.map(({ kind, text }) => ({ kind, text })) }
+  }))
+  return {
+    hunks: cut.hunks,
+    trailingSkipped: 0,
+    added: file.added,
+    removed: file.removed,
+    changed: file.added > 0 || file.removed > 0,
+    coarse: false,
+    truncated: cut.dropped > 0,
+    truncatedLines: cut.dropped,
+    beforeEndsWithNewline: true,
+    afterEndsWithNewline: true,
   }
 }
 

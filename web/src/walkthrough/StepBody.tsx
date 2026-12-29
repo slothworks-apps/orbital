@@ -191,7 +191,8 @@ function FileBlock({ id, session, call, inset = false, children }: { id: string;
   )
   const counts = change ? changeCounts(change) : null
   const path = pathOf(call)
-  const created = change?.kind === 'write' && change.outcome === 'created'
+  const created =
+    (change?.kind === 'write' && change.outcome === 'created') || (change?.kind === 'edit' && change.whole?.did === 'created')
   const ide = ideHere(session)
 
   return (

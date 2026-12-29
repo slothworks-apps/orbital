@@ -19,10 +19,11 @@ import { fileEditOf, type EditAction, type Replacement, type ToolAction } from '
  * Whether the ask is one the editor could review as a diff: an edit whose
  * input both *determines* the resulting file and can be rewritten to produce
  * any other file, which is exactly the pair of properties the round trip
- * needs. A notebook's has neither.
+ * needs. A notebook's has neither, and the agent that sends a ready diff
+ * takes no other input back.
  */
 export function isDiffable(action: ToolAction): action is EditAction {
-  return action.kind === 'edit' && action.change !== 'notebook';
+  return action.kind === 'edit' && ['replace', 'multi', 'write'].includes(action.change);
 }
 
 /** The absolute path a diffable edit names, or null when it names none. */
