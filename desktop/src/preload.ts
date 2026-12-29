@@ -97,6 +97,12 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   openNotificationSettings() {
     ipcRenderer.send('open-notification-settings');
   },
+  // Dictation's refused microphone: System Settings → Microphone (spec
+  // 2026-12-29-voice-dictation-design → Errors). Main opens it only where
+  // the platform has such a page.
+  openMicrophoneSettings() {
+    ipcRenderer.send('open-microphone-settings');
+  },
   // The media viewer's Show in Finder (spec
   // 2026-10-26-media-viewer-context-menu-design). Main takes an absolute path
   // only.

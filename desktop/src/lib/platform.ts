@@ -48,6 +48,8 @@ export interface PlatformTraits {
   notificationProbe: boolean;
   /** Where the refused tip's one way out goes; null where there is no such page. */
   notificationSettingsUrl: string | null;
+  /** Where dictation's refused microphone points (spec 2026-12-29-voice-dictation-design); null where dictation does not run. */
+  microphoneSettingsUrl: string | null;
   /** Windows ties notifications to the shortcut the installer made, by this id. */
   appUserModelId: string | null;
   /** How the app updates itself: Squirrel.Mac, electron-updater's NSIS, or not at all. */
@@ -104,6 +106,9 @@ export function desktopPlatform(platform: string): DesktopPlatform {
   return platform === 'darwin' || platform === 'win32' ? platform : 'linux';
 }
 
+/** System Settings → Privacy & Security → Microphone. */
+const MICROPHONE_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
+
 const MAC: PlatformTraits = {
   platform: 'darwin',
   serverHost: 'bundled',
@@ -118,6 +123,7 @@ const MAC: PlatformTraits = {
   singleInstance: false,
   notificationProbe: true,
   notificationSettingsUrl: NOTIFICATION_SETTINGS_URL,
+  microphoneSettingsUrl: MICROPHONE_SETTINGS_URL,
   appUserModelId: null,
   updates: 'squirrel-mac',
   signedUpdateFeed: false,
@@ -150,6 +156,7 @@ const WINDOWS: PlatformTraits = {
   trayIcon: 'tray.ico',
   windowIcon: null,
   notificationSettingsUrl: 'ms-settings:notifications',
+  microphoneSettingsUrl: null,
   appUserModelId: APP_USER_MODEL_ID,
   updates: 'nsis',
   signedUpdateFeed: true,
@@ -164,6 +171,7 @@ const LINUX: PlatformTraits = {
   trayIcon: 'tray.png',
   windowIcon: 'icon.png',
   notificationSettingsUrl: null,
+  microphoneSettingsUrl: null,
   appUserModelId: null,
   // The packages update with the system's own updates (apt).
   updates: 'none',

@@ -2889,6 +2889,9 @@ ipcMain.handle('play-alert-sound', async (event, payload: unknown) => {
 ipcMain.on('open-notification-settings', () => {
   if (traits.notificationSettingsUrl) void shell.openExternal(traits.notificationSettingsUrl);
 });
+ipcMain.on('open-microphone-settings', () => {
+  if (traits.microphoneSettingsUrl) void shell.openExternal(traits.microphoneSettingsUrl);
+});
 // The media viewer's Show in Finder: reveals a file, never opens it. Under
 // WSL the path is a Linux one, translated for Explorer first.
 ipcMain.on('show-in-folder', (event, payload: unknown) => {
