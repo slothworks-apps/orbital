@@ -29,6 +29,7 @@ export function installFileOpen(): void {
     },
     // A tap on a session mention in a sent turn (canvas `Feature - Mention list` 79e SENT).
     openSession: (id) => useMobile.getState().openSession(id),
+    openLimits: () => useMobile.getState().go('limits'),
     // The session's device's version, else the default member's — what `sessionSupports` reads, selected as one boolean.
     useFindsByName: (bare) =>
       useMobile((s) => bare && sessionServes('findByName', s.sessionId, undefined, s.devices, s.macVersion) === true),
