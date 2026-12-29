@@ -1,7 +1,9 @@
 import { isCompactCommand } from '@orbital/shared/compaction'
-import { sessionHas } from '@orbital/shared/providers'
+import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
-import { sessionProviderName } from '../lib/providers'
+import { UnknownProvider } from './UnknownProvider'
+import { useProviderMark, useSessionProvider } from '../store/useProviders'
+import { defaultProviderModel, sessionCatalog, sessionProviderName } from '../lib/providers'
 import { asksToLeaveSandbox } from '../lib/crossing'
 import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
@@ -224,7 +226,11 @@ export function DetailPanel({
     session?.loginWait && session.source !== 'terminal' ? loginWaitLabels(session.loginWait, loginProfileName) : null
   // What the switcher offers is the session's own account's catalog — read
   // from the device it runs on, whose directory ids are its own.
-  const switcherModels = useClaudeDirModels(session?.claudeDirId, true, session?.machine?.id)
+  const claudeModels = useClaudeDirModels(session?.claudeDirId, true, session?.machine?.id)
+  const provider = useSessionProvider(session)
+  const providerMark = useProviderMark(session)
+  const known = isKnownProvider(session?.provider)
+  const ownModels = session ? sessionCatalog(session, provider, claudeModels) : claudeModels
   const tags = useOrbital(useShallow((s) => s.tags))
   const settings = useOrbital(useShallow((s) => s.settings))
   const models = useOrbital(useShallow((s) => s.models))
@@ -294,6 +300,7 @@ export function DetailPanel({
   // by the context menu's Regenerate name, which share the store's list.
   const canRewind = useSessionHas(id, 'rewind')
   const canMcp = useSessionHas(id, 'mcp')
+  const canListCommands = useSessionHas(id, 'commands')
   const canCompact = useSessionHas(id, 'compact')
   const canRegenerateName = useSessionHas(id, 'helperQueries')
   const retitling = useSessionActions((s) => (id ? s.retitling.includes(id) : false))
@@ -544,11 +551,13 @@ export function DetailPanel({
   const stateRowRef = useRef<HTMLDivElement | null>(null)
   // A hidden panel draws no control, so it serves no key either.
   const shown = selectedId != null && !hidden ? session : undefined
+  // What the keys ask of the agent; one this Orbital does not know is asked nothing.
+  const driven = known ? shown : undefined
   // Stop sits in the composer, which a terminal-live session does not get.
   useCommand(
     'session.interrupt',
     () => setDialog('stop'),
-    shown?.status === 'working' && !isReadOnly(shown) && lock === null
+    driven?.status === 'working' && !isReadOnly(driven) && lock === null
   )
   // Clear and End are Orbital's own, as the strip draws them (`UtilityStrip`).
   useCommand(
@@ -556,7 +565,7 @@ export function DetailPanel({
     () => {
       if (shown) askToClear(shown.id)
     },
-    shown?.source === 'web' && !pendingSetup(shown)
+    driven?.source === 'web' && !pendingSetup(driven)
   )
   // ⌘⇧H toggles the harness panel, as the pill and the strip button do;
   // terminal sessions cannot take a harness.
@@ -565,7 +574,7 @@ export function DetailPanel({
     () => {
       if (shown) useOrbital.getState().openHarness(shown.id)
     },
-    harnessEnabled(settings) && shown?.source === 'web' && !pendingSetup(shown)
+    harnessEnabled(settings) && driven?.source === 'web' && !pendingSetup(driven)
   )
   // ⌘⇧P toggles the progress list, as its pill does — once the agent has written one.
   useCommand(
@@ -578,7 +587,7 @@ export function DetailPanel({
   useCommand(
     'session.end',
     () => setDialog('end'),
-    shown?.source === 'web' && shown.status !== 'ended'
+    driven?.source === 'web' && driven.status !== 'ended'
   )
   useCommand(
     'session.pin',
@@ -736,7 +745,12 @@ export function DetailPanel({
   const notStarted = session ? pendingSetup(session) : null
   const setupWords = notStarted ? setupComposer(notStarted) : null
   const promptPlaceholder =
-    setupWords?.placeholder ?? (session?.status === 'ended' ? 'Continue conversation…' : 'Send a message…')
+    setupWords?.placeholder ??
+    (session?.status === 'ended'
+      ? 'Continue conversation…'
+      : providerMark
+        ? `Reply to ${providerMark}…`
+        : 'Send a message…')
 
   // The question the card has open — the first unanswered one, or one
   // reopened to change it — or undefined once the card is sent, which is
@@ -1079,7 +1093,15 @@ export function DetailPanel({
           )}
         </div>
 
-        {session && (
+        {session && !known && (
+          // Canvas 84g: its state and its provider's name, and none of the
+          // controls that need the provider's own words.
+          <div className="mt-3 flex items-center gap-3.5">
+            <Badge variant="status" state={stateKey} asOf={stateAsOf(session.machine, deviceNow)} />
+            <span className="font-mono fs-10.5 text-ink-500/80">{sessionProviderName(session)}</span>
+          </div>
+        )}
+        {session && known && (
           <>
             {/* Row 3 — meta (canvas 9d): tag dropdown left, model badge and
                 permission dot pushed right; one wrapping row, 6px gap, 14px
@@ -1108,8 +1130,10 @@ export function DetailPanel({
               {(session.model || session.resolvedModel || models.length > 0) && (
                 <ModelSwitcher
                   session={session}
-                  models={switcherModels}
-                  defaultValue={settings.default_model ?? null}
+                  models={ownModels}
+                  provider={provider}
+                  providerMark={providerMark}
+                  defaultValue={defaultProviderModel(provider)?.id ?? settings.default_model ?? null}
                   hidden={hidden}
                   disabledReason={
                     isTerminalLive
@@ -1333,7 +1357,7 @@ export function DetailPanel({
           ].join(' ')}
           inert={galleryOpen || undefined}
         >
-          <Transcript sessionId={id} />
+          {session && !known ? <UnknownProvider session={session} /> : <Transcript sessionId={id} />}
         </div>
         {gallery.mounted && (
           <div
@@ -1371,7 +1395,7 @@ export function DetailPanel({
       {/* 4a's foot note: what the pin promises, or how long this session has
           left on the map. Only an ended session has either to say — a live
           one is not going anywhere. */}
-      {footNote && (
+      {footNote && known && (
         <div className="mx-[22px] mb-3.5 rounded-[10px] border border-line/10 bg-space/45 px-3.5 py-3 font-mono fs-10.5 leading-[1.7] text-ink-900/70 [text-wrap:pretty]">
           {footNote}
         </div>
@@ -1379,6 +1403,7 @@ export function DetailPanel({
 
       {/* Composer — canvas 1b: padding 14px 16px 16px over a hairline rule. */}
       <div
+        hidden={!known}
         className="border-t border-line/14 px-4 pb-4 pt-3.5"
         // Canvas 9f D: during the review ⇧⇥ from the composer jumps to the
         // card's Send.
@@ -1451,6 +1476,7 @@ export function DetailPanel({
             actOnAccept={handleAcceptAction}
             placement="above"
             variant="panel"
+            commandsOffered={canListCommands}
             // Canvas 9c: one hint line rewritten while a question is open —
             // ⏎ answers it, it does not start a new turn.
             // Canvas 27a: pick mode and a pending rewind rewrite it too, in
