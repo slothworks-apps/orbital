@@ -48,8 +48,8 @@ on. The answers are the call's result.
 
 ## Consequences
 
-- Whether the model asks through it is up to the model; the tool's description and
-  Orbital's instructions are all there is to steer it.
+- Whether the model asks through it is up to the model; the tool's description is all
+  there is to steer it. The tips for the user's sessions could name it too.
 - The setting is one list, so the user's own `direct_only_tool_namespaces` does not
   hold in Orbital's sessions.
 - The question ends with the process: an answer after a restart is a message.
