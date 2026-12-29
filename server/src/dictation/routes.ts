@@ -20,7 +20,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { DICTATION_PUT_MAX_BYTES, type DictationSettings, type DictationStatus } from '@orbital/shared/dictation';
 import type { AssetStore } from './download.js';
-import type { DictationEngine } from './engine.js';
+import { TranscriberError, type DictationEngine } from './engine.js';
 
 /**
  * whisper-server's deployment target, macOS 13.3, as the Darwin kernel
@@ -45,6 +45,11 @@ export type DictationDeps = {
   settings: () => DictationSettings;
   store: Pick<AssetStore, 'state' | 'start' | 'cancel' | 'remove'>;
   engine: Pick<DictationEngine, 'warm' | 'transcribe' | 'running' | 'model' | 'stop'>;
+  /**
+   * Told of a transcription that failed, with its reason: the server records
+   * it in the error log. The caller only ever hears `failed`.
+   */
+  onTranscriptionFailed?: (failure: { message: string; detail: string | null; context: Record<string, unknown> }) => void;
 };
 
 /** Why a call did not get to act. */
@@ -116,7 +121,20 @@ export function createDictation(deps: DictationDeps): Dictation {
       try {
         return { text: await engine.transcribe(model, wav, { language, prompt: vocabulary }) };
       } catch (err) {
-        console.warn(`[dictation] transcription failed: ${err instanceof Error ? err.message : String(err)}`);
+        const words = err instanceof Error ? err.message : String(err);
+        console.warn(`[dictation] transcription failed: ${words}`);
+        // A transcriber stopped on purpose (the switch off, the server closing) is no failure to keep.
+        if (!(err instanceof TranscriberError && err.code === 'stopped')) deps.onTranscriptionFailed?.({
+          message: `A dictation could not be transcribed: ${err instanceof TranscriberError ? err.code : 'unexpected error'}.`,
+          // A crash's or a stuck start's stderr tail rides in the message of a TranscriberError, so in its stack.
+          detail: err instanceof Error ? (err.stack ?? words) : words,
+          context: {
+            ...(err instanceof TranscriberError ? { code: err.code } : {}),
+            model,
+            language,
+            bytes: wav.length,
+          },
+        });
         return { error: 'failed' };
       }
     },

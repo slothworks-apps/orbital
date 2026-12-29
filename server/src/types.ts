@@ -378,7 +378,11 @@ export type ErrorKind =
   /** A session could not be moved to another folder: its process would not stop (spec 2026-12-08-move-a-session-to-another-folder-design). */
   | 'move_failed'
   /** A note was written but publishing the change to the clients threw; the write stands (spec 2026-12-12-session-notes-design). */
-  | 'notes_publish_failed';
+  | 'notes_publish_failed'
+  /** A dictation the transcriber could not turn into text (spec 2026-12-29-voice-dictation-design). */
+  | 'dictation_failed'
+  /** Dictation's model, speech detection or transcriber could not be downloaded. */
+  | 'dictation_download_failed';
 
 export interface ErrorRecord {
   id: number;

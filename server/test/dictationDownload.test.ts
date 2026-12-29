@@ -139,6 +139,31 @@ describe('AssetStore', () => {
     }
   });
 
+  it('tells its onFailure why, beyond the code: the asset, its URL, the HTTP status, the bytes so far', async () => {
+    const failures: unknown[] = [];
+    const notFound = (async () => new Response('gone', { status: 404 })) as typeof fetch;
+    const store = new AssetStore(makeTmpDir('dictation'), notFound, { onFailure: (f) => failures.push(f) });
+    store.start(MODEL);
+    await settled(store);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        model: MODEL,
+        code: 'network',
+        asset: 'whisper-server',
+        url: 'https://example.test/whisper-server',
+        status: 404,
+        received: 0,
+        expected: 300,
+      }),
+    ]);
+
+    const full: { code?: string; cause?: string }[] = [];
+    const onFull = new AssetStore(makeTmpDir('dictation-full'), serving(), { onFailure: (f) => full.push(f) });
+    onFull.start(MODEL);
+    await settled(onFull);
+    expect(full).toEqual([expect.objectContaining({ code: 'disk', cause: expect.stringMatching(/ENOSPC/) })]);
+  });
+
   it('fails as the disk when the disk is full', async () => {
     const store = new AssetStore(makeTmpDir('dictation-full'), serving());
     store.start(MODEL);

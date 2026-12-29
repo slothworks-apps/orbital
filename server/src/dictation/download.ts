@@ -25,10 +25,32 @@ type Assets = DictationStatus['assets'];
 type DownloadErrorCode = 'network' | 'checksum' | 'disk';
 
 class DownloadError extends Error {
-  constructor(readonly code: DownloadErrorCode) {
-    super(code);
+  constructor(
+    readonly code: DownloadErrorCode,
+    /** What the error log keeps beside the code: an HTTP status, the cause's words. */
+    readonly info: { status?: number; cause?: string } = {},
+  ) {
+    super(info.cause ? `${code}: ${info.cause}` : info.status !== undefined ? `${code}: HTTP ${info.status}` : code);
   }
 }
+
+/** A download that failed, with what the code alone does not say, for the error log. */
+export type DownloadFailure = {
+  model: DictationModel;
+  code: DownloadErrorCode;
+  /** The asset being fetched when it failed; null when the directory itself could not be made. */
+  asset: string | null;
+  url: string | null;
+  /** The HTTP status of an answer that was not ok. */
+  status?: number;
+  /** Bytes of that asset received before it failed, and how many were expected. */
+  received: number;
+  expected: number | null;
+  /** The underlying error's words. */
+  cause: string;
+};
+
+const causeOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 type Run = {
   model: DictationModel;
@@ -40,6 +62,8 @@ type Run = {
 export type AssetStoreOptions = {
   /** A local whisper-server (`transcriberOverride`) used in place of `TRANSCRIBER`, never fetched. */
   transcriber?: string | null;
+  /** Told of every download that failed (not one cancelled), with its reason: the server records it. */
+  onFailure?: (failure: DownloadFailure) => void;
 };
 
 export class AssetStore {
@@ -123,15 +147,30 @@ export class AssetStore {
 
   private async download(run: Run): Promise<void> {
     const { signal } = run.controller;
+    let fetching: DictationAsset | null = null;
     try {
       asDiskError(() => mkdirSync(this.dir, { recursive: true }));
       for (const asset of this.needed(run.model)) {
         if (signal.aborted) return;
         if (this.onDisk(asset) === 'present') continue;
+        fetching = asset;
         await this.fetchOne(asset, run);
       }
     } catch (err) {
-      if (!signal.aborted && this.run === run) this.failure = { model: run.model, error: errorCode(err) };
+      if (!signal.aborted && this.run === run) {
+        const code = errorCode(err);
+        this.failure = { model: run.model, error: code };
+        this.options.onFailure?.({
+          model: run.model,
+          code,
+          asset: fetching?.name ?? null,
+          url: fetching?.url ?? null,
+          ...(err instanceof DownloadError && err.info.status !== undefined ? { status: err.info.status } : {}),
+          received: run.current,
+          expected: fetching?.bytes ?? null,
+          cause: err instanceof DownloadError ? (err.info.cause ?? err.message) : causeOf(err),
+        });
+      }
     } finally {
       if (this.run === run) this.run = null;
     }
@@ -144,31 +183,32 @@ export class AssetStore {
     const hash = createHash('sha256');
     run.current = 0;
     try {
-      const response = await this.fetchImpl(asset.url, { signal }).catch(() => {
-        throw new DownloadError('network');
+      const response = await this.fetchImpl(asset.url, { signal }).catch((err: unknown) => {
+        throw new DownloadError('network', { cause: causeOf(err) });
       });
       if (!response.ok || !response.body) {
         await response.body?.cancel().catch(() => {});
-        throw new DownloadError('network');
+        throw new DownloadError('network', { status: response.status, ...(response.body ? {} : { cause: 'no body' }) });
       }
       const verify = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
           run.current += chunk.length;
           // More than the pinned size can never match: stop before it fills the disk.
-          if (run.current > asset.bytes) return callback(new DownloadError('checksum'));
+          if (run.current > asset.bytes) return callback(new DownloadError('checksum', { cause: `more than the pinned ${asset.bytes} bytes` }));
           hash.update(chunk);
           callback(null, chunk);
         },
       });
       // A write error (ENOSPC, EACCES…) is the disk's, whatever pipeline rethrows it as.
-      let writeFailed = false;
-      const out = createWriteStream(part).once('error', () => {
-        writeFailed = true;
+      let writeFailed: Error | null = null;
+      const out = createWriteStream(part).once('error', (err) => {
+        writeFailed = err;
       });
       await pipeline(Readable.fromWeb(response.body as WebReadableStream), verify, out, { signal }).catch((err) => {
-        throw writeFailed ? new DownloadError('disk') : err;
+        throw writeFailed ? new DownloadError('disk', { cause: causeOf(writeFailed) }) : err;
       });
-      if (hash.digest('hex') !== asset.sha256) throw new DownloadError('checksum');
+      const digest = hash.digest('hex');
+      if (digest !== asset.sha256) throw new DownloadError('checksum', { cause: `sha256 ${digest}, pinned ${asset.sha256}` });
 
       asDiskError(() => {
         if (asset.executable) chmodSync(part, 0o755);
@@ -206,8 +246,8 @@ function sidecar(file: string): string {
 function asDiskError(write: () => void): void {
   try {
     write();
-  } catch {
-    throw new DownloadError('disk');
+  } catch (err) {
+    throw new DownloadError('disk', { cause: causeOf(err) });
   }
 }
 

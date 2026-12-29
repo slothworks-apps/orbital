@@ -269,6 +269,20 @@ describe('transcribeForMember', () => {
     expect(await createDictation(failing.deps).transcribeForMember(wav)).toEqual({ error: 'failed' });
   });
 
+  it('hands a failure, with its reason, to be recorded; a stopped transcriber is no failure', async () => {
+    const { deps, engine } = fakes();
+    const recorded: { message: string; detail: string | null; context: Record<string, unknown> }[] = [];
+    deps.onTranscriptionFailed = (failure) => recorded.push(failure);
+    const dictation = createDictation(deps);
+    engine.transcribe.mockRejectedValueOnce(new TranscriberError('exited', 'code 1, signal null\nggml_metal_init: error'));
+    expect(await dictation.transcribeForMember(Buffer.from('RIFF'))).toEqual({ error: 'failed' });
+    engine.transcribe.mockRejectedValueOnce(new TranscriberError('stopped'));
+    expect(await dictation.transcribeForMember(Buffer.from('RIFF'))).toEqual({ error: 'failed' });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].context).toMatchObject({ code: 'exited', model: 'large-v3-turbo-q5_0', bytes: 4 });
+    expect(recorded[0].detail).toMatch(/ggml_metal_init/);
+  });
+
   it('close cancels a download and waits for the transcriber to stop', async () => {
     const { deps, store, engine } = fakes();
     await createDictation(deps).close();

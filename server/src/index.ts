@@ -1882,7 +1882,15 @@ export async function buildServer(overrides: {
   // the shared settings, whose changes it follows. Its settings are read
   // from the rows themselves: a vocabulary never written is the default
   // list, one cleared by the user stays empty.
-  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, { transcriber: transcriberOverride(process.env) });
+  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, {
+    transcriber: transcriberOverride(process.env),
+    onFailure: (failure) => errors.record({
+      source: 'server',
+      kind: 'dictation_download_failed',
+      message: `Dictation's download failed (${failure.code})${failure.asset ? ` at ${failure.asset}` : ''}: ${failure.cause}`,
+      context: failure,
+    }),
+  });
   const dictationEngine = new DictationEngine(dictationStore);
   const dictation = createDictation({
     available: dictationAvailable(process.platform, process.arch, release()),
@@ -1892,6 +1900,7 @@ export async function buildServer(overrides: {
     )),
     store: dictationStore,
     engine: dictationEngine,
+    onTranscriptionFailed: (failure) => errors.record({ source: 'server', kind: 'dictation_failed', ...failure }),
   });
   // An exit that does not wait for `stop` (a second signal, a close past its
   // deadline) still takes whisper-server with it.
