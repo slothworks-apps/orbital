@@ -4118,10 +4118,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   // Each provider: whether a session can be started on it now, or why not, and
   // with what, in its own words. `?refresh=1` asks it again: the user has just
-  // installed it, or logged in.
-  app.get('/api/providers', async (req) => ({
-    providers: await ctx.runner.availability.list({ refresh: (req.query as Record<string, string>).refresh === '1' }),
-  }));
+  // installed it, or logged in. How many sessions of a hidden one run on is
+  // for this device's Settings alone (adr switching-a-provider-off-hides-its-sessions).
+  app.get('/api/providers', async (req) => {
+    const providers = await ctx.runner.availability.list({ refresh: (req.query as Record<string, string>).refresh === '1' });
+    if (req.headers[DEVICE_HEADER] !== undefined || isControlRequest(req.headers, ctx.controlKey)) return { providers };
+    const runningOf = (provider: string) => ctx.runner.busyCount((id) => providerOf(id) === provider);
+    return { providers: providers.map((p) => (p.status === 'off' ? { ...p, running: runningOf(p.id) } : p)) };
+  });
 
   app.get('/api/models', async (req, reply) => {
     const dirId = ctx.claudeDirs.resolveId((req.query as Record<string, string>).claudeDir);

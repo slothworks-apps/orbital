@@ -2585,8 +2585,8 @@ export class Runner {
     return this.status(sessionId) === 'working' || this.pendingDecision(sessionId) !== null;
   }
 
-  /** How many sessions this Runner holds are `busy`: what an update of this server would cut off. */
-  busyCount(): number {
-    return this.active().filter((id) => this.busy(id)).length;
+  /** How many sessions this Runner holds, or those among them `of` picks, are `busy`: what an update of this server would cut off. */
+  busyCount(of: (sessionId: string) => boolean = () => true): number {
+    return this.active().filter((id) => this.busy(id) && of(id)).length;
   }
 }

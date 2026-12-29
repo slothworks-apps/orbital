@@ -7,6 +7,7 @@ domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
   - a-conversation-without-a-file-is-asked-of-its-provider
+  - why-orbital
 tags:
   - sessions
   - server
@@ -30,7 +31,11 @@ short, though all the user wanted was the screen as it was before.
   again, the sessions come back as they stand by then.
 - The switch belongs to the group, so sessions that other devices run on that
   provider are hidden too, and so are those devices' plans of it in Limits.
-- Settings do not mention the sessions that run on.
+- Settings say in one quiet line under the switch how many of its sessions are still at
+  work or wait for an answer on this device, and in a group that the switch is the whole
+  group's. At first they said nothing. But Orbital shows honestly how many sessions run
+  (`why-orbital`), and work that goes on and takes from a plan has to be told of
+  somewhere. The count is in `GET /api/providers`, and only for this device's own window.
 
 ## Consequence
 
@@ -38,4 +43,6 @@ short, though all the user wanted was the screen as it was before.
   it comes back and still waits, that is told once, as any other.
 - An alert armed on a hidden session waits: a moment that came meanwhile rings once the
   switch is on again, since a ring nobody could hear would have used it up.
+- A hidden session stopped by a usage limit is not continued at the reset, and what was
+  queued for it is kept. Both happen once the switch is on again.
 - An update of the server still counts hidden sessions among those it would cut off.

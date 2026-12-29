@@ -74,6 +74,14 @@ it('takes its sessions out of everything, tells nothing of them, and brings them
   expect(refused.status).toBe(422);
   expect(refused.body.message).toContain('Other is switched off.');
 
+  // Only Settings here says how many run on.
+  const runningFor = async (device?: string) => {
+    const res = await app.inject(remoteInjectOptions({ method: 'GET', url: '/api/providers', ...(device ? { device } : {}) }, 't0ken'));
+    return res.json().providers.find((p: { id: string }) => p.id === 'other').running;
+  };
+  expect(await runningFor()).toBe(1);
+  expect(await runningFor('dev-b')).toBeUndefined();
+
   // It goes on, and asks for something with nobody told.
   await other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
   hub.publish('sessions', { event: 'status', sessionId: id, status: 'needs_input' });

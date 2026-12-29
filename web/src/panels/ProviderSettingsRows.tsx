@@ -4,7 +4,7 @@ import { useOrbital } from '../store/store'
 import { Toggle } from '../ui/Checkbox'
 import { useProfileAccount } from '../store/useProfileAccount'
 import { ProviderCard, type ProviderCardProps, type ProviderProgram } from './ProviderCard'
-import { Row, ScopeSection, SectionLabel } from './settingsRows'
+import { Row, ScopeSection, SectionLabel, useGroupSharing } from './settingsRows'
 
 /** What Settings knows of a provider beside what the server says of it. */
 const ABOUT: Record<string, { maker: string; pathKey: string; guide: string }> = {
@@ -29,6 +29,17 @@ function programOf({ status, message, program, lowestVersion }: ApiProvider): Pr
     default:
       return { state: 'found', path: program?.path ?? null, version: program?.version }
   }
+}
+
+/** What runs on of the providers that are switched off, a sentence for each; null when nothing does. */
+export function runningOnLine(providers: readonly ApiProvider[], inGroup: boolean): string | null {
+  const lines = providers.flatMap(({ name, status, running = 0 }) => {
+    if (status !== 'off' || running === 0) return []
+    const sessions = running === 1 ? `1 ${name} session is` : `${running} ${name} sessions are`
+    return [`${sessions} still running${inGroup ? ' on this device' : ''}.`]
+  })
+  if (lines.length === 0) return null
+  return [...lines, ...(inGroup ? ['The switch is for the whole group.'] : [])].join(' ')
 }
 
 /** A provider's card with the account of its default profile, which is the one a session starts on unless told otherwise. */
@@ -62,6 +73,7 @@ export function ProviderSettingsRows({
   const on = settings[CODEX_ENABLED_KEY] === 'true'
   const providers = useOrbital((s) => s.providers)
   const load = useOrbital((s) => s.loadProviders)
+  const runningOn = runningOnLine(providers, useGroupSharing().shown)
   const [checking, setChecking] = useState(false)
   const check = async () => {
     setChecking(true)
@@ -83,7 +95,12 @@ export function ProviderSettingsRows({
       <Row
         title="Providers other than Claude"
         setting={CODEX_ENABLED_KEY}
-        desc="Start and follow sessions that run on Codex. Claude sessions stay as they are. Switched off, Codex sessions leave the map and keep running."
+        desc={
+          <>
+            Start and follow sessions that run on Codex. Claude sessions stay as they are. Switched off, Codex sessions leave the map and keep running.
+            {!on && runningOn && <div className="mt-1">{runningOn}</div>}
+          </>
+        }
       >
         <Toggle
           aria-label="Providers other than Claude"

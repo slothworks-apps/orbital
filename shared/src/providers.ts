@@ -182,6 +182,8 @@ export interface ApiProvider {
   models: ProviderModel[] | null;
   capabilities: Capabilities;
   modes: PermissionModes;
+  /** Of one that is switched off, for Settings on the device itself: how many of its sessions are at work, or wait for an answer, all the same. */
+  running?: number;
 }
 
 /** The effort to run a model at: the wanted one while the model has it, else its own default; null for a model without levels. */
