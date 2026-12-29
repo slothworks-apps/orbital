@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
@@ -57,7 +57,7 @@ import { browserSessionTools } from './browser/tool.js';
 import { CodexDriver } from './providers/codex/driver.js';
 import { mergeSessionTools } from './providers/tools.js';
 import { ToolServers } from './providers/toolServer.js';
-import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
+import { listedBackgroundTasks, listedSubagents, shapingMany, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';
 import { BackgroundTaskStore } from './transcript/backgroundTasks.js';
@@ -110,6 +110,7 @@ import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import { MemberSnapshotStore } from './federation/store.js';
 import { MessageSenders } from './messages/senders.js';
+import { HiddenSessions } from './providers/hidden.js';
 import { callerSession, remoteInjectOptions } from './remote/inject.js';
 import { registerServerUpdateRoutes } from './api/serverUpdate.js';
 import {
@@ -127,6 +128,9 @@ import {
 } from './auth/token.js';
 import { createFileStore } from './files/store.js';
 import type { SessionRow } from './types.js';
+
+/** How many sessions of a provider switched on again go out at once, the open ones first; the lists hold the rest. */
+const SESSIONS_BACK_MAX = 200;
 
 /** How long a server with no window of its own waits before it rings what came while it was down. */
 const ALERT_RECOVERY_WAIT_MS = 30_000;
@@ -1234,19 +1238,32 @@ export async function buildServer(overrides: {
     labsOn: (key: string) => settingsStore.get(key) === 'true',
   });
 
+  // Before `federation` is built, no other device's session is known.
+  let memberProviderOf: (sessionId: string) => string | null = () => null;
+  const hidden = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
+  hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
+
   /**
-   * A provider was switched on or off, or runs another executable now. One
-   * switched off has its running sessions stopped: nobody could interrupt
-   * them any more. They stay on the map, to be read.
+   * A provider was switched on or off, or runs another executable now. The
+   * sessions of one switched off leave every client and go on; switched on
+   * again, they come back as they stand by then.
    */
   const providersChanged = (): void => {
     runner.availability.forget();
-    for (const driver of runner.providers.list()) {
-      driver.dispose?.();
-      if ((driver.off?.() ?? null) === null) continue;
-      for (const id of runner.active()) {
-        if (providerOf(id) === driver.id) void runner.stop(id);
+    for (const driver of runner.providers.list()) driver.dispose?.();
+    const changed = hidden.refresh();
+    for (const provider of changed.hidden) {
+      for (const { id } of db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, provider)).all()) {
+        hub.publish('sessions', { event: 'remove', sessionId: id });
       }
+      federation.providerShown(provider, false);
+    }
+    for (const provider of changed.shown) {
+      const back = db.select(sessionColumns).from(sessions).where(eq(sessions.provider, provider))
+        .orderBy(sql`${sessions.endedAt} IS NOT NULL`, desc(sessions.lastAt)).limit(SESSIONS_BACK_MAX).all() as SessionRow[];
+      const ctx = shapingMany(publishCtx());
+      for (const row of back) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
+      federation.providerShown(provider, true);
     }
   };
 
@@ -1905,7 +1922,7 @@ export async function buildServer(overrides: {
   // A connected phone rings from the `sessions` event itself; one that is
   // not connected is woken by the relay, with the armed-alert flag.
   alerts.onFired((alert) => {
-    remote.wakeForAlert(alert.sessionId);
+    if (!hidden.has(alert.sessionId)) remote.wakeForAlert(alert.sessionId);
   });
   // A moment that came while the server was down, or while it was starting,
   // rings once someone can hear it: when this device's first window listens,
@@ -1929,7 +1946,9 @@ export async function buildServer(overrides: {
     hub, remote, localTags: () => db.select().from(tagsTable).all(), snapshots: new MemberSnapshotStore(db),
     localSession: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
     onLimits: () => limits.membersChanged(),
+    hides: (provider) => hidden.hides(provider),
   });
+  memberProviderOf = (id) => federation.senderOf(id)?.provider ?? null;
   // Every member's limits beside this device's own (spec 2026-10-20-limit-suns-design § 1).
   limits.members = federation;
   overrides.exposeFederation?.(federation);
@@ -1969,6 +1988,7 @@ export async function buildServer(overrides: {
     sessionOf: (id) => federation.senderOf(id),
     memberName: (id) => federation.memberName(id),
   });
+  hidden.guard(app);
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
     const caller = callerSession(req.headers, controlKey);
     return caller === null ? null : senders.describe(caller);
@@ -1986,7 +2006,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows, senders,
+    views, notes, alerts, foreign, browser, contextWindows, senders, hidden,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.

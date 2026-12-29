@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, eq, gte, lt, lte, type SQL } from 'drizzle-orm';
+import { and, eq, gte, lt, lte, notInArray, type SQL } from 'drizzle-orm';
 import { harnessMessages, sessions, sessionStats } from '../db/schema.js';
 import { computeStats, type StatsRollup } from '../stats/compute.js';
 import { sessionCost } from '../stats/pricing.js';
@@ -107,7 +107,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
     })
     .from(sessionStats)
     .innerJoin(sessions, eq(sessions.id, sessionStats.sessionId))
-    .where(and(...conditions))
+    .where(and(...conditions, notInArray(sessions.provider, ctx.hidden?.providers() ?? [])))
     .all();
 
   // `lastAt` is nullable in the schema, but every row here passed the

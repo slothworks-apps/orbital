@@ -100,6 +100,8 @@ export type FederationOptions = {
   readCache?: ReadCache;
   /** A member's limits changed, or whether it is online: this device's limits snapshot goes out again. */
   onLimits?: () => void;
+  /** Whether a provider's sessions are hidden here, whoever runs them (`HiddenSessions`). */
+  hides?: (provider: unknown) => boolean;
   now?: () => number;
 };
 
@@ -332,12 +334,26 @@ export class FederationService implements LimitsMembers {
 
   /** Every member's sessions as this device shows them. */
   sessions(): Session[] {
-    return [...this.links.values()].flatMap((l) => [...l.sessions.values()].map((s) => this.localize(l, s)));
+    return [...this.links.values()].flatMap((l) => [...l.sessions.values()].filter((s) => !this.hides(s)).map((s) => this.localize(l, s)));
   }
 
   /** A list the member answered, as this device shows it: a third device's sessions left out. */
   localizeList(link: MemberLink, list: Session[]): Session[] {
-    return list.filter((s) => s && typeof s.id === 'string' && isSafeId(s.id) && !carriesMachine(s)).map((s) => this.localize(link, s));
+    return list.filter((s) => s && typeof s.id === 'string' && isSafeId(s.id) && !carriesMachine(s) && !this.hides(s)).map((s) => this.localize(link, s));
+  }
+
+  private hides(session: Session): boolean {
+    return this.opts.hides?.(session.provider) ?? false;
+  }
+
+  /** The members' sessions on this provider leave the clients, or come back to them. */
+  providerShown(provider: string, shown: boolean): void {
+    for (const link of this.links.values()) {
+      for (const s of link.sessions.values()) {
+        if (s.provider !== provider) continue;
+        this.opts.hub.publish('sessions', shown ? { event: 'upsert', session: this.localize(link, s) } : { event: 'remove', sessionId: s.id });
+      }
+    }
   }
 
   async request(link: MemberLink, method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {

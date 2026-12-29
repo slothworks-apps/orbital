@@ -6,7 +6,7 @@ import { PROGRESS_TOOL } from '@orbital/shared/progress';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, PROVIDER_UNAVAILABLE, type Capabilities, type Capability } from '@orbital/shared/providers';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -84,6 +84,7 @@ import type { FileStore } from '../files/store.js';
 import { NAME_SESSIONS_KEY, type SessionTitler } from '../titler/titler.js';
 import type { HarnessService } from '../harness/service.js';
 import { MessageSenders } from '../messages/senders.js';
+import type { HiddenSessions } from '../providers/hidden.js';
 import { PROGRESS_LIST_ENABLED_KEY, type ProgressService } from '../progress/service.js';
 import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
 import { registerStatsRoutes } from './stats.js';
@@ -146,6 +147,8 @@ import {
 export interface RouteContext {
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
   senders?: MessageSenders;
+  /** The sessions no client is shown; absent, there are none. */
+  hidden?: Pick<HiddenSessions, 'providers'>;
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
@@ -720,10 +723,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (providerOfDir(id) === provider) return id;
     return (isClaudes({ provider }) ? claudesDefaultId() : ctx.claudeDirs.list().find((d) => d.provider === provider)?.id) ?? id;
   };
+  /** The sessions of a provider that is not switched off. */
+  const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
   /** The sessions that are shown: those of a configured directory, and those that have none. */
   const isShown = () => {
     const own = ctx.runner.providers.list().filter(({ history }) => history).map(({ id }) => id);
-    return or(inArray(sessions.claudeDirId, configuredDirIds()), and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), inArray(sessions.provider, own)));
+    return and(ofShownProvider(), or(inArray(sessions.claudeDirId, configuredDirIds()), and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), inArray(sessions.provider, own))));
   };
   /**
    * Whether a session can be started on `provider` with this model and
@@ -3883,7 +3888,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         progressListChoice: sessions.progressListChoice,
       })
       .from(sessions)
-      .where(ne(sessions.cwd, ''))
+      .where(and(ne(sessions.cwd, ''), ofShownProvider()))
       .orderBy(desc(sessions.lastAt))
       .limit(PROJECTS_SCAN_ROWS)
       .all();
