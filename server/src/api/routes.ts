@@ -345,6 +345,8 @@ export interface RouteContext {
     forkOnMember?: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
     staging: TranscriptStaging;
   };
+    /** Why a member cannot start a session on a provider; null when it can. */
+    memberRefuses?: (machine: string, provider: string) => Promise<{ status: number; body: unknown } | null>;
 }
 
 /** What the routes use of one Claude directory's running context. */
@@ -1063,14 +1065,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   /**
    * Failed compactions live in the database, not the file, so they are
    * merged in at their timestamp on every read rather than cached with it
+  const compactionFailuresOf = (id: string) =>
+    db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[];
+
    * (spec 2026-09-28-context-compaction-design § Failure). Those at or past
    * a rewind's cut went with the turns it hid.
    */
   function withCompactionFailures(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
-    const failures = beforeCut(
-      db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[],
-      cutAt,
-    );
+    const failures = beforeCut(compactionFailuresOf(id), cutAt);
     return failures.length ? mergeCompactionFailures(messages, failures) : messages;
   }
 
@@ -1140,8 +1142,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const page = await conversations.page(id, { ...(before ? { before } : {}), limit });
     const from = page.start ? -Infinity : Date.parse(page.messages.find((m) => m.timestamp)?.timestamp ?? '');
     const until = page.until === null ? Infinity : Date.parse(page.until);
-    const rung = page.messages.length ? (ctx.alerts?.log(id) ?? []).filter(({ at }) => at >= from && at < until) : [];
-    const rows = withSentRewinds(page.messages, page.messages.length ? rewindStore.sent(id) : [], { from, until });
+    const ofPage = <T extends { at: number }>(kept: T[]) => (page.messages.length ? kept.filter(({ at }) => at >= from && at < until) : []);
+    const rewound = withSentRewinds(page.messages, page.messages.length ? rewindStore.sent(id) : [], { from, until });
+    const failures = ofPage(compactionFailuresOf(id));
+    const rows = failures.length ? mergeCompactionFailures(rewound, failures) : rewound;
+    const rung = ofPage(ctx.alerts?.log(id) ?? []);
     const messages = marked(id, rung.length ? mergeAlertRows(rows, rung) : rows);
     if (before) return { messages };
     return {
@@ -2531,6 +2536,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       sessionId = await ctx.runner.start({
         ...(resumed ? resumeOn(resumed) : {}), ...start, cwd, permissionMode, claudeDirId, provider, progressList,
       });
+      if (opts.resume && !opts.forkSession) await waitForExit(opts.resume);
     } catch (err) {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
@@ -2689,6 +2695,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   async function deliverAs(id: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): Promise<Delivery> {
     // Writing to an ended session reopens it, whichever path below delivers
     // the message — a session someone is typing into is evidently not over
+  /** The sessions of a provider that keeps its conversations that a message is starting again. */
+  const reviving = new Map<string, Promise<unknown>>();
+
     // (spec 2026-09-24-sessions-end-only-by-hand-design § 1). Only once it
     // was delivered, though: a revive that throws leaves the session ended.
     const reopen = () => db.update(sessions).set({ endedAt: null }).where(eq(sessions.id, id)).run();
@@ -2714,7 +2723,19 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // 2026-12-08-move-a-session-to-another-folder-design § The check).
       if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
       const uuid = by?.uuid ?? randomUUID();
-      await revive(row, text, attachments, reopen, { promptUuid: uuid });
+      const start = () => revive(row, text, attachments, reopen, { promptUuid: uuid });
+      if (!conversations.keeps(id)) await start();
+      else {
+        // One that came while another message waited to start it is sent to what that one started.
+        const under = reviving.get(id);
+        if (under) {
+          await under.catch(() => {});
+          return deliverAs(id, text, attachments, by);
+        }
+        const mine = waitForExit(id).then(start).finally(() => reviving.delete(id));
+        reviving.set(id, mine);
+        await mine;
+      }
       return { outcome: 'revived', uuid };
     }
   }
@@ -2722,6 +2743,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // ---- Usage limits (spec: 2026-10-03-usage-limits-design) ---------------
 
   if (ctx.limits) {
+  /**
+   * Waits out a process that was let go and is still ending, where the
+   * provider keeps the conversation: it holds the conversation until it is
+   * gone, and refuses a second one. Claude's holds nothing.
+   */
+  async function waitForExit(id: string): Promise<void> {
+    if (conversations.keeps(id) && ctx.runner.isExiting(id)) await ctx.runner.stopAndWait(id, ctx.rewindStopTimeoutMs);
+  }
+
     const limits = ctx.limits;
     // A wait firing goes into the session the way the composer's text does:
     // sent if the Runner holds it, revived by resuming if not.
@@ -3713,6 +3743,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
       staging: fork.staging,
       importProjectsDir: () => join(claudeDirPathOf(claudesDefaultId()), 'projects'),
+      ...(fork.memberRefuses ? { memberRefuses: fork.memberRefuses } : {}),
     });
   }
 

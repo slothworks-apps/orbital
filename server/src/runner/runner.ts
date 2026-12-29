@@ -2465,7 +2465,12 @@ export class Runner {
     if (await within(exit, timeoutMs / 2)) return;
     agent?.kill();
     if (await within(exit, timeoutMs / 2)) return;
-    throw new Error(`the session's claude process did not exit within ${timeoutMs / 1000} s`);
+    throw new Error(`the session's process did not exit within ${timeoutMs / 1000} s`);
+  }
+
+  /** Whether the session was let go and its process is still there. */
+  isExiting(sessionId: string): boolean {
+    return this.exits.has(sessionId) && !this.sessions.has(sessionId);
   }
 
   private noteSentTurn(s: ManagedSession, uuid: string, text: string, attachments: string[] | undefined, inFlight: boolean, from?: SenderSession): ChatMessage {

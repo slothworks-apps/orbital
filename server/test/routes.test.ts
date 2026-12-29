@@ -5911,6 +5911,18 @@ describe('fork and handoff', () => {
     expect(spawned[0].body.prompt).toContain('another machine');
   });
 
+  it('asks a member whether it can run the session before the handoff is written', async () => {
+    const { fork, handoffs } = forkDeps({ memberRefuses: async () => ({ status: 422, body: { error: 'provider_unavailable' } }) });
+    const spawnOnMember = vi.fn(async () => ({ status: 200, body: { sessionId: 'there-1' } }));
+    const { app, db } = makeApp({ fork, spawnOnMember });
+    await enable(app, db);
+    const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', to: 'dev-b', cwd: '/there' } });
+    expect([res.statusCode, res.json().error]).toEqual([422, 'provider_unavailable']);
+    expect(handoffs).toEqual([]);
+    expect(spawnOnMember).not.toHaveBeenCalled();
+    expect(row(db, 's1').ended_at).toBeNull();
+  });
+
   it('a fork to a member sends the transcript itself, found on disk before the indexer has seen it', async () => {
     const sent: any[] = [];
     const { fork } = forkDeps({

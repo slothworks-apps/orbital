@@ -93,7 +93,7 @@ import { askReviewer } from './harness/reviewer.js';
 import { gateOf } from './harness/logic.js';
 import type { HarnessGate, SessionHarness } from './harness/types.js';
 import { Narrator, type NarrateQueryFn } from './walkthrough/narrator.js';
-import { launchOnMember } from './federation/launch.js';
+import { launchOnMember, refusalToRun } from './federation/launch.js';
 import { composeAppendix } from './runner/sessionInstructions.js';
 import { ModelCatalog, catalogKeyFor, readContextWindows, recordContextWindows } from './models/catalog.js';
 import { LimitsService } from './limits/service.js';
@@ -2277,7 +2277,7 @@ export async function buildServer(overrides: {
       ),
     spawnOnMember: async (machine, body) => {
       const link = federation.link(machine);
-      if (!link) return { status: 404, body: { error: 'unknown_device' } };
+      if (!link) return UNKNOWN_DEVICE;
       return launchOnMember((method, path, sent) => federation.request(link, method, path, sent), body);
     },
     fork: {
@@ -2287,6 +2287,10 @@ export async function buildServer(overrides: {
           sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
           claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId),
         }),
+      memberRefuses: async (machine, provider) => {
+        const link = federation.link(machine);
+        return link ? refusalToRun((method, path, sent) => federation.request(link, method, path, sent), provider) : UNKNOWN_DEVICE;
+      },
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,
     },

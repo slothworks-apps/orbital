@@ -17,7 +17,13 @@ type Ask = (method: 'GET' | 'POST', path: string, body?: unknown) => Promise<Ans
  */
 export async function launchOnMember(ask: Ask, body: unknown): Promise<Answer> {
   const provider = typeof body === 'object' && body !== null ? (body as { provider?: unknown }).provider : undefined;
-  if (typeof provider === 'string' && provider !== DEFAULT_PROVIDER) {
+  const refusal = typeof provider === 'string' ? await refusalToRun(ask, provider) : null;
+  return refusal ?? ask('POST', '/api/sessions', body);
+}
+
+/** Why the member does not start a session on the provider, or null when it is worth asking it to. */
+export async function refusalToRun(ask: Ask, provider: string): Promise<Answer | null> {
+  if (provider !== DEFAULT_PROVIDER) {
     const listed = await ask('GET', '/api/providers');
     // Offline, not granted: said as for any other request.
     if (listed.status === 409 || (listed.status === 403 && isNotGranted(listed.body))) return listed;
@@ -29,7 +35,7 @@ export async function launchOnMember(ask: Ask, body: unknown): Promise<Answer> {
       return refused(`${known.name} is not available on that device. ${known.message ?? ''}`.trim());
     }
   }
-  return ask('POST', '/api/sessions', body);
+  return null;
 }
 
 const refused = (message: string): Answer => ({ status: 422, body: { error: PROVIDER_UNAVAILABLE, message } });

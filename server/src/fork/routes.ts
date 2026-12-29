@@ -59,6 +59,8 @@ export interface ForkRouteDeps {
   writeHandoff(id: string, source: ForkSource, instructions: string): Promise<HandoffOutcome>;
   uncommittedFiles(cwd: string): Promise<number | null>;
   spawnOnMember?(machine: string, body: Record<string, unknown>): Promise<MemberAnswer>;
+  /** Why a member cannot start a session on the provider, as `spawnOnMember` would answer; null when it can. */
+  memberRefuses?(machine: string, provider: string): Promise<MemberAnswer | null>;
   forkOnMember?(machine: string, transcript: Uint8Array, body: Record<string, unknown>): Promise<MemberAnswer>;
   staging: TranscriptStaging;
   /** `projects/` of the directory a fork from a member is written under: this device's default. */
@@ -123,6 +125,7 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     if (mode === 'handoff' && source.source === 'terminal') return reply.code(409).send({ error: 'terminal_session' });
     const cwd = to !== null ? (cwdAsked?.trim() || source.cwd) : source.cwd;
     const model = source.model ?? undefined;
+    const effort = source.effort !== null ? { effort: source.effort } : {};
     const elsewhere = to !== null;
     const titled = source.title.trim();
 
@@ -137,7 +140,7 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
         if (before === null) return reply.code(409).send({ error: 'not_rewindable' });
         const sessionId = await deps.launch({
           from: id, cwd, prompt, permissionMode: source.permissionMode, model,
-          claudeDirId: source.claudeDirId, title, resume: id, forkSession: true,
+          claudeDirId: source.claudeDirId, title, resume: id, forkSession: true, ...effort,
           ...(before !== undefined ? { before } : {}),
         });
         return { ok: true, sessionId };
@@ -165,13 +168,15 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     if (caller && summary === undefined) return reply.code(400).send({ error: 'summary_required' });
     let text = summary;
     if (text === undefined) {
+      // Asked before the provider is made to write what that device would then not take.
+      const refusal = to === null ? null : await deps.memberRefuses?.(to, source.provider);
+      if (refusal) return reply.code(refusal.status).send(refusal.body);
       const written = await deps.writeHandoff(
         id, source, instructionsOf(deps.settings.get(HANDOFF_INSTRUCTIONS_KEY), DEFAULT_HANDOFF_INSTRUCTIONS),
       );
       if (!written.ok) return reply.code(502).send({ error: 'handoff_failed', message: written.error });
       text = written.text;
     }
-    const effort = source.effort !== null ? { effort: source.effort } : {};
     const prompt = handoffPrompt({ summary: text, note, elsewhere });
     let sessionId: string;
     if (to === null) {

@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { launchOnMember } from '../src/federation/launch.js';
+import { openDb } from '../src/db/database.js';
+import { compactionFailures } from '../src/db/schema.js';
 import { buildServer } from '../src/index.js';
 import type { ProviderCheck, ProviderDriver } from '../src/providers/types.js';
 import { remoteInjectOptions } from '../src/remote/inject.js';
@@ -19,6 +21,7 @@ const MODELS = [
 
 let app: FastifyInstance;
 let work: string;
+let dbPath: string;
 let other: ReturnType<typeof fakeDriver> & Pick<ProviderDriver, 'off' | 'check' | 'history'>;
 let third: ReturnType<typeof fakeDriver>;
 let off: string | null;
@@ -28,6 +31,7 @@ let claude: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   const claudeDir = makeTmpDir('launch');
+  dbPath = join(claudeDir, 'index.db');
   work = makeTmpDir('launch-work');
   mkdirSync(join(claudeDir, 'projects'), { recursive: true });
   mkdirSync(join(claudeDir, 'sessions'), { recursive: true });
@@ -42,7 +46,7 @@ beforeEach(async () => {
   third = fakeDriver('third', ['helperQueries']);
   claude = vi.fn(() => { throw new Error('Claude was asked'); });
   app = await buildServer({
-    claudeDir, dbPath: join(claudeDir, 'index.db'), apiToken: 't0ken', drivers: [other, third], queryFn: claude as any, titleQueryFn: claude as any,
+    claudeDir, dbPath, apiToken: 't0ken', drivers: [other, third], queryFn: claude as any, titleQueryFn: claude as any,
   });
 });
 
@@ -100,6 +104,26 @@ describe('a launch on a provider that keeps its conversations', () => {
     expect(cleared.status).toBe(200);
     expect(other.starts[2]).toMatchObject({ model: 'big', effort: 'high' });
     expect(other.starts[2].resume).toBeUndefined();
+  });
+
+  it('is started again only once its last process is gone, by however many messages at once', async () => {
+    const begin = other.start.bind(other);
+    let alive = 0;
+    let most = 0;
+    other.start = (start, host) => {
+      const session = begin(start, host);
+      most = Math.max(most, ++alive);
+      // It takes its time to go.
+      return { ...session, close: () => { setTimeout(() => { alive--; session.close(); }, 30); } };
+    };
+    const { sessionId } = (await launch()).body;
+    await other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
+    await other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
+    await call('POST', `/api/sessions/${sessionId}/end`);
+    const sent = await Promise.all(['one', 'two'].map((text) => call('POST', `/api/sessions/${sessionId}/messages`, { text })));
+    expect(sent.map(({ status }) => status)).toEqual([200, 200]);
+    expect(other.starts).toHaveLength(2);
+    expect(most).toBe(1);
   });
 
   it('takes a model with an effort, and drops one the new model lacks', async () => {
@@ -173,6 +197,10 @@ describe('a conversation without a transcript file', () => {
     expect((await call('GET', `/api/sessions/${sessionId}/messages?before=b`)).body).toEqual({ messages: [conversation[0]] });
     expect((await call('GET', `/api/sessions/${sessionId}/media`)).status).toBe(200);
     expect((await call('GET', `/api/sessions/${sessionId}/walkthrough/summary`)).status).toBe(200);
+    const db = openDb(dbPath);
+    db.insert(compactionFailures).values({ id: 'c', sessionId, at: Date.parse('2026-01-01T00:00:00.500Z'), trigger: 'manual' }).run();
+    db.$client.close();
+    expect((await call('GET', `/api/sessions/${sessionId}/messages`)).body.messages.map((m: ChatMessage) => m.role)).toEqual(['user', 'compaction', 'tool_use']);
     other.history!.page = async () => { throw new Error('it is not there'); };
     expect(await call('GET', `/api/sessions/${sessionId}/messages`)).toMatchObject({ status: 503, body: { error: 'history_unavailable' } });
   });
