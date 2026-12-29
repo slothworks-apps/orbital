@@ -15,8 +15,12 @@ export interface PageRequest {
   until?: string;
 }
 
-/** What Codex says of a thread it has nothing written about: one that never ran a turn, or one it deleted. */
-const NOT_THERE = /no rollout found|not found|not materialized/i;
+/**
+ * What Codex says of a thread it has nothing written about: one that never
+ * ran a turn, or one it deleted. The last is its word for one whose first turn
+ * has only begun; it reads any other of the same kind.
+ */
+const NOT_THERE = /no rollout found|not found|not materialized|paginated_threads is not supported/i;
 
 /** What the session's own process knows and Codex does not write down, or not yet. */
 export interface LiveRows {
