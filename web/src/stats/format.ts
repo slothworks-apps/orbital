@@ -85,6 +85,26 @@ export function formatCost(usd: number): string {
   return `$${formatCostAmount(usd)}`
 }
 
+/** A cost and how far it can be trusted. The flags are absent where every price is known and billed. */
+export interface CostReading {
+  /** The sum of what has a price. */
+  total: number
+  /** False: nothing in it has a known price, so `total` is no amount. */
+  known?: boolean
+  /** A part of it is worked out from list prices, not billed. */
+  estimated?: boolean
+  /** Something it should cover has no known price: the true sum is higher. */
+  partial?: boolean
+}
+
+export const NO_PRICE = 'no price'
+
+/** A cost as a reader may take it: `$1.40`, `~$1.40`, `≥ ~$148.20`, or `no price`, never `$0.00` for an unknown one. */
+export function formatCostReading({ total, known, estimated, partial }: CostReading): string {
+  if (known === false) return NO_PRICE
+  return `${partial ? '≥ ' : ''}${estimated ? '~' : ''}${formatCost(total)}`
+}
+
 /** A 0–1 ratio as a whole percent (10e: "ratios whole %"). */
 export function formatPercent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`

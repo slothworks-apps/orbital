@@ -17,7 +17,7 @@ import {
   SCRIM_OPEN,
 } from '../ui/motion'
 import { TIME_CATEGORIES, TRACK_COLOR } from './constants'
-import { formatCostAmount, formatPercent, formatStatsDuration, splitTokens } from './format'
+import { NO_PRICE, formatCostAmount, formatPercent, formatStatsDuration, splitTokens } from './format'
 import { busyMsOf, spanOf } from './rollup'
 import { sessionWaitCounts, waitCountLine } from './humanWait'
 import { WaitSwatch } from './WaitParts'
@@ -182,9 +182,13 @@ export function QuickStatsDialog({
               <Tile label="TOKENS" unit={tokens.unit}>
                 {tokens.value}
               </Tile>
-              <Tile label="COST" unit="$" unitLeading>
-                {formatCostAmount(cost.total)}
-              </Tile>
+              {cost.known === false ? (
+                <Tile label="COST">{NO_PRICE}</Tile>
+              ) : (
+                <Tile label="COST" unit="$" unitLeading>
+                  {formatCostAmount(cost.total)}
+                </Tile>
+              )}
             </div>
 
             <TimeSplit

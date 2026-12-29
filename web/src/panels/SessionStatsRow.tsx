@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { api } from '../lib/api'
 import type { ApiSession, SessionStatsDetail } from '../lib/types'
 import { TIME_CATEGORIES, TRACK_COLOR } from '../stats/constants'
-import { formatCost, formatStatsDuration } from '../stats/format'
+import { formatCostReading, formatStatsDuration } from '../stats/format'
 import { QuickStatsDialog } from '../stats/QuickStatsDialog'
 import { showHumanWait } from '../stats/humanWait'
 import { busyMsOf, spanOf } from '../stats/rollup'
@@ -221,7 +221,7 @@ export function useStatsReadout(session: ApiSession | null): StatsReadout {
   return {
     stats,
     busyMs,
-    summary: stats !== null ? `${formatStatsDuration(busyMs)} · ${formatCost(stats.cost.total)}` : null,
+    summary: stats !== null ? `${formatStatsDuration(busyMs)} · ${formatCostReading(stats.cost)}` : null,
     denominator,
     open,
     show: () => {
@@ -251,7 +251,7 @@ export function SessionStatsButton({
   // artboard asks for) and for a screen reader alike.
   const label =
     stats !== null
-      ? `Session stats — ${formatStatsDuration(busyMs)}, ${formatCost(stats.cost.total)}`
+      ? `Session stats — ${formatStatsDuration(busyMs)}, ${formatCostReading(stats.cost)}`
       : 'Session stats'
   return (
     <UtilityButton
