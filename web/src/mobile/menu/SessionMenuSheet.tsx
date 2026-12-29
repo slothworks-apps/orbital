@@ -7,7 +7,7 @@ import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
 import { useSessionModels, useSessionProvider } from '../../store/useProviders'
-import { providerModes } from '../../lib/providers'
+import { endsTerminalProgram, providerModes } from '../../lib/providers'
 import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
 import { patchSession } from '../session/patchSession'
 import { useMobile } from '../state'
@@ -285,12 +285,19 @@ export function SessionMenuSheet({
       <ConfirmBody
         // The desktop TakeOverDialog's words.
         eyebrow="TAKE OVER"
-        title="Take over from the terminal?"
+        title={endsTerminalProgram(session) ? 'Take over from the terminal?' : 'Take over the session?'}
         body={
-          <>
-            <span className="font-mono text-ink-100">{title}</span> runs in a terminal on the Mac. Taking it over quits
-            the CLI there, and whatever it is doing stops; the conversation goes on here.
-          </>
+          endsTerminalProgram(session) ? (
+            <>
+              <span className="font-mono text-ink-100">{title}</span> runs in a terminal on the Mac. Taking it over
+              quits the CLI there, and whatever it is doing stops; the conversation goes on here.
+            </>
+          ) : (
+            <>
+              <span className="font-mono text-ink-100">{title}</span> comes from another program on the Mac. Close it
+              there first: the conversation goes on here only once nothing else has it open.
+            </>
+          )
         }
         confirmLabel="Take over"
         onConfirm={() => void takeOver()}

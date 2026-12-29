@@ -51,6 +51,9 @@ import { dirsOfProvider } from '../../lib/claudeDirs'
 import type { NewSessionPrefill } from '../../lib/setup'
 import { useProviders } from '../../store/useProviders'
 import { ProviderField } from '../../panels/ProviderField'
+import { LoginCodeShown } from '../../panels/LoginNotice'
+import { signingInTitle } from '../../lib/profileAccount'
+import { useProfileAccount } from '../../store/useProfileAccount'
 import { EffortLevels } from '../../ui/EffortLevels'
 import { replacedByLaunch, useNewSessionPrefill } from '../../store/setupActions'
 
@@ -236,6 +239,10 @@ export function NewSessionScreen() {
   const providerName = providerNameOf(provider, chosenProvider?.name)
   const has = (capability: Capability) => sessionHas({ capabilities: chosenProvider?.capabilities }, capability)
   const loadProviders = useOrbital((s) => s.loadProviders)
+  /** The one that waits for a login, and its default profile: what Log in under PROVIDER is about (84g). */
+  const signedOut = picksProvider ? offered.find((p) => p.status === 'not_logged_in')?.id : undefined
+  const logIn = useProfileAccount(signedOut ? defaults?.defaultProfiles?.[signedOut] : undefined, machine ?? undefined)
+  const signingIn = logIn.account?.state === 'signing_in' ? logIn.account : null
 
   const harness = useHarnessChoice(cwd, machine, harnessShown, carried?.harness, has('helperQueries'))
   // The Harness switch may have moved on the Mac since the app started.
@@ -282,7 +289,13 @@ export function NewSessionScreen() {
   /** The provider's own profiles: they are only chosen between among those (canvas 84e). */
   const dirs = dirsOfProvider(defaults?.claudeDirs ?? [], provider)
   const choosesDir = dirs.length >= 2
-  const prefill = choosesDir && defaults ? prefillClaudeDir({ ...defaults, claudeDirs: dirs }) : null
+  const prefill = choosesDir && defaults
+    ? prefillClaudeDir({
+        ...defaults, claudeDirs: dirs,
+        // The two fields beside the lists are Claude's.
+        ...(provider === DEFAULT_PROVIDER ? {} : { lastClaudeDir: defaults.lastProfiles?.[provider], defaultClaudeDir: defaults.defaultProfiles?.[provider] }),
+      })
+    : null
   const pickedHere = dirs.some((d) => d.id === pickedDir) ? pickedDir : null
   const claudeDirId = choosesDir ? (pickedHere ?? prefill?.id ?? null) : null
   /** 44d's hint beside the row: where the choice came from. */
@@ -715,8 +728,17 @@ export function NewSessionScreen() {
                   value={provider}
                   lastHere={lastProvider}
                   onChange={setPickedProvider}
+                  onLogIn={logIn.refused === null ? logIn.actions.onLogIn : undefined}
+                  signingIn={signingIn && (signedOut ?? null)}
+                  signInNote={signingIn && `${signingInTitle(signingIn)}.`}
+                  // With a code on screen its own Cancel is beside it.
+                  onCancelLogIn={signingIn?.from === null && signingIn.code === null ? logIn.actions.onCancel : undefined}
+                  logInProblem={logIn.error ?? (logIn.account?.state === 'signed_out' ? logIn.account.message : null)}
                   touch
                 />
+                {signingIn?.code && signingIn.page && logIn.actions.onCancel && (
+                  <LoginCodeShown code={signingIn.code} url={signingIn.page} phone disabled={false} onCancel={logIn.actions.onCancel} />
+                )}
               </div>
             )}
             {/* Canvas 44d: right under DIRECTORY and before the mode and the
