@@ -39,6 +39,7 @@ import { contextLevelOklch, oklchCss, CONTEXT_CRITICAL_OKLCH } from '../../lib/u
 import { reportError } from '../../lib/errors'
 import { useNow } from '../../lib/useNow'
 import { useDocumentHidden, useWindowFocused } from '../../lib/useWindowFocused'
+import { ProviderLine } from '../../ui/ProviderMark'
 import { StateDot } from '../../ui/StateDot'
 import { useSceneModel } from '../useSceneModel'
 import { deskCardMeta, type ScenePlanet } from '../sceneModel'
@@ -629,11 +630,14 @@ const DeskCard = memo(function DeskCard({
     ? Math.max(0, Math.floor((now - planet.compactingSince) / 1000))
     : 0
   const needs = key === 'needs_input'
-  const meta = deskCardMeta(
-    setup ? (setup.branch === null && setup.phase !== 'failed' ? 'naming branch…' : setupBranch(setup).text) : s.git?.ref,
-    planet.modelFamily,
-    planet.deviceName,
-  )
+  const gitRef = setup
+    ? setup.branch === null && setup.phase !== 'failed'
+      ? 'naming branch…'
+      : setupBranch(setup).text
+    : s.git?.ref
+  const { providerMark } = planet
+  // With a provider's name the family leaves the line for the name (canvas 84b).
+  const meta = deskCardMeta(gitRef, providerMark === null ? planet.modelFamily : null, planet.deviceName)
   const cardRef = useRef<HTMLElement>(null)
   useFold(cardRef, planet.deviceOff)
 
@@ -734,7 +738,7 @@ const DeskCard = memo(function DeskCard({
             </div>
           </div>
 
-          {(meta || planet.dated || planet.progressFigure) && (
+          {(meta || providerMark || planet.dated || planet.progressFigure) && (
             <div className={['-mt-1 flex pl-4 font-mono fs-10.5', planet.progressFigure ? '' : 'gap-3'].join(' ')}>
               <span
                 className={[
@@ -742,7 +746,23 @@ const DeskCard = memo(function DeskCard({
                   planet.progressFigure ? 'overflow-hidden whitespace-nowrap' : 'truncate',
                 ].join(' ')}
               >
-                {planet.dated ? <WithAge text={meta} machine={s.machine} /> : meta}
+                {providerMark ? (
+                  <span className="flex min-w-0">
+                    {meta && (
+                      <>
+                        <span className="min-w-0 truncate">{meta}</span>
+                        <span className="flex-none whitespace-pre"> · </span>
+                      </>
+                    )}
+                    <ProviderLine name={providerMark} dot={false}>
+                      {planet.dated ? <WithAge text={planet.modelFamily} machine={s.machine} /> : planet.modelFamily}
+                    </ProviderLine>
+                  </span>
+                ) : planet.dated ? (
+                  <WithAge text={meta} machine={s.machine} />
+                ) : (
+                  meta
+                )}
               </span>
               {/* 67e: the progress list's figure ends the row, never cut: it
                   sits over the row's end, and the meta text fades out under

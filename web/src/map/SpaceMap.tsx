@@ -1311,6 +1311,7 @@ export function SpaceMap({
               hidden={planet.leaving}
               muted={planet.muted}
               secondLine={planet.secondLine}
+              providerMark={planet.providerMark}
               dated={planet.dated}
               loginPill={planet.loginPill}
               progressFigure={planet.progressFigure}

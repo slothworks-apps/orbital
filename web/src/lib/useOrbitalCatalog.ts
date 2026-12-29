@@ -18,6 +18,7 @@ import {
 } from './orbitalCatalog'
 import type { KnownOrbital } from './orbitalMentions'
 import { ThisDevice } from './platform'
+import { providersShown } from './providers'
 import type { ApiSession, ClaudeDirName, CompletionKey, OrbitalModel, Tag } from './types'
 
 /**
@@ -245,7 +246,7 @@ export function useOrbitalCatalog(key: CompletionKey, wanted: boolean, ask: Orbi
       ...roster.others.map((d) => ({ ...d, here: d.id === home })),
     ]
     return {
-      sessions: catalogSessions({ sessions: all, exclude: sessionId, home, self }),
+      sessions: catalogSessions({ sessions: all, exclude: sessionId, home, self, providers: providersShown(sessions) }),
       tags: catalogTags(tags, all),
       devices: catalogDevices(devices),
       profiles: ask ? catalogProfiles(ask.dirs, ask.defaultDir) : [],

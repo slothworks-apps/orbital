@@ -298,6 +298,8 @@ const LABEL_COLOR_ACTIVE = swatch('ink-200', 0.85)
 const LABEL_COLOR_DIMMED = swatch('ink-900', 0.6)
 /** Family line under the title (canvas 4a). Subordinate to the name in both states. */
 const LABEL_MODEL_COLOR = swatch('ink-900', 0.7)
+/** canvas 84a: the provider's name before it. */
+const LABEL_PROVIDER_COLOR = swatch('ink-500', 0.85)
 /** 67e: `rgba(160,190,225,.72)`. */
 const PROGRESS_FIGURE_COLOR = swatch('ink-900', 0.72)
 
@@ -586,6 +588,8 @@ export interface PlanetProps {
    * null for none.
    */
   secondLine?: string | null
+  /** The provider's name, which opens the second line in an ink of its own (`ScenePlanet.providerMark`). */
+  providerMark?: string | null
   /** The second line closes with the device's age (`ScenePlanet.dated`, `WithAge`). */
   dated?: boolean
   /** The login pill under the name (`ScenePlanet.loginPill`), drawn as the limit's is. */
@@ -1549,6 +1553,7 @@ function PlanetBody({
   hidden = false,
   muted = false,
   secondLine = null,
+  providerMark = null,
   dated = false,
   loginPill = null,
   progressFigure = null,
@@ -2519,6 +2524,8 @@ function PlanetBody({
                   ...(dirMark
                     ? { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: MAP_MARK_GAP_PX }
                     : { display: 'block' }),
+                  // The provider's name can make the line under it the wider of the two.
+                  textAlign: providerMark ? 'center' : undefined,
                   fontFamily: "'JetBrains Mono', ui-monospace, monospace",
                   fontSize: labelTitlePx,
                   letterSpacing: `${LABEL_TITLE_TRACKING_EM}em`,
@@ -2590,7 +2597,7 @@ function PlanetBody({
                   />
                   {limitPill}
                 </span>
-              ) : (secondLine || dated) && (
+              ) : (secondLine || dated || providerMark) && (
                 // canvas 4a, "Map label, second line under the planet title":
                 // mono 9.5px / .1em tracking, 5px below the title.
                 <span
@@ -2611,6 +2618,18 @@ function PlanetBody({
                     whiteSpace: 'nowrap',
                   }}
                 >
+                  {providerMark && (
+                    // canvas 84b: the name in capitals, a dot, then the line's own ink.
+                    <>
+                      <span
+                        data-provider-mark
+                        style={{ color: dimmedLabel ? undefined : LABEL_PROVIDER_COLOR }}
+                      >
+                        {providerMark.toUpperCase()}
+                      </span>
+                      {(secondLine || dated) && <span style={{ opacity: 0.6 }}> · </span>}
+                    </>
+                  )}
                   {dated ? <WithAge text={secondLine} machine={session.machine} /> : secondLine}
                 </span>
               )}

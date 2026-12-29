@@ -97,6 +97,8 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     contextWindows: {},
     recentModels: [],
     claudeDirs: [],
+    providers: [],
+    machineProviders: {},
     defaultClaudeDir: null,
     lastClaudeDir: null,
     settings: {},

@@ -18,6 +18,7 @@ import {
   type OrbitalKind,
 } from './orbitalMentions'
 import { modelByAnyId } from './models'
+import { sessionProviderName } from './providers'
 import { stateWord } from './stateStyle'
 import { sessionStateKey, statePill, type ApiSession, type ClaudeDirName, type OrbitalModel, type SessionStateKey, type Tag } from './types'
 
@@ -36,6 +37,8 @@ export interface CatalogSession {
    * when the device's id is not known (this device before its roster came).
    */
   elsewhere: { id: string | null; name: string } | null
+  /** Its provider's name, while names show (`providersShown`). */
+  provider?: string | null
 }
 
 export interface CatalogTag {
@@ -94,6 +97,8 @@ export interface SessionsInput {
   home: string | null
   /** This device's id and name, for a session of it seen from another member's composer. */
   self: { id: string | null; name: string }
+  /** Whether each session names its provider. */
+  providers?: boolean
 }
 
 /** The state word the map shows for `session` — a row's and a sent mention's hover alike. */
@@ -102,7 +107,7 @@ export function sessionStateWord(session: ApiSession): string {
 }
 
 /** Sessions by last activity, newest first; the composer's own is left out. */
-export function catalogSessions({ sessions, exclude, home, self }: SessionsInput): CatalogSession[] {
+export function catalogSessions({ sessions, exclude, home, self, providers = false }: SessionsInput): CatalogSession[] {
   const out: CatalogSession[] = []
   for (const s of sessions) {
     if (s.id === exclude) continue
@@ -120,6 +125,7 @@ export function catalogSessions({ sessions, exclude, home, self }: SessionsInput
           : s.machine
             ? { id: s.machine.id, name: s.machine.name }
             : { id: self.id, name: self.name },
+      provider: providers ? sessionProviderName(s) : null,
     })
   }
   return out.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
