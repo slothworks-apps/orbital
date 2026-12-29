@@ -206,6 +206,22 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: 'message-the-turn-ends-without',
+    model: by({
+      sleep: () => [{ call: 'exec_command', args: { cmd: 'sleep 30', yield_time_ms: 20000 } }],
+      more: () => [{ say: 'Here is more.' }],
+    }),
+    async run(s) {
+      await s.start('now sleep');
+      await s.calls('exec_command');
+      await s.send('say more');
+      await s.interrupt();
+      await s.status('working');
+      await s.status('needs_input');
+      await s.history();
+    },
+  },
+  {
     name: 'interrupts',
     model: by({
       long: () => [{ sayForever: 'This will never ' }],
