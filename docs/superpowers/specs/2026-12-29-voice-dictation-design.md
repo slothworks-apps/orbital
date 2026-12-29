@@ -142,8 +142,9 @@ the Mac not reachable (phone). Nothing is retried on its own.
   It listens on `127.0.0.1` only, on a free port.
 - **Silence.** whisper.cpp's voice-activity detection (its VAD model, fetched
   with the model) cuts silence before transcription. A short list of known
-  hallucinated phrases ("Titulky vytvořil …", "Děkuji za pozornost") is
-  dropped when it is the whole of a trailing segment.
+  hallucinated phrases ("Titulky vytvořil …", "Děkuji za pozornost", and the
+  English, German, French and Spanish subtitle credits) is dropped when it is
+  the whole of a trailing segment.
 - **Language.** Auto by default (the maintainer's decision: the feature is
   for anyone, not only Czech speakers); Czech and English are settings.
 - **Vocabulary.** The user's list is passed as Whisper's initial prompt. It

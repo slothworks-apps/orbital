@@ -17,6 +17,17 @@ const ENDINGS = new Set(
     'Děkuji za pozornost',
     'Thank you for watching',
     'Subtitles by the Amara.org community',
+    // German, French and Spanish: the subtitlers' credits Whisper is known to invent.
+    'Untertitel im Auftrag des ZDF für funk, 2017',
+    'Untertitel im Auftrag des ZDF, 2017',
+    'Untertitel im Auftrag des ZDF',
+    'Untertitelung des ZDF, 2020',
+    'Untertitelung des ZDF',
+    'Untertitel der Amara.org-Community',
+    'Sous-titres réalisés par la communauté d\'Amara.org',
+    'Sous-titrage ST\' 501',
+    'Subtítulos realizados por la comunidad de Amara.org',
+    'Subtítulos por la comunidad de Amara.org',
   ].map(normalize),
 );
 

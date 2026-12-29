@@ -59,4 +59,13 @@ describe('dropHallucinations', () => {
     expect(dropHallucinations([])).toBe('');
     expect(dropHallucinations(seg(' Ahoj.', '  ', ' světe.'))).toBe('Ahoj. světe.');
   });
+
+  it('drops the German, French and Spanish subtitle credits, whole only', () => {
+    expect(dropHallucinations(seg(' Fertig.', ' Untertitel im Auftrag des ZDF, 2017'))).toBe('Fertig.');
+    expect(dropHallucinations(seg(' Fertig.', ' Untertitelung des ZDF, 2020'))).toBe('Fertig.');
+    expect(dropHallucinations(seg(' C\'est fait.', " Sous-titres réalisés par la communauté d'Amara.org"))).toBe('C\'est fait.');
+    expect(dropHallucinations(seg(' Listo.', ' Subtítulos realizados por la comunidad de Amara.org'))).toBe('Listo.');
+    // A sentence that only starts like a credit stays.
+    expect(dropHallucinations(seg(' Untertitel im Auftrag des ZDF sind wichtig.'))).toBe('Untertitel im Auftrag des ZDF sind wichtig.');
+  });
 });
