@@ -172,6 +172,6 @@ export function tokenCommand(host: ServerHost, distro: string | null): string[] 
  * one this shell started, whose pid lives there; null where a signal from
  * here does.
  */
-export function serverStopCommand(host: ServerHost, distro: string | null, pid: number, signal: 'TERM' | 'KILL'): string[] | null {
+export function serverStopCommand(host: ServerHost, distro: string | null, pid: number, signal: 'TERM' | 'KILL' | '0'): string[] | null {
   return host === 'wsl' && distro ? killArgv(distro, pid, signal) : null;
 }
