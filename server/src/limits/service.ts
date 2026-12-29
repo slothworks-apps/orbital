@@ -222,7 +222,15 @@ export class LimitsService {
   start(): void {
     this.started = true;
     this.schedule();
-    if ((this.deps.tracked || this.dirs.readerOf) && this.deps.workingDirs && !this.backgroundTimer) {
+    this.dirsChanged();
+  }
+
+  /** The directories, or what reads them, changed: the background reading runs while there is a plan to read. */
+  dirsChanged(): void {
+    if (!this.started || this.disposed || !this.deps.workingDirs) return;
+    const needed = this.deps.tracked || this.dirs.list().some(({ id }) => this.readerOf(id) !== null);
+    if (!needed) this.stopBackground();
+    else if (!this.backgroundTimer) {
       this.backgroundTimer = setInterval(() => {
         try {
           this.backgroundTick();
@@ -238,9 +246,13 @@ export class LimitsService {
     this.disposed = true;
     if (this.waitTimer) clearTimeout(this.waitTimer);
     this.waitTimer = null;
+    this.stopBackground();
+    this.unwatch();
+  }
+
+  private stopBackground(): void {
     if (this.backgroundTimer) clearInterval(this.backgroundTimer);
     this.backgroundTimer = null;
-    this.unwatch();
   }
 
   // ---- The limits view --------------------------------------------------

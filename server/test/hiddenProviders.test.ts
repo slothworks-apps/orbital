@@ -59,7 +59,11 @@ it('takes its sessions out of everything, tells nothing of them, and brings them
   await turn(false);
   expect(await occupants()).toBe(0);
   expect((await call('GET', '/api/harness/projects')).body.projects).toEqual([]);
-  expect(frames).toEqual([{ topic: 'sessions', event: 'remove', sessionId: id }]);
+  // Its error, of a title nobody could write, goes with it.
+  expect(frames).toEqual([{ topic: 'errors', event: 'seen', ids: [], unseen: 0 }, { topic: 'sessions', event: 'remove', sessionId: id }]);
+  expect((await call('POST', '/api/errors/seen', { all: true })).status).toBe(200);
+  expect((await call('GET', '/api/errors')).body).toEqual({ errors: [], unseen: 0 });
+  frames.length = 0;
   expect(await listed()).toEqual([]);
   expect((await call('GET', '/api/sessions/count')).body.total).toBe(0);
   expect((await call('GET', '/api/projects')).body.projects).toEqual([]);
@@ -74,11 +78,12 @@ it('takes its sessions out of everything, tells nothing of them, and brings them
   await other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
   hub.publish('sessions', { event: 'status', sessionId: id, status: 'needs_input' });
   hub.publish('errors', { event: 'error', error: { sessionId: id } });
-  expect(frames).toHaveLength(1);
+  expect(frames).toEqual([]);
 
   await turn(true);
-  expect(frames.slice(1).filter((f) => f.topic === 'sessions').map((f) => [f.event, f.session?.id])).toEqual([['upsert', id]]);
+  expect(frames.filter((f) => f.topic === 'sessions').map((f) => [f.event, f.session?.id])).toEqual([['upsert', id]]);
   expect(await listed()).toEqual([id]);
+  expect((await call('GET', '/api/errors')).body.errors).toMatchObject([{ sessionId: id }]);
   expect((await call('POST', `/api/sessions/${id}/messages`, { text: 'hello again' })).status).toBe(200);
   // The same agent, never ended and started again.
   expect(other.starts).toHaveLength(1);

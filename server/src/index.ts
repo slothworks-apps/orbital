@@ -1293,6 +1293,7 @@ export async function buildServer(overrides: {
   let memberProviderOf: (sessionId: string) => string | null = () => null;
   const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
   hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
+  errors.isHidden = (sessionId) => hidden.has(sessionId);
 
   /** The profile everybody has of a provider that is switched on; one never switched on leaves no trace. */
   const seedProfiles = (): void => {
@@ -1309,9 +1310,16 @@ export async function buildServer(overrides: {
   const providersChanged = (): void => {
     runner.availability.forget();
     for (const driver of runner.providers.list()) driver.dispose?.();
+    const unread = errors.unseen();
     const changed = hidden.refresh();
     seedProfiles();
     claudeDirs.offeredChanged();
+    if (changed.hidden.length > 0 || changed.shown.length > 0) {
+      if (errors.unseen() !== unread) errors.hiddenChanged();
+      limits.dirsChanged();
+      // Another device's plans of the provider come and go with it.
+      limits.membersChanged();
+    }
     for (const provider of changed.hidden) {
       for (const { id } of db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, provider)).all()) {
         hub.publish('sessions', { event: 'remove', sessionId: id });

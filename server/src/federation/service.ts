@@ -258,7 +258,9 @@ export class FederationService implements LimitsMembers {
 
   /** Every member's last limits, with the machine it is on as it stands now. */
   limits(): MemberLimits[] {
-    return [...this.links.values()].flatMap((l) => (l.limits ? [{ machine: this.machine(l), dirs: l.limits }] : []));
+    // Not those of a provider that is switched off here.
+    const shown = (dir: unknown) => !this.opts.hides?.((dir as { provider?: unknown } | null)?.provider);
+    return [...this.links.values()].flatMap((l) => (l.limits ? [{ machine: this.machine(l), dirs: l.limits.filter(shown) }] : []));
   }
 
   /** Every live member reads its limits again, its answer kept; settles once each answered or failed. */

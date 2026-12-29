@@ -21,7 +21,7 @@ short, though all the user wanted was the screen as it was before.
 ## Decision
 
 - Off, a provider's sessions are nowhere: not in a list, the map, the history,
-  search, stats, projects, nor in anything published. Their processes run on.
+  search, stats, projects, the errors and their count, nor in anything published. Their processes run on.
 - One place decides it, `HiddenSessions`. The lists leave the providers out in their
   query; the hub gives no socket a frame about such a session, which covers
   notifications and the phone's wake as well; a request about one is answered 404,
@@ -29,7 +29,7 @@ short, though all the user wanted was the screen as it was before.
 - The server's own books go on, since they listen before the hub's sockets do. On
   again, the sessions come back as they stand by then.
 - The switch belongs to the group, so sessions that other devices run on that
-  provider are hidden too.
+  provider are hidden too, and so are those devices' plans of it in Limits.
 - Settings do not mention the sessions that run on.
 
 ## Consequence
