@@ -10,6 +10,7 @@ related:
   - 2026-12-29-codex-control-design
   - 2026-12-29-codex-history-and-account-design
   - feature-parity-with-the-claude-code-cli
+  - try-codex-sessions-before-a-release
   - helper-queries-run-under-the-sessions-account
 tags:
   - sessions
@@ -29,7 +30,9 @@ The Codex column was tried later the same day with the real `codex app-server`
 Orbital's driver uses ([[2026-12-29-codex-a-working-session-design]],
 [[2026-12-29-codex-control-design]], [[2026-12-29-codex-history-and-account-design]]).
 Login and limits were tried against a made-up backend only.
-How a real model uses any of it is not known.
+How a real model uses any of it is not known ([[try-codex-sessions-before-a-release]]).
+Since then the Codex column says what Orbital's Codex sessions have; the columns of
+Antigravity and Grok Build are still only read.
 
 ## Answer
 
@@ -60,8 +63,8 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | Start in a folder | ✅ | ✅ | ✅ | ✅ | no provider |
 | Send into a running turn | ✅ | ✅ `turn/steer` | ✅ | ✅ `x.ai/interject` | Orbital holds the queue |
 | Resume after a restart | ✅ | ✅ | ✅ | ✅ | no provider: sessions sleep |
-| Fork | ✅ at a message | ✅ at a turn | ✅ at a message | 🟡 whole session | hide; handoff remains |
-| Rewind the conversation | ✅ | ✅ `thread/revert` | 🟡 as a fork, new id | ✅ | hide |
+| Fork | ✅ at a message | ✅ at a turn; not onto another device | ✅ at a message | 🟡 whole session | hide; handoff remains |
+| Rewind the conversation | ✅ | ✅ `thread/revert`, to a message that began a turn, but not the first | 🟡 as a fork, new id | ✅ | hide |
 | Restore files on rewind | ✅ in the SDK, not used by Orbital | ❌ | ❌ | ❓ | as today |
 | Interrupt | ✅ | ✅ | ✅ | ✅ | kill the process |
 | Session id chosen by Orbital | ✅ | ❌ | ❌ | ✅ (2.x unconfirmed) | a second id column |
@@ -71,9 +74,10 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | Edits as diffs | ✅ | ✅ | ✅ | ✅ | raw rows |
 | Reasoning | ✅ | ✅ | ✅ | ✅ | hide |
 | Images in | ✅ | ✅ | ✅ | 🟡 parsed, not advertised | pass a path |
+| Images it makes | ❌ | 🟡 shown once done; no prompt or size before | ❓ | ❓ | nothing |
 | Other files in | ✅ by path | 🟡 by path | ✅ | 🟡 | pass a path |
 | **Control** | | | | | |
-| Approve or deny a tool call | ✅ | 🟡 asked only when the policy requires it | ✅ | ✅ | unattended only |
+| Approve or deny a tool call | ✅ | 🟡 asked only when it would leave the sandbox | ✅ | ✅ | unattended only |
 | Edit the input while approving | ✅ | ❌ | ❌ | ❌ | hide |
 | Permission modes, switched mid-session | ✅ | ✅ policy and sandbox, other words; from the next turn on | ✅ | 🟡 | fixed at launch |
 | Plan mode with approval | ✅ | ✅ 🧪 the turn ends with the plan and Orbital asks; only instructions, so it needs the read-only sandbox | 🟡 approval over ACP ❓ | ✅ | hide |
@@ -82,10 +86,10 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | Effort level | ✅ | ✅ | ✅ | ✅ | hide |
 | Sandbox | ✅ | ✅ | ✅ | 🟡 off by default, fixed at launch | hide |
 | **Extension** | | | | | |
-| MCP servers, status and login | ✅ | ✅ | 🟡 run, no status over ACP | ✅ | hide the dialog |
-| Orbital's own tools | ✅ in process | ✅ 🧪, or local MCP | 🟡 local MCP | 🟡 local MCP | no harness, notes, views |
+| MCP servers, status and login | ✅ | 🟡 on and off for the whole profile, all reloaded at once; not added or edited from Orbital | 🟡 run, no status over ACP | ✅ | hide the dialog |
+| Orbital's own tools | ✅ in process | ✅ local MCP, a token per run | 🟡 local MCP | 🟡 local MCP | no harness, notes, views |
 | Hooks | ✅ | 🟡 commands, trusted first; reported while they run, cannot be cancelled | 🟡 commands | ✅ | nothing |
-| Commands, skills, plugins | ✅ | 🟡 each command mapped by hand | ✅ | ✅ | empty list |
+| Commands, skills, plugins | ✅ | 🟡 its skills and `/compact`; not the custom prompts of its terminal | ✅ | ✅ | empty list |
 | Instruction file | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md`, `GEMINI.md` | `AGENTS.md`, `CLAUDE.md` | – |
 | Append to the system prompt | ✅ | ✅ | 🟡 undocumented | ✅ | first message |
 | **Agents and context** | | | | | |
@@ -96,13 +100,13 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | **Data** | | | | | |
 | Transcripts on disk | 🟡 undocumented | 🟡 undocumented; readable over the API | 🟡 undocumented | 🟡 undocumented | no history |
 | Tokens / cost | ✅ | ✅ from its files / 🟡 estimate, without pictures | ✅ / 🟡 | ✅ / 🟡 may be missing | show unknown |
-| Subscription limits | ✅ | ✅ with the Codex login only | ✅ `agy usage --json` | 🟡 | hide |
+| Subscription limits | ✅ | ✅ with the Codex login only; a session waits for the reset and goes on | ✅ `agy usage --json` | 🟡 | hide |
 | Models at runtime | ✅ | ✅ | ✅ | ✅ | typed id |
-| Sessions started in a terminal | ✅ | ✅ listed over the API, their state read off files; a waiting approval is not seen | 🟡 text table | 🟡 | Orbital sessions only |
+| Sessions started in a terminal | ✅ | ✅ listed over the API, their state read off files; a waiting approval is not seen; taken over once closed there | 🟡 text table | 🟡 | Orbital sessions only |
 | **Account and shipping** | | | | | |
 | Consumer subscription in a third-party app | see below | 🟡 local or open-source apps | ✅ around the unmodified agent | ❓ | API key |
 | API key | ✅ | ✅ | ✅ Gemini models only | ✅ | – |
-| Several accounts | ✅ | ✅ `CODEX_HOME` | 🟡 undocumented | ✅ `GROK_HOME` | one account |
+| Several accounts | ✅ | ✅ `CODEX_HOME`, a profile each | 🟡 undocumented | ✅ `GROK_HOME` | one account |
 | May be bundled | the CLI is not | ✅ Apache-2.0, 390–515 MB | ❌ proprietary | ❓ | user installs it |
 | Interface stability | undocumented parts | 🟡 "may change without notice" | 🟡 near-daily releases | 🟡 two lines mid-migration | defensive driver |
 
@@ -125,6 +129,9 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
   today, and was read only in passing.
 
 ## What Orbital would have to change
+
+As it was on the day of reading. For Codex this has been done since
+([[2026-12-29-more-than-one-ai-provider-design]]).
 
 There is no notion of a provider in the database, on the wire or in settings.
 

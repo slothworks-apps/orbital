@@ -6,6 +6,7 @@ status: in-force
 related:
   - a-session-ends-only-when-the-user-ends-it
   - subagents-only-for-orbital-sessions
+  - 2026-12-29-more-than-one-ai-provider-design
 tags:
   - principles
 ---
@@ -26,15 +27,21 @@ Orbital is meant to replace the Claude Code CLI, not to sit next to it.
 Everything you would do in a terminal session, you can do in a session
 Orbital starts.
 
+A session can also run on another company's agent, beside your Claude ones.
+It offers what that agent offers. What the agent lacks is not drawn: no
+greyed-out button, and nothing that only pretends to work.
+
 ## For developers
 
 - **Nothing the CLI can do is missing.** A gap between the two is a bug to
-  close, not a trade-off to accept.
+  close, not a trade-off to accept. For another agent the measure is what
+  that agent can do, not what Claude Code can.
 - **You can always see what the agent did.** The tools it called, the
   changes it made and the subagents it started are there to read, not
   summarised away.
 - **Nothing locks you in.** Orbital's sessions are ordinary Claude Code
-  sessions, written to the same transcripts the CLI writes. Orbital adds no
+  sessions, written to the same transcripts the CLI writes. Another agent
+  keeps its own conversations, and Orbital asks it for them. Orbital adds no
   format of its own that you would have to leave behind.
 
 ## Terminal sessions are shown, not driven
@@ -46,9 +53,10 @@ Orbital starts, and that is deliberate: full terminal compatibility would
 load Orbital with work that serves the sessions it is meant to replace.
 
 The one thing Orbital does to a terminal session is take it over, when you
-ask: it quits the CLI in the terminal and the conversation goes on in
-Orbital, as one of its own sessions. That moves you off the terminal
-rather than driving it.
+ask: the conversation goes on in Orbital, as one of its own sessions. For a
+Claude session Orbital quits the CLI in the terminal first. Another agent's
+program it does not end: you close the session there, then take it over.
+That moves you off the terminal rather than driving it.
 
 ## What gets in
 
@@ -56,7 +64,7 @@ Orbital stays small enough for one person to hold in their head. Every
 feature is weighed against that before it is built.
 
 - **Useful to developers in general.** A feature earns its place when most
-  people who run several Claude Code sessions would use it. One person's
+  people who run several coding sessions would use it. One person's
   workflow, however well built, does not get in. Closing a gap with the CLI
   always qualifies (see "Nothing the CLI can do is missing").
 - **Inside what Orbital is for.** Following several sessions at once, or

@@ -2,7 +2,7 @@
 id: 2026-12-29-codex-history-and-account-design
 title: "Codex, parts three and four: history and account"
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
@@ -16,6 +16,7 @@ related:
   - a-terminal-session-of-another-provider-keeps-its-providers-id
   - another-providers-cost-is-stored-as-its-driver-counted-it
   - ai-provider-compatibility
+  - try-codex-sessions-before-a-release
 tags:
   - sessions
   - server
@@ -25,12 +26,12 @@ tags:
 # Codex, parts three and four: history and account
 
 Parts 3c and 3d of [[2026-12-29-more-than-one-ai-provider-design]], on top of
-[[2026-12-29-codex-control-design]]. The driver and the server are built. What the user's
-screens still lack is under Left.
+[[2026-12-29-codex-control-design]]. All of it is built; what was left out on purpose is
+under Left out.
 
 ## What the user gets
 
-- A Codex conversation forked, whole or from a message, and taken back to a message.
+- A Codex conversation forked, and taken back to a message.
 - Titles, handoffs, narration and the harness's reviewers for Codex sessions, written
   by Codex.
 - Tokens per turn and model in the stats, with an estimated price.
@@ -174,6 +175,8 @@ window is used.
 - Whether a terminal session is open, on Linux: only the parser of `/proc/locks` is
   tested. Nothing of this was run on Windows with WSL.
 
+What to try by hand, and how: [[try-codex-sessions-before-a-release]].
+
 ## Wiring
 
 How the parts above reach the routes and services.
@@ -241,9 +244,14 @@ no windows.
 `POST /api/sessions/:id/take-over` answers 409 `still_open` with a sentence while another
 program has the session.
 
-## Left
+## Left out
 
-- The screens for login and logout, and for a fork from a message.
+The API has both, and no screen offers them, because Claude's sessions and profiles have
+no such control either:
+
+- **Logging out.** Switch account logs in over the old one; `codex logout` does the rest.
+- **A fork from a message.** Fork copies the whole conversation. To go back to a message,
+  there is Rewind.
 
 ## Scope
 
@@ -254,11 +262,15 @@ program has the session.
 
 ## Phone
 
-Built for the phone too: fork, rewind, stats, limits and terminal sessions come in the
-shapes the phone has for Claude's. Login from the phone is by code, since the browser
-page answers to the computer Codex runs on. The phone may log in where it may for Claude,
-and switch MCP servers where it may today. Logging out is left to the device itself: a phone
-could log in again only with a code. It is not on the allowlist. An older Mac sends no profile of Codex, so the gate that hides Codex
+Built for the phone too: fork, handoff, limits and terminal sessions come in the
+shapes the phone has for Claude's. **Rewind, the MCP servers and a session's stats stay on
+the desktop**, as they do for Claude: the phone has no screen for them. Rewind needs a way
+to pick a message by touch, and stopping the turn and writing again covers most of what it
+is for away from the desk. The phone's composer says to do both on the computer.
+
+Login from the phone is by code, since the browser page answers to the computer Codex
+runs on. The phone may log in where it may for Claude. Logging out is left to the device
+itself: a phone could log in again only with a code. It is not on the allowlist. An older Mac sends no profile of Codex, so the gate that hides Codex
 there (`MAC_FEATURES`, `providers`) is enough.
 
 ## Tests

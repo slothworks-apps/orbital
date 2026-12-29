@@ -4,18 +4,13 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Added
-- Settings → Experimental → Providers other than Claude: start and follow sessions that run on Codex, next to your Claude ones. New session offers the provider, its models, effort levels and permission modes, and opens on the one last used in the folder. While a Codex session is there, every session says which provider it runs on. Switched off, everything looks as before.
-- A message that another session sent says which session it is from, instead of looking like your own. It works between your devices too, once each has this version.
-- Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
-- Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
-- Sessions that run on Codex have stats: busy time, tokens, and a cost estimated from the public price list, for the session and for each message you sent.
-- With sessions on more than one provider, Stats can be filtered by provider and the cost opens into a table with each one's part. It says how much of the cost is an estimate and how many sessions have no price. Limits lists each account under its provider, with the windows that provider reports.
-- Sessions that run on Codex are named from what they are about, handed off, narrated and reviewed by Codex itself. Nothing of them is sent to Claude, nor the other way round.
-- Sessions that run on Codex can be rewound to one of your messages, and forked.
-- Codex sessions you have in a terminal or an editor are on the map too, to read while they are open there. Once closed there, take one over and go on in Orbital.
-- Codex has profiles, like Claude: each its own login and plan. Log in or switch the account from Orbital, in the browser or with a code on another device, and see each plan's limits. A session stopped by a limit can go on by itself once it resets.
-### Changed
-- Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
+- Codex sessions (experimental): start and follow sessions that run on OpenAI's Codex, next to your Claude ones. Turn them on in Settings → Experimental → Providers other than Claude; Codex has to be installed. New session then offers the provider, its models, effort levels and permission modes, and opens on what you last used in the folder. While a Codex session is there, every session says which provider it runs on. Switched off, Codex sessions leave the screen and keep running.
+- In a Codex session you can approve what leaves its sandbox, with what it needs and why; let it plan first and approve the plan; answer its questions; follow and stop its background commands and subagents; switch its model, effort and mode; rewind, fork and hand it off; send it pictures and see those it makes; use its skills from `/`; and manage its MCP servers, except for adding, editing and removing them.
+- Codex sessions you have in a terminal or an editor are on the map too, to read. Close one there, take it over, and go on in Orbital.
+- Codex has profiles, like Claude: each its own login and plan. Log in or switch the account from Orbital, in the browser or with a code on another device. Limits shows each account's windows under its provider, and a session stopped by a limit can go on by itself once it resets.
+- Codex sessions have stats: busy time, tokens and a cost, for the session and for each message you sent. The cost is an estimate from OpenAI's public price list. With sessions on more than one provider, Stats can be filtered by provider, and the cost opens into a table that says how much of it is an estimate and how many sessions have no price.
+- Titles, handoffs, narration and reviews of a Codex session are written by Codex. Orbital sends nothing of it to Claude, nor the other way round.
+- A message that another session sent says which session it is from, instead of looking like your own. This is for Claude sessions too, and works between your devices once each has this version.
 
 ## [0.56.1] — 2026-12-23
 ### Fixed

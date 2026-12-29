@@ -9,6 +9,8 @@ related:
   - codex-is-asked-for-its-own-history
   - operations-a-provider-lacks-are-refused-in-one-hook
   - switching-a-provider-off-hides-its-sessions
+  - a-codex-home-is-a-profile-beside-claudes
+  - a-terminal-session-of-another-provider-keeps-its-providers-id
 tags:
   - sessions
   - server
@@ -35,8 +37,9 @@ such file: it is asked, a page at a time, and the answer takes a while.
   without a message) is written from the rows as they come live
   (`conversation/bookkeeping.ts`), since there is nothing to index. The title is the
   first message.
-- Such a session belongs to no profile: its `claudeDirId` is 0. The indexer, the
-  transcript tail and the stats rollup leave it alone.
+- Such a session is in a profile of its provider, named by `claudeDirId`
+  ([[a-codex-home-is-a-profile-beside-claudes]]). 0 is only the fallback, for one
+  without a profile. Claude's indexer and transcript tail leave it alone.
 - Whether a session is like that follows from its driver having a `history`, never
   from the provider's name.
 
@@ -53,6 +56,8 @@ such file: it is asked, a page at a time, and the answer takes a while.
 ## Consequence
 
 - What a session did outside Orbital, in the provider's own app, is in its
-  conversation when it is opened, but not in the row's count and last activity.
+  conversation when it is opened, and the row's last activity follows it
+  ([[a-terminal-session-of-another-provider-keeps-its-providers-id]]). The row's
+  number of messages does not.
 - While its provider is switched off, its conversations are not read either
   ([[switching-a-provider-off-hides-its-sessions]]).

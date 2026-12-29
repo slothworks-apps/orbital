@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 13 December 2026
+Last updated: 30 December 2026
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -9,7 +9,7 @@ something here does not match what the code does, the code is public, and
 we would like to hear about it.
 
 Orbital is published by SlothWorks s.r.o. It is not made by, affiliated with
-or endorsed by Anthropic.
+or endorsed by Anthropic or OpenAI.
 
 ## What runs where
 
@@ -26,6 +26,20 @@ says of the Mac app holds for them too, except for updates (below).
   session to another of your Macs or servers writes a new transcript there,
   for the new session, in that device's `~/.claude`; the original is left as
   it is.
+- With Settings → Experimental → Providers other than Claude on, it also works
+  with OpenAI's Codex. It asks Codex for your Codex conversations, and reads the
+  files Codex keeps them in under `~/.codex` (or another Codex folder you add as
+  a profile) to count tokens and to see which sessions are open in a terminal.
+  It never changes those files itself; what you ask for, such as a rewind or
+  switching an MCP server off, Codex writes there. It does not read the file
+  Codex keeps its login in.
+- The output of commands a Codex session leaves running is kept in that data
+  folder, under `codex-output`, readable by your user account only. It goes when
+  the session is deleted and whenever Orbital's server starts.
+- When one session sends a message to another, Orbital keeps there who sent it:
+  the sending session's id, title, provider and tag, and the device's name when
+  it is another one. The record goes when the session that got the message is
+  deleted.
 - It keeps its own index of your sessions, your settings, and the images and
   files you attach to a session in that data folder. Images and attachments
   are kept under a size cap.
@@ -44,8 +58,8 @@ says of the Mac app holds for them too, except for updates (below).
   preview of it for the phone and keeps it in that data folder for up to 30
   days.
 - Settings → General → "Delete sessions older than" is off unless you turn it
-  on. When on, it removes sessions from Orbital's index only; your Claude
-  Code transcripts stay where they are.
+  on. When on, it removes sessions from Orbital's index only; the transcripts
+  Claude Code and Codex keep stay where they are.
 
 **Your conversations with Claude** are carried out by Claude Code, through
 Anthropic's Claude Agent SDK, signed in with your own Claude account. Orbital
@@ -55,6 +69,19 @@ subscription rather than an API key; it keeps the key only if you start it
 with `ORBITAL_USE_API_KEY=1`. What Anthropic does with that traffic, and any
 data Claude Code itself reports to Anthropic, is covered by Anthropic's
 terms and privacy policy, not this one.
+
+**Your conversations with Codex**, if you turn that experiment on, are carried
+out by the Codex you installed, signed in with your own OpenAI account. What you
+write there, and the code and pictures Codex works with, go to OpenAI. So do
+Orbital's own questions about such a session: its title, a handoff's summary, a
+walkthrough's narration, a name for its worktree and a harness's review. Orbital
+does not send a Codex conversation to Anthropic, nor a Claude conversation to
+OpenAI, unless you have it done: by handing a session off to the other one, or by
+having sessions of the two work together, which can read and write to each other. To
+show your plan limits, Orbital asks Codex, and Codex asks OpenAI. If you set Codex
+up with a model provider of your own, all this goes there instead. What OpenAI does
+with it, and any data Codex itself reports, is covered by OpenAI's terms and privacy
+policy.
 
 **Other connections the Mac app makes**, only when you ask for them:
 
@@ -87,7 +114,10 @@ terms and privacy policy, not this one.
   sends the code the sign-in page shows to your Mac, encrypted end to end
   like everything else between them; the profile's e-mail, organisation
   and plan go the other way, only to devices you gave the "Upkeep of this
-  Mac" permission.
+  Mac" permission. For a Codex profile, Codex does the sign-in, with OpenAI and
+  under OpenAI's terms, and tells Orbital the account's e-mail and plan. From your
+  phone or another device you type a code into OpenAI's page instead. Orbital
+  keeps no copy of that login either.
 - **Views** (Labs). A view is a small page a session writes and Orbital
   shows in its transcript, on the Mac and on your phone. A view that loads
   a library fetches it from a public code host: cdnjs, jsDelivr, unpkg,
@@ -97,8 +127,8 @@ terms and privacy policy, not this one.
   page's would, including your IP address. The view's code and data stay
   on your Mac, in Orbital's data folder, and reach your phone encrypted end
   to end like everything else between them.
-- **MCP servers** you add yourself are contacted by Claude Code at the
-  addresses you give.
+- **MCP servers** you add yourself are contacted by Claude Code, or by Codex, at
+  the addresses you give.
 - **The relay**, if you turn on the phone app (below).
 
 **Updates.** Since version 0.25.0 the Mac app checks for a new version when
@@ -213,7 +243,7 @@ something to show while a Mac is asleep; leaving the group deletes the
 cache. A Mac keeps the last session list of every other device in its group,
 and in memory what it last read of their sessions, so it can show them while
 that device is asleep; removing a device deletes them. To show your plan
-limits, a Mac sends the e-mail of each Claude account it is signed in to,
+limits, a Mac sends the e-mail of each Claude and Codex account it is signed in to,
 the account's plan and how much of each usage window is used to your other
 devices and the phone, end-to-end encrypted like everything above. A Mac
 keeps the last limits of every other device in its group in memory only,
@@ -316,7 +346,8 @@ own privacy terms. Nothing from your sessions is part of it.
 ## Accounts and analytics
 
 Orbital has no accounts. There is nothing to sign up for and nothing to log
-in to, other than the Claude login you already use with Claude Code.
+in to, other than the Claude login you already use with Claude Code and, if you use
+Codex, the OpenAI login you use with it.
 
 There are no analytics, no telemetry and no crash reporting in the Mac app
 or the relay, and none in the phone app beyond the diagnostics described
@@ -347,7 +378,8 @@ Email: orbital@slothworks.io
 For everything that stays on your own Mac and phone, you are in control and
 we receive nothing but the phone app's update checks and, unless you turn
 them off, its diagnostics. The relay's data is held by whoever runs it. For your
-Claude sessions, Anthropic is responsible for its own processing.
+Claude sessions, Anthropic is responsible for its own processing, and for your
+Codex sessions, OpenAI is.
 
 Push notifications are delivered by Google (Firebase Cloud Messaging) and,
 on iPhone, Apple; this website is hosted by Cloudflare. Google, Apple and

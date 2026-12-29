@@ -4,15 +4,12 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 ### Added
-- Start and follow sessions that run on Codex, next to your Claude ones: New session offers the provider, its models, effort levels and permission modes. While a Codex session is there, every session says which provider it runs on; one on a provider this version does not know yet says to update the app. Needs Settings → Experimental → Providers other than Claude switched on, on a Mac that has it.
-- A message that another session sent says which session it is from, instead of looking like your own. Needs a Mac that has this too.
-- Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
-- Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
-- Sessions that run on Codex can be forked and handed off. Needs a Mac that has this too.
-- Codex sessions of a terminal are listed too, to read, and to take over once they are closed there. Needs a Mac that has this too.
-- Codex profiles: log in with a code, and see each plan's limits. Needs a Mac that has this too.
-### Changed
-- Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
+- Codex sessions (experimental): start and follow sessions that run on OpenAI's Codex, next to your Claude ones. New session offers the provider, its models, effort levels and permission modes. While a Codex session is there, every session says which provider it runs on. Needs a Mac that has this too, with Settings → Experimental → Providers other than Claude switched on there.
+- In a Codex session you can approve what leaves its sandbox, with what it needs and why; approve its plan; answer its questions; follow its background commands and subagents; switch its model, effort and mode; fork it and hand it off; and send it pictures and see those it makes. Rewind and MCP servers stay on the computer, as for Claude.
+- Codex sessions of a terminal are listed too, to read, and to take over once they are closed there.
+- Codex profiles: log in with a code, and see each plan's limits. A session stopped by a limit says when it resets.
+- A session on a provider this version does not know shows its name and state, and says to update the app.
+- A message that another session sent says which session it is from, instead of looking like your own. This is for Claude sessions too. Needs a Mac that has this too.
 
 ## [0.32.1] — 2026-12-23
 ### Fixed

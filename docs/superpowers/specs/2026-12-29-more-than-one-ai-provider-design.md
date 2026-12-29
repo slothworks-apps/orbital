@@ -12,6 +12,7 @@ related:
   - a-paid-slothworks-relay-with-push
   - operations-a-provider-lacks-are-refused-in-one-hook
   - record-claude-sessions-for-the-tests
+  - try-codex-sessions-before-a-release
 tags:
   - sessions
   - server
@@ -59,6 +60,10 @@ Everything over ACP was ruled out as well: Claude would lose edited approvals,
 MCP control, pinned ids and terminal sessions.
 
 ## Order of work
+
+**Where it stands:** steps 1 to 3 are built. Codex stays in Experimental until it was
+tried with a real account ([[try-codex-sessions-before-a-release]]). Steps 4 and 5 are
+not begun.
 
 Steps 1 and 2 are one PR, reviewed together; each later step is its own. Steps 3
 to 5 each get their own spec first; this one fixes what they share.
@@ -325,8 +330,9 @@ The phone gets each part together with the Mac.
 - **Permission modes are Codex's own**, named in its words. They are not mapped
   onto Claude's four, since Codex asks only when its sandbox policy requires
   it, and a borrowed name would promise a check that does not happen. A child
-  session started across providers begins in the provider's default mode, in its
-  planning one under a parent that may change nothing, and does not inherit its parent's model.
+  session started across providers begins in the provider's default mode, or in its
+  planning one under a parent that may change nothing, asks before each change, or runs
+  in a mode Orbital does not know. It does not inherit its parent's model.
 - **Plan approval.** Codex ends the turn with the plan instead of asking.
   Orbital shows the same plan card and starts the next turn when it is approved.
 - **Questions.** Codex asks on its own only in plan mode, and without a choice
@@ -362,8 +368,8 @@ the visual design before the UI is built.
 - **Settings:** the switch, the path to `codex` when it is not found, and Codex
   profiles beside Claude's.
 - **`why-orbital.md`** says Orbital replaces the Claude Code CLI and lacks
-  nothing it can do. That promise stays for Claude. Step 3 adds that other
-  providers' sessions offer what their agent offers, and says what is missing.
+  nothing it can do. That promise stays for Claude. Another provider's session
+  offers what its agent offers, and what is missing is not drawn.
 
 ## Phone
 

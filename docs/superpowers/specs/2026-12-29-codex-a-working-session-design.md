@@ -15,6 +15,7 @@ related:
   - switching-a-provider-off-hides-its-sessions
   - an-older-client-gets-the-name-and-the-state
   - record-codex-sessions-for-the-tests
+  - try-codex-sessions-before-a-release
 tags:
   - sessions
   - server
@@ -160,7 +161,8 @@ the user today still asks.
 
 `spawn_session` gets `provider`. A child on another provider starts in that
 provider's usual mode, or in its planning one under a parent that may change nothing,
-and does not inherit the model.
+asks before each change, or runs in a mode Orbital does not know. It does not inherit
+the model.
 
 ### Models and context
 
@@ -221,7 +223,7 @@ others they are ignored. A profile is one of the provider's, else its default
 ### A session
 
 `provider`, `providerName`, `capabilities` and `effort` (null where nobody chose one, and for
-Claude). `claudeDirId` is the profile's; 0 for a session without one: show none.
+Claude). `claudeDirId` is the profile's; 0, only a fallback, for a session without one: show none.
 
 - A failed call whose words are Orbital's, because Codex gave none, has
   `saidBy: 'orbital'` on its result. Such a text is not quoted as Codex's.
@@ -249,7 +251,8 @@ is missing.
 
 `GET /api/stats/sessions/:id`: `cost` has, beside `known`, `estimated`, `partial` (an
 answer has no price, so `total` is the least it can be) and `split` (false: only the
-totals are known, not input, cache and output apart). `messages` is empty for Codex.
+totals are known, not input, cache and output apart). `messages` is there for Codex too
+([[2026-12-29-codex-history-and-account-design]]).
 
 `GET /api/stats/overview` takes `provider` too. `totals` have `costEstimated` in USD and
 `unpricedSessions`, those whose cost is unknown or known only in part. `byProvider` has
@@ -286,8 +289,9 @@ The text is `sentMessageOf(action, input)`; the id of a started session is
 
 `provider` and `effort` are offered to the model only while more than one provider
 can be started. A child on the parent's provider inherits mode, model and effort; on
-another one it starts in that one's default mode, in Plan under a parent that may
-change nothing, and on the default model. A profile of
+another one it starts on the default model and in that one's default mode, or in Plan
+under a parent that may change nothing, asks before each change, or runs in a mode that
+is not known. A profile of
 one provider with the name of another is refused.
 
 ## What was decided on the way
@@ -320,7 +324,8 @@ one provider with the name of another is refused.
   unknown request, a process that dies in a turn.
 - The whole server over HTTP and WebSocket with the real `codex` and the made-up
   model: `server/test/codex/endToEnd.ts`, run by hand.
-- Before release: one evening of real use with an account.
+- Before release: one evening of real use with an account
+  ([[try-codex-sessions-before-a-release]]).
 
 ## Scope
 
