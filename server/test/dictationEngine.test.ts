@@ -86,6 +86,19 @@ afterEach(() => {
 });
 
 describe('DictationEngine', () => {
+  it('killNow SIGKILLs a process still alive, one being stopped included, and none that exited', async () => {
+    const { engine, spawned } = setup({ ignoresTerm: true });
+    await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
+    expect(engine.model()).toBe('large-v3-turbo-q5_0');
+    void engine.stop();
+    expect(engine.model()).toBeNull();
+    engine.killNow();
+    expect(spawned[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+    await new Promise((r) => setTimeout(r, 0));
+    engine.killNow();
+    expect(spawned[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+
   it('starts whisper-server once for calls that arrive while it starts', async () => {
     const { engine, spawned, inferences } = setup();
     const [a, b] = await Promise.all([

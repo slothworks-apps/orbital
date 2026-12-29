@@ -43,7 +43,7 @@ export type DictationDeps = {
   /** The settings as stored on this Mac, read per call so a change applies at once. */
   settings: () => DictationSettings;
   store: Pick<AssetStore, 'state' | 'start' | 'cancel' | 'remove'>;
-  engine: Pick<DictationEngine, 'warm' | 'transcribe' | 'running' | 'stop'>;
+  engine: Pick<DictationEngine, 'warm' | 'transcribe' | 'running' | 'model' | 'stop'>;
 };
 
 /** Why a call did not get to act. */
@@ -67,6 +67,8 @@ export type Dictation = {
   transcribeForMember(wav: Buffer): Promise<MemberTranscription>;
   /** Cancels a download and resolves once the transcriber's process is gone. */
   close(): Promise<void>;
+  /** Some settings changed: with the switch turned off, the transcriber stops. */
+  settingsChanged(): void;
 };
 
 export function createDictation(deps: DictationDeps): Dictation {
@@ -114,6 +116,9 @@ export function createDictation(deps: DictationDeps): Dictation {
       store.cancel();
       await engine.stop();
     },
+    settingsChanged() {
+      if (!deps.settings().enabled) void engine.stop();
+    },
   };
 }
 
@@ -127,6 +132,11 @@ export function registerDictationRoutes(app: FastifyInstance, dictation: Dictati
     void reply.code(409).send({ error });
     return true;
   }
+
+  // Before the requests in flight are waited for: stopping the transcriber
+  // ends a transcription or a model load under way, so its request finishes
+  // and the close is not held up until a deadline or a SIGKILL cuts it short.
+  app.addHook('preClose', () => dictation.close());
 
   app.get('/api/dictation', () => dictation.status());
 
@@ -146,7 +156,10 @@ export function registerDictationRoutes(app: FastifyInstance, dictation: Dictati
 
   app.delete('/api/dictation/model', (_req, reply) => {
     if (refused(reply, 'anywhere')) return reply;
-    store.remove(dictation.settings().model);
+    const { model } = dictation.settings();
+    store.remove(model);
+    // A loaded model keeps its file open: the process goes with it, so the disk is freed.
+    if (engine.model() === model) void engine.stop();
     return dictation.status();
   });
 

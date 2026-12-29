@@ -1877,6 +1877,29 @@ export async function buildServer(overrides: {
     : undefined;
   updateChannelChanged?.();
   // The settings the group shares (spec 2026-10-24-group-shared-settings-design).
+  // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Before
+  // the shared settings, whose changes it follows. Its settings are read
+  // from the rows themselves: a vocabulary never written is the default
+  // list, one cleared by the user stays empty.
+  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, { transcriber: transcriberOverride(process.env) });
+  const dictationEngine = new DictationEngine(dictationStore);
+  const dictation = createDictation({
+    available: dictationAvailable(process.platform, process.arch, release()),
+    settings: () => parseDictationSettings(Object.fromEntries(
+      db.select().from(settingsTable).where(inArray(settingsTable.key, Object.values(DICTATION_SETTING))).all()
+        .map((row) => [row.key, row.value]),
+    )),
+    store: dictationStore,
+    engine: dictationEngine,
+  });
+  // An exit that does not wait for `stop` (a second signal, a close past its
+  // deadline) still takes whisper-server with it.
+  const killTranscriberOnExit = () => dictationEngine.killNow();
+  process.on('exit', killTranscriberOnExit);
+  app.addHook('onClose', (_instance, done) => {
+    process.off('exit', killTranscriberOnExit);
+    done();
+  });
   const sharedSettings = new SharedSettingsSync({
     store: new SharedSettingsStore(db, () => remote.selfId()),
     tags: new SharedTagsStore(db, () => remote.selfId()),
@@ -1884,7 +1907,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -1908,27 +1931,12 @@ export async function buildServer(overrides: {
   });
   registerServerUpdateRoutes(app, updates, remote);
   registerBrowserRoutes(app, browser);
-  // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Its
-  // settings are read from the rows themselves: a vocabulary never written
-  // is the default list, one cleared by the user stays empty.
-  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, { transcriber: transcriberOverride(process.env) });
-  const dictation = createDictation({
-    available: dictationAvailable(process.platform, process.arch, release()),
-    settings: () => parseDictationSettings(Object.fromEntries(
-      db.select().from(settingsTable).where(inArray(settingsTable.key, Object.values(DICTATION_SETTING))).all()
-        .map((row) => [row.key, row.value]),
-    )),
-    store: dictationStore,
-    engine: new DictationEngine(dictationStore),
-  });
+  // Its `preClose` hook stops the transcriber before `app.close()` waits for requests in flight.
   registerDictationRoutes(app, dictation);
-  // Awaited, so a transcriber that ignores SIGTERM is killed before an
-  // `exitWithParent` exit right after `app.close()`.
-  app.addHook('onClose', () => dictation.close());
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows,
+    views, notes, alerts, foreign, browser, contextWindows, dictation,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.

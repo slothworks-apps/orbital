@@ -124,6 +124,8 @@ export class DictationEngine {
   private phase: Phase | null = null;
   /** Bumped by `stop`: a call waiting for its turn then is rejected instead of starting a process again. */
   private epoch = 0;
+  /** Every process spawned and not yet exited, one being stopped included: what `killNow` kills. */
+  private readonly live = new Set<ChildProcess>();
 
   constructor(
     private readonly store: Pick<AssetStore, 'path'>,
@@ -144,6 +146,20 @@ export class DictationEngine {
   /** Whether a transcriber process is up, loading or loaded. */
   running(): boolean {
     return this.run?.proc != null;
+  }
+
+  /** The model whose process is up, loading or loaded; null when none is. */
+  model(): DictationModel | null {
+    return this.run?.proc != null ? this.run.model : null;
+  }
+
+  /**
+   * SIGKILLs every process still alive, at once and synchronously: for a
+   * server exiting without the time `stop` takes (a second signal, a close
+   * past its deadline), so no whisper-server outlives it.
+   */
+  killNow(): void {
+    for (const proc of this.live) proc.kill('SIGKILL');
   }
 
   /**
@@ -298,6 +314,7 @@ export class DictationEngine {
       const proc = this.spawnImpl(this.store.path(TRANSCRIBER), args, { stdio: ['ignore', 'ignore', 'pipe'] });
       run.proc = proc;
       run.port = port;
+      this.live.add(proc);
       proc.stderr?.setEncoding('utf8');
       proc.stderr?.on('data', (chunk: string) => {
         run.stderr = (run.stderr + chunk).slice(-STDERR_TAIL_CHARS);
@@ -305,6 +322,7 @@ export class DictationEngine {
       const ended = new Promise<never>((_, reject) => {
         const end = (detail: string, gone: boolean) => {
           if (gone) {
+            this.live.delete(proc);
             run.exited = true;
             exited();
           }

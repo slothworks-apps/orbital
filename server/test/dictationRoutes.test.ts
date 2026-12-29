@@ -7,11 +7,12 @@ import {
   DICTATION_SETTING,
   parseDictationSettings,
   type DictationSettings,
+  type DictationModel,
   type DictationStatus,
 } from '@orbital/shared/dictation';
 import { buildServer } from '../src/index.js';
 import { createDictation, dictationAvailable, registerDictationRoutes, type DictationDeps } from '../src/dictation/routes.js';
-import { TranscriberError } from '../src/dictation/engine.js';
+import { DictationEngine, TranscriberError } from '../src/dictation/engine.js';
 import { makeTmpDir } from './tmp.js';
 
 type Assets = DictationStatus['assets'];
@@ -30,6 +31,7 @@ function fakes(over: { available?: boolean; settings?: Partial<Record<string, st
     warm: vi.fn(),
     transcribe: vi.fn(async (_model: string, _wav: Buffer, _opts: { language: string; prompt: string }): Promise<string> => 'ahoj'),
     running: vi.fn(() => false),
+    model: vi.fn((): DictationModel | null => null),
     stop: vi.fn(async () => {}),
   };
   const raw = { [DICTATION_SETTING.enabled]: 'true', ...over.settings };
@@ -133,7 +135,7 @@ describe('the routes that act', () => {
   });
 
   it('download, warm and transcribe answer 409 off while the switch is off', async () => {
-    const { deps, store } = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
+    const { deps, store, engine } = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
     const server = await serve(deps);
     for (const [method, url] of ROUTES.filter(([method]) => method === 'POST')) {
       const res = await server.inject({ method, url, ...(url.endsWith('transcribe') ? upload(Buffer.from('RIFF')) : {}) });
@@ -141,6 +143,8 @@ describe('the routes that act', () => {
       expect(res.json(), `${method} ${url}`).toEqual({ error: 'off' });
     }
     expect(store.start).not.toHaveBeenCalled();
+    expect(engine.warm).not.toHaveBeenCalled();
+    expect(engine.transcribe).not.toHaveBeenCalled();
   });
 
   it('cancel and delete work with the switch off: freeing the disk needs no switch', async () => {
@@ -175,6 +179,17 @@ describe('the routes that act', () => {
     expect(store.cancel).toHaveBeenCalled();
     expect((await server.inject({ method: 'DELETE', url: '/api/dictation/model' })).statusCode).toBe(200);
     expect(store.remove).toHaveBeenCalledWith('large-v3-turbo');
+  });
+
+  it('deleting the model stops the transcriber only when that model is loaded', async () => {
+    const { deps, engine } = fakes();
+    const server = await serve(deps);
+    engine.model.mockReturnValue('large-v3-turbo');
+    await server.inject({ method: 'DELETE', url: '/api/dictation/model' });
+    expect(engine.stop).not.toHaveBeenCalled();
+    engine.model.mockReturnValue('large-v3-turbo-q5_0');
+    await server.inject({ method: 'DELETE', url: '/api/dictation/model' });
+    expect(engine.stop).toHaveBeenCalledTimes(1);
   });
 
   it('warm starts the current model', async () => {
@@ -259,6 +274,51 @@ describe('transcribeForMember', () => {
     await createDictation(deps).close();
     expect(store.cancel).toHaveBeenCalled();
     expect(engine.stop).toHaveBeenCalled();
+  });
+});
+
+describe('closing', () => {
+  it('stops the transcriber before waiting for a transcription in flight, which then ends', async () => {
+    const { deps, engine, store } = fakes();
+    let reject!: (err: Error) => void;
+    engine.transcribe.mockImplementationOnce(() => new Promise<string>((_, r) => (reject = r)));
+    engine.stop.mockImplementation(async () => reject(new TranscriberError('stopped')));
+    const server = await serve(deps);
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const address = server.addresses()[0];
+    const { payload, headers } = upload(Buffer.from('RIFF'));
+    const pending = fetch(`http://127.0.0.1:${address.port}/api/dictation/transcribe`, { method: 'POST', body: new Uint8Array(payload), headers });
+    await vi.waitFor(() => expect(engine.transcribe).toHaveBeenCalled());
+    await server.close();
+    app = undefined;
+    expect(engine.stop).toHaveBeenCalled();
+    expect(store.cancel).toHaveBeenCalled();
+    expect((await pending).status).toBe(502);
+  });
+});
+
+describe('settingsChanged', () => {
+  it('stops the transcriber when the switch is off, and leaves it running when on', () => {
+    const on = fakes();
+    createDictation(on.deps).settingsChanged();
+    expect(on.engine.stop).not.toHaveBeenCalled();
+    const off = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
+    createDictation(off.deps).settingsChanged();
+    expect(off.engine.stop).toHaveBeenCalled();
+  });
+
+  it('follows a PATCH of the switch through the settings route', async () => {
+    const dir = makeTmpDir('dictation-switch');
+    app = await buildServer({ dbPath: join(dir, 'index.db'), claudeDir: dir, dataDir: dir });
+    const stop = vi.spyOn(DictationEngine.prototype, 'stop');
+    try {
+      await app.inject({ method: 'PATCH', url: '/api/settings', payload: { [DICTATION_SETTING.enabled]: 'true' } });
+      expect(stop).not.toHaveBeenCalled();
+      await app.inject({ method: 'PATCH', url: '/api/settings', payload: { [DICTATION_SETTING.enabled]: 'false' } });
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      stop.mockRestore();
+    }
   });
 });
 
