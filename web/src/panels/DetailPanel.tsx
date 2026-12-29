@@ -1,3 +1,4 @@
+import { isCompactCommand } from '@orbital/shared/compaction'
 import { sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
 import { swatch } from '../lib/palette'
@@ -67,6 +68,7 @@ import { primaryTag } from '../lib/primaryTag'
 import {
   askToClear, askToTakeOver, changeTag, regenerateName, renameTaken, useSessionActions,
 } from '../store/sessionActions'
+import { NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { MCP_COMMAND, isMcpCommand } from '../lib/mcp'
 import { useMcpUi } from '../store/mcp'
@@ -287,6 +289,7 @@ export function DetailPanel({
   // by the context menu's Regenerate name, which share the store's list.
   const canRewind = useSessionHas(id, 'rewind')
   const canMcp = useSessionHas(id, 'mcp')
+  const canCompact = useSessionHas(id, 'compact')
   const canRegenerateName = useSessionHas(id, 'helperQueries')
   const retitling = useSessionActions((s) => (id ? s.retitling.includes(id) : false))
   // Per session and in the store, so leaving for another session and coming
@@ -660,7 +663,7 @@ export function DetailPanel({
     // (spec 2026-09-29-rewind-design § Behaviour 1). While a rewind is
     // pending it does nothing — Cancel rewind is the way back.
     if (isRewindCommand(text) && !attachments.armed) {
-      if (!canRewind) return reportFailure('Rewinding the conversation is not available in this session.')
+      if (!canRewind) return reportFailure(NO_REWIND_LINE)
       if (rewindPending) return
       setPrompt('')
       if (!picking) togglePick(sessionId)
@@ -671,11 +674,12 @@ export function DetailPanel({
     // it as a message (spec 2026-10-01-mcp-servers-in-the-session-design
     // § Where it lives).
     if (isMcpCommand(text) && !attachments.armed) {
-      if (!canMcp) return reportFailure('Managing MCP servers is not available in this session.')
+      if (!canMcp) return reportFailure(NO_MCP_LINE)
       setPrompt('')
       useMcpUi.getState().open(sessionId)
       return
     }
+    if (isCompactCommand(text) && !canCompact) return reportFailure(NO_COMPACT_LINE)
     // A turn sent from pick mode ends it.
     leavePick()
     // A `/compact` past running subagents asks first; the draft stays for a

@@ -38,13 +38,6 @@ afterEach(() => {
 })
 
 describe('the reply in the notice queue', () => {
-  it('says what the server says of an operation the session\'s provider lacks, not the raw answer', () => {
-    render(<Replies />)
-    raise({ kind: 'error', message: JSON.stringify({ error: 'unsupported_by_provider', message: 'Forking the session is not available.' }) })
-    expect(screen.getByRole('status')).toHaveTextContent('Forking the session is not available.')
-    expect(screen.getByRole('status')).not.toHaveTextContent('unsupported_by_provider')
-  })
-
   it('goes ahead of a waiting notice and leaves the queue when cleared', () => {
     useMapNotices.getState().push({ id: 'app-update', kind: 'update', Body: () => <p>update ready</p> })
     render(<Replies />)

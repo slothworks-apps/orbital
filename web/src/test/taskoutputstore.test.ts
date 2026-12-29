@@ -124,5 +124,14 @@ describe('stopTask', () => {
     vi.mocked(api.stopTask).mockRejectedValue(new ApiError('boom', 500))
     await useOrbital.getState().stopTask(SESSION, 'b1')
     expect(useOrbital.getState().toast).toMatchObject({ kind: 'error' })
+
+    // A provider's refusal is said in words, whatever status it came with.
+    for (const status of [409, 422]) {
+      useOrbital.setState({ toast: null })
+      const body = JSON.stringify({ error: 'unsupported_by_provider', message: 'Stopping is not available.' })
+      vi.mocked(api.stopTask).mockRejectedValue(new ApiError(body, status))
+      await useOrbital.getState().stopTask(SESSION, 'b1')
+      expect(useOrbital.getState().toast).toEqual({ kind: 'error', message: 'Stopping is not available.' })
+    }
   })
 })

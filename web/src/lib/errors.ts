@@ -1,5 +1,6 @@
 import { sessionOfRequest } from '@orbital/shared/remote/segments'
 import { api, ApiError } from './api'
+import { errorMessage } from './providerRefusal'
 import { useOrbital } from '../store/store'
 import { isUnauthorized } from './unauthorized'
 import { isMemberOffline } from './devices'
@@ -50,7 +51,7 @@ export function reportError(err: unknown, fallback: string): void {
     useOrbital.getState().refusedOffline(refusedFor, err)
     return
   }
-  const message = err instanceof Error ? err.message : fallback
+  const message = errorMessage(err, fallback)
   useOrbital.setState({ toast: { kind: 'error', message } })
   record(err, message)
 }
@@ -92,7 +93,7 @@ export function copySessionIdOrReport(id: string): Promise<boolean> {
  */
 export function recordError(err: unknown, fallback: string): void {
   if (isUnauthorized()) return
-  record(err, err instanceof Error ? err.message || fallback : fallback)
+  record(err, errorMessage(err, fallback) || fallback)
 }
 
 function record(err: unknown, message: string): void {
