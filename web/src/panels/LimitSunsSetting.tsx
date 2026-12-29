@@ -87,7 +87,6 @@ export function LimitSunsSetting({
   const keys = views ? sunAccountKeys(views) : []
   const colors = sunColors(keys, settings)
   const accounts = (views ?? []).filter((v) => colors.has(v.group.key))
-  const showTiles = (views ?? []).reduce((n, v) => n + v.dirs.length, 0) >= 2
   const style = sunStyle(settings)
 
   return (
@@ -144,8 +143,8 @@ export function LimitSunsSetting({
                     const current = colors.get(view.group.key)
                     return (
                       <div key={view.group.key} className="flex min-h-[30px] items-center gap-2">
-                        {showTiles && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} />)}
-                        {showTiles && more > 0 && <ClaudeDirMark mono={`+${more}`} />}
+                        {view.tiled && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} />)}
+                        {view.tiled && more > 0 && <ClaudeDirMark mono={`+${more}`} />}
                         <span className="min-w-0 flex-1 truncate font-mono fs-11 text-ink-400/88">
                           {accountLabel(view)}
                         </span>

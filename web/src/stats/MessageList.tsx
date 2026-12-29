@@ -88,6 +88,15 @@ export function MessageList({
     []
   )
 
+  if (unlisted) {
+    return (
+      <section aria-label="Messages" className={`${PANEL_CLASS} flex min-h-0 min-w-0 flex-1 flex-col px-5 pb-3.5 pt-4`}>
+        <div className={PANEL_LABEL_CLASS}>MESSAGES</div>
+        <Nothing title="No split by message" text={`${unlisted} sessions are measured as a whole`} />
+      </section>
+    )
+  }
+
   return (
     <section
       aria-label="Messages"
@@ -139,14 +148,7 @@ export function MessageList({
       </div>
 
       {messages.length === 0 ? (
-        <div className="grid flex-1 place-items-center text-center">
-          <div>
-            <div className="fs-14 font-semibold">{unlisted ? 'No split by message' : 'No messages yet'}</div>
-            <div className="mt-1.5 font-mono fs-10.5 text-ink-900/55">
-              {unlisted ? `${unlisted} sessions are measured as a whole` : 'a row appears for each message you send'}
-            </div>
-          </div>
-        </div>
+        <Nothing title="No messages yet" text="a row appears for each message you send" />
       ) : (
         <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2 [scrollbar-color:color-mix(in_oklab,var(--color-line)_25%,transparent)_transparent] [scrollbar-width:thin]">
           {rows.map((row) => (
@@ -157,6 +159,17 @@ export function MessageList({
 
       <PermissionCaveat />
     </section>
+  )
+}
+
+function Nothing({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="grid flex-1 place-items-center text-center">
+      <div>
+        <div className="fs-14 font-semibold">{title}</div>
+        <div className="mt-1.5 font-mono fs-10.5 text-ink-900/55">{text}</div>
+      </div>
+    </div>
   )
 }
 

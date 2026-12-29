@@ -297,7 +297,7 @@ function SessionTiles({ detail, showWaits }: { detail: SessionStatsDetail; showW
 
       {/* The cost tile is the one 10b borders in the critical hue: uncached
           input is what a drilldown is usually opened to explain. */}
-      <Tile label="COST" weight={180} border={swatch('danger-soft', 0.3)}>
+      <Tile label="COST" weight={180} border={cost.known !== false && cost.split !== false ? swatch('danger-soft', 0.3) : undefined}>
         <CostHero cost={cost} className={HERO_CLASS} unitClassName={HERO_UNIT_CLASS} />
         {cost.known !== false && cost.split !== false ? (
           <SubLine tone={swatch('danger-soft')}>
@@ -442,7 +442,7 @@ function MoneyPanel({ cost }: { cost: SessionStatsDetail['cost'] }) {
           <span className="fs-17" title={estimated ? ESTIMATE_NOTE : undefined}>{formatCostReading(cost)}</span>
         </div>
         {known && !split && (
-          <div className="fs-10.5 text-ink-900/55">only the total is known, not what it was spent on</div>
+          <div className="fs-10.5 text-ink-900/55">only the sum is known, not what it went on</div>
         )}
       </div>
     </section>

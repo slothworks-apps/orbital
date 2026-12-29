@@ -107,8 +107,6 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
   // A wait wears its directory's mark with two or more directories here (44e).
   const localMarks = localDirs.length >= 2 ? claudeDirMonograms(localDirs) : null
   const dirOfWait = new Map(localDirs.flatMap((d) => d.waits.map((w) => [w.sessionId, d.id] as const)))
-  // The tiles are worth showing once there are two directories to tell apart.
-  const showTiles = dirs.length >= 2
   // 60c: the colour dot says which sun is whose, so only while the suns are on.
   const colors = limitSunsEnabled(settings) ? sunColors(sunAccountKeys(views), settings) : null
 
@@ -164,7 +162,6 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
                   view={view}
                   now={now}
                   apiKey={apiKey}
-                  showTiles={showTiles}
                   color={colors?.get(view.group.key) ?? null}
                   lit={lit === view.group.key}
                   fromMap={account === view.group.key}
@@ -264,7 +261,6 @@ function AccountGroup({
   view,
   now,
   apiKey,
-  showTiles,
   color,
   lit,
   fromMap,
@@ -274,7 +270,6 @@ function AccountGroup({
   view: AccountView
   now: number
   apiKey: boolean
-  showTiles: boolean
   color: SunColor | null
   lit: boolean
   /** Its sun opened the page. */
@@ -297,8 +292,8 @@ function AccountGroup({
             className="block h-3 w-3 flex-none rounded-full"
             style={{ background: color ? sunDiscGradient(color) : 'transparent' }}
           />
-          {showTiles && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} size="phone" />)}
-          {showTiles && more > 0 && <ClaudeDirMark mono={`+${more}`} size="phone" />}
+          {view.tiled && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} size="phone" />)}
+          {view.tiled && more > 0 && <ClaudeDirMark mono={`+${more}`} size="phone" />}
           {/* 84f: the provider in the heading's weight, the account beside it in the text's. */}
           {view.providerName && (
             <span className="flex-none fs-15 font-bold text-ink-100">{view.providerName}</span>

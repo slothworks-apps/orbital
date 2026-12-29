@@ -134,7 +134,7 @@ describe('accounts of more than one provider', () => {
 
   it('says of an account without windows only what is known of it', () => {
     const line = (over: Partial<ClaudeDirLimits>) => noLimitsLine(view([{ ...codex, tracked: false, ...over }])[0])
-    expect(line({ account: null, plan: null })).toBe('Codex doesn’t report limits.')
+    expect(line({ account: null, plan: null })).toBe('Codex reports no limits without an account.')
     expect(line({ account: null, plan: 'API key' })).toBe('Codex doesn’t report limits for this account.')
   })
 })

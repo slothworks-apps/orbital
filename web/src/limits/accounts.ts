@@ -109,6 +109,8 @@ export interface AccountView {
   /** The heading: the e-mail, else the directory's name. */
   title: string
   plan: string | null
+  /** Its directories wear their tiles: there are two or more of its provider to tell apart (canvas 84b). */
+  tiled: boolean
   /** Out of date by `limitsReadingStale`: the estimate is hidden and the read line says so. */
   stale: boolean
   dirs: AccountDir[]
@@ -125,8 +127,10 @@ export function accountLabel({ providerName, title }: Pick<AccountView, 'provide
 
 /** The one line an account of another provider than Claude has in place of windows (canvas 84f). */
 export function noLimitsLine({ providerName, group: { reading } }: Pick<AccountView, 'providerName' | 'group'>): string {
-  // One that is known by its plan or its e-mail does not speak for the provider's other accounts.
-  return `${providerName} doesn’t report limits${reading.plan || reading.account ? ' for this account' : ''}.`
+  // Another account of the provider's may have them; and none may be logged in, or needed, at all.
+  return reading.plan || reading.account
+    ? `${providerName} doesn’t report limits for this account.`
+    : `${providerName} reports no limits without an account.`
 }
 
 /**
@@ -180,6 +184,7 @@ export function accountViews(
       providerName: providersNamed ? providerNameOf(provider) : null,
       title: group.account ?? reading.name,
       plan: planLabel(reading.plan ?? group.entries.find((e) => e.plan)?.plan),
+      tiled: dirs.filter((d) => providerOf(d) === provider).length >= 2,
       stale: limitsReadingStale(reading, input.now),
       dirs: accountDirs.map((d) => d.dir),
       devices,

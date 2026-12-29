@@ -98,7 +98,7 @@ export function phoneLimitsView(dirs: readonly ClaudeDirLimits[], now: number): 
         : names(view.dirs)
     return {
       key: view.group.key,
-      tiles: several ? unique(view.dirs.map((d) => d.mono)) : [],
+      tiles: several && view.tiled ? unique(view.dirs.map((d) => d.mono)) : [],
       provider: view.providerName === view.title ? null : view.providerName,
       title: view.title,
       plan: view.plan,
@@ -128,7 +128,9 @@ export function phoneLimitsView(dirs: readonly ClaudeDirLimits[], now: number): 
     oldest !== undefined ? `last read ${clock(oldest, now)}` : 'never read',
     ...(offline.length > 0 ? [`${offline.join(', ')} offline`] : []),
   ]
-  return { groups, read: null, stale: parts.join(' · ') }
+  // Of several providers, whose reading it is, while another's is current.
+  const whose = staleViews.length < views.length ? unique(staleViews.flatMap((v) => v.providerName ?? [])).join(', ') : ''
+  return { groups, read: null, stale: `${whose ? `${whose}: ` : ''}${parts.join(' · ')}` }
 }
 
 /** The readings' times, oldest first; a group never read has none. */
