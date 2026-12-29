@@ -1,6 +1,7 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { fileOpenHandlers, useLongPress } from '../lib/fileOpen'
+import { useLongPress } from '../lib/fileOpen'
+import { openSession } from '../lib/openSession'
 import { sessionStateWord } from '../lib/orbitalCatalog'
 import { findOrbitalMentions, mayHoldOrbitalMention, type KnownOrbital } from '../lib/orbitalMentions'
 import { swatch } from '../lib/palette'
@@ -70,13 +71,6 @@ export function SentMentionsProvider({
   const on = wanted && served
   const known = useKnownOrbital(on, useOrbitalAsk(key, on))
   return <SentMentionsContext.Provider value={on ? known : null}>{children}</SentMentionsContext.Provider>
-}
-
-/** Opens the session a mention names: the phone's own navigation, else selection as from the sidebar (an ended one opens in history). */
-function openSession(id: string) {
-  const routed = fileOpenHandlers()?.openSession
-  if (routed) routed(id)
-  else void useOrbital.getState().select(id)
 }
 
 export function SentMention({ text }: { text: string }) {
