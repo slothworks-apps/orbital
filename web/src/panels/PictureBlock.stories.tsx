@@ -53,6 +53,11 @@ export const Several: Story = {
   args: { calls: [call('hero-desktop', 'done'), call('hero-tablet', 'making'), call('hero-phone', 'done', 80)] },
 }
 
+/** One of several that failed says why under the others. */
+export const SeveralWithAFailure: Story = {
+  args: { calls: [call('hero-desktop', 'done'), call('hero-tablet', 'failed'), call('hero-phone', 'making')] },
+}
+
 /** One line with the provider's own reason, in no alarm colour. */
 export const Failed: Story = { args: { calls: [call('hero-desktop', 'failed')] } }
 

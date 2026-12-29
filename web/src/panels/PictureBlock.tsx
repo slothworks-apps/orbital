@@ -34,7 +34,7 @@ export interface PictureBlockProps {
  * The pictures the agent made itself (canvas 84d PICTURES CODEX MAKES). A
  * frame takes the picture's place as soon as the call is there and keeps its
  * shape when the picture arrives, so the transcript below never moves. Only a
- * failure folds it, to the provider's own words.
+ * failure folds it, to the provider's own words; one of several, under the rest.
  */
 export function PictureBlock({ calls, live, providerName, profile = null }: PictureBlockProps) {
   const pictures = calls.flatMap((call) => picturesOf(call, live))
@@ -44,16 +44,12 @@ export function PictureBlock({ calls, live, providerName, profile = null }: Pict
     if (p.state === 'making') watched.current.set(p.key, p.size ?? DEFAULT_SIZE)
   }
 
+  const framed = pictures.filter((p) => p.state === 'making' || p.state === 'done')
+  const notMade = pictures
+    .filter((p) => !framed.includes(p))
+    .map((p) => <NotMade key={p.key} picture={p} providerName={providerName} profile={profile} />)
+  if (framed.length === 0) return <div className="flex flex-col gap-1.5">{notMade}</div>
   const [first] = pictures
-  if (pictures.every((p) => p.state === 'failed' || p.state === 'stopped')) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        {pictures.map((p) => (
-          <NotMade key={p.key} picture={p} providerName={providerName} profile={profile} />
-        ))}
-      </div>
-    )
-  }
 
   const single = pictures.length === 1
   const size = watched.current.get(first.key) ?? first.size ?? DEFAULT_SIZE
@@ -82,22 +78,22 @@ export function PictureBlock({ calls, live, providerName, profile = null }: Pict
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-1.5">
-          {inOrderOfArrival(pictures).map((p) => (
+          {inOrderOfArrival(framed).map((p) => (
             <div key={p.key} title={p.prompt ?? undefined} className={`${FRAME} aspect-square w-full rounded-[7px]`}>
               <Made picture={p} variant="picture-tile" arrived={watched.current.has(p.key)}>
-                <span className="absolute inset-0 grid place-items-center p-2 text-center font-mono fs-10.5 text-ink-500/85">
-                  <span className="line-clamp-5">{p.state === 'making' ? 'generating' : tileFailure(p)}</span>
+                <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center">
+                  <span className="font-mono fs-10.5 text-ink-500/85">generating</span>
+                  {p.prompt && <span className="line-clamp-4 fs-11 leading-[1.4] text-ink-600/80 [overflow-wrap:anywhere]">{p.prompt}</span>}
                 </span>
               </Made>
             </div>
           ))}
         </div>
       )}
+      {notMade}
     </div>
   )
 }
-
-const tileFailure = (p: Picture): string => (p.limit ? 'not generated: out of limit' : p.reason ? `not generated: ${p.reason}` : 'not generated')
 
 /** Tiles fill in the order the pictures arrive, so an empty one is never left between two. */
 function inOrderOfArrival(pictures: readonly Picture[]): Picture[] {
@@ -108,7 +104,7 @@ function Made({ picture, variant, arrived, children }: {
   picture: Picture
   variant: 'picture' | 'picture-tile'
   arrived: boolean
-  /** What the frame holds until, or instead of, the picture. */
+  /** What the frame holds until the picture is there. */
   children: ReactNode
 }) {
   if (!picture.image) return children
