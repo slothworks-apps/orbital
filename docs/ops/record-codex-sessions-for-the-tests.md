@@ -26,7 +26,7 @@ localhost, and every scenario gets a throwaway `CODEX_HOME` and home folder.
 | scenarios, with what the model does in each | `server/test/codex/scenarios.ts` |
 | the made-up model and MCP server | `server/test/codex/model.ts` |
 | recordings and expected output | `server/test/codex/recorded/<scenario>/` |
-| the scripts | `server/test/codex/record.ts`, `server/test/codex/check.ts` |
+| the scripts | `server/test/codex/record.ts`, `server/test/codex/check.ts`, `server/test/codex/endToEnd.ts` |
 
 Everything below runs from `server/`. Without `--codex` the scripts take the
 `codex` on the `PATH`. To try a version without installing it, put it in a folder
@@ -73,6 +73,22 @@ is in the recording too, so that the replay does it at the same moment.
 
 Raise `LOWEST_CODEX_VERSION` only when the driver starts to need something an
 older Codex does not have, not with every recording.
+
+## Try the whole server
+
+```bash
+npx tsx test/codex/endToEnd.ts --codex <path>
+```
+
+It starts the real server on a free port with folders of its own, and does over HTTP
+and WebSocket what a client does: launch, approve, refuse, write into a turn,
+interrupt, restart the server, go on, a worktree, a harness, a move, and the switch
+off. Every line it prints is something that held; at the first that does not it stops
+and prints what the server wrote. A stand-in for `claude` records whether anything
+called it. `--keep` leaves the folder behind.
+
+Run it after a change to how sessions are launched, resumed or read, and before a
+release with Codex in it. It is not part of the suite, because CI has no `codex`.
 
 ## When a replay fails
 

@@ -108,7 +108,7 @@ class Orbital {
       return this.call('GET', '/api/health').then(({ status }) => status === 200, () => false);
     });
     const socket = new WebSocket(`ws://127.0.0.1:${this.port}/ws`, { headers: { authorization: this.auth() } });
-    socket.on('message', (raw) => { this.events.push(JSON.parse(String(raw)) as Event); });
+    socket.on('message', (raw) => { this.events.push(JSON.parse((raw as Buffer).toString('utf8')) as Event); });
     await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
     this.socket = socket;
     this.follow('sessions');

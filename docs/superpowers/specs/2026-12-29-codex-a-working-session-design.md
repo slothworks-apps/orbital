@@ -9,6 +9,8 @@ related:
   - a-provider-is-a-driver-under-one-runner
   - ai-provider-compatibility
   - codex-is-asked-for-its-own-history
+  - a-conversation-without-a-file-is-asked-of-its-provider
+  - a-member-is-asked-for-its-providers-before-a-launch
   - record-codex-sessions-for-the-tests
 tags:
   - sessions
@@ -160,6 +162,90 @@ provider's most careful mode and does not inherit the model.
 Models and their efforts come from `model/list`. Context use is the last request's
 tokens against the window Codex reports. Until 3c the cost is unknown.
 
+## The API, for the UI
+
+Types: `shared/src/providers.ts`. A client hides a control by `capabilities`, never
+by the provider's name.
+
+### `GET /api/providers`
+
+`{ providers: ApiProvider[] }`, Claude first. `?refresh=1` asks again whatever is
+known; use it when Settings or New session opens.
+
+| `status` | means |
+|---|---|
+| `ready` | sessions can be started |
+| `off` | the Experimental switch is off; nothing was looked for |
+| `not_found`, `too_old`, `not_logged_in`, `failed` | why not; `message` is a sentence for the user |
+| `checking` | still being asked; ask again in a moment |
+
+`message` is null where there is nothing to say. `models` have `id`, `name`,
+`description`, `isDefault`, `efforts` (`id`, `description`), `defaultEffort` and
+`takesImages`; null for Claude, whose models go by the profile (`GET /api/models`).
+`modes` have `list`, `default` and `mostCareful`.
+
+Settings: `codex_enabled` (`'true'` is on; shared by the group) and
+`codex_executable_path` (this device's; empty takes the one on the `PATH`).
+Switching off stops the running Codex sessions.
+
+### `POST /api/sessions`
+
+Beside what it takes today: `provider` (absent: Claude), `effort`, and
+`permissionMode` in that provider's words. Profiles and the answers about
+`.mcp.json` are Claude's; for others they are ignored.
+
+| answer | when |
+|---|---|
+| 422 `provider_unavailable` + `message` | off, missing, too old, not logged in, unknown; also from another device that cannot |
+| 400 `unknown_model`, `invalid_effort` + `message` | not one of the provider's; the sentence lists what there is |
+| 400 `invalid_provider`, `invalid_effort` | not a string |
+| 422 `unsupported_by_provider` + `message` | a progress list, where `progressList` is missing |
+
+### A session
+
+`provider`, `capabilities` and `effort` (null where nobody chose one, and for
+Claude). `claudeDirId` is 0 for a session without a profile: show none. The cost in
+stats is unknown.
+
+- `POST …/model` takes `effort` beside `model`. Without it the session keeps its
+  own while the new model has it, else it gets the model's default.
+- `GET …/messages` pages as before: `limit`, and `before` with the id of the oldest
+  row held. 503 `history_unavailable` + `message` when the provider cannot be asked:
+  show the sentence, not an empty conversation.
+- A row with `cutOff` is an answer that was cut off; it is gone after a reload.
+- `pendingDecision.offersSession`: the card offers "for this session", sent as
+  `forSession: true` with `approved: true` to `POST …/decision/:id`. Sent where it
+  was not offered, it is a plain yes. A refusal's `message` reaches a Codex session
+  as the next message.
+
+`GET /api/projects` has `last` beside `lastModel`: `{ provider, model, effort }` of the
+newest session there. `lastModel` stays the last one of Claude's, for clients that
+know no other.
+
+### `spawn_session`
+
+`provider` and `effort` are offered to the model only while more than one provider
+can be started. A child on the parent's provider inherits mode, model and effort; on
+another one it starts in the most careful mode and on the default model. A profile of
+one provider with the name of another is refused.
+
+## What was decided on the way
+
+- The switch goes with the group, the path stays on the device, and an agent cannot
+  change the path.
+- `not_logged_in` refuses a launch. Codex running on a provider of its own that needs
+  no login is not refused.
+- A model that is not in Codex's list is refused, since Codex would accept it and
+  fail in the first turn.
+- A progress list is a capability. Codex has a plan of its own, and its rows are not
+  Claude's transcript, which the list is read from.
+- A session is told of Orbital in words for its own agent: the tips about background
+  shells and `AskUserQuestion` are Claude's alone.
+- A subagent's call of a tool that is only the main session's is refused by the
+  server. Codex may ask the user about it first, so a card can come before the no.
+- Editing a proposed change in the IDE before allowing it is not offered: Codex takes
+  a yes or a no.
+
 ## Tests
 
 - The same scenarios as Claude's recordings, played against the real `codex` with
@@ -169,6 +255,8 @@ tokens against the window Codex reports. Until 3c the cost is unknown.
   breaks before users do ([[record-codex-sessions-for-the-tests]]).
 - Translation of items, a diff into an edit, the token's reach, refusal of an
   unknown request, a process that dies in a turn.
+- The whole server over HTTP and WebSocket with the real `codex` and the made-up
+  model: `server/test/codex/endToEnd.ts`, run by hand.
 - Before release: one evening of real use with an account.
 
 ## Scope
@@ -183,7 +271,8 @@ tokens against the window Codex reports. Until 3c the cost is unknown.
 
 Built for the phone too: following, writing, approving and starting a session. The
 phone learns the providers and their modes from the Mac; an older Mac sends none,
-and only Claude is offered (`MAC_FEATURES`).
+and only Claude is offered (`MAC_FEATURES`, `providers`). `GET /api/providers` is
+open to whoever may start sessions; the switch and the path are not the phone's.
 
 ## Design
 
