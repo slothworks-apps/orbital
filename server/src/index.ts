@@ -1084,7 +1084,7 @@ export async function buildServer(overrides: {
     },
     // Usage limits: every event reads the limits again, a turn ended on the
     // limit may become a wait, and a waiting session settles to `idle`.
-    onRateLimit: (sessionId, info) => limits.rateLimitEvent(sessionId, info),
+    onRateLimit: (sessionId, usage) => limits.rateLimitEvent(sessionId, usage),
     onLimitHit: (sessionId, rejected, turnError) => limits.limitHit(sessionId, rejected, turnError),
     isLimitWaiting: (sessionId) => limits.isWaiting(sessionId),
     // A lost login: the session's latest main turn decides whether it waits

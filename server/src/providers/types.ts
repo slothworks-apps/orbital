@@ -1,7 +1,7 @@
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
-import type { RejectedLimit } from '../limits/logic.js';
+import type { EventUsage, RejectedLimit } from '../limits/logic.js';
 import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
 import type { ControlCall } from '../runner/controlTools.js';
 import type { SessionKeeper } from '../runner/sessionsTools.js';
@@ -187,9 +187,9 @@ export type DecisionResult =
 
 /**
  * Everything a driver tells the Runner. Unless an event names an `agent`, it
- * is about the session's main loop. `entry`, `task`, `limit`'s `info` and
- * `turnResult`'s `modelUsage` carry the agent's own payload, which the Runner
- * hands on unread (spec § 2a, Callbacks with Claude's payloads).
+ * is about the session's main loop. `entry`, `task` and `turnResult`'s
+ * `modelUsage` carry the agent's own payload, which the Runner hands on unread
+ * (spec § 2a, Callbacks with Claude's payloads).
  */
 export type DriverEvent =
   /** The agent is up, and took the rewind it was started with, if any. */
@@ -226,8 +226,8 @@ export type DriverEvent =
   | { type: 'taskOutput'; toolUseId: string; path: string }
   | { type: 'contextUsed'; tokens: number }
   | CompactionStep
-  /** The plan's usage limits were reported; `rejected` when one of them stopped the turn. */
-  | { type: 'limit'; rejected: RejectedLimit | null; info: unknown }
+  /** The plan's usage limits were reported; `rejected` when one of them stopped the turn, `usage` when the report says how much is used. */
+  | { type: 'limit'; rejected: RejectedLimit | null; usage: EventUsage | null }
   /** A login the session needs is gone: the agent's own, or Claude Design's. `text` is what it said. */
   | { type: 'loginLost'; kind: LoginKind; text: string; timestamp?: string; uuid?: string };
 
