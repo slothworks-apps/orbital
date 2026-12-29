@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import type { StatsRollup, SubagentModelUsage } from './compute.js';
 
 /** USD per million tokens. Ships with the build — see the task report for sourcing. */
@@ -69,6 +70,17 @@ export function pricingFor(model: string): ModelPricing {
     if (!best || prefix.length > best.prefix.length) best = { prefix, pricing };
   }
   return best?.pricing ?? DEFAULT_PRICING;
+}
+
+/**
+ * Whether a provider's sessions have a known price (spec
+ * 2026-12-29-more-than-one-ai-provider-design § 2c). `MODEL_PRICING` and its
+ * fallback are Claude's, so nothing else may be priced by them, whatever its
+ * model is called. A session without a price costs an unknown amount: it adds
+ * nothing to a total, and the total says it is partial.
+ */
+export function hasKnownPrice(provider: string): boolean {
+  return provider === DEFAULT_PROVIDER;
 }
 
 export interface CostSplit {
@@ -165,4 +177,12 @@ export function costOfSubagentUsage(subagentUsage: Record<string, SubagentModelU
     ).total;
   }
   return total;
+}
+
+const NO_COST: CostSplit = { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0 };
+
+/** A session's cost in both halves; `known` is false, and every number zero, where its provider has no price. */
+export function sessionCost(rollup: StatsRollup, model: string, provider: string): { known: boolean; main: CostSplit; subagents: number } {
+  if (!hasKnownPrice(provider)) return { known: false, main: NO_COST, subagents: 0 };
+  return { known: true, main: costOf(rollup, model), subagents: costOfSubagentUsage(rollup.subagentUsage) };
 }

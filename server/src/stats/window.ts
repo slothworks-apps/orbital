@@ -1,6 +1,7 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import { toolKind, type StatsRollup } from './compute.js';
-import { costOf, costOfSubagentUsage } from './pricing.js';
+import { sessionCost } from './pricing.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
@@ -19,6 +20,8 @@ export interface WindowRow {
   lastAt: number;
   projectDir: string;
   model: string;
+  /** Whose prices apply (`sessionCost`). Absent reads as Claude's. */
+  provider?: string;
   rollup: StatsRollup;
   wallClockMs?: number;
   /**
@@ -266,7 +269,10 @@ export interface WindowTotals {
   busyMs: number;
   wallClockMs: number;
   costTotal: number;
+  /** Over the sessions with a known price alone; null when there is none. */
   costPerSession: number | null;
+  /** The window holds sessions whose cost is not known: `costTotal` is what the others cost. */
+  costPartial: boolean;
   sessionCount: number;
   /** Every human wait in the window; beside `busyMs`, never inside it. */
   humanWaitMs: number;
@@ -300,6 +306,7 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
   let subagentMs = 0;
   let wallClockMs = 0;
   let costTotal = 0;
+  let pricedSessions = 0;
   let humanWaitMs = 0;
   let questionCount = 0;
   let planCount = 0;
@@ -325,7 +332,9 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     wallClockMs += row.wallClockMs ?? 0;
     // Main thread priced by the session's own model, subagents priced per
     // their own model ids — subagents often run cheaper models (Ruling 11).
-    costTotal += costOf(row.rollup, row.model).total + costOfSubagentUsage(row.rollup.subagentUsage);
+    const cost = sessionCost(row.rollup, row.model, row.provider ?? DEFAULT_PROVIDER);
+    costTotal += cost.main.total + cost.subagents;
+    if (cost.known) pricedSessions++;
   }
 
   const pricedTotal = inputTokens + cacheReadTokens + cacheCreationTokens;
@@ -342,7 +351,8 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     busyMs: apiMs + localToolMs + mcpMs + subagentMs,
     wallClockMs,
     costTotal,
-    costPerSession: rows.length > 0 ? costTotal / rows.length : null,
+    costPerSession: pricedSessions > 0 ? costTotal / pricedSessions : null,
+    costPartial: pricedSessions < rows.length,
     sessionCount: rows.length,
     humanWaitMs,
     questionCount,
