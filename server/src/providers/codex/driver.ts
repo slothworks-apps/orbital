@@ -69,7 +69,7 @@ export class CodexDriver implements ProviderDriver {
     this.terminalSessions = new TerminalThreads({
       ask: (claudeDirId, question) => this.reader(claudeDirId).ask(question),
       homeOf: (claudeDirId) => codexHomeOf(process.env, this.homeOf(claudeDirId)),
-      runs: (threadId) => this.runs(threadId) !== undefined,
+      runs: (threadId) => this.occupies(threadId) !== undefined,
     });
     this.account = new Accounts({
       ask: (claudeDirId, question) => this.reader(claudeDirId).ask(question),
@@ -108,10 +108,12 @@ export class CodexDriver implements ProviderDriver {
   }
 
   start(start: DriverStart, host: DriverHost): DriverSession {
-    const { claudeDirId } = start;
+    const { claudeDirId, fork, providerSessionId } = start;
+    // Codex refuses a conversation that a process has which is only ending.
+    const before = fork || providerSessionId === undefined ? undefined : this.occupies(providerSessionId);
     const session = new CodexSession(start, host, {
       appServer: () => this.appServer(this.homeOf(claudeDirId)), modes: () => this.modes, outputs: this.outputs,
-      taken: (threadId) => this.taken(threadId, claudeDirId),
+      taken: (threadId) => this.taken(threadId, claudeDirId), ...(before?.ending ? { free: before.exited } : {}),
     });
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
@@ -169,6 +171,10 @@ export class CodexDriver implements ProviderDriver {
 
   private runs(threadId: string): CodexSession | undefined {
     return [...this.sessions].find((session) => session.holds(threadId));
+  }
+
+  private occupies(threadId: string): CodexSession | undefined {
+    return [...this.sessions].find((session) => session.occupies(threadId));
   }
 
   /** Asks about a conversation, in the profile it is in. */

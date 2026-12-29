@@ -21,6 +21,9 @@ export class Parking {
   private readonly line: Waiting[] = [];
   private current: Waiting | null = null;
 
+  /** `failed`: one could not be put to the user. */
+  constructor(private readonly failed: (error: unknown) => void) {}
+
   add(waiting: Waiting): void {
     this.line.push(waiting);
     void this.next();
@@ -49,6 +52,8 @@ export class Parking {
     this.current = waiting;
     try {
       await waiting.put();
+    } catch (error) {
+      this.failed(error);
     } finally {
       this.current = null;
     }

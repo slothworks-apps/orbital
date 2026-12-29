@@ -22,7 +22,7 @@ import { McpServers } from './mcp.js';
 import { isPlanMode, modeName, threadSettings } from './modes.js';
 import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
-import { CodexUnavailableError, connect, greet, whileStarting, type Connection, type StartAppServer } from './process.js';
+import { CodexUnavailableError, connect, greet, letGo, whileStarting, type Connection, type StartAppServer } from './process.js';
 import {
   PLAN_COLLABORATION, ask, listPage, notification, openThread, skillsIn, terminal, turn as readTurn, turnsPage, record,
   type Ask, type AskedQuestion, type Notification, type Skill, type ThreadItem, type Turn, type UserInput,
@@ -54,6 +54,9 @@ const NEVER_WRITTEN = /no rollout found/i;
 const OPEN_ELSEWHERE = /already has an active writer/i;
 const OPEN_ELSEWHERE_SAID = 'This conversation is open in Codex somewhere else. Close it there first; ' +
   'Codex can take a minute to let go of it. A copy of it can be started right away.';
+
+/** How long a process of Orbital's own that is still ending may keep the conversation from this one. */
+const HANDOVER_MS = 10_000;
 
 /** Codex did not take the conversation back to where the session was to go on from. */
 class RewindRefused extends Error {}
@@ -90,6 +93,8 @@ export interface CodexSessionDeps {
   appServer(): StartAppServer;
   modes(): DriverModes;
   outputs: OutputFiles | null;
+  /** Resolves once no other process of Orbital's has the conversation; absent, none has. */
+  free?: Promise<unknown>;
   /** What the answers of a thread took, its subagents' included. */
   taken(threadId: string): Promise<ResponseUsage[] | null>;
 }
@@ -103,6 +108,8 @@ export class CodexSession implements DriverSession {
   private connection: Connection | null = null;
   /** The Runner let the session go, or was told it is over: nothing is told to it any more. */
   private closed = false;
+  /** Its process was told to end, and may not have yet. */
+  ending = false;
   /** The process is gone. */
   private gone = false;
   /** What went wrong, said by Orbital rather than read off the exit. */
@@ -138,6 +145,8 @@ export class CodexSession implements DriverSession {
   /** The last turn whose end was read: its start can be heard of after it. */
   private endedTurn: string | null = null;
   private readonly ownMessages = new Set<string>();
+  /** Given to the turn in flight, which has not taken them into the conversation yet, by their id. */
+  private readonly steered = new Map<string, Outgoing>();
   private readonly listeners = new Set<() => void>();
 
   private readonly main: Loop;
@@ -153,7 +162,7 @@ export class CodexSession implements DriverSession {
   /** What Codex said of itself, each once. */
   private readonly noticed = new Set<string>();
 
-  private readonly parking = new Parking();
+  private readonly parking = new Parking((error) => this.fail(error));
   /** The items an ask already named: a second one about the same needs an id of its own. */
   private readonly askedItems = new Set<string>();
   private toolServer: SessionToolServer | null = null;
@@ -183,7 +192,7 @@ export class CodexSession implements DriverSession {
 
   send(turn: UserTurn): void {
     this.queue.push({ ...turn, uuid: turn.uuid ?? randomUUID(), own: false });
-    void this.flush();
+    this.flush();
   }
 
   /**
@@ -203,14 +212,16 @@ export class CodexSession implements DriverSession {
 
   close(): void {
     if (this.closed) return;
+    this.ending = true;
     this.cutStreams();
     this.closed = true;
     this.parking.drop();
     this.hooks.clear();
-    this.connection?.server.end();
+    if (this.connection) letGo(this.connection.server);
   }
 
   kill(): void {
+    this.ending = true;
     this.connection?.server.kill();
   }
 
@@ -305,8 +316,28 @@ export class CodexSession implements DriverSession {
     return this.threadId === threadId && !this.gone && !this.closed;
   }
 
+  /** Whether the process has `threadId` for itself: from before it was given it until it is gone. A copy leaves the original alone. */
+  occupies(threadId: string): boolean {
+    return !this.gone && threadId === (this.threadId ?? (this.start.fork ? undefined : this.start.providerSessionId));
+  }
+
   private emit(event: Exclude<DriverEvent, { type: 'turnEnded' }>): void {
-    if (!this.closed) void this.host.emit(event);
+    if (!this.closed) this.run((async () => this.host.emit(event))());
+  }
+
+  /** Work nobody waits for. What goes wrong in it is this session's alone. */
+  private run(work: Promise<unknown>): void {
+    work.catch((error: unknown) => this.fail(error));
+  }
+
+  /** Orbital could not go on with the session: it ends as one whose process died, and says why. */
+  private fail(error: unknown): void {
+    if (this.gone) {
+      console.warn('orbital: the end of a Codex session could not be dealt with:', error);
+      return;
+    }
+    this.failure ??= error instanceof Error ? error : new Error(String(error));
+    this.connection?.server.kill();
   }
 
   /** Asks Codex for something the session can do without: null where it refuses, or has no such method. */
@@ -362,6 +393,7 @@ export class CodexSession implements DriverSession {
       this.connection = connect(this.deps.appServer(), {
         notification: (method, params) => this.onNotification(method, params),
         request: (method, params, id) => this.onRequest(method, params, id),
+        failed: (error) => this.fail(error),
       });
       const { server } = this.connection;
       this.open().catch((error: unknown) => {
@@ -407,6 +439,7 @@ export class CodexSession implements DriverSession {
     this.toolServer = serveTools(this.start, () => this.threadId, [
       askUserTool((callId, input, signal) => this.askUser(callId, input, signal)),
     ]);
+    if (this.deps.free) await this.inTime(this.deps.free, HANDOVER_MS);
     const thread = await whileStarting('the conversation', this.openThread());
     if (this.closed) return;
     this.threadId = thread.id;
@@ -417,7 +450,7 @@ export class CodexSession implements DriverSession {
     if (thread.id !== this.start.providerSessionId) this.emit({ type: 'providerSession', id: thread.id });
     this.emit({ type: 'ready', model: this.model });
     this.moved();
-    void this.flush();
+    this.flush();
   }
 
   private async openThread() {
@@ -478,7 +511,11 @@ export class CodexSession implements DriverSession {
    * as a new one. A message that comes too late for the turn it was meant for
    * waits for that turn's end and starts the next.
    */
-  private async flush(): Promise<void> {
+  private flush(): void {
+    this.run(this.handOver());
+  }
+
+  private async handOver(): Promise<void> {
     if (this.sending || this.threadId === null) return;
     this.sending = true;
     try {
@@ -488,9 +525,8 @@ export class CodexSession implements DriverSession {
         const compact = !message.own && isCompactCommand(message.text);
         if (turnId === null) {
           await (compact ? this.compact(message) : this.startTurn(message));
-        } else if (!compact && await this.steer(message, turnId)) {
+        } else if (!compact && turnId !== this.endedTurn && await this.steer(message, turnId)) {
           this.taken(message);
-          if (!message.own) this.emit({ type: 'messageTaken', uuid: message.uuid });
         } else {
           await this.until(() => this.turnId !== turnId);
         }
@@ -509,15 +545,26 @@ export class CodexSession implements DriverSession {
   private async steer(message: Outgoing, turnId: string): Promise<boolean> {
     this.noteOwn(message);
     const input = await this.inputFor(message);
+    this.steered.set(message.uuid, message);
     try {
       await this.connection!.rpc.call('turn/steer', {
         threadId: this.threadId, expectedTurnId: turnId, clientUserMessageId: message.uuid, input,
       });
-      return true;
     } catch {
       // The turn has just ended, or is one that takes no message.
+      this.steered.delete(message.uuid);
       return false;
     }
+    // Codex took it, and ended the turn without it.
+    return turnId !== this.endedTurn || !this.steered.delete(message.uuid);
+  }
+
+  /** Codex says yes to a message before it is in the conversation. One the turn ended without is in none, so it starts the next. */
+  private takeBack(): void {
+    const left = [...this.steered.values()].filter((message) => !this.queue.includes(message));
+    for (const { uuid } of left) this.steered.delete(uuid);
+    this.queue.unshift(...left);
+    if (left.length > 0) this.flush();
   }
 
   private async startTurn(message: Outgoing): Promise<void> {
@@ -543,6 +590,7 @@ export class CodexSession implements DriverSession {
       });
     } catch (error) {
       if (!(error instanceof RpcError)) return;
+      this.settingsChanged ||= changed;
       await this.notStarted(message, error);
       return;
     }
@@ -667,7 +715,7 @@ export class CodexSession implements DriverSession {
         this.turnStarted(about.turn.id);
         return;
       case 'turn/completed':
-        void this.turnCompleted(about.turn);
+        this.run(this.turnCompleted(about.turn));
         return;
       case 'thread/tokenUsage/updated':
         this.used = about.used;
@@ -700,6 +748,11 @@ export class CodexSession implements DriverSession {
           this.turnPlans.push(item);
           this.plans.set(item.id, 'open');
         }
+        const steered = item.type === 'userMessage' && item.clientId !== null ? this.steered.get(item.clientId) : undefined;
+        if (steered) {
+          this.steered.delete(steered.uuid);
+          if (!steered.own) this.emit({ type: 'messageTaken', uuid: steered.uuid });
+        }
         if (item.type === 'hookPrompt' && !this.hooks.isNew(item.texts.join('\n'))) return;
         // The user's own messages are the Runner's to show, but one it does not know of.
         if (item.type === 'userMessage' && (item.clientId === null || !this.ownMessages.delete(item.clientId))) {
@@ -716,7 +769,7 @@ export class CodexSession implements DriverSession {
     const agent = this.agents.get(about.threadId);
     if (!agent) this.agents.hold(about.threadId, () => this.ofAgent(about));
     else if (about.method === 'turn/started') this.agents.turnStarted(agent, about.turn.id);
-    else if (about.method === 'turn/completed') void this.agentTurnCompleted(agent, about.turn);
+    else if (about.method === 'turn/completed') this.run(this.agentTurnCompleted(agent, about.turn));
     else this.ofLoop(agent.loop, about);
     this.moved();
   }
@@ -762,7 +815,8 @@ export class CodexSession implements DriverSession {
 
   private async turnCompleted(turn: Turn): Promise<void> {
     this.endedTurn = turn.id;
-    void this.tellTaken();
+    this.takeBack();
+    this.run(this.tellTaken());
     this.main.cutStreams();
     this.parking.drop(this.threadId);
     this.hooks.clear();
@@ -791,11 +845,11 @@ export class CodexSession implements DriverSession {
     this.tellUsage();
     this.turnId = null;
     this.moved();
-    void this.flush();
+    this.flush();
   }
 
   private async agentTurnCompleted(agent: Agent, turn: Turn): Promise<void> {
-    void this.tellTaken();
+    this.run(this.tellTaken());
     agent.loop.cutStreams();
     this.parking.drop(agent.threadId);
     // First: what it leaves running keeps the session from being put to sleep.

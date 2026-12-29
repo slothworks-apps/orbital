@@ -32,7 +32,7 @@ async function waitedInVain() {
 const tool = (name: string, asks: boolean) => ({ name, asks, description: '', inputSchema: {}, handler: () => Promise.resolve({ content: [] }) });
 const TOOLS = { tools: [tool('look', false), tool('break', true)] } as unknown as SessionTools;
 
-async function started({ tools = false, mode = ':workspace' } = {}) {
+async function started({ tools = false, mode = ':workspace', breaksOn = '' } = {}) {
   const written: any[] = [];
   const events: DriverEvent[] = [];
   const asked: { request: DecisionRequest; answer: (result: DecisionResult) => void }[] = [];
@@ -66,7 +66,10 @@ async function started({ tools = false, mode = ':workspace' } = {}) {
     } : {}),
   };
   const session = driver.start(start, {
-    emit: (event) => { events.push(event); },
+    emit: (event) => {
+      if (event.type === breaksOn) throw new Error('disk full');
+      events.push(event);
+    },
     decide: (request) => new Promise((resolve) => {
       const answer = (result: DecisionResult) => resolve(result);
       request.signal.addEventListener('abort', () => answer({ allowed: false, message: 'gone' }));
@@ -138,6 +141,35 @@ describe('a message into a running turn', () => {
     expect(s.events.some((e) => e.type === 'messageTaken')).toBe(false);
   });
 
+  const taken = (s: Awaited<ReturnType<typeof started>>) => s.events.flatMap((e) => (e.type === 'messageTaken' ? [e.uuid] : []));
+
+  it('is taken once it is in the conversation, not when Codex says yes to it', async () => {
+    const s = await started();
+    await s.turn('one');
+    s.session.send({ text: 'more', images: [], uuid: 'u' });
+    await settled();
+    await s.reply('turn/steer', { result: { turnId: 'one' } });
+    expect(taken(s)).toEqual([]);
+    await s.ends({ id: 'm', type: 'userMessage', clientId: 'u', content: [] });
+    expect(taken(s)).toEqual(['u']);
+    await s.turnEnds('one');
+    expect(s.calls('turn/start')).toHaveLength(1);
+  });
+
+  it.each(['before', 'after'])('that the turn ends without starts the next one, the yes coming %s the end', async (when) => {
+    const s = await started();
+    await s.turn('one');
+    s.session.send({ text: 'more', images: [], uuid: 'u' });
+    await settled();
+    if (when === 'before') await s.reply('turn/steer', { result: { turnId: 'one' } });
+    await s.turnEnds('one', 'interrupted');
+    if (when === 'after') await s.reply('turn/steer', { result: { turnId: 'one' } });
+    await settled();
+    expect(s.calls('turn/start').map(({ params }) => params.input[0].text)).toEqual(['go', 'more']);
+    expect(s.calls('turn/steer')).toHaveLength(1);
+    expect(taken(s)).toEqual([]);
+  });
+
   it('is waited for by an interrupt pressed before the turn began', async () => {
     const s = await started();
     s.session.send({ text: 'go', images: [] });
@@ -163,6 +195,30 @@ describe('a message into a running turn', () => {
     await settled();
     expect(s.calls('turn/start')).toHaveLength(2);
     expect(s.calls('turn/steer')).toHaveLength(0);
+  });
+});
+
+describe('what Orbital cannot deal with', () => {
+  it.each(['message', 'turnEnded'])('ends that session with the reason, not the server (%s)', async (type) => {
+    const s = await started({ breaksOn: type });
+    await s.turn('one');
+    if (type === 'message') await s.ends({ id: 'a', type: 'agentMessage', text: 'Done' });
+    else await s.turnEnds('one');
+    await s.session.exited;
+    expect(s.events.at(-1)).toMatchObject({ type: 'exited', failure: { error: { message: 'disk full' } } });
+  });
+});
+
+describe('a change of the model', () => {
+  it('goes with the next turn too when Codex refuses the one it was sent with', async () => {
+    const s = await started();
+    await s.session.setModel!('better', 'high');
+    s.session.send({ text: 'go', images: [] });
+    await settled();
+    await s.reply('turn/start', { error: { code: -32600, message: 'no' } });
+    s.session.send({ text: 'again', images: [] });
+    await settled();
+    expect(s.calls('turn/start')[1].params).toMatchObject({ model: 'better', effort: 'high' });
   });
 });
 

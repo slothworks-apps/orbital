@@ -3,7 +3,7 @@ import type { ChatMessage } from '../../types.js';
 import type { HistoryPage, RewindPlace } from '../types.js';
 import { failureRow, rowsOf, saidBy, uuidOf } from './items.js';
 import { lastPlanOf, planResultRow, startsWithApproval, type PlanFate } from './plan.js';
-import { connect, greet, type AppServer, type StartAppServer } from './process.js';
+import { connect, greet, letGo, type AppServer, type StartAppServer } from './process.js';
 import { turnsPage, type Turn } from './protocol.js';
 import { RpcError, type RpcClient } from './rpc.js';
 
@@ -197,14 +197,14 @@ export class CodexReader {
     else if (this.running) {
       const { server } = this.running;
       this.running = null;
-      setTimeout(() => server.end(), this.restMs).unref();
+      setTimeout(() => letGo(server), this.restMs).unref();
     }
   }
 
   end(): void {
     if (this.rest) clearTimeout(this.rest);
     this.rest = null;
-    this.running?.server.end();
+    if (this.running) letGo(this.running.server);
     this.running = null;
   }
 

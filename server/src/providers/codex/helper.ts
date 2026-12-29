@@ -3,7 +3,7 @@ import { failureText } from './items.js';
 import { readModels } from './models.js';
 import { READ_ONLY } from './modes.js';
 import { cheapestOf } from './prices.js';
-import { connect, greet, whileStarting, type StartAppServer } from './process.js';
+import { connect, greet, letGo, whileStarting, type StartAppServer } from './process.js';
 import { notification, openThread, record, type Turn } from './protocol.js';
 import type { RpcClient } from './rpc.js';
 
@@ -110,7 +110,7 @@ export async function askCodex(start: StartAppServer, query: HelperQuery): Promi
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
     signal?.removeEventListener('abort', cancel);
-    server.end();
     if (signal?.aborted) server.kill();
+    else letGo(server);
   }
 }

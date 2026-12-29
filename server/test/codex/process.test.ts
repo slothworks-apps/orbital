@@ -28,6 +28,15 @@ describe('RpcClient', () => {
     expect(written).toMatchObject([{ id: 'x', error: { code: -32601 } }]);
   });
 
+  it('ends the process whose message could not be dealt with, and says why to whoever waits', async () => {
+    const { servers, start } = counted();
+    const { rpc } = connect(start, { notification: () => { throw new Error('disk full'); }, request: () => null });
+    const waiting = rpc.call('initialize', {});
+    rpc.line('{"method":"x"}');
+    await expect(waiting).rejects.toThrow('disk full');
+    expect(servers[0].ended).toBe(true);
+  });
+
   it('goes on after a line that is no message', async () => {
     const { rpc } = client();
     const answer = rpc.call('a', {});

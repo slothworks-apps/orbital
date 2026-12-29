@@ -22,6 +22,11 @@ export interface RpcHandlers {
    * never come.
    */
   request(method: string, params: unknown, id: string | number): Promise<unknown> | null;
+  /**
+   * Orbital could not deal with a message. What was in it is lost, so nothing
+   * goes on from here: `connect` ends the process.
+   */
+  failed?(error: Error): void;
 }
 
 /**
@@ -70,8 +75,15 @@ export class RpcClient {
     const { id, method, params } = message;
     const named = typeof id === 'number' || typeof id === 'string';
     if (typeof method === 'string') {
-      if (named) this.answer(id, method, params);
-      else this.handlers.notification(method, params);
+      try {
+        if (named) this.answer(id, method, params);
+        else this.handlers.notification(method, params);
+      } catch (error) {
+        // Thrown on, it would be nobody's and end the server with every session in it.
+        const why = error instanceof Error ? error : new Error(String(error));
+        this.handlers.failed?.(why);
+        this.disconnect(why.message);
+      }
       return;
     }
     const call = typeof id === 'number' ? this.waiting.get(id) : undefined;

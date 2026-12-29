@@ -74,6 +74,17 @@ export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string): NodeJS.Pro
 export const codexHomeOf = (env: NodeJS.ProcessEnv, codexHome = '', home = homedir()): string =>
   codexHome || env.CODEX_HOME || join(home, '.codex');
 
+/** How long a process may take to end by itself once its input has. */
+const END_MS = 10_000;
+
+/** Ends a process that nobody needs any more, one that hangs too. */
+export function letGo(server: AppServer): void {
+  server.end();
+  const late = setTimeout(() => server.kill(), END_MS);
+  late.unref();
+  void server.exited.then(() => clearTimeout(late));
+}
+
 export function startAppServer({ path, env }: { path: string; env: NodeJS.ProcessEnv }): StartAppServer {
   return (onLine) => {
     // A group of its own: `codex` from npm is a script that runs the real one,
@@ -141,7 +152,13 @@ export function connect(start: StartAppServer, handlers: RpcHandlers): Connectio
   // Both ways round: the server hands lines to the client, the client writes to the server.
   const link: { rpc?: RpcClient } = {};
   const server = start((line) => link.rpc?.line(line));
-  const rpc = new RpcClient((line) => server.write(line), handlers);
+  const rpc = new RpcClient((line) => server.write(line), {
+    ...handlers,
+    failed: (error) => {
+      handlers.failed?.(error);
+      server.kill();
+    },
+  });
   link.rpc = rpc;
   void server.exited.then(({ why }) => rpc.disconnect(why));
   return { rpc, server };

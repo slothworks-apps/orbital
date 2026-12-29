@@ -1,7 +1,7 @@
 import { loginPage } from '../../mcp/login.js';
 import type { AccountLimits, AccountLogin, AccountState, DriverAccount, LoginOutcome } from '../types.js';
 import { limitWindows } from './limits.js';
-import { connect, greet, whileStarting, type StartAppServer } from './process.js';
+import { connect, greet, letGo, whileStarting, type StartAppServer } from './process.js';
 import { record, type Json } from './protocol.js';
 import type { RpcClient } from './rpc.js';
 
@@ -107,7 +107,7 @@ export class Accounts implements DriverAccount {
     late.unref();
     void done.then((outcome) => {
       clearTimeout(late);
-      server.end();
+      letGo(server);
       if (this.running.get(home) === login) this.running.delete(home);
       if (outcome.ok) this.changed(claudeDirId);
     });
