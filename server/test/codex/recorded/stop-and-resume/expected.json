@@ -1,0 +1,487 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_1_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: first"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_1_0",
+        "role": "assistant",
+        "text": "You said: first",
+        "timestamp": "2026-01-01T00:00:00.257Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      1010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "first",
+          "timestamp": "2026-01-01T00:00:00.233Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "msg_1_0",
+          "role": "assistant",
+          "text": "You said: first",
+          "timestamp": "2026-01-01T00:00:00.257Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      1010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: second"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "You said: second",
+        "timestamp": "2026-01-01T00:00:00.649Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_3_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "You said: third"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_3_0",
+        "role": "assistant",
+        "text": "You said: third",
+        "timestamp": "2026-01-01T00:00:00.688Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      3010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000010",
+          "role": "user",
+          "text": "second",
+          "timestamp": "2026-01-01T00:00:00.624Z",
+          "uuid": "00000000-0000-4000-8000-000000000011"
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "You said: second",
+          "timestamp": "2026-01-01T00:00:00.649Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "role": "user",
+          "text": "third",
+          "timestamp": "2026-01-01T00:00:00.664Z",
+          "uuid": "00000000-0000-4000-8000-000000000008"
+        },
+        {
+          "id": "msg_3_0",
+          "role": "assistant",
+          "text": "You said: third",
+          "timestamp": "2026-01-01T00:00:00.688Z"
+        }
+      ],
+      "more"
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "first",
+          "timestamp": "2026-01-01T00:00:00.233Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "msg_1_0",
+          "role": "assistant",
+          "text": "You said: first",
+          "timestamp": "2026-01-01T00:00:00.257Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "role": "user",
+          "text": "third",
+          "timestamp": "2026-01-01T00:00:00.664Z",
+          "uuid": "00000000-0000-4000-8000-000000000008"
+        },
+        {
+          "id": "msg_3_0",
+          "role": "assistant",
+          "text": "You said: third",
+          "timestamp": "2026-01-01T00:00:00.688Z"
+        }
+      ],
+      "more"
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000010",
+          "role": "user",
+          "text": "second",
+          "timestamp": "2026-01-01T00:00:00.624Z",
+          "uuid": "00000000-0000-4000-8000-000000000011"
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "You said: second",
+          "timestamp": "2026-01-01T00:00:00.649Z"
+        }
+      ],
+      "more"
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "first",
+          "timestamp": "2026-01-01T00:00:00.233Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "msg_1_0",
+          "role": "assistant",
+          "text": "You said: first",
+          "timestamp": "2026-01-01T00:00:00.257Z"
+        }
+      ],
+      "start"
+    ]
+  }
+]

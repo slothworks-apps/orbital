@@ -1,0 +1,599 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "exec_command",
+      {
+        "command": "echo \"it's out\"; exit 3",
+        "cwd": "/work/project"
+      },
+      1767225600278,
+      {
+        "kind": "shell"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0",
+        "role": "tool_use",
+        "toolName": "exec_command",
+        "toolInput": {
+          "command": "echo \"it's out\"; exit 3",
+          "cwd": "/work/project"
+        },
+        "action": {
+          "kind": "shell"
+        },
+        "toolUseId": "call_1_0",
+        "timestamp": "2026-01-01T00:00:00.276Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0",
+        "text": "Exit code 3\nit's out\n",
+        "timestamp": "2026-01-01T00:00:00.277Z",
+        "isError": true,
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.303Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "exec_command",
+      {
+        "command": "cat notes.txt | head -1",
+        "cwd": "/work/project"
+      },
+      1767225600358,
+      {
+        "kind": "shell"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0",
+        "role": "tool_use",
+        "toolName": "exec_command",
+        "toolInput": {
+          "command": "cat notes.txt | head -1",
+          "cwd": "/work/project"
+        },
+        "action": {
+          "kind": "shell"
+        },
+        "toolUseId": "call_3_0",
+        "timestamp": "2026-01-01T00:00:00.357Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_3_0",
+        "text": "one\n",
+        "timestamp": "2026-01-01T00:00:00.358Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_4_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_4_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.385Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      4010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "web_search",
+      {
+        "query": "orbits"
+      },
+      1767225600408,
+      {
+        "kind": "web",
+        "does": "search",
+        "target": "orbits"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "ws_5_0",
+        "role": "tool_use",
+        "toolName": "web_search",
+        "toolInput": {
+          "query": "orbits"
+        },
+        "action": {
+          "kind": "web",
+          "does": "search",
+          "target": "orbits"
+        },
+        "toolUseId": "ws_5_0",
+        "timestamp": "2026-01-01T00:00:00.407Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "ws_5_0:result",
+        "role": "tool_result",
+        "toolUseId": "ws_5_0",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.407Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_5_1",
+      "role": "assistant",
+      "offset": 0,
+      "text": "Found some."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_5_1",
+        "role": "assistant",
+        "text": "Found some.",
+        "timestamp": "2026-01-01T00:00:00.417Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      5010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "a command that fails",
+          "timestamp": "2026-01-01T00:00:00.234Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "call_1_0",
+          "role": "tool_use",
+          "toolName": "exec_command",
+          "toolInput": {
+            "command": "echo \"it's out\"; exit 3",
+            "cwd": "/work/project"
+          },
+          "action": {
+            "kind": "shell"
+          },
+          "toolUseId": "call_1_0",
+          "timestamp": "2026-01-01T00:00:00.276Z"
+        },
+        {
+          "id": "call_1_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0",
+          "text": "Exit code 3\nit's out\n",
+          "timestamp": "2026-01-01T00:00:00.277Z",
+          "isError": true
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.303Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "role": "user",
+          "text": "a command that reads",
+          "timestamp": "2026-01-01T00:00:00.318Z",
+          "uuid": "00000000-0000-4000-8000-000000000006"
+        },
+        {
+          "id": "call_3_0",
+          "role": "tool_use",
+          "toolName": "exec_command",
+          "toolInput": {
+            "command": "cat notes.txt | head -1",
+            "cwd": "/work/project"
+          },
+          "action": {
+            "kind": "shell"
+          },
+          "toolUseId": "call_3_0",
+          "timestamp": "2026-01-01T00:00:00.357Z"
+        },
+        {
+          "id": "call_3_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_3_0",
+          "text": "one\n",
+          "timestamp": "2026-01-01T00:00:00.358Z"
+        },
+        {
+          "id": "msg_4_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.385Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "role": "user",
+          "text": "search the web",
+          "timestamp": "2026-01-01T00:00:00.400Z",
+          "uuid": "00000000-0000-4000-8000-000000000010"
+        },
+        {
+          "id": "ws_5_0",
+          "role": "tool_use",
+          "toolName": "web_search",
+          "toolInput": {
+            "query": "orbits"
+          },
+          "action": {
+            "kind": "web",
+            "does": "search",
+            "target": "orbits"
+          },
+          "toolUseId": "ws_5_0",
+          "timestamp": "2026-01-01T00:00:00.407Z"
+        },
+        {
+          "id": "ws_5_0:result",
+          "role": "tool_result",
+          "toolUseId": "ws_5_0",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.407Z"
+        },
+        {
+          "id": "msg_5_1",
+          "role": "assistant",
+          "text": "Found some.",
+          "timestamp": "2026-01-01T00:00:00.417Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

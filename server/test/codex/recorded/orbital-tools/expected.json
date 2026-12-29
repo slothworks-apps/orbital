@@ -1,0 +1,533 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "list_sessions",
+      {},
+      1767225600237,
+      {
+        "kind": "mcp",
+        "server": "orbital",
+        "tool": "list_sessions"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0",
+        "role": "tool_use",
+        "toolName": "list_sessions",
+        "toolInput": {},
+        "action": {
+          "kind": "mcp",
+          "server": "orbital",
+          "tool": "list_sessions"
+        },
+        "toolUseId": "call_1_0",
+        "timestamp": "2026-01-01T00:00:00.237Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0",
+        "text": "list_sessions ran",
+        "timestamp": "2026-01-01T00:00:00.241Z",
+        "images": [
+          {
+            "ref": "picture.png",
+            "w": 1,
+            "h": 1,
+            "bytes": 70
+          }
+        ],
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.269Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "archive_session",
+      {
+        "sessionId": "x"
+      },
+      1767225600293,
+      {
+        "kind": "mcp",
+        "server": "orbital",
+        "tool": "archive_session"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0",
+        "role": "tool_use",
+        "toolName": "archive_session",
+        "toolInput": {
+          "sessionId": "x"
+        },
+        "action": {
+          "kind": "mcp",
+          "server": "orbital",
+          "tool": "archive_session"
+        },
+        "toolUseId": "call_3_0",
+        "timestamp": "2026-01-01T00:00:00.293Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "decision_pending",
+      "decision": {
+        "id": "call_3_0",
+        "kind": "permission",
+        "input": {
+          "sessionId": "x"
+        },
+        "createdAt": 1767225600293,
+        "toolName": "archive_session",
+        "action": {
+          "kind": "mcp",
+          "server": "orbital",
+          "tool": "archive_session"
+        },
+        "title": "Codex wants to use archive_session of orbital",
+        "offersSession": true
+      }
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onPermissionWait",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "toolUseId": "call_3_0",
+        "agentToolUseId": null,
+        "toolName": "archive_session",
+        "shownAt": 1767225600293,
+        "answeredAt": 1767225600294,
+        "outcome": "allowed"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "decision_resolved",
+      "decisionId": "call_3_0"
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000999999"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_3_0",
+        "text": "archive_session ran",
+        "timestamp": "2026-01-01T00:00:00.294Z",
+        "images": [
+          {
+            "ref": "picture.png",
+            "w": 1,
+            "h": 1,
+            "bytes": 70
+          }
+        ],
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_4_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_4_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.321Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      4010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "list the sessions",
+          "timestamp": "2026-01-01T00:00:00.226Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "call_1_0",
+          "role": "tool_use",
+          "toolName": "list_sessions",
+          "toolInput": {},
+          "action": {
+            "kind": "mcp",
+            "server": "orbital",
+            "tool": "list_sessions"
+          },
+          "toolUseId": "call_1_0",
+          "timestamp": "2026-01-01T00:00:00.237Z"
+        },
+        {
+          "id": "call_1_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0",
+          "text": "list_sessions ran",
+          "timestamp": "2026-01-01T00:00:00.241Z",
+          "images": [
+            {
+              "ref": "picture.png",
+              "w": 1,
+              "h": 1,
+              "bytes": 70
+            }
+          ]
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.269Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "role": "user",
+          "text": "archive one",
+          "timestamp": "2026-01-01T00:00:00.283Z",
+          "uuid": "00000000-0000-4000-8000-000000000006"
+        },
+        {
+          "id": "call_3_0",
+          "role": "tool_use",
+          "toolName": "archive_session",
+          "toolInput": {
+            "sessionId": "x"
+          },
+          "action": {
+            "kind": "mcp",
+            "server": "orbital",
+            "tool": "archive_session"
+          },
+          "toolUseId": "call_3_0",
+          "timestamp": "2026-01-01T00:00:00.293Z"
+        },
+        {
+          "id": "call_3_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_3_0",
+          "text": "archive_session ran",
+          "timestamp": "2026-01-01T00:00:00.294Z",
+          "images": [
+            {
+              "ref": "picture.png",
+              "w": 1,
+              "h": 1,
+              "bytes": 70
+            }
+          ]
+        },
+        {
+          "id": "msg_4_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.321Z"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

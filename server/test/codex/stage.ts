@@ -1,0 +1,213 @@
+import { Hub } from '../../src/api/hub.js';
+import type { ImageStore } from '../../src/images/store.js';
+import { CodexDriver } from '../../src/providers/codex/driver.js';
+import type { StartAppServer } from '../../src/providers/codex/process.js';
+import type { IssueToolServer } from '../../src/providers/toolServer.js';
+import { Runner, type PendingDecision } from '../../src/runner/runner.js';
+import type { SessionStatus } from '../../src/types.js';
+import { shownArgs, type OutputLog } from '../recordings/output.js';
+import { tick, type Wait } from '../recordings/stage.js';
+import { PNG, type Model } from './model.js';
+
+/**
+ * The stage a Codex scenario plays on: a Runner with the Codex driver, and
+ * everything it puts out logged. The recorder and the replay build the same
+ * one and differ only in the Codex behind it.
+ */
+
+/** Where Codex is, real or replayed. */
+export interface CodexSide {
+  startAppServer(): StartAppServer;
+  issueToolServer: IssueToolServer;
+  /** Resolves when the scenario may do `what`. */
+  ready(what: string): Promise<void>;
+  until<T>(wait: Wait<T>): Promise<T>;
+  /** Takes the process down from outside. */
+  crash(): void;
+}
+
+export interface Scenario {
+  name: string;
+  /** Files the project folder holds at the start. */
+  files?: Record<string, string>;
+  model: Model;
+  run(stage: Stage): Promise<void>;
+}
+
+/** Of the form the cleaner gives ids, and higher than any it hands out. */
+const SESSION_ID = '00000000-0000-4000-8000-000000999999';
+
+const PICTURE = { ref: 'picture.png', w: 1, h: 1, bytes: 70 };
+
+/** Keeps nothing: every image is the one there is. */
+const images = {
+  put: () => PICTURE, read: () => ({ mediaType: 'image/png', base64: PNG }), entry: () => PICTURE,
+} as unknown as ImageStore;
+
+type RunnerDeps = ConstructorParameters<typeof Runner>[0];
+type Callbacks = Required<Pick<RunnerDeps, Extract<keyof RunnerDeps, `on${string}`>>>;
+
+export class Stage {
+  readonly runner: Runner;
+  readonly driver: CodexDriver;
+  readonly id = SESSION_ID;
+  private threadId: string | undefined;
+  private mode = ':workspace';
+  /** How far each kind of wait has looked into the log. */
+  private readonly seen = new Map<string, number>();
+
+  constructor(private readonly codex: CodexSide, private readonly log: OutputLog, private readonly cwd: string) {
+    const hub = new Hub();
+    hub.onPublish((topic, payload) => log.push({ hub: topic, payload }));
+    const logged = (name: string) => (...args: unknown[]): void => { log.push({ callback: name, args: shownArgs(args) }); };
+    const callbacks: Callbacks = {
+      onStatus: logged('onStatus'), onOwnership: logged('onOwnership'), onTurnUsage: logged('onTurnUsage'),
+      onContextUsed: logged('onContextUsed'), onInit: logged('onInit'), onEntries: logged('onEntries'),
+      onTaskEvent: logged('onTaskEvent'), onToolUse: logged('onToolUse'), onTaskOutputPath: logged('onTaskOutputPath'),
+      onTurnBoundary: logged('onTurnBoundary'), onDecision: logged('onDecision'), onRateLimit: logged('onRateLimit'),
+      onLimitHit: logged('onLimitHit'), onTurnEnd: logged('onTurnEnd'), onPermissionMode: logged('onPermissionMode'),
+      onPermissionWait: logged('onPermissionWait'), onError: logged('onError'), onCompaction: logged('onCompaction'),
+      onProviderSession: (sessionId, threadId) => {
+        this.threadId = threadId;
+        logged('onProviderSession')(sessionId, threadId);
+      },
+    };
+    this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images });
+    this.runner = new Runner({
+      ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => SESSION_ID, cwdOf: () => cwd,
+      folderExists: () => true, issueToolServer: codex.issueToolServer, appendix: () => 'Orbital shows this session.',
+    });
+    this.runner.sessionKeeper = { list: () => [], archive: () => Promise.resolve([]) };
+  }
+
+  /** One thing the scenario does, once Codex's side is ready for it. */
+  private async act<T>(what: string, action: () => T | Promise<T>): Promise<T> {
+    await this.codex.ready(what);
+    const result = await action();
+    await tick();
+    return result;
+  }
+
+  async start(prompt: string, { mode = ':workspace', model, effort, attachments }: {
+    mode?: string; model?: string; effort?: string; attachments?: string[];
+  } = {}): Promise<void> {
+    this.mode = mode;
+    await this.act(`start with "${prompt}"`, () =>
+      this.runner.start({ provider: 'codex', cwd: this.cwd, prompt, permissionMode: mode, model, effort, attachments }));
+  }
+
+  send(text: string): Promise<unknown> {
+    return this.act(`send "${text}"`, () => this.runner.send(this.id, text));
+  }
+
+  setModel(model: string, effort: string): Promise<void> {
+    return this.act(`change to ${model}`, () => this.runner.setModel(this.id, model, effort));
+  }
+
+  answer(verdict: { approved: boolean; message?: string; forSession?: boolean }): Promise<void> {
+    return this.act(`answer ${JSON.stringify(verdict)}`, () => {
+      const pending = this.runner.pendingDecision(this.id);
+      if (!pending || !this.runner.answerDecision(this.id, pending.id, verdict)) throw new Error('no decision took the answer');
+    });
+  }
+
+  interrupt(): Promise<void> {
+    return this.act('interrupt', () => this.runner.interrupt(this.id));
+  }
+
+  async crash(): Promise<void> {
+    await this.act('take the process down', () => this.codex.crash());
+    await this.until({
+      what: 'the session to be let go',
+      find: () => (!this.runner.active().includes(this.id) ? { value: undefined, take: () => {} } : undefined),
+    });
+  }
+
+  stop(): Promise<void> {
+    return this.act('stop the session', () => this.runner.stopAndWait(this.id));
+  }
+
+  async resume(prompt: string): Promise<void> {
+    await this.act(`resume with "${prompt}"`, () => this.runner.start({
+      provider: 'codex', cwd: this.cwd, prompt, permissionMode: this.mode, resume: this.id, providerSessionId: this.threadId,
+    }));
+  }
+
+  /** Reads the conversation in pages and logs them, from whichever process has to be asked. */
+  async history(turns = 50): Promise<void> {
+    await this.act('read the history', async () => {
+      let before: string | undefined;
+      do {
+        const page = await this.driver.history.page({ sessionId: this.id, providerSessionId: this.threadId! }, { turns, before });
+        // The cursor is Codex's own affair, down to its spelling.
+        this.log.push({ callback: 'history', args: [page.rows, page.before === null ? 'start' : 'more'] });
+        before = page.before ?? undefined;
+      } while (before !== undefined);
+    });
+  }
+
+  /** Reads what Codex offers. */
+  async offers(): Promise<void> {
+    await this.act('read the models and the modes', async () => {
+      this.log.push({ callback: 'models', args: await this.driver.models() });
+      this.log.push({ callback: 'modes', args: [await this.driver.loadModes()] });
+    });
+  }
+
+  until<T>(wait: Wait<T>): Promise<T> {
+    return this.codex.until(wait);
+  }
+
+  /** The next turn's end. */
+  turnEnd(): Promise<unknown> {
+    return this.next('turnEnd', 'the turn to end', (e) => 'callback' in e && e.callback === 'onTurnEnd');
+  }
+
+  status(status: SessionStatus): Promise<unknown> {
+    return this.until({
+      what: `the session to be ${status}`,
+      find: () => (this.runner.status(this.id) === status ? { value: undefined, take: () => {} } : undefined),
+    });
+  }
+
+  async decision(): Promise<PendingDecision> {
+    const entry = await this.next('decision', 'a decision', (e) => 'hub' in e && e.payload.event === 'decision_pending');
+    return (entry as { payload: any }).payload.decision as PendingDecision;
+  }
+
+  /** The first text of an answer still being written. */
+  streaming(): Promise<unknown> {
+    return this.next('streaming', 'an answer to be streaming', (e) =>
+      'hub' in e && e.payload.event === 'delta' && e.payload.role === 'assistant');
+  }
+
+  /** A call to be on screen. */
+  calls(toolName: string): Promise<unknown> {
+    return this.next('calls', `a call of ${toolName}`, (e) =>
+      'hub' in e && e.payload.event === 'message' && e.payload.message.role === 'tool_use' && e.payload.message.toolName === toolName);
+  }
+
+  private next(kind: string, what: string, matches: (e: OutputLog['entries'][number]) => boolean) {
+    return this.until({
+      what,
+      find: () => {
+        const { entries } = this.log;
+        for (let i = this.seen.get(kind) ?? 0; i < entries.length; i += 1) {
+          if (matches(entries[i])) return { value: entries[i], take: () => { this.seen.set(kind, i + 1); } };
+        }
+        return undefined;
+      },
+    });
+  }
+}
+
+export async function play(scenario: Scenario, codex: CodexSide, log: OutputLog, cwd: string): Promise<void> {
+  const stage = new Stage(codex, log, cwd);
+  try {
+    await scenario.run(stage);
+    if (stage.runner.active().includes(stage.id)) await stage.stop();
+  } finally {
+    stage.driver.dispose();
+    stage.runner.dispose();
+  }
+}

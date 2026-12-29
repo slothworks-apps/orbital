@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { fileEditOf } from '@orbital/shared/toolActions';
+import type { ImageWriter } from '../../src/images/store.js';
+import { commandAsWritten, failureText, rowsOf } from '../../src/providers/codex/items.js';
+import { modesFrom } from '../../src/providers/codex/modes.js';
+import { ask, notification, threadItem, versionOf } from '../../src/providers/codex/protocol.js';
+
+const rows = (item: Record<string, unknown>, images?: ImageWriter) => rowsOf(threadItem({ id: 'i', ...item })!, { images });
+const keep = { put: (mediaType: string, base64: string) => ({ ref: `${mediaType}:${base64}`, w: 1, h: 1, bytes: 1 }) } as unknown as ImageWriter;
+
+describe('a Codex command', () => {
+  it.each([
+    [`/bin/zsh -lc 'echo either'`, 'echo either'],
+    ['/bin/zsh -lc ls', 'ls'],
+    [`bash -lc 'echo '"'"'x'"'"' && ls'`, `echo 'x' && ls`],
+    [`/bin/bash -c "say \\"hi\\" \\n"`, 'say "hi" \\n'],
+    // More than the one word, or not plain: shown as Codex ran it.
+    [`/bin/zsh -lc 'ls' extra`, `/bin/zsh -lc 'ls' extra`],
+    ['/bin/zsh -lc "echo $HOME"', '/bin/zsh -lc "echo $HOME"'],
+    [`/bin/zsh -lc 'open`, `/bin/zsh -lc 'open`],
+    ['git status', 'git status'],
+  ])('%s was written as %s', (ran, written) => {
+    expect(commandAsWritten(ran)).toBe(written);
+  });
+});
+
+describe('a Codex file change', () => {
+  const change = (kind: Record<string, unknown>, diff: string) => {
+    const { calls } = rows({ type: 'fileChange', status: 'completed', changes: [{ path: '/p/a', kind, diff }] });
+    return fileEditOf(calls[0].action!, calls[0].toolInput);
+  };
+
+  it('makes a hunk of the content of a new and of a deleted file', () => {
+    expect(change({ type: 'add' }, 'one\ntwo\n')).toMatchObject({ diff: '@@ -0,0 +1,2 @@\n+one\n+two\n' });
+    expect(change({ type: 'delete' }, 'one')).toMatchObject({ diff: '@@ -1 +0,0 @@\n-one\n\\ No newline at end of file\n' });
+    expect(change({ type: 'add' }, '')).toMatchObject({ diff: '' });
+  });
+
+  it('takes the note about the move off a moved file, and leaves the same words in a hunk', () => {
+    const hunk = '@@ -1 +1 @@\n-x\n+Moved to: here\n';
+    expect(change({ type: 'update', move_path: '/p/b' }, `${hunk}\n\nMoved to: /p/b`)).toMatchObject({ path: '/p/b', from: '/p/a', diff: hunk });
+    expect(change({ type: 'update', move_path: '/p/b' }, 'Moved to: /p/b')).toMatchObject({ diff: '' });
+    expect(change({ type: 'update', move_path: null }, hunk)).toMatchObject({ path: '/p/a', diff: hunk });
+  });
+
+  it('skips a change of a kind it does not know, and keeps the others', () => {
+    const { calls } = rows({
+      type: 'fileChange', status: 'completed',
+      changes: [{ path: '/p/a', kind: { type: 'link' }, diff: '' }, { path: '/p/b', kind: { type: 'add' }, diff: 'x\n' }],
+    });
+    expect(calls.map(({ id, action }) => [id, action])).toEqual([['i', { kind: 'edit', change: 'create', path: '/p/b' }]]);
+  });
+});
+
+describe('other Codex items', () => {
+  it('keep the image one made, by what its bytes are', () => {
+    const { calls, outcome } = rows({ type: 'imageGeneration', status: 'completed', revisedPrompt: 'a planet', result: 'iVBORxyz', savedPath: '/p/i.png' }, keep);
+    expect(calls[0].action).toEqual({ kind: 'image', path: '/p/i.png' });
+    expect(outcome[0].images).toMatchObject([{ ref: 'image/png:iVBORxyz' }]);
+  });
+
+  it('of a kind it does not know are a plain row with the type', () => {
+    const { calls, outcome } = rows({ type: 'timeTravel', to: 1999 });
+    expect(calls).toMatchObject([{ toolName: 'timeTravel', toolInput: { to: 1999 }, action: { kind: 'other' } }]);
+    expect(outcome).toHaveLength(1);
+  });
+
+  it('have a call and no result until they are over', () => {
+    expect(rows({ type: 'commandExecution', command: 'ls', status: 'inProgress' })).toMatchObject({ calls: [{ id: 'i' }], outcome: [] });
+  });
+});
+
+describe('what Codex says', () => {
+  it('is skipped where it is unknown or not whole', () => {
+    expect(notification('thread/sparkled', { threadId: 't' })).toBeNull();
+    expect(notification('item/started', { threadId: 't', item: { type: 'agentMessage' } })).toBeNull();
+    expect(notification('item/agentMessage/delta', { threadId: 't', itemId: 'i' })).toBeNull();
+    expect(ask('item/commandExecution/requestApproval', { threadId: 't' })).toBeNull();
+    expect(ask('mcpServer/elicitation/request', { threadId: 't', serverName: 's', _meta: null })).toBeNull();
+  });
+
+  it('about a failure is read out of the raw answer of its server', () => {
+    const said = (message: string) => failureText({ error: { message, details: null } });
+    expect(said('{"error":{"message":"No."}}')).toBe('No.');
+    expect(said('{"detail":"Nor this."}')).toBe('Nor this.');
+    expect(said('{"error":{}}')).toBe('{"error":{}}');
+    expect(said('Plain.')).toBe('Plain.');
+  });
+
+  it('holds its version', () => {
+    expect(versionOf({ userAgent: 'orbital/0.180.0 (Mac OS; arm64)' })).toBe('0.180.0');
+    expect(versionOf({ userAgent: 'something else' })).toBeNull();
+  });
+});
+
+describe('modes from Codex', () => {
+  const allowed = (...ids: string[]) => modesFrom(ids.map((id) => ({ id, description: null })));
+
+  it('are those its settings allow, with the own ones after', () => {
+    expect(allowed(':read-only', 'mine', ':workspace').list.map(({ id }) => id)).toEqual([':read-only', ':workspace', 'mine']);
+    expect(allowed(':read-only').default).toBe(':read-only');
+  });
+
+  it('are the known ones when the list has no careful one', () => {
+    expect(allowed('mine').mostCareful).toBe(':read-only');
+    expect(allowed('mine').list.map(({ id }) => id)).toContain(':read-only');
+  });
+});
