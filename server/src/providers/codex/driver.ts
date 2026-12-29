@@ -22,7 +22,7 @@ import { UsageFiles, type UsageSource } from './usage.js';
 export const CODEX_PROVIDER: ProviderId = 'codex';
 
 const SWITCHED_OFF = 'Codex is switched off in Settings › Experimental.';
-const NOT_LOGGED_IN = 'Codex is not logged in. Run `codex login` in a terminal.';
+const NOT_LOGGED_IN = 'Codex is not logged in.';
 
 export interface CodexDriverDeps {
   /** The switch in Settings; absent, on. */
@@ -115,6 +115,10 @@ export class CodexDriver implements ProviderDriver {
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
     return session;
+  }
+
+  defaultProfilePath(): string {
+    return codexHomeOf(process.env);
   }
 
   async helperQuery(query: HelperQuery): Promise<HelperAnswer> {

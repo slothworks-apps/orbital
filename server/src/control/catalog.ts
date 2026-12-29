@@ -217,9 +217,9 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   { name: 'mcpjson_file', area: 'mcp', method: 'GET', path: '/api/mcpjson/file', does: 'The file a .mcp.json server runs.', params: ['cwd: string', 'server: string'] },
 
   // claude dirs
-  { name: 'list_claude_dirs', area: 'claude_dirs', method: 'GET', path: '/api/claude-dirs', does: 'The Claude directories (accounts) Orbital reads.' },
+  { name: 'list_claude_dirs', area: 'claude_dirs', method: 'GET', path: '/api/claude-dirs', does: 'The profiles (accounts), each a directory of its provider: Claude\'s, and those of others, which only the user can change or log in.' },
   { name: 'add_claude_dir', area: 'claude_dirs', method: 'POST', path: '/api/claude-dirs', does: 'Adds a Claude directory.', params: ['name: string', 'path: string — absolute'] },
-  { name: 'update_claude_dir', area: 'claude_dirs', method: 'PATCH', path: '/api/claude-dirs/:id', does: 'Renames a Claude directory or moves it.', params: ['id: number', 'name?: string', 'path?: string'] },
+  { name: 'update_claude_dir', area: 'claude_dirs', method: 'PATCH', path: '/api/claude-dirs/:id', does: 'Renames a Claude directory or moves it.', params: ['id: number', 'name?: string', 'path?: string', 'isDefault?: true'] },
   { name: 'remove_claude_dir', area: 'claude_dirs', method: 'DELETE', path: '/api/claude-dirs/:id', does: 'Stops reading a Claude directory and hides its sessions (not the last one).', params: ['id: number'] },
   // a profile's login (spec 2026-10-21-log-in-from-orbital-design § 2)
   { name: 'get_claude_dir_login', area: 'claude_dirs', method: 'GET', path: '/api/claude-dirs/:id/login',

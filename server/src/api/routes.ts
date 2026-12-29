@@ -139,6 +139,7 @@ import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
+  lastProfileKey,
   isClaudes,
   type ClaudeDirContext,
   type ClaudeDirsService,
@@ -717,21 +718,27 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const modeOfRow = (row: SessionRow): PermissionMode => row.permission_mode ?? launchMode(ctx, row.provider, null);
   /** Whether a provider keeps its sessions' conversations itself, and so belongs to no directory of Claude's kind. */
   const keepsHistory = (provider: string): boolean => ctx.runner.providers.historyOf(provider) !== null;
-  /** The directory a new session of `provider` belongs to, `id` where that is one of its own. */
-  const dirFor = (provider: string, id: number): number => {
-    if (keepsHistory(provider)) return UNOWNED_CLAUDE_DIR_ID;
-    if (providerOfDir(id) === provider) return id;
-    return (isClaudes({ provider }) ? claudesDefaultId() : ctx.claudeDirs.list().find((d) => d.provider === provider)?.id) ?? id;
-  };
+  /**
+   * The directory a new session of `provider` belongs to: `id` where that is
+   * one of its own, else its default, else none, which a provider that keeps
+   * its conversations itself can do without.
+   */
+  const dirFor = (provider: string, id: number): number =>
+    ctx.claudeDirs.profileOf(provider, id)?.id ?? (keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : id);
   /** The sessions of a provider that is not switched off. */
   const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
   /**
-   * The sessions that are shown: those of a configured directory, and those
-   * that belong to none, which is every one of a provider that keeps its
-   * conversations itself, one this Orbital does not know included.
+   * The sessions that are shown (`ClaudeDirsService.shows`): those of a
+   * configured directory, and those that belong to none where their provider
+   * has no profiles, one this Orbital does not know included.
    */
-  const isShown = () =>
-    and(ofShownProvider(), or(inArray(sessions.claudeDirId, configuredDirIds()), and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), ne(sessions.provider, DEFAULT_PROVIDER))));
+  const isShown = () => {
+    const withProfiles = [...new Set([DEFAULT_PROVIDER, ...ctx.claudeDirs.list().map((d) => d.provider)])];
+    return and(ofShownProvider(), or(
+      inArray(sessions.claudeDirId, configuredDirIds()),
+      and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), notInArray(sessions.provider, withProfiles)),
+    ));
+  };
   /**
    * Whether a session can be started on `provider` with this model and
    * effort, or the refusal. Asked before anything is written or made.
@@ -757,9 +764,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (unknown !== undefined) return { ok: false, unknown };
     return { ok: true, ids: wanted.map((n) => byName.get(n)!), names: wanted };
   };
-  /** A configured profile by its exact name; `id` is absent when none has it. */
-  const profileByName = (name: string): { id?: number } => {
-    const dir = ctx.claudeDirs.list().find((d) => d.name === name);
+  /**
+   * A configured profile by its exact name; `id` is absent when none has it.
+   * Two providers can each have one of the name: `provider`'s comes first.
+   */
+  const profileByName = (name: string, provider: string = DEFAULT_PROVIDER): { id?: number } => {
+    const named = ctx.claudeDirs.list().filter((d) => d.name === name);
+    const dir = named.find((d) => d.provider === provider) ?? named[0];
     return dir ? { id: dir.id } : {};
   };
   /**
@@ -1951,7 +1962,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const resumed = body.resume
       ? db.select({ claudeDirId: sessions.claudeDirId, provider: sessions.provider }).from(sessions).where(eq(sessions.id, body.resume)).get()
       : undefined;
-    const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile);
+    const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile, askedProvider);
     const askedDirId = resumed
       ? launchDirOf(resumed.claudeDirId)
       : profile ? profile.id ?? ctx.claudeDirs.defaultId() : ctx.claudeDirs.resolveId(body.claudeDirId);
@@ -2082,7 +2093,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // The dialog's choice, remembered for the next one (spec § 3) — stored
       // here rather than by the client, because the phone cannot write settings.
       if (body.claudeDirId !== undefined && body.claudeDirId !== null && claudeDirId === askedDirId) {
-        ctx.settings.set(LAST_CLAUDE_DIR_KEY, String(claudeDirId));
+        ctx.settings.set(isClaudes({ provider }) ? LAST_CLAUDE_DIR_KEY : lastProfileKey(provider), String(claudeDirId));
       }
       return { status: 201, body: { sessionId, ...(applied ? { applied } : {}) } };
     };
@@ -2258,7 +2269,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const named = input.tags === undefined ? undefined : tagsByName(input.tags);
     if (named && !named.ok) throw new Error(unknownTagMessage(named.unknown));
-    const profile = input.profile === undefined ? undefined : profileByName(input.profile);
+    const profile = input.profile === undefined ? undefined : profileByName(input.profile, asked ?? parent.provider);
     if (profile && profile.id === undefined) throw new Error(`no profile named "${input.profile}" on this device`);
     // Without tags named, the child joins the parent's hand-picked tag: a
     // session spawned from one under a tag belongs to the same work. A
@@ -2488,7 +2499,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, from, permissionMode: askedMode, ...start } = opts;
     const askedDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
     const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(askedDirId);
-    const claudeDirId = keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : askedDirId;
+    // A session of its own directory stays there, and a new one of none goes to its provider's.
+    const claudeDirId = keepsHistory(provider) ? dirFor(provider, askedDirId) : askedDirId;
     const permissionMode = launchMode(ctx, provider, askedMode);
     // The uuid the first prompt's entry is written under, by which it is recorded as the harness's or the sender's.
     const promptUuid = harness || from ? randomUUID() : undefined;
@@ -4006,15 +4018,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // named is gone, so the prefill falls through to `defaultClaudeDir`.
   app.get('/api/sessions/defaults', () => {
     const last = Number(ctx.settings.get(LAST_CLAUDE_DIR_KEY) || NaN);
+    const claudeDirs = ctx.claudeDirs.info();
+    const byProvider = (idOf: (provider: string) => number | undefined) => Object.fromEntries(
+      [...new Set(claudeDirs.map((d) => d.provider))].flatMap((provider) => { const id = idOf(provider); return id === undefined ? [] : [[provider, id]]; }),
+    );
     return {
       permissionMode: launchMode(ctx, DEFAULT_PROVIDER, null),
       model: ctx.settings.get('default_model') || null,
       rememberModelPerProject: ctx.settings.get('remember_model_per_project') !== 'false',
       // Whether New session offers the progress list switch: the phone cannot read the setting.
       progressListEnabled: ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) === 'true',
-      claudeDirs: ctx.claudeDirs.info().map(({ id, name, path, account, exists }) => ({ id, name, path, account, exists })),
+      claudeDirs: claudeDirs.map(({ id, name, path, account, exists, provider }) => ({ id, name, path, account, exists, provider })),
       defaultClaudeDir: ctx.claudeDirs.defaultId(),
       lastClaudeDir: Number.isInteger(last) && ctx.claudeDirs.has(last) ? last : null,
+      defaultProfiles: byProvider((provider) => claudeDirs.find((d) => d.provider === provider && d.isDefault)?.id),
+      lastProfiles: byProvider((provider) => {
+        const id = Number(ctx.settings.get(isClaudes({ provider }) ? LAST_CLAUDE_DIR_KEY : lastProfileKey(provider)) || NaN);
+        return claudeDirs.find((d) => d.id === id && d.provider === provider)?.id;
+      }),
     };
   });
 
@@ -4209,23 +4230,48 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   app.get('/api/claude-dirs', () => ({ claudeDirs: ctx.claudeDirs.info() }));
 
+  /**
+   * Whether the request may do this to a profile of `provider`, or the
+   * refusal. The accounts of a provider other than Claude are the user's own
+   * to arrange: not a session's tools', and where one is kept is said on the
+   * device itself.
+   */
+  const profileChangeRefused = (req: FastifyRequest, reply: FastifyReply, provider: string, path: unknown): boolean => {
+    if (isClaudes({ provider })) return false;
+    if (isControlRequest(req.headers, ctx.controlKey)) {
+      void reply.code(403).send({ error: 'not_for_a_session', message: 'Only the user can change the profiles of this provider.' });
+      return true;
+    }
+    if (path === undefined || req.headers[DEVICE_HEADER] === undefined) return false;
+    void reply.code(403).send({ error: 'not_allowed' });
+    return true;
+  };
+
+  /** `provider`, Claude where it is absent, is one that has profiles and is switched on. */
   app.post('/api/claude-dirs', (req, reply) => {
-    const body = (req.body ?? {}) as { name?: unknown; path?: unknown };
-    const result = ctx.claudeDirs.add(body);
+    const body = (req.body ?? {}) as { name?: unknown; path?: unknown; provider?: unknown };
+    const provider = body.provider ?? DEFAULT_PROVIDER;
+    if (typeof provider !== 'string' || ctx.claudeDirs.profileOf(provider) === undefined) return reply.code(400).send({ error: 'invalid_provider' });
+    if (profileChangeRefused(req, reply, provider, body.path ?? null)) return reply;
+    const result = ctx.claudeDirs.add({ name: body.name, path: body.path, provider });
     if (!result.ok) return claudeDirFailure(reply, result.error);
     return reply.code(201).send({ claudeDir: claudeDirInfo(result.dir.id) });
   });
 
   app.patch('/api/claude-dirs/:id', (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const body = (req.body ?? {}) as { name?: unknown; path?: unknown };
+    const body = (req.body ?? {}) as { name?: unknown; path?: unknown; isDefault?: unknown };
+    if (body.isDefault !== undefined && body.isDefault !== true) return reply.code(400).send({ error: 'invalid_default' });
+    if (profileChangeRefused(req, reply, providerOfDir(id), body.path)) return reply;
     const result = ctx.claudeDirs.update(id, { name: body.name, path: body.path });
     if (!result.ok) return claudeDirFailure(reply, result.error);
+    if (body.isDefault === true) ctx.claudeDirs.setDefault(id);
     return { claudeDir: claudeDirInfo(id) };
   });
 
   app.delete('/api/claude-dirs/:id', (req, reply) => {
     const id = Number((req.params as { id: string }).id);
+    if (profileChangeRefused(req, reply, providerOfDir(id), undefined)) return reply;
     const result = ctx.claudeDirs.remove(id);
     if (!result.ok) return claudeDirFailure(reply, result.error);
     return reply.code(204).send();

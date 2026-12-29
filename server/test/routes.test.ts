@@ -1849,6 +1849,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'acceptEdits', model: 'sonnet', rememberModelPerProject: true, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
     for (const [key, value] of [
       ['default_permission_mode', 'plan'], ['default_model', ''], ['remember_model_per_project', 'false'],
@@ -1858,6 +1859,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'plan', model: null, rememberModelPerProject: false, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
   });
 
@@ -1867,6 +1869,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'acceptEdits', model: null, rememberModelPerProject: true, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
   });
 });
@@ -1902,9 +1905,9 @@ describe('Claude directories', () => {
     writeFileSync(join(work, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'me@work.example' } }));
     const id = await addDir(app, 'Work', work);
     const read = async () => res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' })).claudeDirs[1];
-    expect(await read()).toEqual({ id, name: 'Work', path: work, account: 'me@work.example', exists: true });
+    expect(await read()).toEqual({ id, name: 'Work', provider: 'claude', path: work, account: 'me@work.example', exists: true });
     rmSync(work, { recursive: true, force: true });
-    expect(await read()).toEqual({ id, name: 'Work', path: work, account: null, exists: false });
+    expect(await read()).toEqual({ id, name: 'Work', provider: 'claude', path: work, account: null, exists: false });
   });
 
   it('refuses an unknown claudeDirId and starts nothing', async () => {

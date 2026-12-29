@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, or } from 'drizzle-orm';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import type { OrbitalDb } from '../db/database.js';
@@ -19,11 +19,11 @@ import {
   type PathProbe,
 } from './paths.js';
 
-import { DEFAULT_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY } from './keys.js';
+import { DEFAULT_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY, defaultProfileKey } from './keys.js';
 
-export { DEFAULT_CLAUDE_DIR_KEY, LAST_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY } from './keys.js';
+export { DEFAULT_CLAUDE_DIR_KEY, LAST_CLAUDE_DIR_KEY, RETIRED_CLAUDE_DIRECTORY_KEY, defaultProfileKey, lastProfileKey } from './keys.js';
 
-/** The name row 1 is seeded with. */
+/** The name the first directory of each provider is seeded with. */
 export const FIRST_CLAUDE_DIR_NAME = 'Personal';
 
 /** A configured directory as the server uses it. */
@@ -45,10 +45,11 @@ export function isClaudes(dir: Pick<ClaudeDir, 'provider'>): boolean {
 
 /** One row of `GET /api/claude-dirs`. */
 export interface ClaudeDirInfo extends ClaudeDir {
+  /** Its provider's default. */
   isDefault: boolean;
   /** The directory is there on disk now. */
   exists: boolean;
-  /** The login's e-mail from the directory's `.claude.json`, or null — never an error. */
+  /** The login's e-mail as it is known without asking anybody, or null — never an error. */
   account: string | null;
 }
 
@@ -95,6 +96,7 @@ export function seedClaudeDirs(db: OrbitalDb, opts: { home?: string; now?: numbe
  */
 export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
   private contexts = new Map<number, C>();
+  private profiles = new Map<number, ClaudeDirContext>();
   private home: string;
   private probe: PathProbe;
 
@@ -104,6 +106,12 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     /** Row 1's path at runtime: `buildServer({ claudeDir })`, else `ORBITAL_CLAUDE_DIR`. Blank is unset. */
     override?: string;
     startContext: (dir: ClaudeDir) => C;
+    /** What runs for a profile of another provider while it is configured and the provider switched on. */
+    startProfile?: (dir: ClaudeDir) => ClaudeDirContext;
+    /** False for a provider that is switched off: its profiles are not there until it is on again. */
+    offered?: (provider: string) => boolean;
+    /** The account of another provider's profile, as last read from the provider; null when it never was. */
+    accountOf?: (dir: ClaudeDir) => ClaudeAccount | null;
     /** A directory was removed or moved, and these of its sessions are hidden now. */
     onHidden?: (sessionIds: string[]) => void;
     /** The process environment each directory's env is built from. */
@@ -117,12 +125,22 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
 
   /** Every configured directory, by id. */
   list(): ClaudeDir[] {
-    return this.deps.db.select().from(claudeDirs).orderBy(asc(claudeDirs.id)).all().map((row) => this.shape(row));
+    return this.all().filter((dir) => this.offered(dir));
   }
 
   get(id: number): ClaudeDir | undefined {
     const row = this.deps.db.select().from(claudeDirs).where(eq(claudeDirs.id, id)).get();
-    return row ? this.shape(row) : undefined;
+    const dir = row ? this.shape(row) : undefined;
+    return dir && this.offered(dir) ? dir : undefined;
+  }
+
+  /** Those of a provider that is switched off included. */
+  private all(): ClaudeDir[] {
+    return this.deps.db.select().from(claudeDirs).orderBy(asc(claudeDirs.id)).all().map((row) => this.shape(row));
+  }
+
+  private offered(dir: ClaudeDir): boolean {
+    return isClaudes(dir) || (this.deps.offered?.(dir.provider) ?? true);
   }
 
   has(id: number): boolean {
@@ -158,6 +176,32 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
   }
 
   /**
+   * The profile of `provider` where `id` was asked for: that one while it is
+   * configured and the provider's, else the provider's default, else its
+   * first. Undefined for a provider without profiles.
+   */
+  profileOf(provider: string, id?: number | null): ClaudeDir | undefined {
+    if (isClaudes({ provider })) return this.claudesFor(id ?? this.defaultId());
+    const theirs = this.list().filter((dir) => dir.provider === provider);
+    const byId = (wanted: number) => theirs.find((dir) => dir.id === wanted);
+    return (id != null ? byId(id) : undefined) ?? byId(Number(this.deps.settings.get(defaultProfileKey(provider)))) ?? theirs[0];
+  }
+
+  /** Whether a session of `provider` in this directory is shown: one in none at all, where the provider has no profiles. */
+  shows(provider: string, claudeDirId: number): boolean {
+    if (claudeDirId !== UNOWNED_CLAUDE_DIR_ID) return this.has(claudeDirId);
+    return !isClaudes({ provider }) && !this.list().some((dir) => dir.provider === provider);
+  }
+
+  /** Makes the profile its provider's default. False when it is not there. */
+  setDefault(id: number): boolean {
+    const dir = this.get(id);
+    if (!dir) return false;
+    this.deps.settings.set(isClaudes(dir) ? DEFAULT_CLAUDE_DIR_KEY : defaultProfileKey(dir.provider), String(id));
+    return true;
+  }
+
+  /**
    * The environment Claude Code runs under where `id` was asked for
    * (`claudesFor`, `claudeDirEnv`), the CLI's own default directory when no
    * configured one is Claude's. Always built, so the server's own
@@ -175,7 +219,8 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
   /** The account the directory is signed in to, read off disk now (`readAccount`); null when there is no such directory. */
   accountOf(id: number): ClaudeAccount | null {
     const dir = this.get(id);
-    return dir ? readAccount(dir.path, this.home) : null;
+    if (!dir) return null;
+    return isClaudes(dir) ? readAccount(dir.path, this.home) : this.deps.accountOf?.(dir) ?? null;
   }
 
   /** The list `GET /api/claude-dirs` answers, with what is read off disk now. */
@@ -183,9 +228,9 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     const defaultId = this.defaultId();
     return this.list().map((dir) => ({
       ...dir,
-      isDefault: dir.id === defaultId,
+      isDefault: dir.id === (isClaudes(dir) ? defaultId : this.profileOf(dir.provider)?.id),
       exists: this.probe.isDirectory(dir.path) === true,
-      account: readAccountEmail(dir.path, this.home),
+      account: isClaudes(dir) ? readAccountEmail(dir.path, this.home) : this.deps.accountOf?.(dir)?.email ?? null,
     }));
   }
 
@@ -200,18 +245,46 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     for (const dir of dirs) this.startOne(dir);
   }
 
-  close(): void {
-    for (const context of this.contexts.values()) context.stop();
-    this.contexts.clear();
+  /** A provider was switched on or off: what runs for its profiles starts or stops with it. */
+  offeredChanged(): void {
+    for (const dir of this.all()) {
+      if (isClaudes(dir)) continue;
+      if (!this.offered(dir)) this.stopOne(dir.id);
+      else if (!this.profiles.has(dir.id)) this.startOne(dir);
+    }
   }
 
-  add(input: { name?: unknown; path?: unknown }): ClaudeDirResult {
+  /**
+   * Makes the profile every user of a provider has, on the directory its own
+   * programs use, unless the provider has one. The sessions started while it
+   * had none ran in that directory, so they are the profile's.
+   */
+  seedProfile(provider: string, path: string): void {
+    // A directory of Claude's can be on that path already, and stays Claude's.
+    if (this.deps.db.select({ id: claudeDirs.id }).from(claudeDirs)
+      .where(or(eq(claudeDirs.provider, provider), eq(claudeDirs.path, path))).get()) return;
+    this.deps.db.transaction((tx) => {
+      const { id } = tx.insert(claudeDirs)
+        .values({ name: FIRST_CLAUDE_DIR_NAME, path, provider, createdAt: Date.now() }).returning({ id: claudeDirs.id }).get();
+      tx.update(sessions).set({ claudeDirId: id })
+        .where(and(eq(sessions.provider, provider), eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID))).run();
+    });
+  }
+
+  close(): void {
+    for (const context of [...this.contexts.values(), ...this.profiles.values()]) context.stop();
+    this.contexts.clear();
+    this.profiles.clear();
+  }
+
+  /** `provider` is Claude unless it says otherwise; that there is such a one is the caller's to check. */
+  add(input: { name?: unknown; path?: unknown; provider?: string }): ClaudeDirResult {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name) return { ok: false, error: 'name_required' };
-    const valid = validateClaudeDirPath(input.path, this.list().map((d) => d.path), { home: this.home, probe: this.probe });
+    const valid = validateClaudeDirPath(input.path, this.all().map((d) => d.path), { home: this.home, probe: this.probe });
     if (!valid.ok) return valid;
     const row = this.deps.db.insert(claudeDirs)
-      .values({ name, path: valid.path, createdAt: Date.now() })
+      .values({ name, path: valid.path, createdAt: Date.now(), provider: input.provider ?? DEFAULT_PROVIDER })
       .returning().get();
     const dir = this.shape(row);
     this.startOne(dir);
@@ -235,7 +308,7 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     let moved = false;
     if (input.path !== undefined) {
       const stored = this.storedPath(id);
-      const others = this.list().filter((d) => d.id !== id).map((d) => d.path);
+      const others = this.all().filter((d) => d.id !== id).map((d) => d.path);
       const valid = validateClaudeDirPath(input.path, others, { home: this.home, probe: this.probe });
       if (!valid.ok) return valid;
       moved = valid.path !== stored;
@@ -257,11 +330,13 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
 
   /**
    * Stops the directory's context and hides its sessions; their rows stay,
-   * so adding the same path back brings them back. The last directory stays.
+   * so adding the same path back brings them back. The last directory of a
+   * provider stays.
    */
   remove(id: number): { ok: true } | { ok: false; error: ClaudeDirError } {
-    if (!this.has(id)) return { ok: false, error: 'not_found' };
-    if (this.list().length <= 1) return { ok: false, error: 'last_directory' };
+    const dir = this.get(id);
+    if (!dir) return { ok: false, error: 'not_found' };
+    if (this.list().filter(({ provider }) => provider === dir.provider).length <= 1) return { ok: false, error: 'last_directory' };
     const wasDefault = this.defaultId() === id;
     this.stopOne(id);
     this.deps.db.delete(claudeDirs).where(eq(claudeDirs.id, id)).run();
@@ -277,13 +352,18 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
 
   private startOne(dir: ClaudeDir): void {
     this.stopOne(dir.id);
-    if (!isClaudes(dir)) return;
+    if (!isClaudes(dir)) {
+      if (this.deps.startProfile && this.offered(dir)) this.profiles.set(dir.id, this.deps.startProfile(dir));
+      return;
+    }
     this.contexts.set(dir.id, this.deps.startContext(dir));
   }
 
   private stopOne(id: number): void {
     this.contexts.get(id)?.stop();
     this.contexts.delete(id);
+    this.profiles.get(id)?.stop();
+    this.profiles.delete(id);
   }
 
   private storedPath(id: number): string | undefined {

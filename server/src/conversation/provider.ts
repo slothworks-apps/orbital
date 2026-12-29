@@ -7,7 +7,8 @@ import { eq } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
 import { pendingRewinds, sessions } from '../db/schema.js';
 import type { ProviderRegistry } from '../providers/registry.js';
-import type { DriverHistory, RewindPlace } from '../providers/types.js';
+import { profileOf } from '../providers/profiles.js';
+import type { ConversationRef, DriverHistory, RewindPlace } from '../providers/types.js';
 import type { ChatMessage } from '../types.js';
 
 /** Where one session's conversation is asked for. */
@@ -15,6 +16,8 @@ export interface ConversationSource {
   history: DriverHistory;
   /** Null until the provider named the conversation: it has nothing of it yet. */
   providerSessionId: string | null;
+  /** The profile it is in; absent, the provider's default. */
+  claudeDirId?: number;
   /** Where a rewind that is picked and not sent yet cuts it (`RewindPlace.at`). */
   until?: string;
 }
@@ -35,14 +38,21 @@ export function conversationSources(
   db: OrbitalDb, providers: Pick<ProviderRegistry, 'historyOf'>,
 ): (sessionId: string) => ConversationSource | null {
   return (sessionId) => {
-    const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
+    const row = db.select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId, claudeDirId: sessions.claudeDirId })
       .from(sessions).where(eq(sessions.id, sessionId)).get();
     const history = row ? providers.historyOf(row.provider) : null;
     if (!history) return null;
     const cut = db.select({ at: pendingRewinds.forkUuid }).from(pendingRewinds).where(eq(pendingRewinds.sessionId, sessionId)).get();
-    return { history, providerSessionId: row!.providerSessionId, ...(cut ? { until: cut.at } : {}) };
+    return { history, providerSessionId: row!.providerSessionId, ...profileOf(row!), ...(cut ? { until: cut.at } : {}) };
   };
 }
+
+/** The conversation as its provider is asked about it; null while it has nothing of it. */
+export const refOf = (sessionId: string, source: ConversationSource | null): ConversationRef | null =>
+  (source === null || source.providerSessionId === null ? null : {
+    sessionId, providerSessionId: source.providerSessionId,
+    ...(source.claudeDirId !== undefined ? { claudeDirId: source.claudeDirId } : {}),
+  });
 
 const NOTHING: ConversationPage = { messages: [], until: null, start: true, uuids: new Set() };
 
@@ -140,8 +150,8 @@ export class ProviderConversations {
   private async* pagesOf(sessionId: string, turns: number, from?: string):
     AsyncGenerator<{ rows: ChatMessage[]; before: string | null; asked: string | undefined }> {
     const source = this.sourceOf(sessionId);
-    if (!source || source.providerSessionId === null) return;
-    const of = { sessionId, providerSessionId: source.providerSessionId };
+    const of = refOf(sessionId, source);
+    if (!source || !of) return;
     let asked = from;
     for (;;) {
       const page = await source.history.page(of, {
@@ -197,8 +207,8 @@ export class ProviderConversations {
   /** Where a rewind to the user's message `uuid` cuts it; null for one that cannot be picked. */
   async rewindPlace(sessionId: string, uuid: string): Promise<RewindPlace | null> {
     const source = this.sourceOf(sessionId);
-    if (!source || source.providerSessionId === null) return null;
-    return await source.history.rewindPlace?.({ sessionId, providerSessionId: source.providerSessionId }, uuid) ?? null;
+    const of = refOf(sessionId, source);
+    return of && await source!.history.rewindPlace?.(of, uuid) || null;
   }
 
   /** The conversation went on, or was cut: what is held whole is read again before it is used. */

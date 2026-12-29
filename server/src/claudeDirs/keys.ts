@@ -1,5 +1,12 @@
 /** Settings key: the directory the dialog falls back to, and the one a launch without a choice uses. */
 export const DEFAULT_CLAUDE_DIR_KEY = 'default_claude_dir';
+/**
+ * Settings key: the default profile of a provider other than Claude. Of this
+ * device alone, like the profile it names.
+ */
+export const defaultProfileKey = (provider: string): string => `default_profile_${provider}`;
+/** Settings key: the profile the last New session launch chose for a provider other than Claude. */
+export const lastProfileKey = (provider: string): string => `new_session_last_profile_${provider}`;
 /** Settings key: the directory the last New session launch chose. */
 export const LAST_CLAUDE_DIR_KEY = 'new_session_last_claude_dir';
 /** The single-directory setting row 1 replaces; read once when row 1 is seeded, then dropped. */

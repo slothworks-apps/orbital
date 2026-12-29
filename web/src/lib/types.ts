@@ -43,6 +43,9 @@ export interface SessionDefaults {
   claudeDirs?: ClaudeDirName[]
   defaultClaudeDir?: number
   lastClaudeDir?: number | null
+  /** The default profile of every provider that has any, and the last one launched, by the provider's id. */
+  defaultProfiles?: Record<string, number>
+  lastProfiles?: Record<string, number>
   /**
    * Whether New session offers the progress list switch: the Labs setting,
    * which the phone cannot read (spec 2026-11-09-progress-list-design).
@@ -433,10 +436,15 @@ export interface LoginRun {
   step: 'browser' | 'code' | 'checking'
   /** Started from another device: no browser opens on the Mac, only the code finishes it. */
   manualOnly: boolean
-  /** Design only, local start only: the localhost-callback URL the web opens. */
+  /**
+   * Local start only: the page to open, and to open again. Claude Design's
+   * localhost-callback URL, or the login page of another provider.
+   */
   url: string | null
-  /** The page that shows a code. */
+  /** The page that shows a code, or with `userCode` the one that asks for it. */
   manualUrl: string | null
+  /** The code to type in at `manualUrl`; nothing comes back to paste. Absent from an older Mac. */
+  userCode?: string | null
   manualFirst: boolean
   /** null deviceId = the Mac itself. `name` is what the canvas shows ("Pixel 8"). */
   startedBy: { deviceId: string | null; name: string }
@@ -460,7 +468,10 @@ export interface ProfileLogin {
   claudeDirId: number
   /** The profile's name ("Work"), from the Mac it lives on: another device knows no names of its profiles. */
   name: string | null
-  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null }
+  /** Whose account it is. Absent from an older Mac: Claude's. */
+  provider?: string
+  /** `needed` false: the provider is set up to run without a login. Absent for Claude's. */
+  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null; needed?: boolean }
   design: { read: boolean; available: boolean; signedIn: boolean }
   runs: { claude: LoginRun | null; design: LoginRun | null }
   /** False when the Mac knows no Claude executable: Log in is disabled. */
@@ -582,6 +593,8 @@ export interface ClaudeDirLimits {
   /** `claude_dirs.id`, on the device the directory is on. */
   id: number
   name: string
+  /** Whose plan it is. Absent from an older Mac: Claude's. */
+  provider?: string
   /** The account's e-mail, lower-cased; null when unknown, absent from an older Mac. */
   account?: string | null
   /**

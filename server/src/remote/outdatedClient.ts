@@ -1,4 +1,6 @@
+import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { asksForHuman } from '@orbital/shared/parked';
+import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
 import {
   CLIENT_TOO_OLD, DEFAULT_PROVIDER, NO_CAPABILITIES, PROVIDERS_CAPABILITY, outdatedClientNotice, providerNameOf,
 } from '@orbital/shared/providers';
@@ -35,6 +37,12 @@ const MESSAGES = /^\/api\/sessions\/[^/?]+\/messages(?:\?|$)/;
 const HARNESS = /^\/api\/sessions\/[^/?]+\/harness(?:\?|$)/;
 const SESSION = /^\/api\/sessions\/[^/?]+(?:\?|$)/;
 
+/** Whether what is told of a profile is of one that is not Claude's. */
+const isAnothers = (about: unknown): boolean => {
+  const provider = (about as { provider?: unknown } | null | undefined)?.provider;
+  return typeof provider === 'string' && provider !== DEFAULT_PROVIDER;
+};
+
 /**
  * A phone or another device of the group from before there were providers
  * beside Claude (adr an-older-client-gets-the-name-and-the-state). It would
@@ -57,6 +65,8 @@ export class OutdatedClient {
     if (typeof f?.topic !== 'string') return frame;
     const about = sessionOfTopic(f.topic);
     if (about !== null) return this.notice(about) === null ? frame : null;
+    if (f.topic === LIMITS_TOPIC) return { ...f, limits: this.body((f as { limits?: unknown }).limits) };
+    if (f.topic === PROFILE_LOGINS_TOPIC && isAnothers((f as { login?: unknown }).login)) return null;
     return f.topic === 'sessions' && f.session ? { ...f, session: this.shown(f.session) } : frame;
   }
 
@@ -75,10 +85,14 @@ export class OutdatedClient {
     return SESSION.test(path) ? null : { status: 404, body: { error: CLIENT_TOO_OLD, message: notice } };
   }
 
-  /** The body of an answer, its sessions as this client can draw them. */
+  /** The body of an answer, its sessions as this client can draw them, and only the profiles and plans of Claude: it would launch Claude in another's. */
   body(body: unknown): unknown {
-    const b = body as { sessions?: unknown; session?: unknown } | null;
+    const b = body as { sessions?: unknown; session?: unknown; claudeDirs?: unknown; dirs?: unknown } | null;
     if (typeof b !== 'object' || b === null) return body;
+    for (const list of ['claudeDirs', 'dirs'] as const) {
+      const all = b[list];
+      if (Array.isArray(all)) return { ...b, [list]: all.filter((one) => !isAnothers(one)) };
+    }
     if (Array.isArray(b.sessions)) return { ...b, sessions: b.sessions.map((s) => this.shown(s)) };
     return b.session ? { ...b, session: this.shown(b.session) } : body;
   }

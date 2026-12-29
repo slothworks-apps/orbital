@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
-import type { ConversationSource } from '../conversation/provider.js';
+import { refOf, type ConversationSource } from '../conversation/provider.js';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions, sessionStats } from '../db/schema.js';
 import type { ChatMessage } from '../types.js';
@@ -81,9 +81,9 @@ export class KeptSessionStats {
 
   private async write(sessionId: string): Promise<void> {
     const source = this.opts.sourceOf(sessionId);
-    if (!source || source.providerSessionId === null) return;
+    const of = refOf(sessionId, source);
+    if (!source || !of) return;
     const { history } = source;
-    const of = { sessionId, providerSessionId: source.providerSessionId };
     let rows: ChatMessage[] = [];
     for (let before: string | undefined; ;) {
       const page = await history.page(of, { ...(before !== undefined ? { before } : {}), turns: PAGE_TURNS });

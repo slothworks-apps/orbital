@@ -114,6 +114,8 @@ export interface ClaudeDirLimits {
   /** `claude_dirs.id`, on the device the directory is on. */
   id: number;
   name: string;
+  /** The provider whose plan it is. */
+  provider: string;
   /**
    * The e-mail of the account the directory is signed in to, lower-cased;
    * null when it cannot be read. Directories of one account share one plan

@@ -75,6 +75,12 @@ export interface ProviderDriver {
    * no other provider. Never rejects.
    */
   helperQuery?(query: HelperQuery): Promise<HelperAnswer>;
+  /**
+   * The directory the provider's own programs use when nobody says otherwise:
+   * the profile everybody has, made once the provider is switched on. Absent:
+   * its sessions are in no profile.
+   */
+  defaultProfilePath?(): string;
   /** The accounts its sessions are paid by, one per profile. Absent: Orbital has its own ways for the provider's. */
   readonly account?: DriverAccount;
   /** The sessions people have in the provider's own programs. Absent: Orbital finds them by their transcript files. */

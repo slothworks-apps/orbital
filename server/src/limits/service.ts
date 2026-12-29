@@ -1,5 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { LIMITS_TOPIC, isWeeklyAllKind, memberLimitsEntries } from '@orbital/shared/limits';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { AccountLimits } from '../providers/types.js';
 import type { MachineRef } from '@orbital/shared/remote/device';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { OrbitalDb } from '../db/database.js';
@@ -53,10 +55,10 @@ export const ACCOUNT_RECHECK_MS = LIMITS_REFRESH_INTERVAL_MS;
 /** What the limits need to know about the Claude directories. */
 export interface LimitsClaudeDirs {
   /** The configured directories, in the order the view lists them. */
-  list(): { id: number; name: string }[];
+  list(): { id: number; name: string; provider?: string }[];
   /** The environment a probe of this directory runs under (`claudeDirEnv`). */
   envFor(claudeDirId: number): Record<string, string> | undefined;
-  /** The directory whose Claude plan a session uses; null for a session of another provider, which uses none. */
+  /** The directory whose plan a session uses; null for one of a provider whose plans are not known. */
   dirOf(sessionId: string): number | null;
   /**
    * The account the directory is signed in to (`readAccount`), or null when
@@ -64,6 +66,12 @@ export interface LimitsClaudeDirs {
    * unknown and each is read on its own.
    */
   accountOf?(claudeDirId: number): ClaudeAccount | null;
+  /**
+   * How the plan of another provider's profile is read, its account first,
+   * so that `accountOf` knows whose it is; null for Claude's, which is
+   * probed. Such a plan is read with an API key of Claude's too.
+   */
+  readerOf?(claudeDirId: number): { account(): Promise<unknown>; limits(): Promise<AccountLimits> } | null;
 }
 
 const SINGLE_DIR: LimitsClaudeDirs = {
@@ -125,8 +133,8 @@ export interface LimitsServiceDeps {
   settings: { get(key: string): string };
   queryFn: QueryFn;
   /**
-   * False with an API key: there are no plan windows, the probe never runs
-   * and no session ever waits.
+   * False with an API key: Claude has no plan windows, the probe never runs
+   * and no session on Claude ever waits.
    */
   tracked: boolean;
   cwd?: string;
@@ -170,6 +178,8 @@ export class LimitsService {
   private waits = new Map<string, StoredWait>();
   /** Per account (`readingKey`), made on first use. */
   private readings = new Map<string, AccountReading>();
+  /** The reads of other providers' profiles, from the account on. */
+  private preparing = new Map<number, Promise<void>>();
   /** Each directory's account as last read, and when. */
   private accounts = new Map<number, { account: ClaudeAccount; at: number }>();
   /** When each directory was last seen with a session working. */
@@ -212,7 +222,7 @@ export class LimitsService {
   start(): void {
     this.started = true;
     this.schedule();
-    if (this.deps.tracked && this.deps.workingDirs && !this.backgroundTimer) {
+    if ((this.deps.tracked || this.dirs.readerOf) && this.deps.workingDirs && !this.backgroundTimer) {
       this.backgroundTimer = setInterval(() => {
         try {
           this.backgroundTick();
@@ -242,19 +252,29 @@ export class LimitsService {
    * that came over a channel is this device's alone.
    */
   snapshot(own = false): LimitsSnapshot {
-    const dirs = this.dirs.list().map((dir) => this.dirSnapshot(dir.id, dir.name));
+    const dirs = this.dirs.list().map((dir) => this.dirSnapshot(dir.id, dir.name, dir.provider ?? DEFAULT_PROVIDER));
     if (own || !this.members) return { dirs };
     return { dirs: [...dirs, ...this.members.limits().flatMap(memberDirs)] };
   }
 
-  private dirSnapshot(id: number, name: string): ClaudeDirLimits {
+  /** Whether the directory's account can have plan windows at all. */
+  private isTracked(claudeDirId: number): boolean {
+    return this.deps.tracked || this.readerOf(claudeDirId) !== null;
+  }
+
+  private readerOf(claudeDirId: number) {
+    return this.dirs.readerOf?.(claudeDirId) ?? null;
+  }
+
+  private dirSnapshot(id: number, name: string, provider: string): ClaudeDirLimits {
     const key = this.readingKey(id);
     const r = this.reading(key);
-    const tracked = this.deps.tracked && r.serverTracked;
+    const tracked = this.isTracked(id) && r.serverTracked;
     const account = this.accountOf(id);
     return {
       id,
       name,
+      provider,
       account: account.email,
       accountId: account.id,
       plan: r.plan,
@@ -312,11 +332,11 @@ export class LimitsService {
    * callers do not wait on it, so whatever fails is recorded instead.
    */
   refresh(claudeDirId?: number): Promise<void> {
-    if (!this.deps.tracked) return Promise.resolve();
     try {
       if (claudeDirId === undefined) {
         return Promise.all(this.dirs.list().map(({ id }) => this.refresh(id))).then(() => undefined);
       }
+      if (!this.isTracked(claudeDirId)) return Promise.resolve();
       return this.read(claudeDirId);
     } catch (err) {
       this.deps.onError?.(err, 'reading the plan limits');
@@ -326,14 +346,27 @@ export class LimitsService {
 
   /** `refresh` of one directory; may throw before its read starts. */
   private read(claudeDirId: number): Promise<void> {
+    const other = this.readerOf(claudeDirId);
+    if (!other) return this.readInto(claudeDirId, async () => readUsageAnswer(await this.probe(claudeDirId)));
+    // Whose reading it is has to be known before there is one to put it in.
+    const under = this.preparing.get(claudeDirId);
+    if (under) return under;
+    const read = other.account()
+      .then(() => this.readInto(claudeDirId, async () => ({ ...await other.limits(), extraUsage: null, weeklyStartedAt: null })))
+      .catch((err) => this.deps.onError?.(err, 'reading the plan limits'))
+      .finally(() => this.preparing.delete(claudeDirId));
+    this.preparing.set(claudeDirId, read);
+    return read;
+  }
+
+  private readInto(claudeDirId: number, ask: () => Promise<ReturnType<typeof readUsageAnswer>>): Promise<void> {
     const key = this.readingKey(claudeDirId, true);
     const r = this.reading(key);
     if (r.refreshing) return r.refreshing;
     const wasStale = r.stale;
     r.attemptedAt = this.now();
-    r.refreshing = this.probe(claudeDirId)
-      .then((answer) => {
-        const reading = readUsageAnswer(answer);
+    r.refreshing = ask()
+      .then((reading) => {
         const at = this.now();
         r.serverTracked = reading.tracked;
         r.windows = reading.windows;
@@ -391,7 +424,8 @@ export class LimitsService {
    */
   private accountOf(claudeDirId: number, fresh = false): ClaudeAccount {
     if (!this.dirs.accountOf) return { email: null, id: null };
-    const held = this.accounts.get(claudeDirId);
+    // Another provider's is held where it was read (`readerOf`).
+    const held = this.readerOf(claudeDirId) ? undefined : this.accounts.get(claudeDirId);
     if (held && !fresh && this.now() - held.at < ACCOUNT_RECHECK_MS) return held.account;
     const read = this.dirs.accountOf(claudeDirId);
     const account = { email: read?.email?.trim().toLowerCase() || null, id: read?.id?.trim() || null };
@@ -406,6 +440,7 @@ export class LimitsService {
    */
   private readingKey(claudeDirId: number, fresh = false): string {
     const account = this.accountOf(claudeDirId, fresh);
+    // An account of another provider always has an id where its e-mail is known.
     return account.id ?? account.email ?? `dir:${claudeDirId}`;
   }
 
@@ -432,13 +467,13 @@ export class LimitsService {
    * `LIMITS_REFRESH_INTERVAL_MS` old.
    */
   backgroundTick(): void {
-    if (!this.deps.tracked || this.disposed) return;
+    if (this.disposed) return;
     const now = this.now();
     for (const id of this.deps.workingDirs?.() ?? []) this.lastWorking.set(id, now);
     for (const { id } of this.dirs.list()) {
       const lastWorking = this.lastWorking.get(id) ?? null;
       // First what costs nothing: an idle tick reads no `.claude.json`.
-      if (!workedRecently(lastWorking, now)) continue;
+      if (!workedRecently(lastWorking, now) || !this.isTracked(id)) continue;
       const r = this.reading(this.readingKey(id));
       if (r.refreshing || !backgroundReadDue(lastWorking, r.attemptedAt, now)) continue;
       void this.refresh(id);
@@ -447,7 +482,7 @@ export class LimitsService {
 
   /** Someone opened the view: read now and every interval until `unwatch`. */
   watch(): void {
-    if (this.watchTimer || !this.deps.tracked) return;
+    if (this.watchTimer || !(this.deps.tracked || this.dirs.readerOf)) return;
     void this.refresh();
     this.watchTimer = setInterval(() => void this.refresh(), LIMITS_REFRESH_INTERVAL_MS);
     (this.watchTimer as unknown as { unref?: () => void }).unref?.();
@@ -464,9 +499,8 @@ export class LimitsService {
    * at no cost.
    */
   rateLimitEvent(sessionId: string, usage: EventUsage | null = null): void {
-    if (!this.deps.tracked) return;
     const dir = this.dirs.dirOf(sessionId);
-    if (dir === null) return;
+    if (dir === null || !this.isTracked(dir)) return;
     if (usage) {
       const key = this.readingKey(dir);
       const w = probeWindowFor(usage.rateLimitType, this.reading(key).windows);
@@ -505,10 +539,11 @@ export class LimitsService {
    * queued on it. True when a wait was made.
    */
   async limitHit(sessionId: string, rejected: RejectedLimit, turnError: string | null): Promise<boolean> {
-    if (!this.deps.tracked || turnError !== 'rate_limit') return false;
+    if (turnError !== 'rate_limit') return false;
     // The session's own account's windows: a work session waits for the
     // work plan's reset, not the personal one's.
     const dir = this.dirs.dirOf(sessionId);
+    if (dir === null ? !this.deps.tracked : !this.isTracked(dir)) return false;
     if (rejected.resetsAt === null && dir !== null) await this.refresh(dir);
     const made = waitFromLimitHit(rejected, turnError, (type) =>
       dir === null ? null : probeResetFor(type, this.reading(this.readingKey(dir)).windows));

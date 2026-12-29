@@ -56,7 +56,7 @@ import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
 import { registerBrowserRoutes } from './browser/routes.js';
 import { browserSessionTools } from './browser/tool.js';
-import { CodexDriver } from './providers/codex/driver.js';
+import { CODEX_PROVIDER, CodexDriver } from './providers/codex/driver.js';
 import { mergeSessionTools } from './providers/tools.js';
 import { ToolServers } from './providers/toolServer.js';
 import { listedBackgroundTasks, listedSubagents, shapingMany, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
@@ -465,6 +465,12 @@ export async function buildServer(overrides: {
   /** A session without a row yet is a terminal's, and so Claude's. */
   const providerOf = (sessionId: string): string =>
     db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider ?? DEFAULT_PROVIDER;
+  /** The account of a profile that is another provider's; null for Claude's, and where the driver has no accounts. */
+  const otherAccount = (claudeDirId: number) => {
+    const dir = claudeDirs.get(claudeDirId);
+    const account = dir && !isClaudes(dir) ? runner.providers.list().find(({ id }) => id === dir.provider)?.account : undefined;
+    return account ? { provider: dir!.provider, account } : null;
+  };
   /**
    * The environment for Claude's CLI under this directory, or under the
    * directory of Claude's that stands in for one no longer configured and for
@@ -506,13 +512,17 @@ export async function buildServer(overrides: {
     claudeExecutablePath: claudeCli.path,
     // One plan per directory: each is probed under its own login.
     claudeDirs: {
-      list: () => claudeDirs.list().filter(isClaudes).map(({ id, name }) => ({ id, name })),
+      list: () => claudeDirs.list().filter((dir) => isClaudes(dir) || otherAccount(dir.id)).map(({ id, name, provider }) => ({ id, name, provider })),
       envFor: envForDir,
       dirOf: (sessionId) => {
-        if (!isClaudes({ provider: providerOf(sessionId) })) return null;
         const id = dirOfSession(sessionId);
+        if (!isClaudes({ provider: providerOf(sessionId) })) return otherAccount(id) ? id : null;
         const dir = claudeDirs.get(id);
         return dir && !isClaudes(dir) ? null : id;
+      },
+      readerOf: (claudeDirId) => {
+        const account = otherAccount(claudeDirId)?.account;
+        return account ? { account: () => logins.readStatus(claudeDirId), limits: () => account.limits(claudeDirId) } : null;
       },
       // Directories of one account share one plan, and one probe reads it.
       accountOf: (claudeDirId) => claudeDirs.accountOf(claudeDirId),
@@ -520,8 +530,7 @@ export async function buildServer(overrides: {
     // Read in the background while a session works, Orbital's or a terminal's.
     workingDirs: () => {
       const working = new Set<number>();
-      // A session of another provider spends no plan of Claude's.
-      for (const id of runner.active()) if (runner.status(id) === 'working' && isClaudes({ provider: providerOf(id) })) working.add(dirOfSession(id));
+      for (const id of runner.active()) if (runner.status(id) === 'working') working.add(dirOfSession(id));
       for (const live of registry.all()) {
         if (live.status === 'working') working.add(live.claudeDirId ?? dirOfSession(live.sessionId));
       }
@@ -920,10 +929,15 @@ export async function buildServer(overrides: {
   // `claudeDirs` is declared below; nothing here calls it before then.
   const logins: LoginService = new LoginService({
     cliPath: mcpCliPath,
-    // Another provider's directory reads as none: this login is Claude's.
+    // Another provider's directory has none here: its driver logs it in.
     dirPath: (claudeDirId) => {
       const dir = claudeDirs.get(claudeDirId);
       return dir && isClaudes(dir) ? dir.path : undefined;
+    },
+    otherAccount,
+    accountChanged: (claudeDirId) => {
+      runner.availability.forget();
+      void limits.refresh(claudeDirId);
     },
     dirName: (claudeDirId) => claudeDirs.get(claudeDirId)?.name,
     accountEmail: (claudeDirId) => claudeDirs.accountOf(claudeDirId)?.email ?? null,
@@ -957,9 +971,14 @@ export async function buildServer(overrides: {
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
   const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
   const toolServers = new ToolServers(CONFIG.port);
-  const codex = new CodexDriver({
+  const codex: CodexDriver = new CodexDriver({
     isOn: () => settingsStore.get(CODEX_ENABLED_KEY) === 'true',
     codexPath: () => settingsStore.get(CODEX_PATH_KEY),
+    codexHome: (claudeDirId) => {
+      const path = claudeDirs.profileOf(CODEX_PROVIDER, claudeDirId)?.path;
+      // Codex makes its own directory where it is not there yet, and refuses to work in any other that is not.
+      return path === codex.defaultProfilePath() ? undefined : path;
+    },
     outputDir: join(dataDir, 'codex-output'),
     images,
   });
@@ -1264,6 +1283,13 @@ export async function buildServer(overrides: {
   const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
   hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
 
+  /** The profile everybody has of a provider that is switched on; one never switched on leaves no trace. */
+  const seedProfiles = (): void => {
+    for (const driver of runner.providers.list()) {
+      if (driver.defaultProfilePath && (driver.off?.() ?? null) === null) claudeDirs.seedProfile(driver.id, driver.defaultProfilePath());
+    }
+  };
+
   /**
    * A provider was switched on or off, or runs another executable now. The
    * sessions of one switched off leave every client and go on; switched on
@@ -1273,6 +1299,8 @@ export async function buildServer(overrides: {
     runner.availability.forget();
     for (const driver of runner.providers.list()) driver.dispose?.();
     const changed = hidden.refresh();
+    seedProfiles();
+    claudeDirs.offeredChanged();
     for (const provider of changed.hidden) {
       for (const { id } of db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, provider)).all()) {
         hub.publish('sessions', { event: 'remove', sessionId: id });
@@ -1283,7 +1311,7 @@ export async function buildServer(overrides: {
       const back = db.select(sessionColumns).from(sessions).where(eq(sessions.provider, provider))
         .orderBy(sql`${sessions.endedAt} IS NOT NULL`, desc(sessions.lastAt)).limit(SESSIONS_BACK_MAX).all() as SessionRow[];
       const ctx = shapingMany(publishCtx());
-      for (const row of back) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
+      for (const row of back) if (claudeDirs.shows(provider, row.claude_dir_id)) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
       federation.providerShown(provider, true);
     }
     if (changed.shown.length > 0) void keptStats.fill();
@@ -1741,11 +1769,29 @@ export async function buildServer(overrides: {
     settings: settingsStore,
     override: overrides.claudeDir ?? process.env.ORBITAL_CLAUDE_DIR,
     startContext: startClaudeDir,
+    startProfile: ({ id }) => {
+      void logins.readStatus(id);
+      return {
+        stop: () => {
+          limits.forgetDir(id);
+          logins.forgetDir(id);
+        },
+      };
+    },
     // A removed directory's sessions leave the map; their rows stay.
     onHidden: (ids) => {
       for (const id of ids) hub.publish('sessions', { event: 'remove', sessionId: id });
     },
+    offered: (provider) => !hidden.hides(provider),
+    accountOf: ({ id, provider }) => {
+      const account = logins.knownAccount(id);
+      if (!account) return null;
+      const { email, orgName } = account;
+      // One e-mail can be in two organizations, and at two providers.
+      return { email, id: email === null ? null : [provider, email.toLowerCase(), ...(orgName ? [orgName] : [])].join(':') };
+    },
   });
+  seedProfiles();
   claudeDirs.start();
 
   // Let go of what the previous server was still running. Nothing is resumed:
