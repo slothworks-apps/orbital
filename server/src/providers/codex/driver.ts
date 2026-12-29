@@ -215,8 +215,8 @@ export class CodexDriver implements ProviderDriver {
       const override = this.deps.codexPath?.() ?? '';
       throw new CodexUnavailableError(override.trim()
         ? `There is no Codex to run at ${override.trim()}.`
-        : 'Codex was not found on this computer.', 'not_found');
+        : 'Codex was not found on this computer. Install it, or set the path to it in Settings › Experimental.', 'not_found');
     }
-    return startAppServer({ path, env: codexEnv(process.env, home) });
+    return startAppServer({ path, env: codexEnv(process.env, home, path) });
   }
 }

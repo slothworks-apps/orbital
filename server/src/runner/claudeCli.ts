@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { delimiter, join } from 'node:path';
-import { fallbackPathDirs } from '../env/loginPath.js';
+import { findProgram } from '../env/findProgram.js';
 
 /** How the CLI Orbital will spawn was arrived at; `missing` is a designed state. */
 export type ClaudeCliSource = 'settings' | 'path' | 'bundled' | 'missing';
@@ -53,20 +52,6 @@ export function sdkBundledCliPath(): string | null {
   }
 }
 
-/** Search PATH dirs then fallbackPathDirs(home) for an executable `claude`. `isExecutable` injected for tests. */
-export function findClaudeOnDisk(opts: {
-  pathVar: string | undefined;
-  home: string;
-  isExecutable: (p: string) => boolean;
-}): string | null {
-  const pathDirs = (opts.pathVar ?? '').split(delimiter).filter(Boolean);
-  for (const dir of [...pathDirs, ...fallbackPathDirs(opts.home)]) {
-    const candidate = join(dir, 'claude');
-    if (opts.isExecutable(candidate)) return candidate;
-  }
-  return null;
-}
-
 /**
  * Resolution order (spec § 3): a non-empty settings override wins (anything
  * but an executable file there → 'missing', never silently ignored); otherwise the bundled
@@ -89,7 +74,7 @@ export function resolveClaudeCli(opts: {
       : { path: null, source: 'missing' };
   }
   if (opts.bundled) return { path: null, source: 'bundled' };
-  const found = findClaudeOnDisk(opts);
+  const found = findProgram('claude', opts);
   return found ? { path: found, source: 'path' } : { path: null, source: 'missing' };
 }
 

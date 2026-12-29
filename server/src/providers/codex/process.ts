@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { fallbackPathDirs } from '../../env/loginPath.js';
+import { delimiter, dirname, join } from 'node:path';
+import { findProgram, npmProgramDirs, onWindowsDrive } from '../../env/findProgram.js';
 import { isExecutableFile } from '../../env/shell.js';
 import { versionOf } from './protocol.js';
 import { RpcClient, lineSplitter, type RpcHandlers } from './rpc.js';
@@ -32,7 +32,8 @@ export class CodexUnavailableError extends Error {
 
 /**
  * The `codex` to run: the path from the settings, or the first one on the
- * PATH, which `applyLoginShellPath` has made the login shell's. A path that
+ * PATH, which `applyLoginShellPath` has made the login shell's, or where npm
+ * puts it. A path that
  * names nothing runnable is null, never another `codex` than the user asked for.
  */
 export function findCodex({ override = '', pathVar = process.env.PATH, home = homedir(), isExecutable = isExecutableFile }: {
@@ -43,9 +44,7 @@ export function findCodex({ override = '', pathVar = process.env.PATH, home = ho
 } = {}): string | null {
   const given = override.trim();
   if (given) return isExecutable(given) ? given : null;
-  return [...(pathVar ?? '').split(delimiter).filter(Boolean), ...fallbackPathDirs(home)]
-    .map((dir) => join(dir, 'codex'))
-    .find(isExecutable) ?? null;
+  return findProgram('codex', { pathVar, home, isExecutable, alsoIn: npmProgramDirs(home), skip: onWindowsDrive() });
 }
 
 /** One `codex app-server`, or a recording in its place. */
@@ -64,10 +63,21 @@ export type StartAppServer = (onLine: (line: string) => void) => AppServer;
 /** Orbital's variables hold paths and tokens that open its own API; Claude's hold its keys and logins. */
 const NOT_FOR_CODEX = /^(?:ORBITAL_|ANTHROPIC_|CLAUDE)/;
 
+/**
+ * The PATH for the `codex` at `program`. From npm it is a script of Node's,
+ * which is beside it: where that directory was not on the PATH, there may be
+ * no Node on it either, or another. One that was keeps its place, so that
+ * the commands Codex runs find what the user's own would.
+ */
+function pathFor(program: string, pathVar = ''): string {
+  const dir = dirname(program);
+  return pathVar.split(delimiter).includes(dir) ? pathVar : [dir, pathVar].filter(Boolean).join(delimiter);
+}
+
 /** The environment Codex and every command it runs get, however Claude is paid for. */
-export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string): NodeJS.ProcessEnv {
+export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string, program?: string): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(([name]) => !NOT_FOR_CODEX.test(name));
-  return { ...Object.fromEntries(kept), ...(codexHome ? { CODEX_HOME: codexHome } : {}) };
+  return { ...Object.fromEntries(kept), ...(codexHome ? { CODEX_HOME: codexHome } : {}), ...(program ? { PATH: pathFor(program, env.PATH) } : {}) };
 }
 
 /** The Codex directory a process gets: the one named, or the one Codex takes by itself. */

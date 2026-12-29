@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { windowsMounts } from '../../src/env/findProgram.js';
 import { CodexReader } from '../../src/providers/codex/history.js';
 import { codexEnv, connect, findCodex, greet, type AppServer, type StartAppServer } from '../../src/providers/codex/process.js';
 import { DisconnectedError, RpcClient, RpcError, lineSplitter } from '../../src/providers/codex/rpc.js';
@@ -68,6 +72,25 @@ describe('the codex to run', () => {
     expect(found(' /mine ')).toBe('/mine');
     expect(found('/gone')).toBeNull();
     expect(findCodex({ pathVar: undefined, home: '/h', isExecutable: there() })).toBeNull();
+  });
+
+  it('is found where nvm puts it, the newest Node first, and gets that Node', () => {
+    const home = mkdtempSync(join(tmpdir(), 'codex-nvm-'));
+    const bin = (version: string) => join(home, '.nvm', 'versions', 'node', version, 'bin');
+    for (const version of ['v9.1.0', 'v22.3.0']) mkdirSync(bin(version), { recursive: true });
+    const found = findCodex({ pathVar: '/usr/bin', home, isExecutable: there(...['v9.1.0', 'v22.3.0'].map((v) => join(bin(v), 'codex'))) });
+    rmSync(home, { recursive: true });
+    expect(found).toBe(join(bin('v22.3.0'), 'codex'));
+    expect(codexEnv({ PATH: '/usr/bin' }, '', found!).PATH).toBe(`${bin('v22.3.0')}:/usr/bin`);
+    expect(codexEnv({ PATH: '/usr/bin:/b' }, '', '/b/codex').PATH).toBe('/usr/bin:/b');
+  });
+
+  it('is not one on a drive of Windows, wherever that is mounted', () => {
+    expect(windowsMounts([
+      'none /mnt/wsl tmpfs rw 0 0', '/dev/sdc / ext4 rw 0 0',
+      'C:\\134 /win\\040c 9p rw,aname=drvfs;path=C:\\;uid=1000 0 0', 'drvfs /d 9p rw,aname=drvfs;path=D:\\;uid=1000 0 0',
+      'drivers /usr/lib/wsl/drivers 9p ro,aname=drivers;fmask=222 0 0',
+    ].join('\n'))).toEqual(['/win c', '/d']);
   });
 
   it('gets nothing of Orbital’s environment, and none of Claude’s keys', () => {
