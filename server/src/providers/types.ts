@@ -1,3 +1,4 @@
+import type { Crossing } from '@orbital/shared/crossing';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { Capabilities, ProviderModel, ProviderStatus } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
@@ -231,6 +232,8 @@ export interface DecisionRequest {
   title?: string;
   displayName?: string;
   description?: string;
+  /** What of the ask lies outside the agent's sandbox; absent for one that is about no sandbox. */
+  crossing?: Crossing;
   /** The ask must open on its decline option. */
   defaultToNo?: boolean;
   /** The agent takes a yes for the rest of the session too. */

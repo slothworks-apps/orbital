@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Cleaner } from '../recordings/clean.js';
 
 /**
@@ -27,9 +27,10 @@ export type Entry = { n: number; t: number } & (
 /** When every replay begins, and so when a recording is said to have been made. */
 export const BEGIN = Date.UTC(2026, 0, 1);
 
-/** Where the project and Codex's own directory are said to be. */
-export const REPLAY_CWD = '/work/project';
-export const REPLAY_HOME = '/work/codex';
+/** Where the project and Codex's own directory are said to be, side by side as they were. */
+export const REPLAY_FOLDER = '/work';
+export const REPLAY_CWD = `${REPLAY_FOLDER}/project`;
+export const REPLAY_HOME = `${REPLAY_FOLDER}/codex`;
 
 const RECORDED = join(import.meta.dirname, 'recorded');
 
@@ -84,7 +85,7 @@ const SECONDS = new Set(['startedAt', 'completedAt', 'createdAt', 'updatedAt', '
 
 /** The files as they are stored: neutral paths, ids and times, and nothing about the computer. */
 export function cleaned(files: Entry[][], place: RecordedPlace): Entry[][] {
-  const cleaner = new Cleaner({ paths: [{ path: place.codexHome, as: REPLAY_HOME }, { path: place.cwd, as: REPLAY_CWD }], words: [] });
+  const cleaner = new Cleaner({ paths: [{ path: place.codexHome, as: REPLAY_HOME }, { path: place.cwd, as: REPLAY_CWD }, { path: dirname(place.cwd), as: REPLAY_FOLDER }], words: [] });
   const shift = BEGIN - place.began;
   const value = (it: unknown, key = ''): unknown => {
     if (typeof it === 'string') return cleaner.text(it.replaceAll(place.origin, REPLAY_ORIGIN));

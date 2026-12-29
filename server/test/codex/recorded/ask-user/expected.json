@@ -57,7 +57,7 @@
           }
         ]
       },
-      1767225600245,
+      1767225600216,
       {
         "kind": "question"
       }
@@ -100,7 +100,7 @@
           "kind": "question"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.245Z",
+        "timestamp": "2026-01-01T00:00:00.216Z",
         "cwd": "/work/project"
       }
     }
@@ -137,7 +137,7 @@
             }
           ]
         },
-        "createdAt": 1767225600247
+        "createdAt": 1767225600217
       }
     }
   },
@@ -215,7 +215,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "{\"answers\":{\"Which colour?\":\"Red, Blue\",\"What is it called?\":\"Dusk\"}}",
-        "timestamp": "2026-01-01T00:00:00.248Z",
+        "timestamp": "2026-01-01T00:00:00.218Z",
         "cwd": "/work/project"
       }
     }
@@ -238,7 +238,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.276Z",
+        "timestamp": "2026-01-01T00:00:00.244Z",
         "cwd": "/work/project"
       }
     }
@@ -341,7 +341,7 @@
           }
         ]
       },
-      1767225600297,
+      1767225600264,
       {
         "kind": "question"
       }
@@ -369,7 +369,7 @@
           "kind": "question"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.297Z",
+        "timestamp": "2026-01-01T00:00:00.264Z",
         "cwd": "/work/project"
       }
     }
@@ -391,7 +391,7 @@
             }
           ]
         },
-        "createdAt": 1767225600299
+        "createdAt": 1767225600266
       }
     }
   },
@@ -468,7 +468,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "{\"answers\":{\"Anything else?\":\"No, go on.\"}}",
-        "timestamp": "2026-01-01T00:00:00.299Z",
+        "timestamp": "2026-01-01T00:00:00.266Z",
         "cwd": "/work/project"
       }
     }
@@ -491,7 +491,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.325Z",
+        "timestamp": "2026-01-01T00:00:00.293Z",
         "cwd": "/work/project"
       }
     }
@@ -566,7 +566,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "ask several",
-          "timestamp": "2026-01-01T00:00:00.235Z",
+          "timestamp": "2026-01-01T00:00:00.206Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -602,26 +602,26 @@
             "kind": "question"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.245Z"
+          "timestamp": "2026-01-01T00:00:00.216Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "{\"answers\":{\"Which colour?\":\"Red, Blue\",\"What is it called?\":\"Dusk\"}}",
-          "timestamp": "2026-01-01T00:00:00.248Z"
+          "timestamp": "2026-01-01T00:00:00.218Z"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.276Z"
+          "timestamp": "2026-01-01T00:00:00.244Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "ask in words",
-          "timestamp": "2026-01-01T00:00:00.289Z",
+          "timestamp": "2026-01-01T00:00:00.256Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -642,20 +642,20 @@
             "kind": "question"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.297Z"
+          "timestamp": "2026-01-01T00:00:00.264Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "{\"answers\":{\"Anything else?\":\"No, go on.\"}}",
-          "timestamp": "2026-01-01T00:00:00.299Z"
+          "timestamp": "2026-01-01T00:00:00.266Z"
         },
         {
           "id": "msg_4_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.325Z"
+          "timestamp": "2026-01-01T00:00:00.293Z"
         }
       ],
       "start"

@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "This will never ",
-        "timestamp": "2026-01-01T00:00:00.260Z",
+        "timestamp": "2026-01-01T00:00:00.281Z",
         "cutOff": true,
         "cwd": "/work/project"
       }
@@ -59,7 +59,7 @@
         "id": "00000000-0000-4000-8000-000000999999:1:0",
         "role": "notice",
         "text": "Codex ended by SIGKILL",
-        "timestamp": "2026-01-01T00:00:00.260Z",
+        "timestamp": "2026-01-01T00:00:00.281Z",
         "notice": {
           "level": "warning"
         }
@@ -126,7 +126,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "You said: are you there?",
-        "timestamp": "2026-01-01T00:00:00.466Z",
+        "timestamp": "2026-01-01T00:00:00.528Z",
         "cwd": "/work/project"
       }
     }
@@ -201,21 +201,21 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a long answer",
-          "timestamp": "2026-01-01T00:00:00.198Z",
+          "timestamp": "2026-01-01T00:00:00.217Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "are you there?",
-          "timestamp": "2026-01-01T00:00:00.430Z",
+          "timestamp": "2026-01-01T00:00:00.482Z",
           "uuid": "00000000-0000-4000-8000-000000000005"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: are you there?",
-          "timestamp": "2026-01-01T00:00:00.466Z"
+          "timestamp": "2026-01-01T00:00:00.528Z"
         }
       ],
       "start"

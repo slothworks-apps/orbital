@@ -42,6 +42,9 @@ Codex 0.180.0 through `codex app-server`, with the made-up model of part one.
 | the same through `exec`, the only way current models call tools | `exec` returns after half a minute and the model keeps asking whether it is done, a request each time |
 | the same with the server's tools given to the model directly | waits without a word (`features.code_mode.direct_only_tool_namespaces`) |
 | a command that outlives its turn | its item stays open, output keeps coming under the old turn, its end starts no turn |
+| Codex's reviewer (`approvalsReviewer: auto_review`) | asks a model about each approval; a no goes back to the model as a refusal with its reason, and the user is not asked |
+| an approval for a command | says that it wants out of the sandbox and why; the network is named only for the network Codex manages itself |
+| an approval for a change of files | says neither files nor a reason; the files are those of the item |
 | `turn/interrupt` | leaves commands running, one the turn was waiting for too |
 | the end of the process | takes every command with it |
 | subagents | each is a thread of its own in the same process; its turns, items and approvals come under that thread |
@@ -54,27 +57,65 @@ Codex 0.180.0 through `codex app-server`, with the made-up model of part one.
 
 ### Permission mode
 
-A change is remembered and goes with the next `turn/start`, the profile and the
-approval policy together. Made during a turn, it leaves a quiet row: from the next
+The list is that of Codex's own menu, then Plan:
+
+| mode | without asking | asks | in Codex |
+|---|---|---|---|
+| **Ask for approval** (the default) | works in the folder | outside it | `:workspace`, reviewed by the user |
+| **Approve for me** | the same | a reviewer agent of Codex's answers most | `:workspace`, `auto_review` |
+| **Full access** | everything, no sandbox | never | `:danger-full-access`, `never` |
+| **Plan** | reads, and plans | before anything more | `:read-only`, plan mode |
+
+Codex's read-only sandbox is not offered: it changes nothing until asked about, which
+is what Plan is for. A session stored with it still starts in it. The user's own
+profiles are not offered either, since Orbital could not say what one allows. A mode is
+left out where the installed Codex has not switched its feature on (`guardian_approval`)
+or the computer's administrator does not allow it (`configRequirements/read`). Who
+reviews is said with every change, so a setting in the user's `config.toml` cannot turn
+one mode into another.
+
+Each mode carries what a picker needs: name, one sentence on what happens without
+asking, one on what it asks for, whether it never asks, and its family.
+
+What the reviewer refuses leaves a quiet row with its reason, live only: Codex keeps
+none in the history, where the call reads as declined. What it allows leaves none.
+
+**A session started from another provider's** gets Ask for approval where its parent
+may change things, and Plan where the parent may not, or where what the parent may do
+is not known (`childMode`). It is never freer than that, not even under a parent that
+never asks.
+
+A change is remembered and goes with the next `turn/start`, the profile, the approval
+policy and the reviewer together. Made during a turn, it leaves a quiet row: from the next
 turn, and what the running one keeps until then.
 
 ### Plan mode
 
 Codex has two settings, a sandbox and a way of working. Orbital shows one list, so
-**Plan** stands beside the sandboxes: Codex's plan mode in its read-only sandbox,
+**Plan** stands after the sandboxes: Codex's plan mode in its read-only sandbox,
 asking before anything more. Codex's own plan mode would leave the sandbox as it was,
 and a plan that can write is not what the card promises. It is listed only where
 Codex offers both (adr [[codex-plan-mode-is-a-mode-of-its-own]]).
 
 A finished plan is put on the plan card and the turn is held open for the answer:
 
-- approved, the session goes on in Workspace, and the next turn begins with the words
+- approved, the session goes on in Ask for approval, and the next turn begins with the words
   Codex's own client uses, shown as the message they are;
 - refused with words, they are the next message, still in plan mode;
 - refused without, or interrupted, the turn is over.
 
 Codex keeps no answer. While its process lives the driver knows it; after that a plan reads approved when those words follow it,
 and otherwise as kept planning.
+
+### Approvals
+
+Codex asks only when something would leave its sandbox, so the card's question is what
+crosses it. The decision carries that as facts, `crossing`, and the client finds the
+words: `kind` (`network`, `outsideFolder`, `other`), the session's `folder`, the `host`
+where Codex names one, the `files` of a change with the lines each gains and loses and
+whether it is outside, and Codex's own `reason`, which can be missing. A command that
+only says it wants out is `other`: that it is after the network stands at best in its
+reason. A call of an MCP tool has no `crossing`, since no sandbox is about it.
 
 ### Questions
 

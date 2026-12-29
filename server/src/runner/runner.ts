@@ -17,6 +17,7 @@ import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, type Spawner } from './spawnTool.js';
 import type { SessionKeeper } from './sessionsTools.js';
 import type { ControlCall } from './controlTools.js';
+import type { Crossing } from '@orbital/shared/crossing';
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
@@ -201,6 +202,8 @@ export interface PendingDecision {
   /** The bridge's subtitle, when it wrote one. */
   description?: string;
   /**
+  /** What of the ask lies outside the agent's sandbox, for an agent that has one. */
+  crossing?: Crossing;
    * The ask must open on its decline option and offer no one-key approve
    * (the SDK's `defaultToNo`). Carried so the card cannot be approved by a
    * stray keystroke on the asks the CLI flagged as dangerous.
@@ -1671,6 +1674,7 @@ export class Runner {
             ...(request.displayName !== undefined ? { displayName: request.displayName } : {}),
             ...(request.description !== undefined ? { description: request.description } : {}),
             ...(request.defaultToNo ? { defaultToNo: true } : {}),
+            ...(request.crossing ? { crossing: request.crossing } : {}),
             ...(request.offersSession ? { offersSession: true } : {}),
           }),
     };

@@ -35,7 +35,7 @@
       {
         "description": "asker"
       },
-      1767225600214,
+      1767225600228,
       {
         "kind": "subagent",
         "description": "asker"
@@ -58,7 +58,7 @@
           "description": "asker"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.214Z",
+        "timestamp": "2026-01-01T00:00:00.227Z",
         "cwd": "/work/project"
       }
     }
@@ -88,7 +88,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.214Z",
+        "timestamp": "2026-01-01T00:00:00.228Z",
         "cwd": "/work/project"
       }
     }
@@ -99,7 +99,7 @@
       "00000000-0000-4000-8000-000000999999",
       "wait_agent",
       {},
-      1767225600226,
+      1767225600239,
       {
         "kind": "other"
       }
@@ -118,7 +118,7 @@
           "kind": "other"
         },
         "toolUseId": "call_2_0",
-        "timestamp": "2026-01-01T00:00:00.226Z",
+        "timestamp": "2026-01-01T00:00:00.239Z",
         "cwd": "/work/project"
       }
     }
@@ -139,7 +139,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.235Z",
+        "timestamp": "2026-01-01T00:00:00.249Z",
         "cwd": "/work/project"
       },
       "droppedCount": 0
@@ -156,13 +156,18 @@
           "command": "echo from a subagent",
           "cwd": "/work/project"
         },
-        "createdAt": 1767225600236,
+        "createdAt": 1767225600250,
         "toolName": "exec_command",
         "action": {
           "kind": "shell"
         },
         "title": "Codex wants to run a command",
-        "description": "May I run from a subagent?"
+        "description": "May I run from a subagent?",
+        "crossing": {
+          "kind": "other",
+          "folder": "/work/project",
+          "reason": "May I run from a subagent?"
+        }
       }
     }
   },
@@ -201,8 +206,8 @@
         "toolUseId": "call_3_0",
         "agentToolUseId": "call_1_0",
         "toolName": "exec_command",
-        "shownAt": 1767225600236,
-        "answeredAt": 1767225600237,
+        "shownAt": 1767225600250,
+        "answeredAt": 1767225600250,
         "outcome": "allowed"
       }
     ]
@@ -250,7 +255,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "from a subagent\n",
-        "timestamp": "2026-01-01T00:00:00.248Z",
+        "timestamp": "2026-01-01T00:00:00.264Z",
         "cwd": "/work/project"
       },
       "droppedCount": 0
@@ -275,7 +280,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "I was let.",
-        "timestamp": "2026-01-01T00:00:00.276Z",
+        "timestamp": "2026-01-01T00:00:00.289Z",
         "cwd": "/work/project"
       },
       "droppedCount": 0
@@ -305,7 +310,7 @@
         "role": "tool_result",
         "toolUseId": "call_2_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.281Z",
+        "timestamp": "2026-01-01T00:00:00.294Z",
         "cwd": "/work/project"
       }
     }
@@ -328,7 +333,7 @@
         "id": "msg_5_0",
         "role": "assistant",
         "text": "The main one is done.",
-        "timestamp": "2026-01-01T00:00:00.318Z",
+        "timestamp": "2026-01-01T00:00:00.333Z",
         "cwd": "/work/project"
       }
     }
@@ -424,7 +429,7 @@
       {
         "description": "slow"
       },
-      1767225600341,
+      1767225600358,
       {
         "kind": "subagent",
         "description": "slow"
@@ -447,7 +452,7 @@
           "description": "slow"
         },
         "toolUseId": "call_6_0",
-        "timestamp": "2026-01-01T00:00:00.341Z",
+        "timestamp": "2026-01-01T00:00:00.358Z",
         "cwd": "/work/project"
       }
     }
@@ -477,7 +482,7 @@
         "role": "tool_result",
         "toolUseId": "call_6_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.341Z",
+        "timestamp": "2026-01-01T00:00:00.358Z",
         "cwd": "/work/project"
       }
     }
@@ -500,7 +505,7 @@
         "id": "msg_7_0",
         "role": "assistant",
         "text": "The main one is done.",
-        "timestamp": "2026-01-01T00:00:00.380Z",
+        "timestamp": "2026-01-01T00:00:00.398Z",
         "cwd": "/work/project"
       }
     }
@@ -565,7 +570,7 @@
         "id": "msg_8_0",
         "role": "assistant",
         "text": "I will never ",
-        "timestamp": "2026-01-01T00:00:00.388Z",
+        "timestamp": "2026-01-01T00:00:00.407Z",
         "cutOff": true,
         "cwd": "/work/project"
       },
@@ -616,7 +621,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "start one and wait",
-          "timestamp": "2026-01-01T00:00:00.204Z",
+          "timestamp": "2026-01-01T00:00:00.215Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -631,14 +636,14 @@
             "description": "asker"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.214Z"
+          "timestamp": "2026-01-01T00:00:00.227Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.214Z"
+          "timestamp": "2026-01-01T00:00:00.228Z"
         },
         {
           "id": "call_2_0",
@@ -649,26 +654,26 @@
             "kind": "other"
           },
           "toolUseId": "call_2_0",
-          "timestamp": "2026-01-01T00:00:00.226Z"
+          "timestamp": "2026-01-01T00:00:00.239Z"
         },
         {
           "id": "call_2_0:result",
           "role": "tool_result",
           "toolUseId": "call_2_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.281Z"
+          "timestamp": "2026-01-01T00:00:00.294Z"
         },
         {
           "id": "msg_5_0",
           "role": "assistant",
           "text": "The main one is done.",
-          "timestamp": "2026-01-01T00:00:00.318Z"
+          "timestamp": "2026-01-01T00:00:00.333Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "start one and leave it",
-          "timestamp": "2026-01-01T00:00:00.331Z",
+          "timestamp": "2026-01-01T00:00:00.346Z",
           "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
@@ -683,20 +688,20 @@
             "description": "slow"
           },
           "toolUseId": "call_6_0",
-          "timestamp": "2026-01-01T00:00:00.341Z"
+          "timestamp": "2026-01-01T00:00:00.358Z"
         },
         {
           "id": "call_6_0:result",
           "role": "tool_result",
           "toolUseId": "call_6_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.341Z"
+          "timestamp": "2026-01-01T00:00:00.358Z"
         },
         {
           "id": "msg_7_0",
           "role": "assistant",
           "text": "The main one is done.",
-          "timestamp": "2026-01-01T00:00:00.380Z"
+          "timestamp": "2026-01-01T00:00:00.398Z"
         }
       ],
       "start"

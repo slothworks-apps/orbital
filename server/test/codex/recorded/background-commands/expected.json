@@ -36,7 +36,7 @@
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "cwd": "/work/project"
       },
-      1767225600631,
+      1767225600382,
       {
         "kind": "shell"
       }
@@ -58,7 +58,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.626Z",
+        "timestamp": "2026-01-01T00:00:00.381Z",
         "cwd": "/work/project"
       }
     }
@@ -81,7 +81,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:01.006Z",
+        "timestamp": "2026-01-01T00:00:00.709Z",
         "cwd": "/work/project"
       }
     }
@@ -172,7 +172,7 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "running",
-        "startedAt": 1767225601045,
+        "startedAt": 1767225600716,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
@@ -189,7 +189,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "serve it",
-          "timestamp": "2026-01-01T00:00:00.432Z",
+          "timestamp": "2026-01-01T00:00:00.213Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -204,13 +204,13 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.626Z"
+          "timestamp": "2026-01-01T00:00:00.381Z"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:01.006Z"
+          "timestamp": "2026-01-01T00:00:00.709Z"
         }
       ],
       "start"
@@ -255,7 +255,7 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: meanwhile",
-        "timestamp": "2026-01-01T00:00:01.149Z",
+        "timestamp": "2026-01-01T00:00:00.747Z",
         "cwd": "/work/project"
       }
     }
@@ -331,7 +331,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "Exit code 3\nready\nbye\n",
-        "timestamp": "2026-01-01T00:00:04.535Z",
+        "timestamp": "2026-01-01T00:00:04.276Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -360,13 +360,13 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "ended",
-        "startedAt": 1767225601045,
+        "startedAt": 1767225600716,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
         "status": "failed",
         "exitCode": 3,
-        "endedAt": 1767225604538,
+        "endedAt": 1767225604277,
         "toolUseId": "call_1_0",
         "output": "ready\nbye\n[exited with code 3]\n"
       }
@@ -402,7 +402,7 @@
         "command": "echo up; sleep 300",
         "cwd": "/work/project"
       },
-      1767225604739,
+      1767225604450,
       {
         "kind": "shell"
       }
@@ -424,7 +424,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_4_0",
-        "timestamp": "2026-01-01T00:00:04.738Z",
+        "timestamp": "2026-01-01T00:00:04.450Z",
         "cwd": "/work/project"
       }
     }
@@ -447,7 +447,7 @@
         "id": "msg_5_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:05.155Z",
+        "timestamp": "2026-01-01T00:00:04.778Z",
         "cwd": "/work/project"
       }
     }
@@ -539,7 +539,7 @@
         "role": "tool_result",
         "toolUseId": "call_4_0",
         "text": "Stopped before it ended.\nup\n",
-        "timestamp": "2026-01-01T00:00:05.175Z",
+        "timestamp": "2026-01-01T00:00:04.784Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -590,7 +590,7 @@
         "command": "echo busy; sleep 300",
         "cwd": "/work/project"
       },
-      1767225605376,
+      1767225604957,
       {
         "kind": "shell"
       }
@@ -612,7 +612,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_6_0",
-        "timestamp": "2026-01-01T00:00:05.374Z",
+        "timestamp": "2026-01-01T00:00:04.956Z",
         "cwd": "/work/project"
       }
     }
@@ -720,13 +720,13 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "ended",
-        "startedAt": 1767225601045,
+        "startedAt": 1767225600716,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
         "status": "failed",
         "exitCode": 3,
-        "endedAt": 1767225604538,
+        "endedAt": 1767225604277,
         "toolUseId": "call_1_0",
         "output": "ready\nbye\n[exited with code 3]\n"
       },
@@ -735,12 +735,12 @@
         "kind": "shell",
         "label": "echo up; sleep 300",
         "state": "ended",
-        "startedAt": 1767225605174,
+        "startedAt": 1767225604784,
         "hasOutput": true,
         "command": "echo up; sleep 300",
         "intent": "keep",
         "status": "stopped",
-        "endedAt": 1767225605176,
+        "endedAt": 1767225604785,
         "toolUseId": "call_4_0",
         "output": "up\n"
       },
@@ -749,7 +749,7 @@
         "kind": "shell",
         "label": "echo busy; sleep 300",
         "state": "running",
-        "startedAt": 1767225605394,
+        "startedAt": 1767225604962,
         "hasOutput": true,
         "command": "echo busy; sleep 300",
         "intent": "keep",
@@ -773,14 +773,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "serve it",
-          "timestamp": "2026-01-01T00:00:00.432Z",
+          "timestamp": "2026-01-01T00:00:00.213Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:01.006Z"
+          "timestamp": "2026-01-01T00:00:00.709Z"
         },
         {
           "id": "call_1_0",
@@ -794,41 +794,41 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.626Z"
+          "timestamp": "2026-01-01T00:00:00.381Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "Exit code 3\nready\nbye\n",
-          "timestamp": "2026-01-01T00:00:04.535Z",
+          "timestamp": "2026-01-01T00:00:04.276Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "meanwhile",
-          "timestamp": "2026-01-01T00:00:01.112Z",
+          "timestamp": "2026-01-01T00:00:00.724Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: meanwhile",
-          "timestamp": "2026-01-01T00:00:01.149Z"
+          "timestamp": "2026-01-01T00:00:00.747Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "run it forever",
-          "timestamp": "2026-01-01T00:00:04.558Z",
+          "timestamp": "2026-01-01T00:00:04.286Z",
           "uuid": "00000000-0000-4000-8000-000000000010"
         },
         {
           "id": "msg_5_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:05.155Z"
+          "timestamp": "2026-01-01T00:00:04.778Z"
         },
         {
           "id": "call_4_0",
@@ -842,21 +842,21 @@
             "kind": "shell"
           },
           "toolUseId": "call_4_0",
-          "timestamp": "2026-01-01T00:00:04.738Z"
+          "timestamp": "2026-01-01T00:00:04.450Z"
         },
         {
           "id": "call_4_0:result",
           "role": "tool_result",
           "toolUseId": "call_4_0",
           "text": "Stopped before it ended.\nup\n",
-          "timestamp": "2026-01-01T00:00:05.175Z",
+          "timestamp": "2026-01-01T00:00:04.784Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000016",
           "role": "user",
           "text": "in the foreground",
-          "timestamp": "2026-01-01T00:00:05.208Z",
+          "timestamp": "2026-01-01T00:00:04.794Z",
           "uuid": "00000000-0000-4000-8000-000000000014"
         },
         {
@@ -871,14 +871,14 @@
             "kind": "shell"
           },
           "toolUseId": "call_6_0",
-          "timestamp": "2026-01-01T00:00:05.374Z"
+          "timestamp": "2026-01-01T00:00:04.956Z"
         },
         {
           "id": "call_6_0:result",
           "role": "tool_result",
           "toolUseId": "call_6_0",
           "text": "Stopped before it ended.\nbusy\n",
-          "timestamp": "2026-01-01T00:00:05.396Z",
+          "timestamp": "2026-01-01T00:00:04.964Z",
           "isError": true
         }
       ],

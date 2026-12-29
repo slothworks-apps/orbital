@@ -36,7 +36,7 @@
         "command": "sleep 1; echo a > one.txt",
         "cwd": "/work/project"
       },
-      1767225600544,
+      1767225600381,
       {
         "kind": "shell"
       }
@@ -58,7 +58,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.541Z",
+        "timestamp": "2026-01-01T00:00:00.380Z",
         "cwd": "/work/project"
       }
     }
@@ -70,8 +70,8 @@
       "message": {
         "id": "00000000-0000-4000-8000-000000999999:1:0",
         "role": "notice",
-        "text": "Read only holds from the next turn. This one keeps Workspace.",
-        "timestamp": "2026-01-01T00:00:00.545Z",
+        "text": "Read only holds from the next turn. This one keeps Ask for approval.",
+        "timestamp": "2026-01-01T00:00:00.381Z",
         "notice": {
           "level": "notice"
         }
@@ -87,7 +87,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:01.417Z",
+        "timestamp": "2026-01-01T00:00:01.261Z",
         "cwd": "/work/project"
       }
     }
@@ -110,7 +110,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:01.451Z",
+        "timestamp": "2026-01-01T00:00:01.288Z",
         "cwd": "/work/project"
       }
     }
@@ -207,7 +207,7 @@
         "command": "echo b > two.txt",
         "cwd": "/work/project"
       },
-      1767225601512,
+      1767225601331,
       {
         "kind": "shell"
       }
@@ -229,7 +229,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:01.482Z",
+        "timestamp": "2026-01-01T00:00:01.311Z",
         "cwd": "/work/project"
       }
     }
@@ -243,7 +243,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "Exit code 1\nCommand denied by sandbox",
-        "timestamp": "2026-01-01T00:00:01.512Z",
+        "timestamp": "2026-01-01T00:00:01.331Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -267,7 +267,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:01.546Z",
+        "timestamp": "2026-01-01T00:00:01.355Z",
         "cwd": "/work/project"
       }
     }
@@ -373,7 +373,7 @@
         "id": "msg_6_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:01.602Z",
+        "timestamp": "2026-01-01T00:00:01.400Z",
         "cwd": "/work/project"
       }
     }
@@ -448,7 +448,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a slow write",
-          "timestamp": "2026-01-01T00:00:00.353Z",
+          "timestamp": "2026-01-01T00:00:00.212Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -463,26 +463,26 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.541Z"
+          "timestamp": "2026-01-01T00:00:00.380Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:01.417Z"
+          "timestamp": "2026-01-01T00:00:01.261Z"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:01.451Z"
+          "timestamp": "2026-01-01T00:00:01.288Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "write more",
-          "timestamp": "2026-01-01T00:00:01.472Z",
+          "timestamp": "2026-01-01T00:00:01.303Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -497,34 +497,34 @@
             "kind": "shell"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:01.482Z"
+          "timestamp": "2026-01-01T00:00:01.311Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "Exit code 1\nCommand denied by sandbox",
-          "timestamp": "2026-01-01T00:00:01.512Z",
+          "timestamp": "2026-01-01T00:00:01.331Z",
           "isError": true
         },
         {
           "id": "msg_4_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:01.546Z"
+          "timestamp": "2026-01-01T00:00:01.355Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "ask for it",
-          "timestamp": "2026-01-01T00:00:01.567Z",
+          "timestamp": "2026-01-01T00:00:01.369Z",
           "uuid": "00000000-0000-4000-8000-000000000010"
         },
         {
           "id": "msg_6_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:01.602Z"
+          "timestamp": "2026-01-01T00:00:01.400Z"
         }
       ],
       "start"

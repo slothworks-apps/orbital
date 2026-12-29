@@ -36,7 +36,7 @@
         "command": "echo \"it's out\"; exit 3",
         "cwd": "/work/project"
       },
-      1767225600232,
+      1767225600251,
       {
         "kind": "shell"
       }
@@ -58,7 +58,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.231Z",
+        "timestamp": "2026-01-01T00:00:00.250Z",
         "cwd": "/work/project"
       }
     }
@@ -72,7 +72,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "Exit code 3\nit's out\n",
-        "timestamp": "2026-01-01T00:00:00.231Z",
+        "timestamp": "2026-01-01T00:00:00.250Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -96,7 +96,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.259Z",
+        "timestamp": "2026-01-01T00:00:00.282Z",
         "cwd": "/work/project"
       }
     }
@@ -193,7 +193,7 @@
         "command": "cat notes.txt | head -1",
         "cwd": "/work/project"
       },
-      1767225600301,
+      1767225600334,
       {
         "kind": "shell"
       }
@@ -215,7 +215,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.301Z",
+        "timestamp": "2026-01-01T00:00:00.334Z",
         "cwd": "/work/project"
       }
     }
@@ -229,7 +229,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "one\n",
-        "timestamp": "2026-01-01T00:00:00.301Z",
+        "timestamp": "2026-01-01T00:00:00.334Z",
         "cwd": "/work/project"
       }
     }
@@ -252,7 +252,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.328Z",
+        "timestamp": "2026-01-01T00:00:00.361Z",
         "cwd": "/work/project"
       }
     }
@@ -348,7 +348,7 @@
       {
         "query": "orbits"
       },
-      1767225600346,
+      1767225600379,
       {
         "kind": "web",
         "does": "search",
@@ -373,7 +373,7 @@
           "target": "orbits"
         },
         "toolUseId": "ws_5_0",
-        "timestamp": "2026-01-01T00:00:00.345Z",
+        "timestamp": "2026-01-01T00:00:00.379Z",
         "cwd": "/work/project"
       }
     }
@@ -387,7 +387,7 @@
         "role": "tool_result",
         "toolUseId": "ws_5_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.345Z",
+        "timestamp": "2026-01-01T00:00:00.379Z",
         "cwd": "/work/project"
       }
     }
@@ -410,7 +410,7 @@
         "id": "msg_5_1",
         "role": "assistant",
         "text": "Found some.",
-        "timestamp": "2026-01-01T00:00:00.357Z",
+        "timestamp": "2026-01-01T00:00:00.391Z",
         "cwd": "/work/project"
       }
     }
@@ -485,7 +485,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a command that fails",
-          "timestamp": "2026-01-01T00:00:00.198Z",
+          "timestamp": "2026-01-01T00:00:00.214Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -500,27 +500,27 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.231Z"
+          "timestamp": "2026-01-01T00:00:00.250Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "Exit code 3\nit's out\n",
-          "timestamp": "2026-01-01T00:00:00.231Z",
+          "timestamp": "2026-01-01T00:00:00.250Z",
           "isError": true
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.259Z"
+          "timestamp": "2026-01-01T00:00:00.282Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "a command that reads",
-          "timestamp": "2026-01-01T00:00:00.270Z",
+          "timestamp": "2026-01-01T00:00:00.298Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -535,26 +535,26 @@
             "kind": "shell"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.301Z"
+          "timestamp": "2026-01-01T00:00:00.334Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "one\n",
-          "timestamp": "2026-01-01T00:00:00.301Z"
+          "timestamp": "2026-01-01T00:00:00.334Z"
         },
         {
           "id": "msg_4_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.328Z"
+          "timestamp": "2026-01-01T00:00:00.361Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "search the web",
-          "timestamp": "2026-01-01T00:00:00.339Z",
+          "timestamp": "2026-01-01T00:00:00.372Z",
           "uuid": "00000000-0000-4000-8000-000000000010"
         },
         {
@@ -570,20 +570,20 @@
             "target": "orbits"
           },
           "toolUseId": "ws_5_0",
-          "timestamp": "2026-01-01T00:00:00.345Z"
+          "timestamp": "2026-01-01T00:00:00.379Z"
         },
         {
           "id": "ws_5_0:result",
           "role": "tool_result",
           "toolUseId": "ws_5_0",
           "text": "",
-          "timestamp": "2026-01-01T00:00:00.345Z"
+          "timestamp": "2026-01-01T00:00:00.379Z"
         },
         {
           "id": "msg_5_1",
           "role": "assistant",
           "text": "Found some.",
-          "timestamp": "2026-01-01T00:00:00.357Z"
+          "timestamp": "2026-01-01T00:00:00.391Z"
         }
       ],
       "start"

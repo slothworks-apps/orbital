@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "This will never ",
-        "timestamp": "2026-01-01T00:00:00.272Z",
+        "timestamp": "2026-01-01T00:00:00.311Z",
         "cutOff": true,
         "cwd": "/work/project"
       }
@@ -149,7 +149,7 @@
         "command": "sleep 30",
         "cwd": "/work/project"
       },
-      1767225600448,
+      1767225600493,
       {
         "kind": "shell"
       }
@@ -171,7 +171,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_2_0",
-        "timestamp": "2026-01-01T00:00:00.445Z",
+        "timestamp": "2026-01-01T00:00:00.492Z",
         "cwd": "/work/project"
       }
     }
@@ -301,7 +301,7 @@
         "command": "echo either",
         "cwd": "/work/project"
       },
-      1767225600480,
+      1767225600519,
       {
         "kind": "shell"
       }
@@ -323,7 +323,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.479Z",
+        "timestamp": "2026-01-01T00:00:00.519Z",
         "cwd": "/work/project"
       }
     }
@@ -339,13 +339,18 @@
           "command": "echo either",
           "cwd": "/work/project"
         },
-        "createdAt": 1767225600480,
+        "createdAt": 1767225600520,
         "toolName": "exec_command",
         "action": {
           "kind": "shell"
         },
         "title": "Codex wants to run a command",
-        "description": "May I run either?"
+        "description": "May I run either?",
+        "crossing": {
+          "kind": "other",
+          "folder": "/work/project",
+          "reason": "May I run either?"
+        }
       }
     }
   },
@@ -384,8 +389,8 @@
         "toolUseId": "call_3_0",
         "agentToolUseId": null,
         "toolName": "exec_command",
-        "shownAt": 1767225600480,
-        "answeredAt": 1767225600481,
+        "shownAt": 1767225600520,
+        "answeredAt": 1767225600520,
         "outcome": "aborted"
       }
     ]
@@ -412,7 +417,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "Declined.",
-        "timestamp": "2026-01-01T00:00:00.481Z",
+        "timestamp": "2026-01-01T00:00:00.520Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -515,7 +520,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "You said: and on",
-        "timestamp": "2026-01-01T00:00:00.522Z",
+        "timestamp": "2026-01-01T00:00:00.564Z",
         "cwd": "/work/project"
       }
     }
@@ -590,14 +595,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a long answer",
-          "timestamp": "2026-01-01T00:00:00.207Z",
+          "timestamp": "2026-01-01T00:00:00.244Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "now sleep",
-          "timestamp": "2026-01-01T00:00:00.279Z",
+          "timestamp": "2026-01-01T00:00:00.321Z",
           "uuid": "00000000-0000-4000-8000-000000000005"
         },
         {
@@ -612,13 +617,13 @@
             "kind": "shell"
           },
           "toolUseId": "call_2_0",
-          "timestamp": "2026-01-01T00:00:00.445Z"
+          "timestamp": "2026-01-01T00:00:00.492Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "now ask",
-          "timestamp": "2026-01-01T00:00:00.469Z",
+          "timestamp": "2026-01-01T00:00:00.509Z",
           "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
@@ -633,28 +638,28 @@
             "kind": "shell"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.479Z"
+          "timestamp": "2026-01-01T00:00:00.519Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "Declined.",
-          "timestamp": "2026-01-01T00:00:00.481Z",
+          "timestamp": "2026-01-01T00:00:00.520Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000013",
           "role": "user",
           "text": "and on",
-          "timestamp": "2026-01-01T00:00:00.491Z",
+          "timestamp": "2026-01-01T00:00:00.531Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
           "id": "msg_4_0",
           "role": "assistant",
           "text": "You said: and on",
-          "timestamp": "2026-01-01T00:00:00.522Z"
+          "timestamp": "2026-01-01T00:00:00.564Z"
         }
       ],
       "start"

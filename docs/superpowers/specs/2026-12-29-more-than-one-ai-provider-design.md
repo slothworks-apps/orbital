@@ -325,8 +325,8 @@ The phone gets each part together with the Mac.
 - **Permission modes are Codex's own**, named in its words. They are not mapped
   onto Claude's four, since Codex asks only when its sandbox policy requires
   it, and a borrowed name would promise a check that does not happen. A child
-  session started across providers begins in the provider's most careful mode,
-  and does not inherit its parent's model.
+  session started across providers begins in the provider's default mode, in its
+  planning one under a parent that may change nothing, and does not inherit its parent's model.
 - **Plan approval.** Codex ends the turn with the plan instead of asking.
   Orbital shows the same plan card and starts the next turn when it is approved.
 - **Questions.** Codex asks on its own only in plan mode, and without a choice

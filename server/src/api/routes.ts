@@ -132,6 +132,7 @@ import { ProviderConversations } from '../conversation/provider.js';
 import { choiceRefusal, effortOn } from './launchChoice.js';
 import { launchMode, resumeOn } from './launchMode.js';
 import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
+import { childMode } from '../providers/modes.js';
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
@@ -2176,8 +2177,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * take the place of the parent's; here, an unknown one of either is
    * refused before anything starts. Another provider than the parent's gets
    * neither its model nor its mode: a word of one means nothing to the
-   * other, even where both have it, so the child starts in the most careful
-   * mode of its own.
+   * other, even where both have it, so the child starts in that one's
+   * usual mode, or in its planning one under a parent that may change nothing
+   * (`childMode`).
    */
   const spawn: Spawner = async (parentId, input) => {
     const permissionMode = ctx.runner.permissionModeOf(parentId);
@@ -2194,9 +2196,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // The parent's effort goes with the parent's model: another one can lack it.
       const effort = input.effort?.trim() || (same && model === (parent.model ?? undefined) ? parent.effort : null) || undefined;
       return {
-        permissionMode: same ? permissionMode : ctx.runner.providers.modesOf(provider)?.mostCareful,
+        permissionMode: modeOn(provider),
         ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
       };
+    };
+    const modeOn = (provider: string) => {
+      const modes = ctx.runner.providers.modesOf(provider);
+      return provider === parent.provider ? permissionMode : modes ? childMode(ctx.runner.providers.modesOf(parent.provider), permissionMode, modes) : undefined;
     };
     if (input.machine) {
       // The other member checks the directory and keeps the session; this one only asks.

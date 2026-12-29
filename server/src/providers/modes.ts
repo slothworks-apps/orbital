@@ -8,6 +8,8 @@ import type { PermissionModes } from '@orbital/shared/providers';
 export interface DriverModes extends PermissionModes {
   /** Modes the provider has and Orbital does not offer: a session stored with one starts in it. */
   notOffered?: readonly string[];
+  /** Modes that change nothing, beside the one that plans. */
+  readOnly?: readonly string[];
   /** The mode in which nothing is asked: a permission ask that still arrives is allowed. */
   neverAsks?: string;
   /** The mode that only plans, and the one the session goes on in once its plan is approved. */
@@ -24,4 +26,16 @@ export function startMode(modes: DriverModes, word: string | null | undefined): 
   if (word === null || word === undefined || word === '') return modes.default;
   const has = modes.list.some((mode) => mode.id === word) || modes.notOffered?.includes(word) === true;
   return has ? word : modes.mostCareful;
+}
+
+/**
+ * The mode of a session that one of `from` starts on another provider: that
+ * one's usual mode where the parent may change things, its planning mode
+ * where the parent may not, or where what the parent may do is not known.
+ * Never a freer one, whatever the parent has.
+ */
+export function childMode(from: DriverModes | null, parentMode: string, to: DriverModes): string {
+  const mayChange = from !== null && parentMode !== from.plan?.mode && from.readOnly?.includes(parentMode) !== true &&
+    (from.list.some(({ id }) => id === parentMode) || from.notOffered?.includes(parentMode) === true);
+  return mayChange ? to.default : to.plan?.mode ?? to.mostCareful;
 }

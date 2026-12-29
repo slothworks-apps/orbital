@@ -14,7 +14,7 @@ import { historyPage, type PageRequest } from './history.js';
 import { Hooks } from './hooks.js';
 import { PLAN_CALL, callRow, failureRow, failureText, noticeRow, resultRow } from './items.js';
 import { Loop } from './loop.js';
-import { isPlanMode, threadSettings } from './modes.js';
+import { isPlanMode, modeName, threadSettings } from './modes.js';
 import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
 import { CodexUnavailableError, connect, greet, whileStarting, type Connection, type StartAppServer } from './process.js';
@@ -188,11 +188,10 @@ export class CodexSession implements DriverSession {
     if (mode === this.mode) return Promise.resolve();
     this.mode = mode;
     if (this.turnMode !== null) {
-      const { list, neverAsks } = this.modes();
-      const name = (id: string) => list.find((it) => it.id === id)?.name ?? id;
+      const { neverAsks } = this.modes();
       const text = mode === this.turnMode
-        ? `This turn runs in ${name(mode)}, and so will the next.`
-        : `${name(mode)} holds from the next turn. This one keeps ${name(this.turnMode)}` +
+        ? `This turn runs in ${modeName(mode)}, and so will the next.`
+        : `${modeName(mode)} holds from the next turn. This one keeps ${modeName(this.turnMode)}` +
           `${mode === neverAsks ? ', and what it asks for is allowed.' : '.'}`;
       this.emit({ type: 'notice', row: noticeRow(this.newId(), text, now(), 'notice') });
     }
@@ -765,7 +764,7 @@ export class CodexSession implements DriverSession {
     // One of a thread nothing ever named has nowhere else to be shown.
     const loop = this.loopOf(about.threadId) ?? this.main;
     const item = this.itemOf(about);
-    const question = questionOf(about, item);
+    const question = questionOf(about, item, this.start.cwd);
     if (!question) {
       settle(answerTo(about, { allowed: false, message: '', byUser: true }));
       return;

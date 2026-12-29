@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { findCodex } from '../../src/providers/codex/process.js';
 import type { Output } from '../recordings/output.js';
 import { playLive } from './live.js';
-import { REPLAY_CWD, REPLAY_HOME, recordedDir } from './recording.js';
+import { REPLAY_CWD, REPLAY_FOLDER, REPLAY_HOME, recordedDir } from './recording.js';
 import { SCENARIOS } from './scenarios.js';
 
 /**
@@ -59,7 +59,7 @@ async function main(): Promise<boolean> {
     let differences: string[];
     try {
       const { log, cwd, codexHome } = await playLive(scenario, path);
-      const now = noticed(JSON.parse(JSON.stringify(log.entries).replaceAll(codexHome, REPLAY_HOME).replaceAll(cwd, REPLAY_CWD)) as Output[]);
+      const now = noticed(JSON.parse(JSON.stringify(log.entries).replaceAll(codexHome, REPLAY_HOME).replaceAll(cwd, REPLAY_CWD).replaceAll(dirname(cwd), REPLAY_FOLDER)) as Output[]);
       differences = [...without(expected, now).map((it) => `  - ${it}`), ...without(now, expected).map((it) => `  + ${it}`)];
     } catch (error) {
       differences = [`  ${error instanceof Error ? error.message : String(error)}`];

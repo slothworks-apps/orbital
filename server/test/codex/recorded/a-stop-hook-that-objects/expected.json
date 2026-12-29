@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "You said: finish",
-        "timestamp": "2026-01-01T00:00:00.218Z",
+        "timestamp": "2026-01-01T00:00:00.202Z",
         "cwd": "/work/project"
       }
     }
@@ -58,7 +58,7 @@
         "id": "00000000-0000-4000-8000-000000999999:1:0",
         "role": "notice",
         "text": "Stop hook blocked: Run the tests first.",
-        "timestamp": "2026-01-01T00:00:00.231Z",
+        "timestamp": "2026-01-01T00:00:00.215Z",
         "notice": {
           "level": "warning"
         }
@@ -83,7 +83,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
-        "timestamp": "2026-01-01T00:00:00.281Z",
+        "timestamp": "2026-01-01T00:00:00.263Z",
         "cwd": "/work/project"
       }
     }
@@ -158,20 +158,20 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "finish",
-          "timestamp": "2026-01-01T00:00:00.191Z",
+          "timestamp": "2026-01-01T00:00:00.177Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: finish",
-          "timestamp": "2026-01-01T00:00:00.218Z"
+          "timestamp": "2026-01-01T00:00:00.202Z"
         },
         {
-          "id": "msg_01a2c37d-d744-74b3-b317-a57a9b581067",
+          "id": "msg_01a2c398-72de-7062-8eff-f53227f123ed",
           "role": "notice",
           "text": "Stop hook blocked: Run the tests first.",
-          "timestamp": "2026-01-01T00:00:00.232Z",
+          "timestamp": "2026-01-01T00:00:00.215Z",
           "notice": {
             "level": "warning"
           }
@@ -180,7 +180,7 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
-          "timestamp": "2026-01-01T00:00:00.281Z"
+          "timestamp": "2026-01-01T00:00:00.263Z"
         }
       ],
       "start"

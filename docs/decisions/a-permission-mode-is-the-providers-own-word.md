@@ -33,8 +33,10 @@ sandbox policy requires it.
 - **A word the provider does not have starts the session in its most careful
   mode**, and the row is corrected to it. No word at all is the user's default for
   Claude, whose word that setting is, and the provider's own default for the rest.
-- A session spawned on another provider starts in that one's most careful mode,
-  even where both have a mode of the same name.
+- A session spawned on another provider starts in that one's default mode where its
+  parent may change things, and in its planning mode where the parent may not, even
+  where both have a mode of the same name. Until the design of the providers it was the
+  most careful mode always, which stopped every such child at its first edit.
 
 ## Ruled out
 
@@ -51,6 +53,6 @@ sandbox policy requires it.
   (`web/src/lib/permissionModes.ts`, which adds the colours) have to move
   together until the pickers read the list.
 - A provider can have modes Orbital does not offer: the CLI's `default` and
-  `dontAsk`. A stored row or a request that names one starts in it, and the row
+  `dontAsk`, Codex's read-only sandbox. A stored row or a request that names one starts in it, and the row
   keeps it (`DriverModes.notOffered`). The list does not send them, and a running
   session cannot be switched to one.

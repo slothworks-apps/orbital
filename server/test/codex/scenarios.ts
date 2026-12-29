@@ -27,6 +27,9 @@ const run = (cmd: string, yieldMs: number): Part => ({ call: 'exec_command', arg
 /** Codex asks its model for the summary of a compaction in words of its own. */
 const COMPACTING = /CONTEXT CHECKPOINT/;
 
+/** How the request of Codex's own reviewer begins. */
+const REVIEWING = /^The following is the Codex agent/;
+
 const COLOUR = {
   id: 'colour', header: 'Colour', question: 'Which colour?',
   options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cold' }],
@@ -143,6 +146,41 @@ export const SCENARIOS: Scenario[] = [
       await s.send('again');
       await s.decision();
       await s.answer({ approved: true, forSession: true });
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'outside-the-folder',
+    files: { 'a.txt': 'one\n' },
+    model: by({
+      write: () => [patch('*** Add File: ../outside.txt', '+one', '+two', '*** Update File: a.txt', '@@', '-one', '+two')],
+    }),
+    async run(s) {
+      await s.start('write outside');
+      await s.decision();
+      await s.answer({ approved: true });
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'approve-for-me',
+    model: (asked) => {
+      if (REVIEWING.test(asked.user)) {
+        return [{ say: JSON.stringify({ risk_level: 'low', user_authorization: 'high', outcome: asked.user.includes('echo fine') ? 'allow' : 'deny', rationale: 'It was asked for.' }) }];
+      }
+      return by({ fine: () => [askFor('fine')], bad: () => [askFor('bad')] })(asked);
+    },
+    async run(s) {
+      await s.start('do what is fine', { mode: 'approve-for-me' });
+      await s.turnEnd();
+      await s.send('do what is bad');
+      await s.turnEnd();
+      await s.setMode(':workspace');
+      await s.send('now ask me: fine');
+      await s.decision();
+      await s.answer({ approved: true });
       await s.turnEnd();
       await s.history();
     },

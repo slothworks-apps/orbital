@@ -122,7 +122,7 @@ describe('a session that starts another', () => {
     expect(other.starts[2]).toMatchObject({ model: 'small', permissionMode: 'auto' });
     expect(other.starts[2].effort).toBeUndefined();
     await spawn(parent, { prompt: 'help', provider: 'third' });
-    expect(third.starts[0]).toMatchObject({ permissionMode: 'look' });
+    expect(third.starts[0]).toMatchObject({ permissionMode: 'auto' });
     expect(third.starts[0].model).toBeUndefined();
     expect(third.starts[0].effort).toBeUndefined();
     await expect(spawn(parent, { prompt: 'help', provider: 'later' })).rejects.toThrow('does not know the provider "later"');

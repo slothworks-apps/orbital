@@ -63,7 +63,7 @@
         "id": "00000000-0000-4000-8000-000000999999:2:0",
         "role": "notice",
         "text": "PreToolUse hook blocked: Not that command.",
-        "timestamp": "2026-01-01T00:00:03.194Z",
+        "timestamp": "2026-01-01T00:00:03.213Z",
         "notice": {
           "level": "warning"
         }
@@ -88,7 +88,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:03.219Z",
+        "timestamp": "2026-01-01T00:00:03.236Z",
         "cwd": "/work/project"
       }
     }
@@ -101,7 +101,7 @@
         "id": "00000000-0000-4000-8000-000000999999:3:0",
         "role": "notice",
         "text": "Stop hook: Mind the tests.",
-        "timestamp": "2026-01-01T00:00:03.227Z",
+        "timestamp": "2026-01-01T00:00:03.244Z",
         "notice": {
           "level": "notice"
         }
@@ -178,14 +178,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "run something",
-          "timestamp": "2026-01-01T00:00:03.180Z",
+          "timestamp": "2026-01-01T00:00:03.197Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:03.219Z"
+          "timestamp": "2026-01-01T00:00:03.236Z"
         }
       ],
       "start"

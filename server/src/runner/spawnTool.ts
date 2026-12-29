@@ -95,7 +95,7 @@ function providerParams(providers: { id: string; name: string }[]) {
   return {
     provider: z.string().optional().describe(
       `The agent to run the new session on: ${offered}. Defaults to this session's; pass one only if the user asked for it. `
-      + 'On another one than this session\'s, the new session starts in that agent\'s most careful permission mode and, without `model`, on its default model.',
+      + 'On another one than this session\'s, the new session starts in that agent\'s usual permission mode, or in its plan mode when this one may change nothing, and, without `model`, on its default model.',
     ),
     effort: z.string().optional().describe('How hard the model is to think, for an agent whose models have levels of it. Pass one only if the user asked for it.'),
   };

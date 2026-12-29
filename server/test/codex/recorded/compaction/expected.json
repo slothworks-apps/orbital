@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "Short.",
-        "timestamp": "2026-01-01T00:00:00.222Z",
+        "timestamp": "2026-01-01T00:00:00.224Z",
         "cwd": "/work/project"
       }
     }
@@ -141,7 +141,7 @@
         "id": "00000000-0000-4000-8000-000000999999:1:0",
         "role": "notice",
         "text": "Codex takes no words with /compact, so yours were left out.",
-        "timestamp": "2026-01-01T00:00:00.229Z",
+        "timestamp": "2026-01-01T00:00:00.230Z",
         "notice": {
           "level": "notice"
         }
@@ -161,7 +161,7 @@
     "callback": "onContextUsed",
     "args": [
       "00000000-0000-4000-8000-000000999999",
-      11815
+      11822
     ]
   },
   {
@@ -180,13 +180,13 @@
       "message": {
         "id": "00000000-0000-4000-8000-000000000007",
         "role": "compaction",
-        "timestamp": "2026-01-01T00:00:00.273Z",
+        "timestamp": "2026-01-01T00:00:00.275Z",
         "compaction": {
           "outcome": "success",
           "trigger": "manual",
           "preTokens": 4010,
-          "postTokens": 11815,
-          "durationMs": 40
+          "postTokens": 11822,
+          "durationMs": 41
         }
       }
     }
@@ -276,7 +276,7 @@
         "command": "echo much",
         "cwd": "/work/project"
       },
-      1767225600314,
+      1767225600320,
       {
         "kind": "shell"
       }
@@ -298,7 +298,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.313Z",
+        "timestamp": "2026-01-01T00:00:00.319Z",
         "cwd": "/work/project"
       }
     }
@@ -312,7 +312,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "much\n",
-        "timestamp": "2026-01-01T00:00:00.313Z",
+        "timestamp": "2026-01-01T00:00:00.319Z",
         "cwd": "/work/project"
       }
     }
@@ -330,7 +330,7 @@
     "callback": "onContextUsed",
     "args": [
       "00000000-0000-4000-8000-000000999999",
-      11818
+      11825
     ]
   },
   {
@@ -349,13 +349,13 @@
       "message": {
         "id": "00000000-0000-4000-8000-000000000011",
         "role": "compaction",
-        "timestamp": "2026-01-01T00:00:00.361Z",
+        "timestamp": "2026-01-01T00:00:00.363Z",
         "compaction": {
           "outcome": "success",
           "trigger": "auto",
           "preTokens": 200010,
-          "postTokens": 11818,
-          "durationMs": 43
+          "postTokens": 11825,
+          "durationMs": 39
         }
       }
     }
@@ -378,7 +378,7 @@
         "id": "msg_5_0",
         "role": "assistant",
         "text": "Short.",
-        "timestamp": "2026-01-01T00:00:00.375Z",
+        "timestamp": "2026-01-01T00:00:00.376Z",
         "cwd": "/work/project"
       }
     }
@@ -453,19 +453,19 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a little",
-          "timestamp": "2026-01-01T00:00:00.210Z",
+          "timestamp": "2026-01-01T00:00:00.212Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "Short.",
-          "timestamp": "2026-01-01T00:00:00.222Z"
+          "timestamp": "2026-01-01T00:00:00.224Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "compaction",
-          "timestamp": "2026-01-01T00:00:00.272Z",
+          "timestamp": "2026-01-01T00:00:00.274Z",
           "compaction": {
             "outcome": "success",
             "trigger": "manual",
@@ -478,7 +478,7 @@
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "read much",
-          "timestamp": "2026-01-01T00:00:00.280Z",
+          "timestamp": "2026-01-01T00:00:00.283Z",
           "uuid": "00000000-0000-4000-8000-000000000008"
         },
         {
@@ -493,19 +493,19 @@
             "kind": "shell"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.313Z"
+          "timestamp": "2026-01-01T00:00:00.319Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "much\n",
-          "timestamp": "2026-01-01T00:00:00.313Z"
+          "timestamp": "2026-01-01T00:00:00.319Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000011",
           "role": "compaction",
-          "timestamp": "2026-01-01T00:00:00.360Z",
+          "timestamp": "2026-01-01T00:00:00.363Z",
           "compaction": {
             "outcome": "success",
             "trigger": "auto",
@@ -518,7 +518,7 @@
           "id": "msg_5_0",
           "role": "assistant",
           "text": "Short.",
-          "timestamp": "2026-01-01T00:00:00.375Z"
+          "timestamp": "2026-01-01T00:00:00.376Z"
         }
       ],
       "start"

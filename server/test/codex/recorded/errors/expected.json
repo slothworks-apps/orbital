@@ -35,7 +35,7 @@
         "id": "00000000-0000-4000-8000-000000000003:error",
         "role": "notice",
         "text": "That is not a request.",
-        "timestamp": "2026-01-01T00:00:00.208Z",
+        "timestamp": "2026-01-01T00:00:00.234Z",
         "notice": {
           "level": "warning"
         }
@@ -122,7 +122,7 @@
         "id": "00000000-0000-4000-8000-000000000007:error",
         "role": "notice",
         "text": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again later.",
-        "timestamp": "2026-01-01T00:00:00.221Z",
+        "timestamp": "2026-01-01T00:00:00.252Z",
         "notice": {
           "level": "warning"
         }
@@ -219,7 +219,7 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: fine again",
-        "timestamp": "2026-01-01T00:00:00.256Z",
+        "timestamp": "2026-01-01T00:00:00.293Z",
         "cwd": "/work/project"
       }
     }
@@ -294,14 +294,14 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "a bad request",
-          "timestamp": "2026-01-01T00:00:00.198Z",
+          "timestamp": "2026-01-01T00:00:00.224Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "00000000-0000-4000-8000-000000000003:error",
           "role": "notice",
           "text": "That is not a request.",
-          "timestamp": "2026-01-01T00:00:00.198Z",
+          "timestamp": "2026-01-01T00:00:00.224Z",
           "notice": {
             "level": "warning"
           }
@@ -310,14 +310,14 @@
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "over the limit",
-          "timestamp": "2026-01-01T00:00:00.213Z",
+          "timestamp": "2026-01-01T00:00:00.242Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007:error",
           "role": "notice",
           "text": "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again later.",
-          "timestamp": "2026-01-01T00:00:00.213Z",
+          "timestamp": "2026-01-01T00:00:00.242Z",
           "notice": {
             "level": "warning"
           }
@@ -326,14 +326,14 @@
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "fine again",
-          "timestamp": "2026-01-01T00:00:00.226Z",
+          "timestamp": "2026-01-01T00:00:00.260Z",
           "uuid": "00000000-0000-4000-8000-000000000010"
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: fine again",
-          "timestamp": "2026-01-01T00:00:00.256Z"
+          "timestamp": "2026-01-01T00:00:00.293Z"
         }
       ],
       "start"

@@ -6,6 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/index.js';
 import { openDb } from '../src/db/database.js';
 import { sessions, settings } from '../src/db/schema.js';
+import { childMode } from '../src/providers/modes.js';
+import { CODEX_MODES } from '../src/providers/codex/modes.js';
 import { CLAUDE_MODES } from '../src/providers/claude/modes.js';
 import { fakeDriver } from './fakeDriver.js';
 import { makeTmpDir } from './tmp.js';
@@ -93,13 +95,22 @@ it('a launch in a mode the provider does not have starts in the most careful one
   expect(storedMode(sessionId)).toBe('plan');
 });
 
-it('a session spawned on another provider starts in that one\'s most careful mode, also where both have the word', async () => {
+it('a session spawned on another provider starts in that one\'s usual mode, also where both have the word', async () => {
   await post('theirs', 'permission-mode', { mode: 'auto' });
   await post('theirs', 'messages', { text: 'go on' });
   await acme.starts[0].tools.spawn!('theirs', { prompt: 'help', profile: 'Personal' });
-  expect(claude.mock.calls[0][0].options.permissionMode).toBe('plan');
+  expect(claude.mock.calls[0][0].options.permissionMode).toBe('acceptEdits');
   await acme.starts[0].tools.spawn!('theirs', { prompt: 'help' });
   expect(acme.starts[1].permissionMode).toBe('auto');
+});
+
+it('a child on another provider may never do more than its parent', () => {
+  const codex = CODEX_MODES;
+  expect(['plan', 'dontAsk', 'acceptEdits', 'bypassPermissions', 'a word of a newer one'].map((mode) => childMode(CLAUDE_MODES, mode, codex)))
+    .toEqual(['plan', ':workspace', ':workspace', ':workspace', 'plan']);
+  expect(['plan', ':read-only', ':workspace', ':danger-full-access'].map((mode) => childMode(codex, mode, CLAUDE_MODES)))
+    .toEqual(['plan', 'plan', 'acceptEdits', 'acceptEdits']);
+  expect(childMode(null, ':workspace', codex)).toBe('plan');
 });
 
 it('a session switches only between its own provider\'s modes', async () => {
@@ -114,7 +125,7 @@ it('a session switches only between its own provider\'s modes', async () => {
 it('GET /api/providers lists each provider\'s modes', async () => {
   const { providers } = (await app.inject({ method: 'GET', url: '/api/providers' })).json();
   expect(providers.map((p: any) => [p.id, p.modes.default, p.modes.mostCareful])).toEqual([
-    ['claude', 'acceptEdits', 'plan'], ['codex', ':workspace', ':read-only'], ['acme', 'auto', 'look'],
+    ['claude', 'acceptEdits', 'plan'], ['codex', ':workspace', 'plan'], ['acme', 'auto', 'look'],
   ]);
   expect(providers[0].modes).toEqual({ list: CLAUDE_MODES.list, default: 'acceptEdits', mostCareful: 'plan' });
 });

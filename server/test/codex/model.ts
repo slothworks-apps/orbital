@@ -204,6 +204,9 @@ check_for_update_on_startup = false
 [analytics]
 enabled = false
 
+[features]
+plugins = false
+
 [model_providers.made-up]
 name = "made-up"
 base_url = "http://127.0.0.1:${port}/v1"

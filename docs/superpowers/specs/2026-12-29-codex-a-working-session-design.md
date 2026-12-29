@@ -155,7 +155,8 @@ own server, recognised by the token's session and not by its name alone. What as
 the user today still asks.
 
 `spawn_session` gets `provider`. A child on another provider starts in that
-provider's most careful mode and does not inherit the model.
+provider's usual mode, or in its planning one under a parent that may change nothing,
+and does not inherit the model.
 
 ### Models and context
 
@@ -182,7 +183,9 @@ known; use it when Settings or New session opens.
 `message` is null where there is nothing to say. `models` have `id`, `name`,
 `description`, `isDefault`, `efforts` (`id`, `description`), `defaultEffort` and
 `takesImages`; null for Claude, whose models go by the profile (`GET /api/models`).
-`modes` have `list`, `default` and `mostCareful`.
+`modes` have `list`, `default` and `mostCareful`; each in the list has `id`, `name`,
+`description` (what happens without asking), `asksFor` (null where there is nothing to
+add), `neverAsks` and `family` (`action`, `sandbox`, `plan`).
 
 Settings: `codex_enabled` (`'true'` is on; shared by the group) and
 `codex_executable_path` (this device's; empty takes the one on the `PATH`).
@@ -213,6 +216,9 @@ stats is unknown.
   row held. 503 `history_unavailable` + `message` when the provider cannot be asked:
   show the sentence, not an empty conversation.
 - A row with `cutOff` is an answer that was cut off; it is gone after a reload.
+- `pendingDecision.crossing`: what of the ask lies outside the agent's sandbox
+  (`shared/src/crossing.ts`), as facts without a sentence. Absent for Claude, and for an
+  MCP call.
 - `pendingDecision.offersSession`: the card offers "for this session", sent as
   `forSession: true` with `approved: true` to `POST …/decision/:id`. Sent where it
   was not offered, it is a plain yes. A refusal's `message` reaches a Codex session
@@ -226,7 +232,8 @@ know no other.
 
 `provider` and `effort` are offered to the model only while more than one provider
 can be started. A child on the parent's provider inherits mode, model and effort; on
-another one it starts in the most careful mode and on the default model. A profile of
+another one it starts in that one's default mode, in Plan under a parent that may
+change nothing, and on the default model. A profile of
 one provider with the name of another is refused.
 
 ## What was decided on the way

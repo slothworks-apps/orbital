@@ -1,4 +1,5 @@
 import type { ProviderModel } from '@orbital/shared/providers';
+import type { RpcClient } from './rpc.js';
 
 /**
  * The few shapes of Codex's app-server protocol the driver uses, written by
@@ -255,14 +256,23 @@ function hookRun(value: unknown): HookRun | null {
 
 const sentences = (...parts: unknown[]): string => parts.flatMap((part) => text(part)?.trim() || []).join('\n');
 
+const REVIEW_SAID = /^Automatic approval review /;
+
 /** What Codex says beside the conversation, in the several forms it has for it. */
 function processNotice(method: string, p: Json): Notification | null {
   const threadId = text(p.threadId);
   const about = (level: 'notice' | 'warning', said: string): Notification | null =>
     (said === '' ? null : { method: 'notice', threadId, level, text: said });
   switch (method) {
-    case 'warning':
     case 'guardianWarning':
+      // Of every review, what it allowed included; the review itself says more.
+      return REVIEW_SAID.test(text(p.message) ?? '') ? null : about('warning', sentences(p.message));
+    case 'item/autoApprovalReview/completed': {
+      const review = record(p.review);
+      if (review?.status === 'approved') return null;
+      return about('notice', `Codex’s reviewer did not allow it${text(review?.rationale) ? `: ${text(review?.rationale)}` : '.'}`);
+    }
+    case 'warning':
       return about('warning', sentences(p.message));
     case 'configWarning':
       return about('warning', sentences(p.summary, p.details));
@@ -348,7 +358,11 @@ function askedQuestion(value: unknown): AskedQuestion | null {
 
 /** What Codex asks the user, as the driver can put it to them. */
 export type Ask = { threadId: string; reason: string | null } & (
-  | { kind: 'command'; itemId: string; approvalId: string | null; command: string | null; cwd: string | null; forSession: boolean }
+  | {
+      kind: 'command'; itemId: string; approvalId: string | null; command: string | null; cwd: string | null; forSession: boolean;
+      /** It is the network the command wants; `host` where Codex names it. */
+      network: { host: string | null } | null;
+    }
   | { kind: 'fileChange'; itemId: string }
   | { kind: 'permissions'; itemId: string; permissions: Json; cwd: string | null }
   | {
@@ -360,6 +374,15 @@ export type Ask = { threadId: string; reason: string | null } & (
 
 /** Codex's own marks on an elicitation that is really its approval of an MCP call. */
 const MCP_APPROVAL = 'mcp_tool_call';
+
+/** Codex's managed network asks about one host; a command that asks for more than its sandbox may ask for all of it. */
+function networkOf(ask: Json): { host: string | null } | null {
+  const managed = record(ask.networkApprovalContext);
+  if (managed) return { host: text(managed.host) };
+  return wantsNetwork(record(ask.additionalPermissions)) ? { host: null } : null;
+}
+
+export const wantsNetwork = (permissions: Json | null): boolean => record(permissions?.network)?.enabled === true;
 
 /** Null for a request that is no approval, or not whole: nobody could answer it, so it is refused. */
 export function ask(method: string, params: unknown): Ask | null {
@@ -373,6 +396,7 @@ export function ask(method: string, params: unknown): Ask | null {
       if (itemId === null) return null;
       return {
         ...base, kind: 'command', itemId, approvalId: text(p.approvalId), command: text(p.command), cwd: text(p.cwd),
+        network: networkOf(p),
         // Older versions list no decisions, and take this one.
         forSession: !Array.isArray(p.availableDecisions) || p.availableDecisions.includes('acceptForSession'),
       };
@@ -410,6 +434,41 @@ export function listPage<T>(value: unknown, reader: (value: unknown) => T | null
   return page && Array.isArray(page.data) ? { data: read(page.data, reader), next: text(page.nextCursor) } : null;
 }
 
+/** More pages than any of these lists has: a Codex that never says it is over must not be asked forever. */
+const MAX_PAGES = 20;
+
+/** A whole list. Rejects where the answer is none. */
+export async function everyPage<T>(rpc: RpcClient, method: string, reader: (value: unknown) => T | null, params: Json = {}): Promise<T[]> {
+  const all: T[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < MAX_PAGES; i += 1) {
+    const page: ListPage<T> | null = listPage(await rpc.call(method, { ...params, ...(cursor !== null ? { cursor } : {}) }), reader);
+    if (!page) throw new Error(`Codex answered ${method} with no list`);
+    all.push(...page.data);
+    cursor = page.next;
+    if (cursor === null) break;
+  }
+  return all;
+}
+
+export function feature(value: unknown): { name: string; enabled: boolean } | null {
+  const it = record(value);
+  const name = text(it?.name);
+  return it && name !== null ? { name, enabled: it.enabled === true } : null;
+}
+
+/** What the computer's administrator allows, as far as the modes go; null is anything. */
+export interface Requirements {
+  reviewers: string[] | null;
+  policies: string[] | null;
+}
+
+export function requirements(value: unknown): Requirements {
+  const it = record(record(value)?.requirements);
+  const allowed = (of: unknown) => (Array.isArray(of) ? texts(of) : null);
+  return { reviewers: allowed(it?.allowedApprovalsReviewers), policies: allowed(it?.allowedApprovalPolicies) };
+}
+
 export function model(value: unknown): ProviderModel | null {
   const it = record(value);
   const id = text(it?.model) ?? text(it?.id);
@@ -429,14 +488,13 @@ export function model(value: unknown): ProviderModel | null {
 
 export interface PermissionProfile {
   id: string;
-  description: string | null;
 }
 
 /** Null too for one the computer's administrator does not allow. */
 export function permissionProfile(value: unknown): PermissionProfile | null {
   const it = record(value);
   const id = text(it?.id);
-  return it && id && it.allowed !== false ? { id, description: text(it.description) } : null;
+  return it && id && it.allowed !== false ? { id } : null;
 }
 
 /** A command that still runs, by the item it belongs to and by what it is stopped with. */

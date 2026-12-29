@@ -114,6 +114,12 @@ class Live implements CodexSide {
   }
 }
 
+/** Codex looks for its account and its plugins by itself: nothing it asks for gets past this computer. */
+export const NO_NETWORK = {
+  ...Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy'].map((name) => [name, 'http://127.0.0.1:9'])),
+  NO_PROXY: '127.0.0.1,localhost',
+};
+
 /** Installs hooks the way a person does: Codex runs none that was not looked at and trusted. */
 async function trustHooks(start: StartAppServer, codexHome: string, cwd: string, hooks: Record<string, string>): Promise<void> {
   const installed = Object.entries(hooks).map(([event, command]) => [event, [{ hooks: [{ type: 'command', command }] }]]);
@@ -136,11 +142,16 @@ export async function playLive(scenario: Scenario, path: string): Promise<{ file
   const [cwd, codexHome] = [join(folder, 'project'), join(folder, 'codex')];
   mkdirSync(cwd);
   mkdirSync(codexHome);
+  mkdirSync(join(folder, 'tmp'));
   for (const [name, content] of Object.entries(scenario.files ?? {})) writeFileSync(join(cwd, name), content);
   const model = await startModel(scenario.model);
   writeFileSync(join(codexHome, 'config.toml'), `${scenario.config ?? ''}\n${configFor(model.port)}`);
   // A home of its own too: nothing of the person who records is read or written.
-  const env = { ...codexEnv(process.env, codexHome), HOME: codexHome, MADE_UP_KEY: 'none' };
+  const env = {
+    ...codexEnv(process.env, codexHome), HOME: codexHome, MADE_UP_KEY: 'none', ...NO_NETWORK,
+    // Codex's sandbox leaves it open, and the folders here would be in it.
+    TMPDIR: join(folder, 'tmp'),
+  };
   if (scenario.hooks) await trustHooks(startAppServer({ path, env }), codexHome, cwd, scenario.hooks);
   const log = new OutputLog();
   const began = Date.now();

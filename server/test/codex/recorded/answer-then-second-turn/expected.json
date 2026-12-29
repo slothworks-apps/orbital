@@ -45,7 +45,7 @@
         "id": "rs_1_0",
         "role": "thinking",
         "text": "**Looking**\nAt the question.\n\n**Answering**\nIt is easy.",
-        "timestamp": "2026-01-01T00:00:00.226Z",
+        "timestamp": "2026-01-01T00:00:00.240Z",
         "cwd": "/work/project"
       }
     }
@@ -68,7 +68,7 @@
         "id": "msg_1_1",
         "role": "assistant",
         "text": "The answer is four.",
-        "timestamp": "2026-01-01T00:00:00.250Z",
+        "timestamp": "2026-01-01T00:00:00.264Z",
         "cwd": "/work/project"
       }
     }
@@ -181,7 +181,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "This is gpt-6-sol at high.",
-        "timestamp": "2026-01-01T00:00:00.301Z",
+        "timestamp": "2026-01-01T00:00:00.317Z",
         "cwd": "/work/project"
       }
     }
@@ -256,33 +256,33 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "think: two and two?",
-          "timestamp": "2026-01-01T00:00:00.206Z",
+          "timestamp": "2026-01-01T00:00:00.220Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "rs_1_0",
           "role": "thinking",
           "text": "**Looking**\nAt the question.\n\n**Answering**\nIt is easy.",
-          "timestamp": "2026-01-01T00:00:00.226Z"
+          "timestamp": "2026-01-01T00:00:00.240Z"
         },
         {
           "id": "msg_1_1",
           "role": "assistant",
           "text": "The answer is four.",
-          "timestamp": "2026-01-01T00:00:00.250Z"
+          "timestamp": "2026-01-01T00:00:00.264Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "Which model is this?",
-          "timestamp": "2026-01-01T00:00:00.264Z",
+          "timestamp": "2026-01-01T00:00:00.280Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "This is gpt-6-sol at high.",
-          "timestamp": "2026-01-01T00:00:00.301Z"
+          "timestamp": "2026-01-01T00:00:00.317Z"
         }
       ],
       "start"

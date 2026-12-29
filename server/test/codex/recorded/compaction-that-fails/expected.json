@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "Short.",
-        "timestamp": "2026-01-01T00:00:00.223Z",
+        "timestamp": "2026-01-01T00:00:00.232Z",
         "cwd": "/work/project"
       }
     }
@@ -149,7 +149,7 @@
       "message": {
         "id": "compaction:<id 1>",
         "role": "compaction",
-        "timestamp": "2026-01-01T00:00:00.239Z",
+        "timestamp": "2026-01-01T00:00:00.248Z",
         "compaction": {
           "outcome": "failed",
           "trigger": "manual",
@@ -169,7 +169,7 @@
         "type": "failed",
         "failure": {
           "id": "compaction:<id 1>",
-          "at": 1767225600239,
+          "at": 1767225600248,
           "error": "That is too long.",
           "preTokens": null,
           "trigger": "manual",
@@ -272,7 +272,7 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "Short.",
-        "timestamp": "2026-01-01T00:00:00.257Z",
+        "timestamp": "2026-01-01T00:00:00.268Z",
         "cwd": "/work/project"
       }
     }

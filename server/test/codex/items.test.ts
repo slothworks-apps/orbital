@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fileEditOf } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../src/images/store.js';
 import { commandAsWritten, failureText, rowsOf } from '../../src/providers/codex/items.js';
-import { hasMethod, modesFrom } from '../../src/providers/codex/modes.js';
+import { hasMethod, modesFrom, threadSettings } from '../../src/providers/codex/modes.js';
+import { startMode } from '../../src/providers/modes.js';
 import { ask, notification, threadItem, versionOf } from '../../src/providers/codex/protocol.js';
 import { answerToQuestions } from '../../src/providers/codex/questions.js';
 import { DisconnectedError, RpcError, type RpcClient } from '../../src/providers/codex/rpc.js';
@@ -96,25 +97,35 @@ describe('what Codex says', () => {
 });
 
 describe('modes from Codex', () => {
-  const allowed = (...ids: string[]) => modesFrom(ids.map((id) => ({ id, description: null })));
+  const anything = { reviewers: null, policies: null };
+  const offered = (offer: Partial<Parameters<typeof modesFrom>[0]>) => {
+    const modes = modesFrom({ profiles: [':read-only', ':workspace', ':danger-full-access', 'mine'], plans: true, reviews: true, requirements: anything, ...offer });
+    return { modes, ids: modes.list.map(({ id }) => id) };
+  };
 
-  it('are those its settings allow, with the own ones after', () => {
-    expect(allowed(':read-only', 'mine', ':workspace').list.map(({ id }) => id)).toEqual(['plan', ':read-only', ':workspace', 'mine']);
-    expect(allowed(':read-only').default).toBe(':read-only');
+  it('are the three of its menu, then Plan, and neither its read-only sandbox nor the user’s own profiles', () => {
+    expect(offered({}).ids).toEqual([':workspace', 'approve-for-me', ':danger-full-access', 'plan']);
+    expect(startMode(offered({}).modes, ':read-only')).toBe(':read-only');
+    expect(startMode(offered({}).modes, 'mine')).toBe('plan');
   });
 
-  it('are the known ones when the list has no careful one', () => {
-    expect(allowed('mine').mostCareful).toBe(':read-only');
-    expect(allowed('mine').list.map(({ id }) => id)).toContain(':read-only');
+  it('leave out what is not installed or not allowed', () => {
+    expect(offered({ reviews: false }).ids).not.toContain('approve-for-me');
+    expect(offered({ requirements: { ...anything, reviewers: ['user'] } }).ids).not.toContain('approve-for-me');
+    expect(offered({ requirements: { ...anything, reviewers: ['auto_review'] } }).ids).not.toContain(':workspace');
+    expect(offered({ requirements: { ...anything, policies: ['on-request'] } }).ids).not.toContain(':danger-full-access');
+    const strict = offered({ profiles: [':read-only'] });
+    expect(strict.ids).toEqual(['plan']);
+    expect(strict.modes).toMatchObject({ default: 'plan', plan: { approvedInto: ':read-only' } });
+    expect(offered({ plans: false }).modes.plan).toBeUndefined();
   });
 
-  it('have no Plan where Codex has none, and go on from a plan only into what is allowed', () => {
-    for (const ids of [[':read-only', ':workspace'], ['mine']]) {
-      const modes = modesFrom(ids.map((id) => ({ id, description: null })), false);
-      expect(modes.plan).toBeUndefined();
-      expect(modes.list.map(({ id }) => id)).not.toContain('plan');
-    }
-    expect(allowed(':read-only').plan).toEqual({ mode: 'plan', approvedInto: ':read-only' });
+  it('say who is asked, whatever the user’s configuration says', () => {
+    expect(['plan', ':workspace', 'approve-for-me'].map((mode) => threadSettings(mode))).toEqual([
+      { permissions: ':read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' },
+      { permissions: ':workspace', approvalPolicy: 'on-request', approvalsReviewer: 'user' },
+      { permissions: ':workspace', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' },
+    ]);
   });
 });
 

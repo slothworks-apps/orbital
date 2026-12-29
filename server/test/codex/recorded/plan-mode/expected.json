@@ -36,7 +36,7 @@
         "command": "echo no > no.txt",
         "cwd": "/work/project"
       },
-      1767225600391,
+      1767225600260,
       {
         "kind": "shell"
       }
@@ -58,7 +58,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.355Z",
+        "timestamp": "2026-01-01T00:00:00.238Z",
         "cwd": "/work/project"
       }
     }
@@ -72,7 +72,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "Exit code 1\nCommand denied by sandbox",
-        "timestamp": "2026-01-01T00:00:00.389Z",
+        "timestamp": "2026-01-01T00:00:00.259Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -96,7 +96,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.435Z",
+        "timestamp": "2026-01-01T00:00:00.284Z",
         "cwd": "/work/project"
       }
     }
@@ -202,7 +202,7 @@
       {
         "plan": "# The plan\n\n1. Look\n2. Write a file\n"
       },
-      1767225600527,
+      1767225600357,
       {
         "kind": "plan"
       }
@@ -223,7 +223,7 @@
           "kind": "plan"
         },
         "toolUseId": "00000000-0000-4000-8000-000000000009",
-        "timestamp": "2026-01-01T00:00:00.471Z",
+        "timestamp": "2026-01-01T00:00:00.313Z",
         "cwd": "/work/project"
       }
     }
@@ -236,7 +236,7 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "Here it is.\n",
-        "timestamp": "2026-01-01T00:00:00.527Z",
+        "timestamp": "2026-01-01T00:00:00.357Z",
         "cwd": "/work/project"
       }
     }
@@ -251,7 +251,7 @@
         "input": {
           "plan": "# The plan\n\n1. Look\n2. Write a file\n"
         },
-        "createdAt": 1767225600557,
+        "createdAt": 1767225600362,
         "toolName": "plan",
         "action": {
           "kind": "plan"
@@ -329,7 +329,7 @@
         "role": "tool_result",
         "toolUseId": "00000000-0000-4000-8000-000000000009",
         "text": "Not approved.",
-        "timestamp": "2026-01-01T00:00:00.558Z",
+        "timestamp": "2026-01-01T00:00:00.363Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -350,7 +350,7 @@
         "id": "00000000-0000-4000-8000-000000000013",
         "role": "user",
         "text": "shorter",
-        "timestamp": "2026-01-01T00:00:00.567Z",
+        "timestamp": "2026-01-01T00:00:00.368Z",
         "uuid": "00000000-0000-4000-8000-000000000011",
         "cwd": "/work/project"
       }
@@ -364,7 +364,7 @@
       {
         "plan": "Just write it.\n"
       },
-      1767225600602,
+      1767225600392,
       {
         "kind": "plan"
       }
@@ -385,7 +385,7 @@
           "kind": "plan"
         },
         "toolUseId": "00000000-0000-4000-8000-000000000014",
-        "timestamp": "2026-01-01T00:00:00.576Z",
+        "timestamp": "2026-01-01T00:00:00.374Z",
         "cwd": "/work/project"
       }
     }
@@ -400,7 +400,7 @@
         "input": {
           "plan": "Just write it.\n"
         },
-        "createdAt": 1767225600618,
+        "createdAt": 1767225600395,
         "toolName": "plan",
         "action": {
           "kind": "plan"
@@ -485,7 +485,7 @@
         "role": "tool_result",
         "toolUseId": "00000000-0000-4000-8000-000000000014",
         "text": "Approved.",
-        "timestamp": "2026-01-01T00:00:00.618Z",
+        "timestamp": "2026-01-01T00:00:00.395Z",
         "cwd": "/work/project"
       }
     }
@@ -505,7 +505,7 @@
         "id": "00000000-0000-4000-8000-000000000017",
         "role": "user",
         "text": "Implement the plan.",
-        "timestamp": "2026-01-01T00:00:00.650Z",
+        "timestamp": "2026-01-01T00:00:00.406Z",
         "uuid": "00000000-0000-4000-8000-000000000015",
         "cwd": "/work/project"
       }
@@ -520,7 +520,7 @@
         "command": "echo done > done.txt; echo written",
         "cwd": "/work/project"
       },
-      1767225600710,
+      1767225600435,
       {
         "kind": "shell"
       }
@@ -542,7 +542,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_5_0",
-        "timestamp": "2026-01-01T00:00:00.710Z",
+        "timestamp": "2026-01-01T00:00:00.435Z",
         "cwd": "/work/project"
       }
     }
@@ -556,7 +556,7 @@
         "role": "tool_result",
         "toolUseId": "call_5_0",
         "text": "written\n",
-        "timestamp": "2026-01-01T00:00:00.710Z",
+        "timestamp": "2026-01-01T00:00:00.435Z",
         "cwd": "/work/project"
       }
     }
@@ -579,7 +579,7 @@
         "id": "msg_6_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.756Z",
+        "timestamp": "2026-01-01T00:00:00.462Z",
         "cwd": "/work/project"
       }
     }
@@ -685,7 +685,7 @@
       {
         "plan": "# The plan\n\n1. Look\n2. Write a file\n"
       },
-      1767225600870,
+      1767225600538,
       {
         "kind": "plan"
       }
@@ -706,7 +706,7 @@
           "kind": "plan"
         },
         "toolUseId": "00000000-0000-4000-8000-000000000022",
-        "timestamp": "2026-01-01T00:00:00.815Z",
+        "timestamp": "2026-01-01T00:00:00.495Z",
         "cwd": "/work/project"
       }
     }
@@ -719,7 +719,7 @@
         "id": "msg_7_0",
         "role": "assistant",
         "text": "Here it is.\n",
-        "timestamp": "2026-01-01T00:00:00.869Z",
+        "timestamp": "2026-01-01T00:00:00.538Z",
         "cwd": "/work/project"
       }
     }
@@ -734,7 +734,7 @@
         "input": {
           "plan": "# The plan\n\n1. Look\n2. Write a file\n"
         },
-        "createdAt": 1767225600887,
+        "createdAt": 1767225600544,
         "toolName": "plan",
         "action": {
           "kind": "plan"
@@ -812,7 +812,7 @@
         "role": "tool_result",
         "toolUseId": "00000000-0000-4000-8000-000000000022",
         "text": "Not approved.",
-        "timestamp": "2026-01-01T00:00:00.888Z",
+        "timestamp": "2026-01-01T00:00:00.544Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -919,7 +919,7 @@
       {
         "plan": "# The plan\n\n1. Look\n2. Write a file\n"
       },
-      1767225601018,
+      1767225600614,
       {
         "kind": "plan"
       }
@@ -940,7 +940,7 @@
           "kind": "plan"
         },
         "toolUseId": "00000000-0000-4000-8000-000000000027",
-        "timestamp": "2026-01-01T00:00:00.971Z",
+        "timestamp": "2026-01-01T00:00:00.569Z",
         "cwd": "/work/project"
       }
     }
@@ -953,7 +953,7 @@
         "id": "msg_8_0",
         "role": "assistant",
         "text": "Here it is.\n",
-        "timestamp": "2026-01-01T00:00:01.017Z",
+        "timestamp": "2026-01-01T00:00:00.614Z",
         "cwd": "/work/project"
       }
     }
@@ -968,7 +968,7 @@
         "input": {
           "plan": "# The plan\n\n1. Look\n2. Write a file\n"
         },
-        "createdAt": 1767225601034,
+        "createdAt": 1767225600619,
         "toolName": "plan",
         "action": {
           "kind": "plan"
@@ -1025,7 +1025,7 @@
         "role": "tool_result",
         "toolUseId": "00000000-0000-4000-8000-000000000027",
         "text": "Not approved.",
-        "timestamp": "2026-01-01T00:00:01.035Z",
+        "timestamp": "2026-01-01T00:00:00.619Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -1097,7 +1097,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "write it at once",
-          "timestamp": "2026-01-01T00:00:00.324Z",
+          "timestamp": "2026-01-01T00:00:00.224Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -1112,27 +1112,27 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.355Z"
+          "timestamp": "2026-01-01T00:00:00.238Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "Exit code 1\nCommand denied by sandbox",
-          "timestamp": "2026-01-01T00:00:00.389Z",
+          "timestamp": "2026-01-01T00:00:00.259Z",
           "isError": true
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.435Z"
+          "timestamp": "2026-01-01T00:00:00.284Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "plan it",
-          "timestamp": "2026-01-01T00:00:00.452Z",
+          "timestamp": "2026-01-01T00:00:00.295Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -1146,27 +1146,27 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000009",
-          "timestamp": "2026-01-01T00:00:00.471Z"
+          "timestamp": "2026-01-01T00:00:00.313Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000009:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000009",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.471Z",
+          "timestamp": "2026-01-01T00:00:00.313Z",
           "isError": true
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.527Z"
+          "timestamp": "2026-01-01T00:00:00.357Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000013",
           "role": "user",
           "text": "shorter",
-          "timestamp": "2026-01-01T00:00:00.567Z",
+          "timestamp": "2026-01-01T00:00:00.368Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
@@ -1180,20 +1180,20 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000014",
-          "timestamp": "2026-01-01T00:00:00.576Z"
+          "timestamp": "2026-01-01T00:00:00.374Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000014:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000014",
           "text": "Approved.",
-          "timestamp": "2026-01-01T00:00:00.576Z"
+          "timestamp": "2026-01-01T00:00:00.374Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000017",
           "role": "user",
           "text": "Implement the plan.",
-          "timestamp": "2026-01-01T00:00:00.650Z",
+          "timestamp": "2026-01-01T00:00:00.406Z",
           "uuid": "00000000-0000-4000-8000-000000000015"
         },
         {
@@ -1208,26 +1208,26 @@
             "kind": "shell"
           },
           "toolUseId": "call_5_0",
-          "timestamp": "2026-01-01T00:00:00.710Z"
+          "timestamp": "2026-01-01T00:00:00.435Z"
         },
         {
           "id": "call_5_0:result",
           "role": "tool_result",
           "toolUseId": "call_5_0",
           "text": "written\n",
-          "timestamp": "2026-01-01T00:00:00.710Z"
+          "timestamp": "2026-01-01T00:00:00.435Z"
         },
         {
           "id": "msg_6_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.756Z"
+          "timestamp": "2026-01-01T00:00:00.462Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000021",
           "role": "user",
           "text": "plan it again",
-          "timestamp": "2026-01-01T00:00:00.794Z",
+          "timestamp": "2026-01-01T00:00:00.477Z",
           "uuid": "00000000-0000-4000-8000-000000000019"
         },
         {
@@ -1241,27 +1241,27 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000022",
-          "timestamp": "2026-01-01T00:00:00.815Z"
+          "timestamp": "2026-01-01T00:00:00.495Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000022:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000022",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.815Z",
+          "timestamp": "2026-01-01T00:00:00.495Z",
           "isError": true
         },
         {
           "id": "msg_7_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.869Z"
+          "timestamp": "2026-01-01T00:00:00.538Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000026",
           "role": "user",
           "text": "plan it a last time",
-          "timestamp": "2026-01-01T00:00:00.923Z",
+          "timestamp": "2026-01-01T00:00:00.550Z",
           "uuid": "00000000-0000-4000-8000-000000000024"
         },
         {
@@ -1275,21 +1275,21 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000027",
-          "timestamp": "2026-01-01T00:00:00.971Z"
+          "timestamp": "2026-01-01T00:00:00.569Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000027:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000027",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.971Z",
+          "timestamp": "2026-01-01T00:00:00.569Z",
           "isError": true
         },
         {
           "id": "msg_8_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:01.017Z"
+          "timestamp": "2026-01-01T00:00:00.614Z"
         }
       ],
       "start"
@@ -1303,7 +1303,7 @@
           "id": "00000000-0000-4000-8000-000000000026",
           "role": "user",
           "text": "plan it a last time",
-          "timestamp": "2026-01-01T00:00:00.923Z",
+          "timestamp": "2026-01-01T00:00:00.550Z",
           "uuid": "00000000-0000-4000-8000-000000000024"
         },
         {
@@ -1317,21 +1317,21 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000027",
-          "timestamp": "2026-01-01T00:00:00.971Z"
+          "timestamp": "2026-01-01T00:00:00.569Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000027:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000027",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.971Z",
+          "timestamp": "2026-01-01T00:00:00.569Z",
           "isError": true
         },
         {
           "id": "msg_8_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:01.017Z"
+          "timestamp": "2026-01-01T00:00:00.614Z"
         }
       ],
       "more"
@@ -1345,7 +1345,7 @@
           "id": "00000000-0000-4000-8000-000000000021",
           "role": "user",
           "text": "plan it again",
-          "timestamp": "2026-01-01T00:00:00.794Z",
+          "timestamp": "2026-01-01T00:00:00.477Z",
           "uuid": "00000000-0000-4000-8000-000000000019"
         },
         {
@@ -1359,21 +1359,21 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000022",
-          "timestamp": "2026-01-01T00:00:00.815Z"
+          "timestamp": "2026-01-01T00:00:00.495Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000022:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000022",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.815Z",
+          "timestamp": "2026-01-01T00:00:00.495Z",
           "isError": true
         },
         {
           "id": "msg_7_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.869Z"
+          "timestamp": "2026-01-01T00:00:00.538Z"
         }
       ],
       "more"
@@ -1387,7 +1387,7 @@
           "id": "00000000-0000-4000-8000-000000000017",
           "role": "user",
           "text": "Implement the plan.",
-          "timestamp": "2026-01-01T00:00:00.650Z",
+          "timestamp": "2026-01-01T00:00:00.406Z",
           "uuid": "00000000-0000-4000-8000-000000000015"
         },
         {
@@ -1402,20 +1402,20 @@
             "kind": "shell"
           },
           "toolUseId": "call_5_0",
-          "timestamp": "2026-01-01T00:00:00.710Z"
+          "timestamp": "2026-01-01T00:00:00.435Z"
         },
         {
           "id": "call_5_0:result",
           "role": "tool_result",
           "toolUseId": "call_5_0",
           "text": "written\n",
-          "timestamp": "2026-01-01T00:00:00.710Z"
+          "timestamp": "2026-01-01T00:00:00.435Z"
         },
         {
           "id": "msg_6_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.756Z"
+          "timestamp": "2026-01-01T00:00:00.462Z"
         }
       ],
       "more"
@@ -1429,7 +1429,7 @@
           "id": "00000000-0000-4000-8000-000000000013",
           "role": "user",
           "text": "shorter",
-          "timestamp": "2026-01-01T00:00:00.567Z",
+          "timestamp": "2026-01-01T00:00:00.368Z",
           "uuid": "00000000-0000-4000-8000-000000000011"
         },
         {
@@ -1443,14 +1443,14 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000014",
-          "timestamp": "2026-01-01T00:00:00.576Z"
+          "timestamp": "2026-01-01T00:00:00.374Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000014:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000014",
           "text": "Approved.",
-          "timestamp": "2026-01-01T00:00:00.576Z"
+          "timestamp": "2026-01-01T00:00:00.374Z"
         }
       ],
       "more"
@@ -1464,7 +1464,7 @@
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "plan it",
-          "timestamp": "2026-01-01T00:00:00.452Z",
+          "timestamp": "2026-01-01T00:00:00.295Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -1478,21 +1478,21 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000009",
-          "timestamp": "2026-01-01T00:00:00.471Z"
+          "timestamp": "2026-01-01T00:00:00.313Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000009:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000009",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.471Z",
+          "timestamp": "2026-01-01T00:00:00.313Z",
           "isError": true
         },
         {
           "id": "msg_3_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.527Z"
+          "timestamp": "2026-01-01T00:00:00.357Z"
         }
       ],
       "more"
@@ -1506,7 +1506,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "write it at once",
-          "timestamp": "2026-01-01T00:00:00.324Z",
+          "timestamp": "2026-01-01T00:00:00.224Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -1521,21 +1521,21 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.355Z"
+          "timestamp": "2026-01-01T00:00:00.238Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "Exit code 1\nCommand denied by sandbox",
-          "timestamp": "2026-01-01T00:00:00.389Z",
+          "timestamp": "2026-01-01T00:00:00.259Z",
           "isError": true
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.435Z"
+          "timestamp": "2026-01-01T00:00:00.284Z"
         }
       ],
       "start"

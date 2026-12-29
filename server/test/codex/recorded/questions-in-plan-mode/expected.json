@@ -66,7 +66,7 @@
           }
         ]
       },
-      1767225600249,
+      1767225600222,
       {
         "kind": "question"
       }
@@ -118,7 +118,7 @@
           "kind": "question"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.249Z",
+        "timestamp": "2026-01-01T00:00:00.222Z",
         "cwd": "/work/project"
       }
     }
@@ -164,7 +164,7 @@
             }
           ]
         },
-        "createdAt": 1767225600249
+        "createdAt": 1767225600222
       }
     }
   },
@@ -203,7 +203,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "choose",
-          "timestamp": "2026-01-01T00:00:00.238Z",
+          "timestamp": "2026-01-01T00:00:00.212Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -248,7 +248,7 @@
             "kind": "question"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.249Z"
+          "timestamp": "2026-01-01T00:00:00.222Z"
         }
       ],
       "start"
@@ -301,7 +301,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "{\"answers\":{\"Which colour?\":\"Blue\",\"And why?\":\"It is calm.\"}}",
-        "timestamp": "2026-01-01T00:00:00.251Z",
+        "timestamp": "2026-01-01T00:00:00.224Z",
         "cwd": "/work/project"
       }
     }
@@ -324,7 +324,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.277Z",
+        "timestamp": "2026-01-01T00:00:00.252Z",
         "cwd": "/work/project"
       }
     }
@@ -436,7 +436,7 @@
           }
         ]
       },
-      1767225600301,
+      1767225600272,
       {
         "kind": "question"
       }
@@ -473,7 +473,7 @@
           "kind": "question"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.301Z",
+        "timestamp": "2026-01-01T00:00:00.272Z",
         "cwd": "/work/project"
       }
     }
@@ -504,7 +504,7 @@
             }
           ]
         },
-        "createdAt": 1767225600301
+        "createdAt": 1767225600272
       }
     }
   },
@@ -557,7 +557,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "Not answered.",
-        "timestamp": "2026-01-01T00:00:00.302Z",
+        "timestamp": "2026-01-01T00:00:00.273Z",
         "isError": true,
         "cwd": "/work/project"
       }

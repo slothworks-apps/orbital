@@ -33,7 +33,7 @@
       "00000000-0000-4000-8000-000000999999",
       "mcp__orbital__list_sessions",
       {},
-      1767225600207,
+      1767225600239,
       {
         "kind": "mcp",
         "server": "orbital",
@@ -56,7 +56,7 @@
           "tool": "list_sessions"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.207Z",
+        "timestamp": "2026-01-01T00:00:00.238Z",
         "cwd": "/work/project"
       }
     }
@@ -70,7 +70,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "list_sessions ran",
-        "timestamp": "2026-01-01T00:00:00.209Z",
+        "timestamp": "2026-01-01T00:00:00.241Z",
         "images": [
           {
             "ref": "picture.png",
@@ -101,7 +101,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.235Z",
+        "timestamp": "2026-01-01T00:00:00.269Z",
         "cwd": "/work/project"
       }
     }
@@ -197,7 +197,7 @@
       {
         "sessionId": "x"
       },
-      1767225600254,
+      1767225600292,
       {
         "kind": "mcp",
         "server": "orbital",
@@ -222,7 +222,7 @@
           "tool": "archive_session"
         },
         "toolUseId": "call_3_0",
-        "timestamp": "2026-01-01T00:00:00.254Z",
+        "timestamp": "2026-01-01T00:00:00.292Z",
         "cwd": "/work/project"
       }
     }
@@ -237,7 +237,7 @@
         "input": {
           "sessionId": "x"
         },
-        "createdAt": 1767225600255,
+        "createdAt": 1767225600293,
         "toolName": "mcp__orbital__archive_session",
         "action": {
           "kind": "mcp",
@@ -284,8 +284,8 @@
         "toolUseId": "call_3_0",
         "agentToolUseId": null,
         "toolName": "mcp__orbital__archive_session",
-        "shownAt": 1767225600255,
-        "answeredAt": 1767225600255,
+        "shownAt": 1767225600293,
+        "answeredAt": 1767225600293,
         "outcome": "allowed"
       }
     ]
@@ -333,7 +333,7 @@
         "role": "tool_result",
         "toolUseId": "call_3_0",
         "text": "archive_session ran",
-        "timestamp": "2026-01-01T00:00:00.256Z",
+        "timestamp": "2026-01-01T00:00:00.294Z",
         "images": [
           {
             "ref": "picture.png",
@@ -364,7 +364,7 @@
         "id": "msg_4_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.280Z",
+        "timestamp": "2026-01-01T00:00:00.323Z",
         "cwd": "/work/project"
       }
     }
@@ -439,7 +439,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "list the sessions",
-          "timestamp": "2026-01-01T00:00:00.199Z",
+          "timestamp": "2026-01-01T00:00:00.228Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -453,14 +453,14 @@
             "tool": "list_sessions"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.207Z"
+          "timestamp": "2026-01-01T00:00:00.238Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "list_sessions ran",
-          "timestamp": "2026-01-01T00:00:00.209Z",
+          "timestamp": "2026-01-01T00:00:00.241Z",
           "images": [
             {
               "ref": "picture.png",
@@ -474,13 +474,13 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.235Z"
+          "timestamp": "2026-01-01T00:00:00.269Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "archive one",
-          "timestamp": "2026-01-01T00:00:00.247Z",
+          "timestamp": "2026-01-01T00:00:00.283Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
@@ -496,14 +496,14 @@
             "tool": "archive_session"
           },
           "toolUseId": "call_3_0",
-          "timestamp": "2026-01-01T00:00:00.254Z"
+          "timestamp": "2026-01-01T00:00:00.292Z"
         },
         {
           "id": "call_3_0:result",
           "role": "tool_result",
           "toolUseId": "call_3_0",
           "text": "archive_session ran",
-          "timestamp": "2026-01-01T00:00:00.256Z",
+          "timestamp": "2026-01-01T00:00:00.294Z",
           "images": [
             {
               "ref": "picture.png",
@@ -517,7 +517,7 @@
           "id": "msg_4_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.280Z"
+          "timestamp": "2026-01-01T00:00:00.323Z"
         }
       ],
       "start"

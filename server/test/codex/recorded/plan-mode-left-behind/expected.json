@@ -35,7 +35,7 @@
       {
         "plan": "# The plan\n\n1. Look\n2. Write a file\n"
       },
-      1767225600729,
+      1767225600257,
       {
         "kind": "plan"
       }
@@ -56,7 +56,7 @@
           "kind": "plan"
         },
         "toolUseId": "00000000-0000-4000-8000-000000000005",
-        "timestamp": "2026-01-01T00:00:00.674Z",
+        "timestamp": "2026-01-01T00:00:00.212Z",
         "cwd": "/work/project"
       }
     }
@@ -71,7 +71,7 @@
         "input": {
           "plan": "# The plan\n\n1. Look\n2. Write a file\n"
         },
-        "createdAt": 1767225600742,
+        "createdAt": 1767225600261,
         "toolName": "plan",
         "action": {
           "kind": "plan"
@@ -172,7 +172,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "You said: carry on",
-        "timestamp": "2026-01-01T00:00:01.141Z",
+        "timestamp": "2026-01-01T00:00:00.487Z",
         "cwd": "/work/project"
       }
     }
@@ -247,7 +247,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "plan it",
-          "timestamp": "2026-01-01T00:00:00.635Z",
+          "timestamp": "2026-01-01T00:00:00.205Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -261,28 +261,28 @@
             "kind": "plan"
           },
           "toolUseId": "00000000-0000-4000-8000-000000000005",
-          "timestamp": "2026-01-01T00:00:00.674Z"
+          "timestamp": "2026-01-01T00:00:00.212Z"
         },
         {
           "id": "00000000-0000-4000-8000-000000000005:result",
           "role": "tool_result",
           "toolUseId": "00000000-0000-4000-8000-000000000005",
           "text": "Not approved.",
-          "timestamp": "2026-01-01T00:00:00.674Z",
+          "timestamp": "2026-01-01T00:00:00.212Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "carry on",
-          "timestamp": "2026-01-01T00:00:01.105Z",
+          "timestamp": "2026-01-01T00:00:00.455Z",
           "uuid": "00000000-0000-4000-8000-000000000006"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: carry on",
-          "timestamp": "2026-01-01T00:00:01.141Z"
+          "timestamp": "2026-01-01T00:00:00.487Z"
         }
       ],
       "start"

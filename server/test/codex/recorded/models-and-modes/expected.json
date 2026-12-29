@@ -411,28 +411,46 @@
       {
         "list": [
           {
-            "id": "plan",
-            "name": "Plan",
-            "description": "Reads, asks and writes a plan. Changes nothing until you approve it."
-          },
-          {
-            "id": ":read-only",
-            "name": "Read only",
-            "description": "Reads and answers. Asks before it changes anything."
-          },
-          {
             "id": ":workspace",
-            "name": "Workspace",
-            "description": "Works in the folder. Asks before it leaves it."
+            "name": "Ask for approval",
+            "family": "sandbox",
+            "neverAsks": false,
+            "description": "Works in this folder without asking.",
+            "asksFor": "Asks outside it."
+          },
+          {
+            "id": "approve-for-me",
+            "name": "Approve for me",
+            "family": "sandbox",
+            "neverAsks": false,
+            "description": "Works in this folder without asking.",
+            "asksFor": "Outside it, a reviewer agent answers most requests."
           },
           {
             "id": ":danger-full-access",
             "name": "Full access",
-            "description": "Never asks, and nothing holds it back."
+            "family": "sandbox",
+            "neverAsks": true,
+            "description": "No sandbox. Never asks.",
+            "asksFor": null
+          },
+          {
+            "id": "plan",
+            "name": "Plan",
+            "family": "plan",
+            "neverAsks": false,
+            "description": "Reads, asks and writes a plan. Changes nothing until you approve it.",
+            "asksFor": null
           }
         ],
+        "notOffered": [
+          ":read-only"
+        ],
+        "readOnly": [
+          ":read-only"
+        ],
         "default": ":workspace",
-        "mostCareful": ":read-only",
+        "mostCareful": "plan",
         "neverAsks": ":danger-full-access",
         "plan": {
           "mode": "plan",

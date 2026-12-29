@@ -25,9 +25,9 @@ nothing changes until the plan is approved.
 
 ## Decision
 
-**Plan** is one more mode in Codex's list, beside the three sandboxes. It is Codex's
-plan mode in the read-only sandbox, always. An approved plan goes on in Workspace, or
-in Read only where the settings allow no more; the user can pick another mode before
+**Plan** is one more mode in Codex's list, after the three of its own menu. It is Codex's
+plan mode in the read-only sandbox, always. An approved plan goes on in Ask for approval,
+or in the read-only sandbox where the settings allow no more; the user can pick another mode before
 approving.
 
 It is in the list only when the installed Codex offers plan mode.

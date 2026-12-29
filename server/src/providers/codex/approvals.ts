@@ -1,27 +1,75 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
+import type { Crossing, CrossingFile } from '@orbital/shared/crossing';
 import type { DecisionRequest, DecisionResult } from '../types.js';
 import { CODEX_TOOL_SERVER, PATCH_TOOL, callsOf, commandCall, mcpCall, type Call } from './items.js';
-import type { Ask, Json, ThreadItem } from './protocol.js';
+import { record, wantsNetwork, type Ask, type Json, type ThreadItem } from './protocol.js';
 import { answerToQuestions } from './questions.js';
 
 /** An ask that is a yes or a no. */
 export type Approval = Exclude<Ask, { kind: 'questions' }>;
 
 /** What the user decides about, and how the card says it. */
-export type Question = Pick<DecisionRequest, 'toolName' | 'input' | 'action' | 'title' | 'description' | 'offersSession'> & {
+export type Question = Pick<DecisionRequest, 'toolName' | 'input' | 'action' | 'title' | 'description' | 'crossing' | 'offersSession'> & {
   /** The call it is about, as a row of its own would show it. */
   call: Call;
 };
 
 const NAMELESS = '';
 
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Codex names a file by the folder's real path or by the one the session was started with. */
+function isOutside(path: string, folder: string): boolean {
+  return [folder, realPath(folder)].every((dir) => {
+    const way = relative(dir, resolve(folder, path));
+    return way.startsWith('..') || isAbsolute(way);
+  });
+}
+
+function linesOf(diff: unknown): Pick<CrossingFile, 'added' | 'removed'> {
+  if (typeof diff !== 'string') return { added: null, removed: null };
+  const lines = diff.split('\n');
+  return { added: lines.filter((line) => line.startsWith('+')).length, removed: lines.filter((line) => line.startsWith('-')).length };
+}
+
+/** What Codex's sandbox stops in this ask. An MCP call is asked about for its own sake. */
+function crossingOf(ask: Approval, calls: Call[], folder: string): Crossing | null {
+  const facts = { folder, reason: ask.reason };
+  switch (ask.kind) {
+    case 'command':
+      return ask.network
+        ? { kind: 'network', ...facts, ...(ask.network.host !== null ? { host: ask.network.host } : {}) }
+        : { kind: 'other', ...facts };
+    case 'fileChange': {
+      const files = calls.flatMap(({ toolInput: { path, from, diff } }) => (typeof path === 'string'
+        ? { path, outside: isOutside(path, folder) || (typeof from === 'string' && isOutside(from, folder)), ...linesOf(diff) }
+        : []));
+      return { kind: files.some(({ outside }) => outside) ? 'outsideFolder' : 'other', ...facts, files };
+    }
+    case 'permissions':
+      if (wantsNetwork(ask.permissions)) return { kind: 'network', ...facts };
+      return { kind: record(ask.permissions.fileSystem) ? 'outsideFolder' : 'other', ...facts };
+    case 'mcpTool':
+      return null;
+  }
+}
+
 /**
  * An ask as the card shows it. `item` is the item Codex asks about, which
  * holds what the ask itself leaves out: a file change is asked about by id
- * alone. Null when an ask cannot be shown, so nobody could decide it.
+ * alone. `folder` is the session's. Null when an ask cannot be shown, so nobody could decide it.
  */
-export function questionOf(ask: Approval, item: ThreadItem | undefined): Question | null {
+export function questionOf(ask: Approval, item: ThreadItem | undefined, folder: string): Question | null {
   const known = item ? callsOf(item) : [];
-  const common = { ...(ask.reason ? { description: ask.reason } : {}) };
+  const crossing = crossingOf(ask, known, folder);
+  const common = { ...(ask.reason ? { description: ask.reason } : {}), ...(crossing ? { crossing } : {}) };
   const about = (call: Call, title: string, offersSession: boolean): Question => ({
     call, toolName: call.toolName, input: call.toolInput, action: call.action, title, ...common, ...(offersSession ? { offersSession } : {}),
   });
