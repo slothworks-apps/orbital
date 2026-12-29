@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fileEditOf } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../src/images/store.js';
-import { commandAsWritten, failureText, rowsOf } from '../../src/providers/codex/items.js';
+import { CODEX_TOOL_SERVER, commandAsWritten, failureText, mcpCall, rowsOf } from '../../src/providers/codex/items.js';
 import { hasMethod, modesFrom, threadSettings } from '../../src/providers/codex/modes.js';
 import { startMode } from '../../src/providers/modes.js';
 import { ask, notification, threadItem, versionOf } from '../../src/providers/codex/protocol.js';
@@ -139,6 +139,12 @@ describe('a method of Codex’s', () => {
     // A process that died has said nothing of its methods.
     await expect(hasMethod(answering(new DisconnectedError('gone')), 'a/b')).rejects.toThrow('gone');
   });
+});
+
+it('a message to another session is one through Orbital’s own tools, not a namesake’s', () => {
+  const args = { operation: 'send_message', params: { id: 'other', text: 'Done.' } };
+  expect(mcpCall('c', CODEX_TOOL_SERVER, 'orbital_act', args).action).toEqual({ kind: 'sessionMessage', does: 'send', target: 'other' });
+  expect(mcpCall('c', 'orbital', 'orbital_act', args).action).toEqual({ kind: 'mcp', server: 'orbital', tool: 'orbital_act' });
 });
 
 describe('an answer to Codex’s own questions', () => {

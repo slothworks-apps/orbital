@@ -1,4 +1,4 @@
-import type { ToolAction } from '@orbital/shared/toolActions';
+import { mcpToolAction, type ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { ChatMessage, CompactionMark, ImageRefEntry, NoticeLevel } from '../../types.js';
@@ -120,8 +120,6 @@ function changeCalls(id: string, changes: FileChange[]): Call[] {
   return changes.map((change, i) => changeCall(i === 0 ? id : `${id}:${i}`, change));
 }
 
-const SCREENSHOT = /screenshot/i;
-
 export function mcpCall(id: string, calledServer: string, tool: string, args: unknown): Call {
   // Orbital's own tools wear one name whoever calls them: their rows are known by it.
   const own = calledServer === CODEX_TOOL_SERVER;
@@ -130,7 +128,8 @@ export function mcpCall(id: string, calledServer: string, tool: string, args: un
     return { id, toolName: ASK_USER_TOOL, action: { kind: 'question' }, toolInput: { questions: cardQuestions(args) } };
   }
   return {
-    id, toolName: own ? `mcp__${server}__${tool}` : tool, action: { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) },
+    // A server of the user's can have the name of Orbital's: what is asked of it sends no message.
+    id, toolName: own ? `mcp__${server}__${tool}` : tool, action: mcpToolAction(server, tool, own ? args : undefined),
     toolInput: record(args) ?? { arguments: args },
   };
 }
@@ -279,7 +278,6 @@ export function rowsOf(item: ThreadItem, { images, now }: RowContext): ItemRows 
   const ended = timeOf(item.completedAtMs, now);
   switch (item.type) {
     case 'userMessage': {
-      const uuid = item.clientId !== null ? { uuid: item.clientId } : {};
       const refs = item.images.flatMap((url) => {
         const mediaType = DATA_URL.exec(url)?.[1];
         return mediaType === undefined ? [] : kept(images, mediaType, url.slice(url.indexOf(',') + 1));
@@ -287,7 +285,7 @@ export function rowsOf(item: ThreadItem, { images, now }: RowContext): ItemRows 
       if (item.text === '' && refs.length === 0) return { calls: [], outcome: [] };
       return {
         calls: [],
-        outcome: [{ id, role: 'user', text: item.text, ...at(started), ...uuid, ...(refs.length > 0 ? { images: refs } : {}) }],
+        outcome: [{ id, role: 'user', text: item.text, ...at(started), uuid: uuidOf(item), ...(refs.length > 0 ? { images: refs } : {}) }],
       };
     }
     case 'agentMessage':
@@ -315,6 +313,9 @@ export function rowsOf(item: ThreadItem, { images, now }: RowContext): ItemRows 
     }
   }
 }
+
+/** What a user's message is named by: the uuid Orbital sent it under, or Codex's own id of one written elsewhere. */
+export const uuidOf = ({ id, clientId }: Extract<ThreadItem, { type: 'userMessage' }>): string => clientId ?? id;
 
 /** Between two parts of one reasoning, streamed and whole. */
 export const REASONING_BREAK = '\n\n';
