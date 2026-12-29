@@ -9,6 +9,15 @@ import type { LiveSession, Registry } from './registry.js';
  */
 export const RECHECK_OPEN_MS = 20_000;
 
+/** What is to be looked at next: everything, or these ids. */
+interface Look {
+  all: boolean;
+  ids: Set<string>;
+  /** Those something was written to, so there is news even where they stand as before. */
+  heard: Set<string>;
+  done: Promise<void>;
+}
+
 export interface ProviderTerminalsDeps {
   /** Asked with ids for what changed, and without for everything there is. */
   sessions: TerminalSessions;
@@ -41,6 +50,8 @@ export class ProviderTerminals extends EventEmitter implements Registry {
   private recheck: NodeJS.Timeout | null = null;
   /** One question at a time, in order: an older answer never lands on a newer one. */
   private queue: Promise<void> = Promise.resolve();
+  /** The look that has not begun: what comes meanwhile is looked at with it. */
+  private next: Look | null = null;
   /** Everything was asked for and answered once. */
   private complete = false;
   private closed = false;
@@ -57,9 +68,9 @@ export class ProviderTerminals extends EventEmitter implements Registry {
   watch(): void {
     this.stopWatch = this.deps.sessions.watch(this.deps.claudeDirId, (ids) => {
       // Until everything was read once, the change is one of many.
-      void this.look(this.complete ? ids : undefined, true);
+      void this.look(this.complete ? ids : undefined, this.complete);
     });
-    this.recheck = setInterval(() => { if (this.theirs.size > 0) this.scan(); }, RECHECK_OPEN_MS);
+    this.recheck = setInterval(() => { if (this.theirs.size > 0) void this.lookForClosed(); }, RECHECK_OPEN_MS);
     this.recheck.unref();
   }
 
@@ -86,27 +97,55 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     if (this.recheck) clearInterval(this.recheck);
   }
 
-  /** `heard`: something was written to them, so there is news even where they stand as before. */
+  /** One that is still open changes with its files, and those are watched. */
+  private async lookForClosed(): Promise<void> {
+    const ids = [...this.theirs.values()];
+    try {
+      const open = new Set(await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids }));
+      await this.look(ids.filter((id) => !open.has(id)));
+    } catch (err) {
+      if (!this.closed) this.deps.onError(err);
+    }
+  }
+
+  /** Without `ids`, at everything. `heard`: something was written to them. */
   private look(ids?: string[], heard = false): Promise<void> {
-    this.queue = this.queue.then(async () => {
-      if (this.closed || ids?.length === 0) return;
-      try {
-        const found = await this.deps.sessions.list({ claudeDirId: this.deps.claudeDirId, ...(ids ? { ids } : {}) });
-        if (this.closed) return;
-        this.take(found, ids, heard);
-        if (!ids) {
-          this.complete = true;
-          this.deps.onComplete?.();
-        }
-      } catch (err) {
-        if (!this.closed) this.deps.onError(err);
+    if (this.closed || ids?.length === 0) return Promise.resolve();
+    if (!this.next) {
+      const next: Look = { all: false, ids: new Set(), heard: new Set(), done: Promise.resolve() };
+      this.next = next;
+      this.queue = this.queue.then(() => {
+        this.next = null;
+        return this.ask(next);
+      });
+      next.done = this.queue;
+    }
+    if (!ids) this.next.all = true;
+    for (const id of ids ?? []) {
+      this.next.ids.add(id);
+      if (heard) this.next.heard.add(id);
+    }
+    return this.next.done;
+  }
+
+  private async ask({ all, ids, heard }: Look): Promise<void> {
+    if (this.closed) return;
+    const asked = all ? undefined : [...ids];
+    try {
+      const found = await this.deps.sessions.list({ claudeDirId: this.deps.claudeDirId, ...(asked ? { ids: asked } : {}) });
+      if (this.closed) return;
+      this.take(found, asked, heard);
+      if (!asked) {
+        this.complete = true;
+        this.deps.onComplete?.();
       }
-    });
-    return this.queue;
+    } catch (err) {
+      if (!this.closed) this.deps.onError(err);
+    }
   }
 
   /** `asked`: the ids the answer is about; absent, it is about all there are. */
-  private take(found: TerminalSession[], asked: string[] | undefined, heard: boolean): void {
+  private take(found: TerminalSession[], asked: string[] | undefined, heard: ReadonlySet<string>): void {
     const known = this.deps.index(found);
     const next = new Map(this.live);
     const open = new Map(found.flatMap((session): [string, TerminalSession][] => {
@@ -132,7 +171,7 @@ export class ProviderTerminals extends EventEmitter implements Registry {
       this.emit('remove', id);
     }
     // One of Orbital's own that no other program had is told of by the Runner.
-    const news = [...known].filter(([theirs, id]) => (heard && (id === theirs || before.has(id) || next.has(id))) || before.get(id)?.status !== next.get(id)?.status);
+    const news = [...known].filter(([theirs, id]) => (heard.has(theirs) && (id === theirs || before.has(id) || next.has(id))) || before.get(id)?.status !== next.get(id)?.status);
     if (asked && news.length > 0) this.deps.changed(news.map(([, id]) => id));
   }
 }

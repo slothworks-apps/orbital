@@ -137,16 +137,16 @@ export class CodexDriver implements ProviderDriver {
   }
 
   /** Asks the installed Codex what it has, and offers the modes its settings allow from here on. */
-  async check(claudeDirId?: number): Promise<ProviderCheck> {
+  async check(): Promise<ProviderCheck> {
     const path = this.deps.startAppServer ? null : this.programPath();
     const program = (version: string | null) => (path === null ? null : { path, version });
     try {
-      return await this.reader(claudeDirId).ask(async (rpc, version) => {
+      return await this.reader().ask(async (rpc, version) => {
         const [models, modes, { needed, loggedIn }, compacts] = await Promise.all([
           readModels(rpc), readModes(rpc), readAccount(rpc), hasMethod(rpc, 'thread/compact/start'),
         ]);
         // What a session may start in is one list for all profiles: the default one's.
-        if (claudeDirId === undefined) this.known = modes;
+        this.known = modes;
         this.compacts = compacts;
         return needed && !loggedIn
           ? { status: 'not_logged_in', message: NOT_LOGGED_IN, program: program(version) }

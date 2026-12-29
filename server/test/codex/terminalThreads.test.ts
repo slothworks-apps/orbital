@@ -70,15 +70,34 @@ describe('the sessions of a terminal', () => {
     expect(await state()).toBe('working');
     appendFileSync(file(THEIRS), mark('task_complete'));
     expect(await state()).toBe('open');
+    // A line that is still being written is read once it is whole.
+    const start = mark('task_started');
+    appendFileSync(file(THEIRS), start.slice(0, 20));
+    expect(await state()).toBe('open');
+    appendFileSync(file(THEIRS), start.slice(20));
+    expect(await state()).toBe('working');
+    expect(await of.stillOpen({ ids: [THEIRS, MINE] })).toEqual([THEIRS]);
     closeSync(held);
     expect(await state()).toBe('closed');
+    expect(await of.stillOpen({ ids: [THEIRS] })).toEqual([]);
+  });
+
+  it.runIf(process.platform === 'darwin')('have one that Orbital started while a terminal has it open', async () => {
+    folders();
+    writeFileSync(file(MINE), mark('task_complete'));
+    writeFileSync(lock(MINE), '');
+    const { of } = threads([thread(MINE, { originator: 'orbital' })]);
+    expect(await of.list()).toEqual([]);
+    const held = openSync(lock(MINE), 'r');
+    expect(await of.list()).toMatchObject([{ providerSessionId: MINE, state: 'open' }]);
+    closeSync(held);
   });
 
   it('are locked by the inodes of /proc/locks, however they are locked', () => {
     expect([...lockedInodes([
       '1: FLOCK  ADVISORY  WRITE 812 08:01:3145 0 EOF', '1: -> FLOCK  ADVISORY  WRITE 813 08:01:77 0 EOF',
       '2: OFDLCK ADVISORY  WRITE -1 00:2f:42 0 EOF', '3: POSIX  ADVISORY  READ 9 fd:00:12 128 128',
-    ].join('\n'))]).toEqual([3145, 12]);
+    ].join('\n'))]).toEqual([3145, 42, 12]);
   });
 
   it('are told of when they change, once for several writes and never for one Orbital runs', async () => {

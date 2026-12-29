@@ -52,9 +52,9 @@ export interface ProviderDriver {
    * Whether a session can be started on it now, and with what. It can take as
    * long as the agent takes to start, so it is asked through
    * `ProviderAvailability`, which remembers. Never rejects. Absent: it always
-   * can. `claudeDirId`: in that profile, not in the provider's default one.
+   * can.
    */
-  check?(claudeDirId?: number): Promise<ProviderCheck>;
+  check?(): Promise<ProviderCheck>;
   /** Ends what the driver keeps running for itself: the server closes, or the provider was switched off. */
   dispose?(): void;
   /** These sessions were deleted: what the driver keeps of them beside the conversation goes. */
@@ -148,11 +148,14 @@ export interface AccountLimits {
  */
 export interface TerminalSessions {
   /**
-   * Those written to after `since`, or with `ids` these very ones, by the
-   * provider's id, whoever started them: a session of Orbital's can be gone on
-   * with in a terminal. What Orbital runs itself at the moment is never in it.
+   * All there are, or with `ids` these very ones, by the provider's id. A
+   * session of Orbital's can be gone on with in a terminal: with `ids` it is
+   * in it whatever its state, otherwise while a program has it open. What
+   * Orbital runs itself at the moment never is.
    */
-  list(of?: { claudeDirId?: number; since?: Date; ids?: string[] }): Promise<TerminalSession[]>;
+  list(of?: { claudeDirId?: number; ids?: string[] }): Promise<TerminalSession[]>;
+  /** Of these conversations, those a program still has open. Cheap enough to be asked on a clock: no process of the provider's is started for it. */
+  stillOpen(of: { claudeDirId?: number; ids: string[] }): Promise<string[]>;
   /**
    * Says which conversations of a profile may have changed, `list` having what
    * became of them. An id it does not list is one of a subagent, or deleted.
