@@ -967,7 +967,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, dirsHere, claudeDirId, step2])
+  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, dirsHere, claudeDirId, setClaudeDirId, step2])
 
   const matchedRule = matchedRuleId != null ? rules.find((r) => r.id === matchedRuleId) : undefined
   const showAutoCaption = !manualOverride && matchedTagId != null && tagId === matchedTagId
