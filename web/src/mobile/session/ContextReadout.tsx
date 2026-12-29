@@ -2,6 +2,7 @@ import { sessionHas } from '@orbital/shared/providers'
 import { useState } from 'react'
 import { useNow } from '../../lib/useNow'
 import { useOrbital } from '../../store/store'
+import { useSessionModels } from '../../store/useProviders'
 import { takeReport, useReportSource } from '../../store/takeContextReport'
 import { CLOCK_TICK_MS } from '../constants'
 import { ContextSheet } from '../limits/ContextSheet'
@@ -21,7 +22,7 @@ const RING_MASK = 'radial-gradient(farthest-side,transparent calc(100% - 3px),#0
  * whose context is never measured (spec § 8 Decision 1).
  */
 export function ContextReadout({ session, offline }: SlotProps) {
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(session)
   const learned = useOrbital((s) => s.contextWindows)
   const [open, setOpen] = useState(false)
   const reportSource = useReportSource(session.id)

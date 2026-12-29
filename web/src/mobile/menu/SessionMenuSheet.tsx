@@ -6,6 +6,8 @@ import { shortSessionId } from '../../lib/orbitalMentions'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
+import { useSessionModels, useSessionProvider } from '../../store/useProviders'
+import { providerModes } from '../../lib/providers'
 import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
 import { patchSession } from '../session/patchSession'
 import { useMobile } from '../state'
@@ -53,7 +55,8 @@ export function SessionMenuSheet({
   const [view, setView] = useState<View>('menu')
   const [busy, setBusy] = useState(false)
   const tags = useOrbital((s) => s.tags)
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(session)
+  const provider = useSessionProvider(session)
   const macName = useSessionDeviceName(session.id)
   const refused = useSessionRefusedLine(session.id)
   const id = session.id
@@ -302,7 +305,7 @@ export function SessionMenuSheet({
         eyebrow="/CLEAR"
         title="Clear and start over?"
         body="The conversation is cleared and a fresh one starts in the same folder, tag, model and mode. The old transcript moves to Ended."
-        detail={<Lines lines={clearKeepsLines(session, tags, models)} />}
+        detail={<Lines lines={clearKeepsLines(session, tags, models, providerModes(session.provider, provider)?.list)} />}
         confirmLabel="Clear and start over"
         onConfirm={() => void clear()}
         onCancel={() => setView('menu')}

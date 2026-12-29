@@ -11,6 +11,7 @@ import { TranscriptView } from '../../panels/TranscriptView'
 import { phoneLoginSurface } from '../session/loginSurface'
 import { usePhoneToolRow } from '../session/TranscriptChip'
 import { useOrbital } from '../../store/store'
+import { useSessionModels } from '../../store/useProviders'
 import { pushedTop, useMobile } from '../state'
 import { useSessionAsOf, useSessionAsleep } from '../useDevice'
 import ReactMarkdown from 'react-markdown'
@@ -42,7 +43,7 @@ function SubagentView({ sessionId, toolUseId }: { sessionId: string; toolUseId: 
     s.subagentPanel?.sessionId === sessionId && s.subagentPanel.subagent.toolUseId === toolUseId ? s.subagentPanel : null,
   )
   const parentMessages = useOrbital((s) => s.transcripts[sessionId] ?? NO_MESSAGES)
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(parent)
   const tag = useOrbital((s) => (parent ? primaryTag(parent.tagIds, s.tags) : undefined))
   const openSubagent = useOrbital((s) => s.openSubagent)
   const closeSubagent = useOrbital((s) => s.closeSubagent)

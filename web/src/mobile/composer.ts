@@ -56,6 +56,8 @@ export function composerPlaceholder(input: {
   now?: number
   /** The provider's name while the place for a reason is offered after a denial (canvas 84d). */
   tellWhy?: string | null
+  /** The provider's name, which a reply goes to; Claude's while left out. */
+  provider?: string
 }): { text: string; answering: boolean } {
   const { pending, target } = input
   if (input.tellWhy) return { text: reasonPlaceholder(input.tellWhy), answering: true }
@@ -78,7 +80,7 @@ export function composerPlaceholder(input: {
   if (input.limitWait) {
     return { text: `Queue a message for ${formatResetAt(input.limitWait.resetsAt, input.now)}…`, answering: false }
   }
-  return { text: input.ended ? 'Continue conversation…' : 'Reply to Claude…', answering: false }
+  return { text: input.ended ? 'Continue conversation…' : `Reply to ${input.provider ?? 'Claude'}…`, answering: false }
 }
 
 /**

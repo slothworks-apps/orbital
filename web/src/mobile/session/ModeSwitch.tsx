@@ -2,30 +2,36 @@ import { sessionHas } from '@orbital/shared/providers'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
-import { permissionMode } from '../../lib/permissionModes'
+import { modeShapeOf, providerModes } from '../../lib/providers'
 import { isReadOnly } from '../../lib/types'
 import { ModeCards } from '../../ui/ModeCards'
-import { ModeDot } from '../../ui/ModeDot'
+import { ModeMark } from '../../ui/ModeMark'
+import { useSessionProvider } from '../../store/useProviders'
 import { SHEET_LABEL } from '../menu/TagSheet'
 import { BottomSheet, SheetPresence } from '../ui'
 import { patchSession } from './patchSession'
 import type { SlotProps } from './slot'
 
 /**
- * Header row 2, last: 9b's mode dot in its 28 px box, and the sheet of 9d's
- * four cards it opens (docs/superpowers/specs/2026-10-09-switch-model-and-mode-from-the-phone-design.md).
+ * Header row 2, last: 9b's mode dot in its 28 px box, or the square of a
+ * provider whose sandbox decides (canvas 84g), and the sheet of its modes,
+ * 9d's cards, it opens (docs/superpowers/specs/2026-10-09-switch-model-and-mode-from-the-phone-design.md).
  * A pick applies at once, without asking, as on the Mac
  * (docs/decisions/a-permission-mode-switch-applies-at-once.md). A session the
- * terminal owns and a Mac asleep leave the plain dot.
+ * terminal owns and a Mac asleep leave the plain dot, and a provider whose
+ * modes are not known leaves nothing.
  */
 export function ModeSwitch({ session, offline }: SlotProps) {
   const [open, setOpen] = useState(false)
   const current = session.permissionMode
-  if (!current) return null
-  const label = permissionMode(current)?.label ?? current
+  const modes = providerModes(session.provider, useSessionProvider(session))?.list
+  if (!current || !modes) return null
+  const info = modes.find((m) => m.id === current)
+  const label = info?.name ?? current
+  const title = modeShapeOf(modes) === 'dot' ? 'Permission mode' : 'Permissions'
   const box = (
     <span className="grid h-7 w-7 place-items-center rounded-[6px] border border-line/20">
-      <ModeDot mode={current} size={8} />
+      {info && <ModeMark mode={info} modes={modes} size="header" />}
     </span>
   )
   if (offline || isReadOnly(session) || !sessionHas(session, 'setMode')) {
@@ -61,10 +67,10 @@ export function ModeSwitch({ session, offline }: SlotProps) {
       </button>
       <SheetPresence>
         {open && (
-          <BottomSheet label="Permission mode" onDismiss={() => setOpen(false)}>
-            <div className={SHEET_LABEL}>PERMISSION MODE · APPLIES NOW</div>
+          <BottomSheet label={title} onDismiss={() => setOpen(false)}>
+            <div className={SHEET_LABEL}>{title.toUpperCase()} · APPLIES NOW</div>
             <div className="px-2">
-              <ModeCards value={current} onChange={choose} touch />
+              <ModeCards modes={modes} value={current} onChange={choose} touch />
             </div>
             <div className="h-4" />
           </BottomSheet>

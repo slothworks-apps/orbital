@@ -139,6 +139,7 @@ function LiveComposer({ id }: { id: string }) {
     limitWait,
     setup,
     tellWhy,
+    provider,
   })
 
   // A send waits for its uploads: the well is taken only once every chip has landed.
@@ -197,6 +198,7 @@ function LiveComposer({ id }: { id: string }) {
         attachments={attachments}
         aria-label="Prompt"
         control={composer}
+        commandsOffered={canListCommands}
       />
       <FolderMissingSheet sessionId={id} onSentence={setError} />
       {error && (

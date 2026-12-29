@@ -106,6 +106,14 @@ describe('clearKeepsLines', () => {
     expect(lines[2]).toBe('context · 212k → 0')
   })
 
+  it('names the mode of a provider whose ids are not words, and keeps the one the CLI takes', () => {
+    const mode = (id: string, name: string, family: 'sandbox' | 'action') => ({ id, name, description: '', asksFor: null, neverAsks: false, family })
+    expect(clearKeepsLines(session({ permissionMode: ':workspace' }), tags, models, [mode(':workspace', 'Ask for approval', 'sandbox')])[1])
+      .toBe('keeps · default model · Ask for approval')
+    expect(clearKeepsLines(session({ permissionMode: 'plan' }), tags, models, [mode('plan', 'Plan', 'action')])[1])
+      .toBe('keeps · default model · plan')
+  })
+
   it("names a null model and mode as the Mac's default, and skips an unmeasured context", () => {
     expect(clearKeepsLines(session({ contextUsedTokens: null }), tags, models)).toEqual([
       'keeps · ~/work/platform/auth-service',

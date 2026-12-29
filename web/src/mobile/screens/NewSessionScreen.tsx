@@ -372,8 +372,8 @@ export function NewSessionScreen() {
         return
       }
     }
-    // Asked for the provider that reads the answers.
-    const servers = has('mcp') ? await undecidedBeforeLaunch(cwd.trim(), claudeDirId ?? undefined, machine ?? undefined) : []
+    // The answers go in Claude's configuration, so another provider's launch asks nothing.
+    const servers = has('mcpConfig') ? await undecidedBeforeLaunch(cwd.trim(), claudeDirId ?? undefined, machine ?? undefined) : []
     if (servers.length > 0) {
       setPending(false)
       setQuestion({ servers, answers: {} })
