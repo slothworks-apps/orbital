@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@capacitor/filesystem', () => ({ Directory: { Data: 'DATA' }, Filesystem: {} }))
 vi.mock('@capacitor/preferences', () => ({ Preferences: {} }))
 
-import { createKeptRecording, type KeptIO } from '../mobile/dictation/keptRecording'
+import { createKeptRecording, listIsWhole, type KeptIO } from '../mobile/dictation/keptRecording'
 
 /** The phone's storage as two maps that outlive any one `createKeptRecording`: what a restart keeps. */
 function disk() {
@@ -95,5 +95,20 @@ describe('a kept recording whose session is gone', () => {
     await kept.prune(new Set(['other']), true)
     expect(files.size).toBe(0)
     expect(kept.current()).toBeNull()
+  })
+
+  it('survives a list a ready Mac did not answer, or one read while a Mac was still coming up', async () => {
+    const { io, files } = disk()
+    const kept = createKeptRecording(io)
+    await kept.keep('on-the-silent-mac', wav(100))
+    const listed = new Set(['other'])
+    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, true], unanswered: ['mac-b'] }))
+    expect(files.size).toBe(1)
+    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, false], unanswered: [] }))
+    expect(files.size).toBe(1)
+    await kept.prune(listed, listIsWhole({ endedRead: false, readyBefore: [true, true], unanswered: [] }))
+    expect(files.size).toBe(1)
+    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, true], unanswered: [] }))
+    expect(files.size).toBe(0)
   })
 })

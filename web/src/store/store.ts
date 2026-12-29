@@ -493,6 +493,11 @@ export interface OrbitalState {
    */
   decisionDrafts: Record<string, AnswerMap>
   /**
+   * The phone's merged list only: the devices up whose list did not come back
+   * on the last `loadSessions`, so their sessions are missing from the map.
+   */
+  listUnanswered: string[]
+  /**
    * Which part of each pending card is open — a question or the review —
    * keyed by decision id. Absent means the resting place (`restingCursor`);
    * read through `cursorOf`, which also discards a stored place the answers
@@ -1584,6 +1589,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   liveNotices: {},
   decisionAnswers: {},
   decisionDrafts: readQuestionDrafts(),
+  listUnanswered: [],
   questionCursors: {},
   decisionVerdicts: {},
   viewAnswers: {},
@@ -1710,6 +1716,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().seatSessions(ended ? [...page.sessions, ...ended.sessions] : page.sessions, tags)
     const unanswered = [...(page.unanswered ?? []), ...(ended?.unanswered ?? [])]
     set((state) => ({
+      listUnanswered: unanswered,
       models: modelsPayload.models,
       contextWindows: modelsPayload.contextWindows,
       recentModels: modelsPayload.recentModels,

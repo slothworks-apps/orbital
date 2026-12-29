@@ -231,16 +231,19 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
   // A kept recording's card shows whatever the mic does: Discard always works.
   if (!shown && !kept) return null
   const name = device.name
+  // Labs off and a Mac too old come before the status: neither reads one, so it is null for them too.
   const retryBlocked =
     mic.kind === 'off'
       ? mic.line
-      : !reachable || status === null
-        ? `${name} isn’t reachable right now.`
-        : !enabled
-          ? 'Dictation is off in Labs.'
-          : mic.kind === 'none'
-            ? `${name} can’t transcribe for this phone.`
-            : null
+      : !enabled
+        ? 'Dictation is off in Labs.'
+        : !serves
+          ? `${name} can’t transcribe for this phone.`
+          : !reachable || status === null
+            ? `${name} isn’t reachable right now.`
+            : mic.kind === 'none'
+              ? `${name} can’t transcribe for this phone.`
+              : null
 
   const line = ((): PhoneDictation['line'] => {
     if (mic.kind === 'off') return offShown ? { text: mic.line, act: mic.act } : null

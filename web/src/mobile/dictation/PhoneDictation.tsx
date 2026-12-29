@@ -382,11 +382,12 @@ export function PhoneStage({
   return (
     <div
       className="relative motion-reduce:!transition-none"
-      style={stage ? { height: up ? 150 : 64, transition: `height ${FIELD_MS}ms ${EASE}` } : undefined}
+      // A floor, not a height: a placeholder that wraps grows the stage instead of spilling over the row below.
+      style={stage ? { minHeight: up ? 150 : 64, transition: `min-height ${FIELD_MS}ms ${EASE}` } : undefined}
     >
       <div
         className="motion-reduce:!transition-none"
-        style={stage ? { position: 'absolute', left: 0, right: 74, top: 10, opacity: up ? 0 : 1, transition: swap } : undefined}
+        style={stage ? { marginRight: 74, paddingTop: 10, opacity: up ? 0 : 1, transition: swap } : undefined}
       >
         {children}
       </div>

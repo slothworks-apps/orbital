@@ -277,12 +277,23 @@ function Controls(
         sendDisabled: boolean
         /**
          * Dictation shows: its row takes Send's place (83d). On the stage the mic stands beside
-         * the field, so the row keeps only the photos, the slash and Stop, and goes while listening.
+         * the field, so the row keeps only the photos, the slash and Stop; while listening, only Stop.
          */
         dictation?: { d: PhoneDictation; keyboard: boolean; stage: boolean; stageUp: boolean }
       },
 ) {
   const live = props.inert ? null : props
+  const stop = live?.onStop && (
+    <button
+      type="button"
+      aria-label="Stop"
+      onClick={live.onStop}
+      className="flex h-11 items-center gap-2 rounded-[12px] border border-warning/50 px-4 fs-14 font-semibold text-warning"
+    >
+      <span aria-hidden className="block h-[9px] w-[9px] rounded-[1.5px] bg-current" />
+      Stop
+    </button>
+  )
   const left = (
     <>
       {live?.hint ? (
@@ -297,21 +308,14 @@ function Controls(
           <span aria-hidden className="flex-1" />
         </>
       )}
-      {live?.onStop && (
-        <button
-          type="button"
-          aria-label="Stop"
-          onClick={live.onStop}
-          className="flex h-11 items-center gap-2 rounded-[12px] border border-warning/50 px-4 fs-14 font-semibold text-warning"
-        >
-          <span aria-hidden className="block h-[9px] w-[9px] rounded-[1.5px] bg-current" />
-          Stop
-        </button>
-      )}
+      {stop}
     </>
   )
   if (live?.dictation?.stage) {
-    return live.dictation.stageUp ? null : <div className="mt-1 flex items-center gap-0.5">{left}</div>
+    if (!live.dictation.stageUp) return <div className="mt-1 flex items-center gap-0.5">{left}</div>
+    // While listening the photos and the slash go, but a working session keeps its Stop
+    // (83a: Stop joins the row when the session works; the mic's own button says Done).
+    return live.onStop ? <div className="mt-1 flex items-center justify-end">{stop}</div> : null
   }
   if (live?.dictation) {
     return (

@@ -130,6 +130,20 @@ export function createKeptRecording(io: KeptIO, now: () => number = Date.now) {
 }
 
 /**
+ * Whether a session list just read is whole enough for `prune` to drop a
+ * recording whose session is not in it: the ENDED fold read or empty, every
+ * device ready before the read began (one that came up during it was never
+ * asked), and every device asked answered.
+ */
+export function listIsWhole(list: {
+  endedRead: boolean
+  readyBefore: readonly boolean[]
+  unanswered: readonly string[]
+}): boolean {
+  return list.endedRead && list.readyBefore.every(Boolean) && list.unanswered.length === 0
+}
+
+/**
  * The composer's keeper (`useDictationCore`) over `kept`, for the session
  * `sessionId()` names: a failed recording is kept for it; only a
  * transcription that worked lets it go (and Discard, which the card calls

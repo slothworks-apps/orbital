@@ -109,6 +109,7 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     liveNotices: {},
     decisionAnswers: {},
     decisionDrafts: {},
+    listUnanswered: [],
     questionCursors: {},
     decisionVerdicts: {},
     viewAnswers: {},
