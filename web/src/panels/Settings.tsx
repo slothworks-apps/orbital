@@ -133,6 +133,7 @@ import { UpdatesSection } from './UpdatesSection'
 import { LimitSunsSetting } from './LimitSunsSetting'
 import { useAppUpdate } from '../store/appUpdate'
 import { ProfilesSection } from './ProfilesSection'
+import { ProviderSettingsRows } from './ProviderSettingsRows'
 import { GhLine } from './GhLine'
 import { SendFeedback, type FeedbackKind } from './SendFeedback'
 import { isDemo } from '../lib/demo'
@@ -1670,8 +1671,13 @@ export function Settings({ open, onClose }: SettingsProps) {
 
                   {section === 'experimental' && (
                     <>
+                      {/* Canvas 84e. */}
+                      <p className="pb-2 fs-12.5 leading-[1.5] text-ink-900/85">
+                        Work in progress, for the maintainer and testers. Things here can change or go.
+                      </p>
+                      <ProviderSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       <ScopeSection keys={SECTION_KEYS.experimental}>
-                      <SectionLabel first>FEATURES</SectionLabel>
+                      <SectionLabel>FEATURES</SectionLabel>
                       <Row
                         title="Archipelago map"
                         setting={ARCHIPELAGO_ENABLED_KEY}
