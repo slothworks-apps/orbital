@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
+import { isCompactCommand } from '@orbital/shared/compaction';
 import type { Capability } from '@orbital/shared/providers';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions } from '../db/schema.js';
@@ -7,7 +8,7 @@ import { handoffSummaryOf } from '../fork/routes.js';
 import type { ProviderAbilities, ProviderRefusal } from '../providers/registry.js';
 
 /** What a request asks of a session's provider. */
-interface Need {
+export interface Need {
   /** How the refusal names it, at the start of its sentence. */
   operation: string;
   /** Absent: any provider with a driver can. */
@@ -16,12 +17,9 @@ interface Need {
 
 type Body = Record<string, unknown>;
 
-/** A `/compact`, alone or with instructions, typed or sent by the map's badge. */
-const COMPACT_RE = /^\/compact(\s|$)/;
-
 /** What a turn asks, by its words: a message's, or the first one of a session resumed with it. */
 export function turnNeed(text: unknown): Need {
-  return typeof text === 'string' && COMPACT_RE.test(text.trim())
+  return typeof text === 'string' && isCompactCommand(text)
     ? { operation: 'Compacting the context', capability: 'compact' }
     : { operation: 'Sending a message' };
 }
@@ -93,6 +91,16 @@ export function refusalBody(refusal: ProviderRefusal): { error: string; message:
 }
 
 /**
+ * Why a session's provider cannot be asked for `need`, or null when it can.
+ * Null without a row too: whoever asks says what is wrong with the id, or the
+ * session is a terminal's not indexed yet.
+ */
+export function sessionRefusal(db: OrbitalDb, providers: ProviderAbilities, sessionId: string, need: Need): ProviderRefusal | null {
+  const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  return row ? providers.refusal(row.provider, need.operation, need.capability) : null;
+}
+
+/**
  * Refuses what a session's provider lacks, for every way into the routes: the
  * browser's request, a phone's, a group member's and a session's own tools all
  * arrive here (adr operations-a-provider-lacks-are-refused-in-one-hook).
@@ -107,9 +115,7 @@ export function registerProviderGuard(app: FastifyInstance, deps: { db: OrbitalD
     const need = needOf(req.method, route, req.body);
     if (!need) return;
     const { id } = req.params as { id: string };
-    const row = deps.db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get();
-    // No row: the route says what is wrong, or the session is a terminal's not indexed yet.
-    const refusal = row ? deps.providers().refusal(row.provider, need.operation, need.capability) : null;
+    const refusal = sessionRefusal(deps.db, deps.providers(), id, need);
     if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
   });
 }

@@ -9,8 +9,12 @@ export type ProviderAbilities = Pick<ProviderRegistry, 'capabilitiesOf' | 'refus
 /** An operation a session's provider lacks, or any at all on a provider this Orbital does not know. */
 export class ProviderRefusal extends Error {
   readonly code = UNSUPPORTED_BY_PROVIDER;
-  /** Fastify answers a thrown error with this status. */
-  readonly statusCode = 409;
+  /**
+   * Fastify answers a thrown error with this status. Not a conflict: clients
+   * read one as a session that has moved on, and phones already out there say
+   * nothing of it.
+   */
+  readonly statusCode = 422;
 
   constructor(readonly provider: string, operation: string, known: boolean) {
     super(known

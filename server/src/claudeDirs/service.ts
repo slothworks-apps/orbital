@@ -146,10 +146,25 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     return typeof id === 'number' && Number.isInteger(id) && this.has(id) ? id : null;
   }
 
-  /** The environment a CLI runs under for this directory (`claudeDirEnv`); undefined for an unknown id and for another provider's. */
-  envFor(id: number): Record<string, string> | undefined {
-    const dir = this.get(id);
-    return dir && isClaudes(dir) ? claudeDirEnv(this.deps.baseEnv ?? process.env, dir.path, this.home) : undefined;
+  /**
+   * The directory Claude Code runs under where `id` was asked for: that one
+   * while it is configured and Claude's, else the default, else the first of
+   * Claude's. Never another provider's; undefined when all of them are.
+   */
+  claudesFor(id: number): ClaudeDir | undefined {
+    const claudes = this.list().filter(isClaudes);
+    const byId = (wanted: number) => claudes.find((dir) => dir.id === wanted);
+    return byId(id) ?? byId(this.defaultId()) ?? claudes[0];
+  }
+
+  /**
+   * The environment Claude Code runs under where `id` was asked for
+   * (`claudesFor`, `claudeDirEnv`), the CLI's own default directory when no
+   * configured one is Claude's. Always built, so the server's own
+   * `CLAUDE_CONFIG_DIR` can never reach a spawn.
+   */
+  envFor(id: number): Record<string, string> {
+    return claudeDirEnv(this.deps.baseEnv ?? process.env, this.claudesFor(id)?.path ?? cliDefaultDir(this.home), this.home);
   }
 
   /** The running context of a directory, while it is configured. */

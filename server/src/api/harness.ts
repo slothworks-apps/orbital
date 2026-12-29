@@ -9,8 +9,6 @@
 
 import { realpathSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
-import { sessions } from '../db/schema.js';
 import { DEFAULT_DRAFT_MODEL, DRAFT_MODELS, INTERVIEW_PROMPT, MAX_EVENTS_PAGE, type Deliver, type TemplateBody } from '../harness/service.js';
 import { projectRootOf } from '../harness/project.js';
 import { expandHome } from '../paths.js';
@@ -19,7 +17,7 @@ import { NAME_SESSIONS_KEY } from '../titler/titler.js';
 import type { HarnessTemplate } from '../harness/types.js';
 import type { ChatMessage, PermissionMode, SessionPurpose } from '../types.js';
 import { startedTurn } from './delivery.js';
-import { refusalBody } from './providerGuard.js';
+import { refusalBody, sessionRefusal, type Need } from './providerGuard.js';
 import type { RouteContext } from './routes.js';
 import type { LaunchHarnessPlan } from '@orbital/shared/worktree';
 
@@ -32,9 +30,18 @@ export type LaunchSession = (opts: {
 }) => Promise<{ ok: true; sessionId: string } | { ok: false; status: number; error: string }>;
 
 /** Moves a session's harness into another and sends it the current step. */
-export type CarryHarness = (fromId: string, toId: string) => Promise<{ ok: true } | { ok: false; status: number; error: string }>;
+export type CarryHarness = (fromId: string, toId: string) => Promise<{ ok: true } | Refusal>;
 
-type Refusal = { ok: false; status: number; error: string };
+/** `message` is a sentence for the user, where the code alone does not say it. */
+type Refusal = { ok: false; status: number; error: string; message?: string };
+
+/** The body a refusal is answered with. */
+export function refusedBody({ error, message }: Refusal): { error: string; message?: string } {
+  return message === undefined ? { error } : { error, message };
+}
+
+/** What a session's provider needs for a harness whose gates a reviewer of Orbital's own decides. */
+export const LUCKY: Need = { operation: 'Feeling lucky', capability: 'helperQueries' };
 
 /**
  * `POST /api/sessions` with `harness`: the session starts on the checklist,
@@ -46,7 +53,8 @@ type Refusal = { ok: false; status: number; error: string };
  * and starts once its setup is ready, which can be after a restart.
  */
 export interface LaunchHarness {
-  check(raw: unknown, cwd: string): { ok: true; plan: LaunchHarnessPlan } | Refusal;
+  /** `provider` is the one the session will run on. */
+  check(raw: unknown, cwd: string, provider: string): { ok: true; plan: LaunchHarnessPlan } | Refusal;
   /** Attaches the harness and answers the first prompt: the kickoff, and the user's `prompt` as a note after it. */
   attach(sessionId: string, plan: LaunchHarnessPlan, prompt: string): { ok: true; text: string } | Refusal;
   /**
@@ -177,9 +185,9 @@ export function registerHarnessRoutes(
     let messages: ChatMessage[] | undefined;
     if (sessionId) {
       // The draft is asked of Claude, with the session's conversation in it.
-      const provider = ctx.db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
-      const refusal = provider === undefined
-        ? null : ctx.runner.providers.refusal(provider, 'Drafting a harness from the session', 'helperQueries');
+      const refusal = sessionRefusal(
+        ctx.db, ctx.runner.providers, sessionId, { operation: 'Drafting a harness from the session', capability: 'helperQueries' },
+      );
       if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
       const read = readTranscript(sessionId);
       if (!read) return reply.code(404).send({ error: 'session not found' });
@@ -270,13 +278,17 @@ export function registerHarnessRoutes(
   app.post('/api/sessions/:id/harness', async (req, reply) => {
     if (!enabled()) return reply.code(403).send({ error: 'harness_disabled' });
     const { id } = req.params as { id: string };
-    const body = (req.body ?? {}) as { templateId?: unknown; inputs?: unknown };
+    const body = (req.body ?? {}) as { templateId?: unknown; inputs?: unknown; lucky?: unknown };
     if (typeof body.templateId !== 'number') return reply.code(400).send({ error: 'templateId must be a number' });
+    if (body.lucky !== undefined && typeof body.lucky !== 'boolean') return reply.code(400).send({ error: 'lucky must be a boolean' });
     const values = inputValues(body.inputs);
-    const missing = missingInput(harness.getTemplate(body.templateId), values);
+    const template = harness.getTemplate(body.templateId);
+    const missing = missingInput(template, values);
     if (missing) return reply.code(400).send({ error: `${missing.label} is required` });
+    const refusal = body.lucky ?? template?.options.lucky ? sessionRefusal(ctx.db, ctx.runner.providers, id, LUCKY) : null;
+    if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
     const started = startedByHarness(id);
-    const result = harness.attach(id, body.templateId, values);
+    const result = attachTuned(id, body.templateId, values, body.lucky);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     const delivery = await harness.say(id, result.value.kickoff, 'kickoff', 0);
     if (!startedTurn(delivery.outcome)) {
@@ -372,12 +384,12 @@ export function registerHarnessRoutes(
     const { fromSessionId } = (req.body ?? {}) as { fromSessionId?: unknown };
     if (typeof fromSessionId !== 'string' || !fromSessionId) return reply.code(400).send({ error: 'fromSessionId is required' });
     const result = await carryHarness(fromSessionId, id);
-    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    if (!result.ok) return reply.code(result.status).send(refusedBody(result));
     return { harness: harness.get(id) };
   });
 
   const launchHarness: LaunchHarness = {
-    check(raw, cwd) {
+    check(raw, cwd, provider) {
       if (!enabled()) return { ok: false, status: 403, error: 'harness_disabled' };
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return { ok: false, status: 400, error: 'harness must be { templateId, inputs, lucky }' };
@@ -394,6 +406,9 @@ export function registerHarnessRoutes(
       if (!offered) return { ok: false, status: 404, error: 'template not found' };
       const missing = missingInput(template, values);
       if (missing) return { ok: false, status: 400, error: `${missing.label} is required` };
+      const refusal = body.lucky ?? template.options.lucky
+        ? ctx.runner.providers.refusal(provider, LUCKY.operation, LUCKY.capability) : null;
+      if (refusal) return { ok: false, status: refusal.statusCode, ...refusalBody(refusal) };
       const preview = harness.preview(template.id, values);
       if (!preview.ok) return preview;
       return {
@@ -405,15 +420,8 @@ export function registerHarnessRoutes(
       };
     },
     attach(sessionId, plan, prompt) {
-      const result = harness.attach(sessionId, plan.templateId, plan.inputs);
+      const result = attachTuned(sessionId, plan.templateId, plan.inputs, plan.lucky);
       if (!result.ok) return result;
-      if (plan.lucky !== undefined) {
-        const tuned = harness.setOptions(sessionId, { lucky: plan.lucky });
-        if (!tuned.ok) {
-          harness.discard(sessionId);
-          return tuned;
-        }
-      }
       // `launchSession` notes it just before the spawn, so its echo never reads as the user's.
       return { ok: true, text: launchPrompt(result.value.kickoff, prompt) };
     },
@@ -432,6 +440,16 @@ export function registerHarnessRoutes(
 
   return { carryHarness, launchHarness };
 
+  /** Attaches a template with Feeling lucky as asked for; undefined leaves the template's own default. */
+  function attachTuned(sessionId: string, templateId: number, inputs: Record<string, string>, lucky: boolean | undefined) {
+    const result = harness.attach(sessionId, templateId, inputs);
+    if (!result.ok || lucky === undefined) return result;
+    const tuned = harness.setOptions(sessionId, { lucky });
+    if (tuned.ok) return result;
+    harness.discard(sessionId);
+    return tuned;
+  }
+
   /**
    * The directory a launch's templates are read for, as a session's cwd is
    * matched against them: expanded, through symlinks; a worktree's resolves
@@ -446,7 +464,9 @@ export function registerHarnessRoutes(
     }
   }
 
-  async function carryHarness(fromId: string, toId: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  async function carryHarness(fromId: string, toId: string): Promise<{ ok: true } | Refusal> {
+    const refusal = harness.get(fromId)?.options.lucky ? sessionRefusal(ctx.db, ctx.runner.providers, toId, LUCKY) : null;
+    if (refusal) return { ok: false, status: refusal.statusCode, ...refusalBody(refusal) };
     const started = startedByHarness(toId);
     const result = harness.carry(fromId, toId);
     if (!result.ok) return result;

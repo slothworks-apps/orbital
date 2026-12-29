@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -233,6 +233,25 @@ describe('the directories service', () => {
     expect(dirs.list()).toEqual([
       { id: 1, name: 'Personal', path: '/Users/fixture/.claude-env', overriddenByEnv: true, provider: 'claude' },
     ]);
+  });
+
+  it('runs Claude under a directory of Claude\'s, whichever was asked for', () => {
+    const db = openTmpDb('dirs');
+    const { dirs, store } = service(db);
+    const own = dirs.list()[0];
+    const [acme, work] = [makeTmpDir('acme'), makeTmpDir('work')];
+    db.insert(claudeDirs).values([
+      { id: 2, name: 'Acme', path: acme, createdAt: 1, provider: 'acme' }, { id: 3, name: 'Work', path: work, createdAt: 1 },
+    ]).run();
+    store.set('default_claude_dir', '3');
+    expect([1, 2, 3, 99].map((id) => dirs.claudesFor(id)?.path)).toEqual([own.path, work, work, work]);
+    expect(dirs.envFor(2).CLAUDE_CONFIG_DIR).toBe(work);
+    store.set('default_claude_dir', '2');
+    expect([2, 99].map((id) => dirs.claudesFor(id)?.path)).toEqual([own.path, own.path]);
+    db.delete(claudeDirs).where(ne(claudeDirs.id, 2)).run();
+    expect(dirs.claudesFor(2)).toBeUndefined();
+    // The CLI's own default: no variable, and not the one this server runs with.
+    expect(dirs.envFor(2)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
   });
 
   it('adds, defaults, refuses an unknown id, and never removes the last directory', () => {
