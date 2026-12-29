@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, eq, gte, lt, lte, type SQL } from 'drizzle-orm';
 import { harnessMessages, sessions, sessionStats } from '../db/schema.js';
 import { computeStats, type StatsRollup } from '../stats/compute.js';
-import { costOf, costOfSubagentUsage } from '../stats/pricing.js';
+import { sessionCost } from '../stats/pricing.js';
 import { buildTimeline, type SessionTimeline } from '../stats/messages.js';
 import {
   cacheRatioSeries,
@@ -38,6 +38,7 @@ interface JoinedRow {
   projectDir: string;
   /** `sessions.resolvedModel` — the id the pricing table's prefixes match, not the requested `model` value. */
   model: string | null;
+  provider: string;
   lastAt: number;
   firstAt: number | null;
   rollup: StatsRollup;
@@ -79,6 +80,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
       title: sessions.title,
       projectDir: sessions.projectDir,
       model: sessions.resolvedModel,
+      provider: sessions.provider,
       lastAt: sessions.lastAt,
       firstAt: sessions.firstAt,
       source: sessions.source,
@@ -116,6 +118,7 @@ function fetchJoinedRows(ctx: RouteContext, conditions: SQL[]): JoinedRow[] {
     title: r.title,
     projectDir: r.projectDir,
     model: r.model,
+    provider: r.provider,
     lastAt: r.lastAt as number,
     firstAt: r.firstAt,
     rollup: {
@@ -139,6 +142,7 @@ function toWindowRow(r: JoinedRow): WindowRow {
     // Empty rather than the pricing/leaderboard functions ever seeing null —
     // an unresolved model prices as DEFAULT_PRICING, same as an unrecognised one.
     model: r.model ?? '',
+    provider: r.provider,
     rollup: r.rollup,
     wallClockMs: r.firstAt !== null ? Math.max(0, r.lastAt - r.firstAt) : undefined,
     permissionTimed: r.permissionTimed,
@@ -195,7 +199,10 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
       if (project) prevConditions.push(eq(sessions.projectDir, project));
       if (model) prevConditions.push(eq(sessions.resolvedModel, model));
       previousTotals = windowTotals(fetchJoinedRows(ctx, prevConditions).map(toWindowRow));
-      costDeltaPct = deltaVsPrevious(totals.costTotal, previousTotals.costTotal);
+      // Two totals that miss different sessions do not compare.
+      costDeltaPct = totals.costPartial || previousTotals.costPartial
+        ? null
+        : deltaVsPrevious(totals.costTotal, previousTotals.costTotal);
     }
 
     return {
@@ -236,6 +243,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         firstAt: sessions.firstAt,
         lastAt: sessions.lastAt,
         source: sessions.source,
+        provider: sessions.provider,
       })
       .from(sessions)
       .where(eq(sessions.id, id))
@@ -254,8 +262,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // The pricing table matches on the id the CLI actually ran, not the
     // requested value (`opus[1m]` vs `claude-opus-5`) — same as the overview.
     const pricingModel = sessionRow.resolvedModel ?? '';
-    const mainCost = costOf(rollup, pricingModel);
-    const subagentTotal = costOfSubagentUsage(rollup.subagentUsage);
+    const { known, main: mainCost, subagents: subagentTotal } = sessionCost(rollup, pricingModel, sessionRow.provider);
 
     // The on-demand timeline (Ruling 7): re-read the transcript + its
     // subagent files through Task 3's helper and recompute — never the
@@ -274,7 +281,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
           db.select({ uuid: harnessMessages.uuid }).from(harnessMessages)
             .where(eq(harnessMessages.sessionId, id)).all().map((r) => r.uuid),
         );
-        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path), harnessSaid);
+        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path), harnessSaid, known);
         if (timelineParam === TIMELINE_SUMMARY) {
           timeline = { ...timeline, messages: timeline.messages.map((m) => ({ ...m, turns: [] })), subagents: [] };
         }
@@ -306,6 +313,8 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
         mainTotal: mainCost.total,
         subagentTotal,
         total: mainCost.total + subagentTotal,
+        // False where the session's provider has no known price: the zeros above are then no amount.
+        known,
       },
       messages: timeline.messages,
       subagents: timeline.subagents,

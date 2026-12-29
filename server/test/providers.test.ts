@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/index.js';
 import { openDb } from '../src/db/database.js';
-import { sessions, settings } from '../src/db/schema.js';
+import { sessions, sessionStats, settings } from '../src/db/schema.js';
 import { ProviderRefusal } from '../src/providers/registry.js';
 import { remoteInjectOptions } from '../src/remote/inject.js';
 import { controlTools } from '../src/runner/controlTools.js';
@@ -165,5 +165,29 @@ describe('a session started from another one', () => {
     expect(rowOf(sessionId)?.provider).toBe('full');
     expect(full.starts).toMatchObject([{ sessionId, resume: 'full', fork: true }]);
     expect(claude).not.toHaveBeenCalled();
+  });
+});
+
+describe('the cost of a provider without a known price', () => {
+  const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+
+  function store(...ids: string[]) {
+    const db = openDb(dbPath);
+    for (const sessionId of ids) db.insert(sessionStats).values({ sessionId, ...usage }).onConflictDoUpdate({ target: sessionStats.sessionId, set: usage }).run();
+    db.$client.close();
+  }
+  const totals = async () => (await call('GET', '/api/stats/overview?window=all')).json().totals;
+
+  it('is unknown whatever the model is called, and marks the total it is missing from', async () => {
+    store('claude');
+    const alone = await totals();
+    expect(alone.costTotal).toBeGreaterThan(0);
+    expect(alone.costPartial).toBe(false);
+    store('acme');
+    expect(await totals()).toMatchObject({
+      costTotal: alone.costTotal, costPerSession: alone.costPerSession, costPartial: true, sessionCount: 2,
+    });
+    expect((await call('GET', '/api/stats/sessions/acme')).json().cost).toMatchObject({ known: false, total: 0 });
+    expect((await call('GET', '/api/stats/sessions/claude')).json().cost).toMatchObject({ known: true, total: alone.costTotal });
   });
 });
