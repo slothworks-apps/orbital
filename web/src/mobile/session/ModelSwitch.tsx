@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
@@ -22,7 +23,7 @@ export function ModelSwitch({ session, offline }: SlotProps) {
   const models = useClaudeDirModels(session.claudeDirId)
   if (!session.model && !session.resolvedModel && models.length === 0) return null
   const label = sessionModelLabel(session, models)
-  const switchable = !offline && !isReadOnly(session) && models.length > 0
+  const switchable = !offline && !isReadOnly(session) && models.length > 0 && sessionHas(session, 'setModel')
 
   const chip = (
     <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-[6px] border border-line/20 px-[9px] font-mono fs-11 text-ink-100">

@@ -6,6 +6,7 @@ import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
 import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
 import type { ProgressRow } from './progressList'
+import type { Capabilities } from '@orbital/shared/providers'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import type { VIEW_TOOL } from '@orbital/shared/views'
 import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
@@ -70,6 +71,8 @@ export interface ClaudeDirInfo extends ClaudeDirName {
   isDefault: boolean
   /** The directory is on disk now. */
   exists: boolean
+  /** The provider whose sessions run under it. Absent from an older Mac. */
+  provider?: string
   /** The signed-in account's e-mail, when the directory's `.claude.json` names one. */
   account: string | null
 }
@@ -115,6 +118,10 @@ export interface ApiSession {
    * requiring it would rewrite every session fixture in the suite.
    */
   contextUsedTokens?: number | null
+  /** The provider whose agent runs the session. Nothing on screen may go by it: ask `sessionHas`. Absent from an older Mac. */
+  provider?: string
+  /** What can be done with the session, read through `sessionHas`. Absent from an older Mac. Mirrors `server/src/api/shape.ts`. */
+  capabilities?: Partial<Capabilities>
   /**
    * The context window of the model that ran, as the Mac running the session
    * knows it, or null. What `contextWindowFor` tries first: the Mac showing
@@ -1749,8 +1756,14 @@ export interface StatsTotals {
   timedSessionCount: number
   wallClockMs: number
   costTotal: number
-  /** Null for a window with no sessions — there is nothing to average over. */
+  /** Null for a window with no priced session — there is nothing to average over. */
   costPerSession: number | null
+  /**
+   * The window holds sessions whose cost is not known, and `costTotal` is
+   * what the others cost. Absent from an older Mac, whose sessions all have a
+   * known cost.
+   */
+  costPartial?: boolean
   sessionCount: number
 }
 
@@ -1956,6 +1969,12 @@ export interface SessionStatsDetail {
     mainTotal: number
     subagentTotal: number
     total: number
+    /**
+     * False where the session's provider has no known price, and the zeros
+     * above are no amount. Absent from an older Mac, whose sessions all have
+     * one.
+     */
+    known?: boolean
   }
   /** Empty without `?timeline=1`. */
   messages: StatsMessage[]

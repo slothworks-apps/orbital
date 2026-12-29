@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOrbital } from '../store/store'
 import { api, errorSentence } from '../lib/api'
@@ -78,9 +79,11 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
 
   const session = useOrbital((s) => (targetId ? s.sessions[targetId] : undefined))
   const members = useOrbital((s) => (open ? s.remote?.group?.members : undefined))
-  // A terminal's CLI is not Orbital's to end: it only forks.
-  const handsOff = session?.source !== 'terminal'
-  const effectiveMode: ForkMode = handsOff ? mode : 'fork'
+  const canFork = session === undefined || sessionHas(session, 'fork')
+  // A terminal's CLI is not Orbital's to end: it only forks. A handoff's
+  // summary is written by the session's own provider.
+  const handsOff = session === undefined || (session.source !== 'terminal' && sessionHas(session, 'helperQueries'))
+  const effectiveMode: ForkMode = !handsOff ? 'fork' : canFork ? mode : 'handoff'
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const targets = useMemo(() => (session ? forkTargets(effectiveMode, session, members, Date.now()) : []), [effectiveMode, session?.machine, members, open])
   const home = session ? deviceOf(session) : LOCAL_DEVICE
@@ -187,7 +190,7 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
       }
     >
       <div className="flex flex-col gap-4">
-        {handsOff && (
+        {handsOff && canFork && (
           <Segmented
             label="Fork or hand off"
             size="field"
