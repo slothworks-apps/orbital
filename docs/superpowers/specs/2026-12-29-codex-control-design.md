@@ -2,7 +2,7 @@
 id: 2026-12-29-codex-control-design
 title: "Codex, part two: control"
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design

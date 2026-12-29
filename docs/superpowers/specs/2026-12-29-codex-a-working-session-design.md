@@ -2,7 +2,7 @@
 id: 2026-12-29-codex-a-working-session-design
 title: "Codex, part one: a working session"
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - 2026-12-29-more-than-one-ai-provider-design
@@ -192,7 +192,8 @@ known; use it when Settings or New session opens.
 has run on the model.
 `modes` have `list`, `default` and `mostCareful`; each in the list has `id`, `name`,
 `description` (what happens without asking), `asksFor` (null where there is nothing to
-add), `neverAsks` and `family` (`action`, `sandbox`, `plan`).
+add), `neverAsks`, `family` (`action`, `sandbox`, `plan`) and `reviewed` (true where an
+agent answers the requests instead of the user).
 
 `program` is the Codex that was found, `path` and `version`, also when it is too old or
 failed; null when none was found. `version` is null where it did not get to say.
@@ -206,8 +207,9 @@ each comes back as an `upsert` ([[switching-a-provider-off-hides-its-sessions]])
 ### `POST /api/sessions`
 
 Beside what it takes today: `provider` (absent: Claude), `effort`, and
-`permissionMode` in that provider's words. Profiles and the answers about
-`.mcp.json` are Claude's; for others they are ignored.
+`permissionMode` in that provider's words. The answers about `.mcp.json` are Claude's; for
+others they are ignored. A profile is one of the provider's, else its default
+([[2026-12-29-codex-history-and-account-design]]).
 
 | answer | when |
 |---|---|
@@ -219,7 +221,7 @@ Beside what it takes today: `provider` (absent: Claude), `effort`, and
 ### A session
 
 `provider`, `providerName`, `capabilities` and `effort` (null where nobody chose one, and for
-Claude). `claudeDirId` is 0 for a session without a profile: show none.
+Claude). `claudeDirId` is the profile's; 0 for a session without one: show none.
 
 - A failed call whose words are Orbital's, because Codex gave none, has
   `saidBy: 'orbital'` on its result. Such a text is not quoted as Codex's.

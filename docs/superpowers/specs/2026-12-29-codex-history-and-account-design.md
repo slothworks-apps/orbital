@@ -12,6 +12,9 @@ related:
   - orbitals-own-questions-go-to-the-sessions-provider
   - codex-terminal-sessions-are-watched-by-their-files
   - codex-is-asked-for-its-own-history
+  - a-codex-home-is-a-profile-beside-claudes
+  - a-terminal-session-of-another-provider-keeps-its-providers-id
+  - another-providers-cost-is-stored-as-its-driver-counted-it
   - ai-provider-compatibility
 tags:
   - sessions
@@ -22,8 +25,8 @@ tags:
 # Codex, parts three and four: history and account
 
 Parts 3c and 3d of [[2026-12-29-more-than-one-ai-provider-design]], on top of
-[[2026-12-29-codex-control-design]]. The driver's side is built. What it takes to
-reach the user is under Wiring.
+[[2026-12-29-codex-control-design]]. The driver and the server are built. What the user's
+screens still lack is under Left.
 
 ## What the user gets
 
@@ -173,31 +176,69 @@ window is used.
 
 ## Wiring
 
-What the routes and services still have to do.
+How the parts above reach the routes and services.
 
-- **Profiles:** the driver is given `codexHome(claudeDirId)`.
-- **Rewind:** done. The place is `rewindPlace().at`, a turn; the Runner's `forkUuid` is
+- **Rewind:** the place is `rewindPlace().at`, a turn; the Runner's `forkUuid` is
   `at`, and `dropsTurn` is `at` when the place is `newest`. While a pick is not sent, every
   page is asked with `until`. Codex keeps nothing of what a rewind dropped, so the divider
   stands where the conversation went on, by its time, with the count Orbital wrote down.
   The guard `dropsTurn` can refuse the send, and all of it is then back.
-- **Fork from a message:** done, for Claude's sessions too: `before`, the uuid of a
+- **Fork from a message**, for Claude's sessions too: `before`, the uuid of a
   `rewindable` message, in `POST /api/sessions/:id/fork`. Only on the same device, since a
-  whole transcript goes to another one. No client offers it yet.
-- **Helper questions:** done (`ownQuestions`). A session's row decides who is asked: one of
+  whole transcript goes to another one.
+- **Helper questions:** a session's row decides who is asked: one of
   another provider goes to its driver or nowhere. The model a harness names for its
   reviewer, the one a template is drafted on and the one that narrates are Claude's words,
   so Codex answers those on the session's model or on its default. The check for duplicate
   issues and a template about no session are asked of Claude.
-- **Stats:** done, but for the messages of a session (`cost` per message)
-  ([[another-providers-cost-is-stored-as-its-driver-counted-it]]).
-- **Terminal sessions:** one whose `providerSessionId` Orbital already has is not listed
-  twice. An id from `watch` that `list` does not know is a subagent's or was deleted.
-- **Login:** ask `check` again after it. The sentence for a missing login still points
-  to the terminal, until the button is there.
-- **Limits:** the limits service asks `account.limits` of each profile.
-- **MCP:** the dialog hides what `mcpConfig` does not allow, and says that the switch is
-  the profile's.
+- **Stats:** [[another-providers-cost-is-stored-as-its-driver-counted-it]].
+- **Terminal sessions:** [[a-terminal-session-of-another-provider-keeps-its-providers-id]].
+  Followed only while the experiment is on. One `codex exec` ran is history, never live.
+  One that Orbital started and somebody went on with elsewhere is the same session, read-only
+  for as long as it is open there.
+- **Profiles:** [[a-codex-home-is-a-profile-beside-claudes]]. The first one is made when the
+  experiment is switched on, from `CODEX_HOME` or `~/.codex`.
+- **Login:** after one, Orbital checks Codex again and reads the limits, and sessions that
+  waited for it go on.
+- **Limits:** one reading per account, as for Claude, so two profiles on one account share it.
+
+### Profiles and login over the API
+
+`GET /api/claude-dirs` lists every profile with its `provider`, `isDefault` (one for each
+provider) and `account` (the e-mail; null until it was read, when logged out, or without one). `POST` takes
+`provider`; `PATCH` takes `name`, `path` and `isDefault: true`. Those of a provider that is
+switched off are not listed. `GET /api/sessions/defaults` has `defaultProfiles` and
+`lastProfiles` by provider. A launch takes `claudeDirId`; one that is not of the session's
+provider gives way to that provider's default.
+
+A login has Claude's routes and topic (`claude-dir-logins`). Its kind is `claude`, which
+means the profile's own login.
+
+| where | the run has |
+|---|---|
+| in the browser of this computer | `url`: the page, to open and to open again |
+| `elsewhere: true`, or asked from another device | `userCode` to type in at `manualUrl`; nothing is pasted back |
+
+`state` is `running`, `succeeded` or `failed` with a `message`. `account.needed` is false for
+a Codex set up with a provider of its own, which has nothing to log in to.
+`POST …/login/code` answers 409 `no_code`. `POST /api/claude-dirs/:id/logout` answers 502
+`logout_failed` with Codex's words, and 422 `not_supported` for a profile of Claude's.
+
+| who | may not |
+|---|---|
+| an agent's tools | log in or out, add, change or remove a profile of Codex (403 `not_for_a_session`) |
+| another device, the phone included | log out; add a Codex profile or change its path (403 `not_allowed`) |
+
+`GET /api/limits` has a row per profile, with `provider`. `tracked: false` is an account with
+no windows.
+
+`POST /api/sessions/:id/take-over` answers 409 `still_open` with a sentence while another
+program has the session.
+
+## Left
+
+- The screens for login and logout, and for a fork from a message.
+- The messages of a session's stats (their cost and time) are empty for Codex.
 
 ## Scope
 
@@ -211,11 +252,15 @@ What the routes and services still have to do.
 Built for the phone too: fork, rewind, stats, limits and terminal sessions come in the
 shapes the phone has for Claude's. Login from the phone is by code, since the browser
 page answers to the computer Codex runs on. The phone may log in where it may for Claude,
-and switch MCP servers where it may today. Routes the wiring adds need their place in the
-allowlist, and a `MAC_FEATURES` entry for an older Mac.
+and switch MCP servers where it may today. Logging out is left to the device itself: a phone
+could log in again only with a code. It is not on the allowlist. An older Mac sends no profile of Codex, so the gate that hides Codex
+there (`MAC_FEATURES`, `providers`) is enough.
 
 ## Tests
 
 A recorded scenario for each part, played through the driver and the Runner; unit tests
-for usage, prices, limits, login and the state of a terminal session. The made-up account
+for usage, prices, limits, login and the state of a terminal session. The routes are tested
+with a made-up provider (`server/test/providerProfiles.test.ts`), and all of it once with the
+real `codex`, a second program in its directory and the made-up account
+(`server/test/codex/endToEnd.ts`, run by hand). The made-up account
 is in `server/test/codex/account.ts` (runbook [[record-codex-sessions-for-the-tests]]).
