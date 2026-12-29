@@ -5,6 +5,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [Unreleased]
 ### Added
 - Labs → Dictation, on a Mac with Apple silicon: a mic in the composer and in New session's first prompt. Speak, press Done, and the text lands where your caret was, transcribed on your Mac rather than by an online service. Record again replaces what was just dictated; send when done sends it after a few seconds you can cancel in. Turning it on downloads the speech model once; macOS asks for the microphone the first time you use it.
+### Fixed
+- On Windows, restarting the server waits until the old one has fully closed, not only until it stops answering.
 
 ## [0.56.1] — 2026-12-23
 ### Fixed
