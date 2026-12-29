@@ -488,6 +488,8 @@ describe('drafting routes and the save tool', () => {
     const errors = { record: vi.fn() };
     const app = Fastify();
     registerHarnessRoutes(app, {
+      // `known` is a session with no row yet, so nothing says it lacks anything.
+      db: made.db,
       harness: made.service, errors, settings: { get: () => 'true', set: () => {} },
     } as never, vi.fn(), (id) => (id === 'known' ? [{ id: 'u', role: 'user', text: 'build the Input' } as never] : null));
     return { ...made, app, errors };

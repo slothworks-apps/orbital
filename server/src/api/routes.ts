@@ -127,7 +127,7 @@ import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
 import {
   NOTIFICATION_SETTING_KEYS, NOTIFICATIONS_TIP_ENDED, NOTIFICATIONS_TIP_KEY,
 } from '@orbital/shared/notifications';
-import { refusalBody, registerProviderGuard } from './providerGuard.js';
+import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
@@ -1761,8 +1761,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     const {
       mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
-      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps, ...launch
+      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps,
+      prompt, permissionMode, model, resume, attachments,
     } = body;
+    // Named one by one: `launchSession` takes more than a client may ask for (a fork, a rewind).
+    const launch = { prompt, permissionMode, model, resume, attachments };
     if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
       return reply.code(400).send({ error: 'invalid_tags' });
     }
@@ -1812,7 +1815,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (claudeDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
     // Asked before anything is written or made for the launch.
     const provider = resumed?.provider ?? providerOfDir(claudeDirId);
-    const refusal = ctx.runner.providers.refusal(provider, 'Starting a session');
+    const need = body.resume ? turnNeed(prompt) : { operation: 'Starting a session' };
+    const refusal = ctx.runner.providers.refusal(provider, need.operation, need.capability);
     if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
     // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
     const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];

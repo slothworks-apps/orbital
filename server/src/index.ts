@@ -1982,7 +1982,7 @@ export async function buildServer(overrides: {
     },
     // Names a worktree's branch at launch, under the account the session will run under.
     // A failure is recorded; the user gets the temporary name and no word of it.
-    nameBranch: async ({ sessionId, prompt, recentNames, claudeDirId }) =>
+    nameBranch: async ({ sessionId, prompt, recentNames }) =>
       helperRefusal(sessionId) ? null : nameBranch(
         {
           queryFn: overrides.titleQueryFn ?? query, claudeExecutablePath: claudeCli.path, maxPromptChars: MAX_PROMPT_CHARS,
@@ -1992,7 +1992,7 @@ export async function buildServer(overrides: {
             message: failure.message, detail: failure.detail, context: { reason: failure.reason },
           }),
         },
-        { prompt, recentNames, env: envForDir(claudeDirId ?? claudeDirs.defaultId()) },
+        { prompt, recentNames, env: envForHelper(sessionId) },
       ),
     spawnOnMember: async (machine, body) => {
       const link = federation.link(machine);
@@ -2005,7 +2005,7 @@ export async function buildServer(overrides: {
       writeHandoff: (sessionId, opts) =>
         writeHandoff(overrides.titleQueryFn ?? query, {
           sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
-          claudeExecutablePath: claudeCli.path, env: envForDir(opts.claudeDirId),
+          claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
         }),
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,

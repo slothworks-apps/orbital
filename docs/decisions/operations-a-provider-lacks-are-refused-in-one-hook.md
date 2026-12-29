@@ -29,13 +29,15 @@ A session whose provider has no driver here, as after a downgrade, can be read
 and labelled. Everything that would reach an agent is refused, and nothing
 starts Claude in its place.
 
-A route that is not in the table is not refused. A new route that asks something
-of the agent has to be added to it.
+A route that is not in the table is not refused. A test goes through every
+registered session route and fails on one that is neither in the table nor on
+its list of routes that ask nothing of the agent.
 
 Two things cannot go by the hook, because they start before there is a session
-or outside a request. Starting a session asks the same registry in its route.
-Orbital's own questions about a session (its name, a narration, a harness's
-reviewer) ask before they send anything, since these run on Claude and another
+or outside a request. Starting a session asks the same registry in its route,
+and one resumed there needs what its first message needs. Orbital's own questions
+about a session (its name, a narration, a handoff, a harness's reviewer, a
+harness drafted from it) ask before they send anything, since these run on Claude and another
 provider's content must not go there.
 
 ## Ruled out
