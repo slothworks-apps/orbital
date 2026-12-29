@@ -1,10 +1,20 @@
 name: whisper-server
 
 # Builds whisper.cpp's whisper-server for macOS arm64 with Metal and
-# publishes it as an asset of the GitHub release whisper-server-<tag>, from
-# where the server fetches it when dictation is turned on (spec
+# publishes it as an asset of the GitHub release whisper-server-<tag> of the
+# repository slothworks-apps/orbital-whisper-server, from where the server
+# fetches it when dictation is turned on (spec
 # 2026-12-29-voice-dictation-design → Transcription on the Mac, ADR
 # dictation-fetches-its-transcriber). whisper.cpp publishes no macOS program.
+#
+# Not in this repository: the desktop's updater reads this repository's
+# release feed, and on experimental it takes the newest release whatever its
+# tag, so a whisper-server release here would stop its updates.
+#
+# Secret WHISPER_SERVER_RELEASE_TOKEN: a fine-grained token with Contents:
+# read and write on slothworks-apps/orbital-whisper-server only. Creating
+# that repository (public, with one commit, a README, for the release tags
+# to point at) and the secret is the maintainer's one-time step.
 #
 # Run by hand with the whisper.cpp tag `TRANSCRIBER` in
 # server/src/dictation/assets.ts names; then put the asset's SHA-256 and
@@ -29,7 +39,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-14
     permissions:
-      contents: write
+      contents: read
     env:
       TAG: ${{ inputs.whisper_cpp_tag }}
     steps:
@@ -84,19 +94,17 @@ jobs:
             echo "- bytes: $(stat -f%z "$out/$name")"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Never Latest: the Macs on stable update from the Latest release.
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.WHISPER_SERVER_RELEASE_TOKEN }}
+          GH_REPO: slothworks-apps/orbital-whisper-server
         run: |
           release="whisper-server-$TAG"
-          if gh release view "$release" >/dev/null 2>&1; then
+          if gh release view "$release" --repo "$GH_REPO" >/dev/null 2>&1; then
             echo "::error::$release already exists; a pinned asset is never replaced"; exit 1
           fi
-          gh release create "$release" \
+          gh release create "$release" --repo "$GH_REPO" \
             "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64" \
             "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64.sha256" \
-            --latest=false --target "$GITHUB_SHA" \
             --title "whisper-server $TAG" \
-            --notes "whisper.cpp $TAG's whisper-server for macOS arm64 (Metal), fetched by Orbital's dictation. Not an Orbital release."
+            --notes "whisper.cpp $TAG's whisper-server for macOS arm64 (Metal), fetched by Orbital's dictation. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID from $GITHUB_SHA."

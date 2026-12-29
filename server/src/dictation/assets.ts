@@ -17,7 +17,11 @@ export type DictationAsset = {
   executable?: true;
 };
 
-/** The whisper.cpp release the transcriber is built from by `.github/workflows/whisper-server.yml`. */
+/**
+ * The whisper.cpp release the transcriber is built from by
+ * `.github/workflows/whisper-server.yml`, which publishes it in its own
+ * repository, never in Orbital's (ADR dictation-fetches-its-transcriber).
+ */
 const WHISPER_CPP_TAG = 'v1.7.6';
 
 /**
@@ -29,7 +33,7 @@ const WHISPER_CPP_TAG = 'v1.7.6';
  */
 export const TRANSCRIBER: DictationAsset = {
   name: 'whisper-server',
-  url: `https://github.com/slothworks-apps/orbital/releases/download/whisper-server-${WHISPER_CPP_TAG}/whisper-server-${WHISPER_CPP_TAG}-darwin-arm64`,
+  url: `https://github.com/slothworks-apps/orbital-whisper-server/releases/download/whisper-server-${WHISPER_CPP_TAG}/whisper-server-${WHISPER_CPP_TAG}-darwin-arm64`,
   sha256: 'a4352214dbc1e586245c2a426b35e94b6a7dc1d4da3c16815e260b30c87149f2',
   bytes: 2527072,
   executable: true,
