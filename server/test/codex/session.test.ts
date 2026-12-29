@@ -331,7 +331,7 @@ describe('what waits for the user', () => {
     expect(s.asked).toHaveLength(0);
     await s.spawns('kid');
     expect(s.asked).toHaveLength(1);
-    expect(s.rows('kid')).toMatchObject([{ role: 'tool_use', id: s.asked[0].request.id }]);
+    expect(s.rows('spawn')).toMatchObject([{ role: 'tool_use', id: s.asked[0].request.id }]);
   });
 
   it('refused with words to a subagent, gives them to the main loop', async () => {
@@ -367,7 +367,7 @@ describe('a subagent', () => {
     expect(s.tasks()).toEqual([]);
     await s.spawns('kid');
     expect(s.tasks()).toMatchObject([{ subtype: 'task_started', task_id: 'kid', tool_use_id: 'spawn' }]);
-    expect(s.rows('kid').map(({ role }) => role)).toEqual(['tool_use', 'tool_result']);
+    expect(s.rows('spawn').map(({ role }) => role)).toEqual(['tool_use', 'tool_result']);
     expect(s.rows().some(({ id }) => id === 'c')).toBe(false);
   });
 

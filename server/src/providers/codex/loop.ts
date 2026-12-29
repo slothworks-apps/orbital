@@ -33,7 +33,7 @@ export class Loop {
   /** The rows of calls that are out, by id. */
   private readonly shownCalls = new Set<string>();
 
-  /** `agent` is the subagent's id, null for the main loop. */
+  /** `agent` is the call that started the subagent, by which Orbital knows its rows; null for the main loop. */
   constructor(readonly agent: string | null, private readonly deps: LoopDeps) {}
 
   item(id: string): ThreadItem | undefined {

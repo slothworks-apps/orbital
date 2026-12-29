@@ -87,7 +87,7 @@ export class Agents {
   }
 
   private register(parent: string, call: string, threadId: string, name: string): void {
-    const agent: Agent = { threadId, name, parent, call, loop: new Loop(threadId, this.deps), turnId: null, working: false };
+    const agent: Agent = { threadId, name, parent, call, loop: new Loop(call, this.deps), turnId: null, working: false };
     this.agents.set(threadId, agent);
     // Before its first turn is heard of: the main turn may end in between.
     this.works(agent);
