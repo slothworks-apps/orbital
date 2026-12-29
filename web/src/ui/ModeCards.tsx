@@ -166,7 +166,7 @@ function SandboxModeCards({
             )}
             {touch ? (
               <>
-                <ModeMark mode={mode} modes={modes} size="header" />
+                <ModeMark mode={mode} modes={modes} size="touch" />
                 <span className="min-w-0">
                   <span className="block truncate fs-14 font-semibold text-ink-100">{mode.name}</span>
                   <span className="mt-0.5 block fs-12 leading-[1.35] text-ink-900/85 [text-wrap:pretty]">{modeSentence(mode)}</span>

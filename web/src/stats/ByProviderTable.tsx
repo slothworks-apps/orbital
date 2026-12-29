@@ -4,7 +4,8 @@ import { providerCost, together } from './byProvider'
 import { PANEL_CLASS } from './constants'
 import { ESTIMATE_NOTE, formatCostReading, formatTokens, type CostReading } from './format'
 
-const COLUMNS = 'grid grid-cols-[1.2fr_.7fr_.7fr_1.4fr] gap-5'
+const COLUMNS = 'grid grid-cols-[1.2fr_.7fr_.7fr_1.4fr] items-center gap-5'
+const ROW = 'border-t border-line/8 py-2.5 fs-13 leading-[1.5] text-ink-600/90'
 
 const WINDOW_WORDS: Record<StatsWindow, string> = { '24h': '24 HOURS', '7d': '7 DAYS', '30d': '30 DAYS', all: 'ALL TIME' }
 
@@ -12,22 +13,22 @@ const WINDOW_WORDS: Record<StatsWindow, string> = { '24h': '24 HOURS', '7d': '7 
 export function ByProviderTable({ providers, window: statsWindow }: { providers: readonly ProviderStats[]; window: StatsWindow }) {
   const all = together(providers)
   return (
-    <section aria-label="By provider" className={`${PANEL_CLASS} max-w-[660px] px-[30px] pb-5 pt-[26px]`}>
-      <div className={`${COLUMNS} border-b border-line/12 pb-2.5 font-mono fs-10 tracking-[0.12em] text-ink-900/70`}>
+    <section aria-label="By provider" className={`${PANEL_CLASS} max-w-[640px] px-[30px] py-[26px]`}>
+      <div className={`${COLUMNS} py-2.5 font-mono fs-10 tracking-[0.12em] text-ink-900/60`}>
         <span className="whitespace-nowrap">BY PROVIDER · {WINDOW_WORDS[statsWindow]}</span>
         <span>SESSIONS</span>
         <span>TOKENS</span>
         <span>COST</span>
       </div>
       {providers.map((p) => (
-        <div key={p.provider} className={`${COLUMNS} border-b border-line/7 py-2.5 fs-13 text-ink-300`}>
+        <div key={p.provider} className={`${COLUMNS} ${ROW}`}>
           <span className="truncate font-semibold text-ink-100">{p.name}</span>
           <span>{p.sessionCount}</span>
           <span>{formatTokens(p.tokens)}</span>
           <Cost cost={providerCost(p)} />
         </div>
       ))}
-      <div className={`${COLUMNS} py-2.5 fs-13 text-ink-300`}>
+      <div className={`${COLUMNS} ${ROW}`}>
         <span className="font-bold text-ink-100">Together</span>
         <span>{all.sessionCount}</span>
         <span>{formatTokens(all.tokens)}</span>

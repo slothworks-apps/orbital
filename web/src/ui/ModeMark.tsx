@@ -21,13 +21,14 @@ export function ModeMark({
   mode: PermissionModeInfo
   /** The provider's whole list, which decides the family. */
   modes: readonly PermissionModeInfo[]
-  size: 'card' | 'header'
+  /** `touch`: the phone's cards (canvas 84g). */
+  size: 'card' | 'header' | 'touch'
 }) {
   if (modeShapeOf(modes) === 'dot') {
     return (
       <ModeDot
         mode={mode.id}
-        size={size === 'header' ? 8 : 7}
+        size={size === 'card' ? 7 : 8}
         fallback={mode.neverAsks ? NEVER_ASKS_INK : swatch('ink-500', 0.9)}
       />
     )
@@ -35,32 +36,36 @@ export function ModeMark({
   return <SandboxSquare mode={mode} size={size} />
 }
 
+const SQUARE = {
+  card: { edge: 'size-3 border-[1.4px]', fill: 'inset-[2.8px]', satellite: '-right-[3.3px] -top-[3.3px] size-[4.6px]' },
+  header: { edge: 'size-[13px] border-[1.5px]', fill: 'inset-[3px]', satellite: '-right-[3.6px] -top-[3.6px] size-[5px]' },
+  touch: { edge: 'size-3.5 border-[1.6px]', fill: 'inset-[3.2px]', satellite: '-right-[3.9px] -top-[3.9px] size-[5.4px]' },
+} as const
+
 /**
  * The square: what it holds is the sandbox. Without one its edge breaks and
  * turns red; with a reviewer in the user's place it has a satellite. A plan
  * mode, which changes nothing, is the edge alone; the canvas does not draw it.
  */
-function SandboxSquare({ mode, size }: { mode: PermissionModeInfo; size: 'card' | 'header' }) {
-  const header = size === 'header'
+function SandboxSquare({ mode, size }: { mode: PermissionModeInfo; size: keyof typeof SQUARE }) {
+  const look = SQUARE[size]
   return (
     <span
       aria-hidden
       data-mode={mode.id}
       className={[
         'relative box-border block flex-none rounded-[3px] border-current',
-        header ? 'size-[13px] border-[1.5px]' : 'size-3 border-[1.4px]',
+        look.edge,
         mode.neverAsks ? 'border-dashed' : 'border-solid text-ink-500/90',
       ].join(' ')}
       style={mode.neverAsks ? { color: NEVER_ASKS_INK } : undefined}
     >
       {mode.family !== 'plan' && (
-        <span className={`absolute block rounded-[1px] bg-current ${header ? 'inset-[3px]' : 'inset-[2.8px]'}`} />
+        <span className={`absolute block rounded-[1px] bg-current ${look.fill}`} />
       )}
       {mode.reviewed && (
         <span
-          className={`absolute block rounded-full bg-current shadow-[0_0_0_1.5px_var(--color-space)] ${
-            header ? '-right-[3.6px] -top-[3.6px] size-[5px]' : '-right-[3.3px] -top-[3.3px] size-[4.6px]'
-          }`}
+          className={`absolute block rounded-full bg-current shadow-[0_0_0_1.5px_var(--color-space)] ${look.satellite}`}
         />
       )}
     </span>

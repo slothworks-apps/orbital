@@ -30,3 +30,4 @@ type Story = StoryObj<typeof meta>
 
 export const Header: Story = {}
 export const Card: Story = { args: { size: 'card' } }
+export const Touch: Story = { args: { size: 'touch' } }
