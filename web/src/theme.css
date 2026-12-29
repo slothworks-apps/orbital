@@ -1483,3 +1483,54 @@ body {
 [data-ship-label][data-compact] [data-detail] {
   display: none;
 }
+
+/* Dictation in the composer (spec 2026-12-29-voice-dictation-design;
+   artboards 83b-1, 83c-2, 83h, 83i). Three strengths differ between dark and
+   light themes, so they follow `--glow-k` (1 dark, 0 light): the inserted
+   tint (16 % dark, 21 % light), the line behind a full field (.35 / .22) and
+   the settled line while transcribing (.4 / .55). */
+:root {
+  --dictation-tint: calc(21% - 5% * var(--glow-k));
+  --dictation-behind: calc(0.22 + 0.13 * var(--glow-k));
+  --dictation-settled: calc(0.55 - 0.15 * var(--glow-k));
+}
+/* 83c-2: a thin, still accent mark where the text will land. A zero-width
+   box, so the text around it does not move. */
+.orbital-dictation-landing {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+}
+.orbital-dictation-landing::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: -0.05em;
+  width: 2px;
+  height: 1.25em;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+/* 83h Transcribing → inserted: the text under the accent tint, which holds
+   and then fades. The delay and duration come with the decoration
+   (`TINT_HOLD_MS`, `TINT_FADE_MS` in lib/dictation/field). */
+@keyframes orbital-dictated-fade {
+  to {
+    background-color: transparent;
+  }
+}
+.orbital-dictated {
+  border-radius: 3px;
+  background-color: color-mix(in oklab, var(--color-accent) var(--dictation-tint), transparent);
+  animation-name: orbital-dictated-fade;
+  animation-timing-function: ease-out;
+  animation-fill-mode: both;
+}
+/* 83h, reduced motion: no tint; the hint says "added". */
+@media (prefers-reduced-motion: reduce) {
+  .orbital-dictated {
+    animation: none;
+    background-color: transparent;
+  }
+}

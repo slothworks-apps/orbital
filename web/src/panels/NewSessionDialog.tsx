@@ -14,6 +14,7 @@ import { isDemo } from '../lib/demo'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Composer } from './Composer'
+import { useDictation } from './dictation/useDictation'
 import { useAttachments } from './useAttachments'
 import { useImageDrop } from './useImageDrop'
 import { promptWithFiles } from '../lib/attachedFiles'
@@ -436,6 +437,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   )
   /** Stable across renders (`useAttachments` memoises it), so it can be an effect dep. */
   const resetAttachments = attachments.reset
+  // Dictating the first prompt (canvas 83j): the composer's states, and it never
+  // launches, whatever Send when done says. Closing the dialog stops it.
+  const dictation = useDictation({ scope: open ? 'open' : 'closed', mount: 'dialog' })
 
   const harness = useLaunchHarness({
     active: open && step2,
@@ -1458,6 +1462,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 }
                 attachments={attachments}
                 dropArmed={dropArmed}
+                dictation={dictation}
                 fill={!step2}
               />
             </div>

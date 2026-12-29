@@ -11,6 +11,8 @@ type DesktopBridge = {
   notifySettingsChanged?: () => void
   requestNotificationPermission?: () => Promise<unknown>
   openNotificationSettings?: () => void
+  /** Absent in a shell older than dictation, and off the Mac. */
+  openMicrophoneSettings?: () => void
   showInFolder?: (path: string) => void
   installedEditors?: () => Promise<unknown>
   openInEditor?: (editor: string, path: string) => Promise<unknown>
@@ -466,6 +468,16 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 /** System Settings → Notifications, from the refused tip. A no-op in the browser. */
 export function openNotificationSettings(): void {
   bridge()?.openNotificationSettings?.()
+}
+
+/** Whether the microphone refusal can offer System Settings: the Mac's desktop app (spec 2026-12-29-voice-dictation-design). */
+export function canOpenMicrophoneSettings(): boolean {
+  return typeof bridge()?.openMicrophoneSettings === 'function'
+}
+
+/** System Settings → Privacy & Security → Microphone, from the composer's refusal. A no-op elsewhere. */
+export function openMicrophoneSettings(): void {
+  bridge()?.openMicrophoneSettings?.()
 }
 
 /**

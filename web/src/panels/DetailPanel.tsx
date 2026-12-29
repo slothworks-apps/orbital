@@ -48,6 +48,7 @@ import { ModeSwitcher } from './ModeSwitcher'
 import { Select } from '../ui/Select'
 import { Button } from '../ui/Button'
 import { Composer } from './Composer'
+import { useDictation } from './dictation/useDictation'
 import { useAttachments } from './useAttachments'
 import { registerBrowserIntake } from '../lib/useBrowserBridge'
 import { composerSendable } from '../lib/browserBridge'
@@ -578,6 +579,16 @@ export function DetailPanel({
   // The session's linked worktree, for the cleanup strip under the where row
   // and ⋯ → Remove worktree (canvas 63e). Read while the panel is up only.
   const worktree = useSessionWorktree(session, Boolean(id) && (standalone ? Boolean(selectedId) : mounted))
+
+  // Dictation into this session's composer (spec 2026-12-29-voice-dictation-design):
+  // nothing at all while its Labs switch is off. Send when done sends through
+  // the panel's own send, with every rule that holds a send back.
+  const dictation = useDictation({
+    scope: id ?? '',
+    mount: 'panel',
+    onSend: () => handleSend(),
+    crowded: session?.status === 'working',
+  })
 
   // Standalone has nothing to slide away to: it shows whenever its session is
   // selected, which is from the moment the window seats it.
@@ -1527,6 +1538,7 @@ export function DetailPanel({
             onBrowserDismiss={() => id && dismissBrowserSelection(id)}
             attachments={attachments}
             dropArmed={dropArmed}
+            dictation={dictation}
             // In a hint row narrower than 440px (a narrow panel) the buttons
             // keep only their glyphs — ■ and ↑ — rather than breaking "Send ↑"
             // over two lines; the words stay as their accessible names.
