@@ -73,12 +73,14 @@ Today `server/test/runner.test.ts` drives the runner with fake SDK messages
 written by hand. Those tests stay. What they cannot show is whether the fakes
 match the CLI, so recordings join them.
 
-**Recorder.** With `ORBITAL_RECORD_SDK=<dir>` set, the server wraps `queryFn`
-and writes one JSONL file per started query, in a folder per scenario: every
-message out of the SDK, every message into it, every control call with its answer, and every callback
-the SDK makes (`canUseTool`, hooks) with what Orbital answered, each in order
-with a relative time. Off, nothing is wrapped. It is a development tool: no
-setting, no route.
+**Recorder.** A development script, not part of the server, so nothing of it
+ships. It builds the `Runner` as the replay does, with the real SDK behind a
+wrapper, and plays a scenario: a short module that sends, answers, interrupts
+and waits for a state, never for a time. The same module drives the replay. The
+wrapper writes one JSONL file per started query, in a folder per scenario: every
+message out of the SDK, every message into it, every control call with its
+answer, and every callback the SDK makes (`canUseTool`, hooks) with what Orbital
+answered, in order and with a relative time.
 
 **Scenarios.** Short, on a small throwaway project:
 
