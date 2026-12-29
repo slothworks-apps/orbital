@@ -15,7 +15,7 @@ import { groupRef } from '../transport/groupRef'
 import { deviceSupports, defaultSupports } from '../version'
 import { phoneAnswer, phoneFailure, phoneMic, type MicDevice, type PhoneMic } from './gate'
 import { micTap } from './haptics'
-import { keptRecording, sessionKeeper, useKeptRecording, type KeptMeta, type KeptWhy } from './keptRecording'
+import { discardKept, keptRecording, sessionKeeper, useKeptRecording, type KeptMeta, type KeptWhy } from './keptRecording'
 import { loadPhoneDictationSettings, usePhoneDictationSettings } from './settings'
 import { readMachineDictation, useMachineDictationStatus, warmMachineDictation } from './status'
 
@@ -128,11 +128,13 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
   const [offShown, setOffShown] = useState(false)
   const [leftApp, setLeftApp] = useState(false)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
+  /** Why the phone could not store the last failed recording; it is lost, so no Try again. */
+  const [unkept, setUnkept] = useState<string | null>(null)
   const insertedAt = useRef(0)
 
   useEffect(() => {
     void loadPhoneDictationSettings()
-    void keptRecording.load()
+    keptRecording.load().catch((err: unknown) => console.warn('[mobile] could not read the kept recording', err))
   }, [])
 
   const target: DictationTarget = mount.kind === 'session' ? { sessionId: mount.sessionId } : { machine: mount.machine }
@@ -174,7 +176,7 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
     () =>
       mount.kind !== 'session'
         ? undefined
-        : sessionKeeper(keptRecording, () => live.current.sessionId, () => lastWhy.current),
+        : sessionKeeper(keptRecording, () => live.current.sessionId, () => lastWhy.current, setUnkept),
     [mount.kind],
   )
 
@@ -219,7 +221,10 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
   useEffect(() => {
     // The words of a take cut by leaving stay until the next one starts or the text is the user's.
     if (phase === 'listening' || phase === 'idle') setLeftApp(false)
-    if (phase !== 'failed') setRefusal(null)
+    if (phase !== 'failed') {
+      setRefusal(null)
+      setUnkept(null)
+    }
   }, [phase])
 
   // The grey mic's line goes once the mic is no longer grey.
@@ -269,6 +274,7 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
         // mend, or New session's recording, held in memory for Try again.
         if (kept) return null
         if (refusal) return { text: refusalLine(refusal, name) }
+        if (unkept) return { text: `Couldn’t transcribe it, and this phone couldn’t store the recording to try again (${unkept}).` }
         // 83c 6b's words, or 83e's for a Mac that never answered.
         return { text: lastWhy.current === 'unreached' ? `${name} couldn’t be reached.` : 'Couldn’t transcribe it', retry: true }
       case 'inserted':
@@ -323,7 +329,7 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
       dispatch({ type: 'retry' })
     },
     onDiscard() {
-      void keptRecording.discard()
+      discardKept(keptRecording)
       if (phase === 'failed') dispatch({ type: 'edited' })
     },
   }

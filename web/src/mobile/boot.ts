@@ -264,7 +264,9 @@ export async function resync(): Promise<void> {
     useMobile.setState({ listedAt: Date.now(), endedSummary, endedLoaded: endedToo || endedSummary === null })
     // A recording kept for a session that is gone would rest the mic everywhere: dropped once
     // the list is known to be whole.
-    void pruneAfterResync(keptRecording, { endedToo, endedSummary, readyBefore, listed: useOrbital.getState() })
+    pruneAfterResync(keptRecording, { endedToo, endedSummary, readyBefore, listed: useOrbital.getState() }).catch((err: unknown) =>
+      console.warn('[mobile] could not drop the kept recording of a gone session', err),
+    )
     if (!id) return
     if (useOrbital.getState().historyLoaded[id]) {
       // What ended while the tunnel was down, and the session itself when the list left it out.

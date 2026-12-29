@@ -167,22 +167,44 @@ export function pruneAfterResync(
   return kept.prune(new Set(Object.keys(read.listed.sessions)), complete)
 }
 
+/** What a failed write or delete says, for the line and the log. */
+function reasonOf(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : String(err)
+}
+
+/** Lets the kept recording go, logging a failure: the record may then come back after a restart. */
+export function discardKept(kept: Pick<KeptRecording, 'discard'>): void {
+  kept.discard().catch((err: unknown) => console.warn('[mobile] could not discard the kept recording', err))
+}
+
 /**
  * The composer's keeper (`useDictationCore`) over `kept`, for the session
  * `sessionId()` names: a failed recording is kept for it; only a
  * transcription that worked lets it go (and Discard, which the card calls
- * itself). A new take, an edit or leaving the session never do.
+ * itself). A new take, an edit or leaving the session never do. A recording
+ * the phone could not store is logged and handed to `unkept` with the
+ * reason, so the line says it is lost instead of offering a Try again that
+ * has nothing to send.
  */
-export function sessionKeeper(kept: KeptRecording, sessionId: () => string | null, why: () => KeptWhy): DictationKeeper {
+export function sessionKeeper(
+  kept: KeptRecording,
+  sessionId: () => string | null,
+  why: () => KeptWhy,
+  unkept: (reason: string) => void = () => {},
+): DictationKeeper {
   const mine = () => kept.current()?.sessionId === sessionId()
   return {
     keep: (wav) => {
       const id = sessionId()
-      if (id !== null) void kept.keep(id, wav, why())
+      if (id === null) return
+      kept.keep(id, wav, why()).catch((err: unknown) => {
+        console.warn('[mobile] could not keep the recording', err)
+        unkept(reasonOf(err))
+      })
     },
     take: () => (mine() ? kept.take() : null),
     done: () => {
-      if (mine()) void kept.discard()
+      if (mine()) discardKept(kept)
     },
     release: () => {},
   }

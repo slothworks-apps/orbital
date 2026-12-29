@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@capacitor/filesystem', () => ({ Directory: { Data: 'DATA' }, Filesystem: {} }))
 vi.mock('@capacitor/preferences', () => ({ Preferences: {} }))
 
-import { createKeptRecording, pruneAfterResync, type KeptIO } from '../mobile/dictation/keptRecording'
+import { createKeptRecording, pruneAfterResync, sessionKeeper, type KeptIO } from '../mobile/dictation/keptRecording'
 
 /** The phone's storage as two maps that outlive any one `createKeptRecording`: what a restart keeps. */
 function disk() {
@@ -132,5 +132,23 @@ describe('a kept recording whose session is gone', () => {
       listed: { sessions: { other: {} }, listUnanswered: [] },
     })
     expect(files.size).toBe(0)
+  })
+
+  it('a recording the phone cannot store is reported with its reason, and nothing is offered for Try again', async () => {
+    const { io } = disk()
+    io.writeFile = async () => {
+      throw new Error('No space left on device')
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const kept = createKeptRecording(io)
+      const unkept = vi.fn()
+      sessionKeeper(kept, () => 's1', () => 'unreached', unkept).keep(wav(100))
+      await vi.waitFor(() => expect(unkept).toHaveBeenCalledWith('No space left on device'))
+      expect(kept.current()).toBeNull()
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

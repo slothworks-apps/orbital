@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { LEVEL_RELEASE_MS } from '../../lib/dictation/level'
 import { TRAVEL_PER_S, levelWave } from '../../panels/dictation/LevelLine'
-import { keptRecording } from './keptRecording'
+import { discardKept, keptRecording } from './keptRecording'
 import type { PhoneDictation } from './usePhoneDictation'
 
 /**
@@ -245,7 +245,7 @@ export function DictationLine({ d, below = false }: { d: PhoneDictation; below?:
       )}
       {d.line.act && <div className="fs-12.5 text-ink-900/75">{d.line.act}</div>}
       {d.line.discard && (
-        <button type="button" onClick={() => void keptRecording.discard()} className="mt-1 border-0 bg-transparent p-0 fs-13 font-semibold text-sky">
+        <button type="button" onClick={() => discardKept(keptRecording)} className="mt-1 border-0 bg-transparent p-0 fs-13 font-semibold text-sky">
           Discard it
         </button>
       )}
