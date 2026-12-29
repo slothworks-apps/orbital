@@ -6,6 +6,7 @@ import { sessionStateKey } from '../lib/types'
 import { dotMotionClass, stateColor, stateDot } from '../lib/stateStyle'
 import { formatToolDuration } from '../lib/format'
 import { modelNameForId } from '../lib/models'
+import { useSessionModels } from '../store/useProviders'
 import {
   ELAPSED_TICK_MS,
   elapsedMsFor,
@@ -145,9 +146,9 @@ export function SubagentPanel({ widthPx, inWindow: inWindowProp = false, swap = 
   const titleRowRef = useRef<HTMLDivElement | null>(null)
   const panel = useOrbital((s) => s.subagentPanel)
   const closeSubagent = useOrbital((s) => s.closeSubagent)
-  const models = useOrbital(useShallow((s) => s.models))
   const tags = useOrbital(useShallow((s) => s.tags))
   const parentSession = useOrbital((s) => (panel ? s.sessions[panel.sessionId] : undefined))
+  const models = useSessionModels(parentSession)
   // The PARENT's own transcript, read only to derive the agent-type chip
   // (`subagentTypeFrom` — see that function's doc for why `Subagent` itself
   // cannot carry it). Empty, not missing, when this tab never fetched or

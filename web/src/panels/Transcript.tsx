@@ -17,6 +17,7 @@ import { waitingBehind } from '../lib/hookWait'
 import { compactingOf } from '../lib/compaction'
 import { machineOffline } from '../lib/devices'
 import { contextWindowFor } from '../lib/models'
+import { useSessionModels } from '../store/useProviders'
 import { useCompactionUi } from '../store/compaction'
 import { useMedia } from '../store/media'
 import { ReplyMediaSession } from './ReplyMedia'
@@ -88,9 +89,6 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // element of the array, so the reference is stable between renders.
   const recorded = useOrbital((s) => recordedFailureFor(s, sessionId))
   const setDialog = useOrbital((s) => s.setDialog)
-  // Names the divider's raw ids through the catalog (see modelNameForId) —
-  // insertModelDividers itself stays catalog-free, carrying only raw ids.
-  const models = useOrbital(useShallow((s) => s.models))
   // The id of the tool call this session is parked on, so the row for it is
   // lifted out of the folding rules and drawn as a card. Read here rather than
   // inside the card, because grouping is what has to know — and read here
@@ -129,6 +127,9 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // Context compaction (spec 2026-09-28-context-compaction-design): what the
   // marks draw against, and the live block while one runs.
   const session = useOrbital((s) => s.sessions[sessionId])
+  // Names the divider's raw ids through the catalog (see modelNameForId) —
+  // insertModelDividers itself stays catalog-free, carrying only raw ids.
+  const models = useSessionModels(session)
   const tags = useOrbital(useShallow((s) => s.tags))
   const contextWindows = useOrbital(useShallow((s) => s.contextWindows))
   const setComposerDraft = useOrbital((s) => s.setComposerDraft)

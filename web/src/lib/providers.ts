@@ -62,7 +62,7 @@ export function providerCatalog(provider: ApiProvider | undefined): OrbitalModel
   if (!catalog) {
     catalog = models.map((m) => ({
       value: m.id, resolvedModel: m.id, family: m.name, version: '', shortVersion: m.name,
-      variant: null, blurb: m.description, contextWindow: null,
+      variant: null, blurb: m.description, contextWindow: m.contextWindow ?? null,
     }))
     asCatalog.set(models, catalog)
   }
@@ -92,13 +92,16 @@ export function providerOfSession(
   return providerById(session.provider, there ?? known.providers)
 }
 
+/** One empty list for every render, so what is memoised on it holds. */
+const UNREAD_MODELS: OrbitalModel[] = []
+
 /** The models a session can be on. `claudeModels` is the catalog for a provider whose models go by the profile. */
 export function sessionCatalog(
   session: Pick<ApiSession, 'provider'>,
   provider: ApiProvider | undefined,
   claudeModels: OrbitalModel[],
 ): OrbitalModel[] {
-  return providerCatalog(provider) ?? (sessionProvider(session) === DEFAULT_PROVIDER ? claudeModels : [])
+  return providerCatalog(provider) ?? (sessionProvider(session) === DEFAULT_PROVIDER ? claudeModels : UNREAD_MODELS)
 }
 
 /**
