@@ -2,7 +2,7 @@
 id: 2026-12-29-voice-dictation-design
 title: Voice dictation — speak a message into the composer, transcribed by Whisper on the Mac
 type: spec
-status: draft
+status: done
 domain: composer
 related:
   - voice-dictation

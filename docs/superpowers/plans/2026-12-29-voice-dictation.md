@@ -2,7 +2,7 @@
 id: 2026-12-29-voice-dictation
 title: Voice dictation — implementation plan
 type: plan
-status: active
+status: done
 domain: composer
 related:
   - 2026-12-29-voice-dictation-design

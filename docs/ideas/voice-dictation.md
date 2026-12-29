@@ -1,7 +1,7 @@
 ---
 id: voice-dictation
 title: Dictate a message instead of typing it
-status: active
+status: done
 type: idea
 domain: composer
 related:
