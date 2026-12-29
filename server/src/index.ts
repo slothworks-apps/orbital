@@ -12,7 +12,7 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
-import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
@@ -54,6 +54,7 @@ import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
 import { registerBrowserRoutes } from './browser/routes.js';
 import { browserSessionTools } from './browser/tool.js';
+import { CodexDriver } from './providers/codex/driver.js';
 import { mergeSessionTools } from './providers/tools.js';
 import { ToolServers } from './providers/toolServer.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
@@ -930,11 +931,16 @@ export async function buildServer(overrides: {
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
   const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
   const toolServers = new ToolServers(CONFIG.port);
+  const codex = new CodexDriver({
+    isOn: () => settingsStore.get(CODEX_ENABLED_KEY) === 'true',
+    codexPath: () => settingsStore.get(CODEX_PATH_KEY),
+    images,
+  });
   const runner = new Runner({
     hub,
     issueToolServer: toolServers.issue,
     queryFn: overrides.queryFn,
-    drivers: overrides.drivers,
+    drivers: [codex, ...(overrides.drivers ?? [])],
     folderExists: overrides.folderExists,
     claudeExecutablePath: claudeCli.path,
     images,
@@ -1217,6 +1223,23 @@ export async function buildServer(overrides: {
     getDeviceName: (id: string) => remote.status().group.members.find((m) => m.id === id)?.name ?? null,
     labsOn: (key: string) => settingsStore.get(key) === 'true',
   });
+
+  /**
+   * A provider was switched on or off, or runs another executable now. One
+   * switched off has its running sessions stopped: nobody could interrupt
+   * them any more. They stay on the map, to be read.
+   */
+  const providersChanged = (): void => {
+    runner.availability.forget();
+    for (const driver of runner.providers.list()) {
+      driver.dispose?.();
+      if ((driver.off?.() ?? null) === null) continue;
+      for (const id of runner.active()) {
+        const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get();
+        if (row?.provider === driver.id) void runner.stop(id);
+      }
+    }
+  };
 
   // Transcript path for a session, once the indexer knows which project
   // directory it belongs to. Null until then.
@@ -1916,7 +1939,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, providersChanged });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -1977,6 +2000,7 @@ export async function buildServer(overrides: {
     settings: settingsStore,
     sharedSettings,
     updateChannelChanged,
+    providersChanged,
     mcpFor,
     limits,
     logins,
@@ -2055,6 +2079,7 @@ export async function buildServer(overrides: {
     updates.stop();
     presence.dispose();
     runner.dispose();
+    for (const driver of runner.providers.list()) driver.dispose?.();
     registry.close();
     branchStatus.close();
     git.close();

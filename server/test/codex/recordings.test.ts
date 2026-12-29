@@ -25,7 +25,9 @@ afterEach(() => {
 
 /** The one secret a recording may show is the replay's own, and only as exactly that. */
 const withoutStandIn = (files: Entry[][]): Entry[][] =>
-  JSON.parse(JSON.stringify(files), (key, value) => (key === 'Authorization' && value === `Bearer ${TOOLS_TOKEN}` ? undefined : value));
+  JSON.parse(JSON.stringify(files), (key, value) =>
+    // A field with nothing in it names nobody, as the account of a Codex without one.
+    ((key === 'Authorization' && value === `Bearer ${TOOLS_TOKEN}`) || value === null || value === false ? undefined : value));
 
 describe('recorded Codex sessions', () => {
   it('has a recording of every scenario', () => {

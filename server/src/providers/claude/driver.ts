@@ -21,6 +21,7 @@ export interface ClaudeDriverDeps {
 /** Runs sessions on the Claude Code CLI, through the Claude Agent SDK. */
 export class ClaudeDriver implements ProviderDriver {
   readonly id = DEFAULT_PROVIDER;
+  readonly name = 'Claude';
   readonly capabilities: Capabilities = {
     setModel: true, setMode: true, commands: true, contextReport: true, stopTask: true, mcp: true,
     rewind: true, fork: true, compact: true, helperQueries: true,

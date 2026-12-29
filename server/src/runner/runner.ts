@@ -22,6 +22,7 @@ import type { ToolAction } from '@orbital/shared/toolActions';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
+import { ProviderAvailability } from '../providers/availability.js';
 import { ClaudeDriver } from '../providers/claude/driver.js';
 import { startMode, type DriverModes } from '../providers/modes.js';
 import { ProviderRegistry } from '../providers/registry.js';
@@ -449,6 +450,8 @@ export class Runner {
   private hub: Hub;
   /** The drivers, by the provider a session names. */
   readonly providers: ProviderRegistry;
+  /** Which of them a session can be started on now. */
+  readonly availability: ProviderAvailability;
   /** See the `folderExists` dep; the routes ask it before a revive. */
   readonly folderExists: (path: string) => boolean;
   private newSessionId: () => string;
@@ -824,6 +827,7 @@ export class Runner {
   }) {
     this.hub = deps.hub;
     this.providers = new ProviderRegistry([new ClaudeDriver(deps), ...(deps.drivers ?? [])]);
+    this.availability = new ProviderAvailability(this.providers);
     this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;

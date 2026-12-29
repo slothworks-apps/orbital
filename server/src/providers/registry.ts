@@ -1,13 +1,13 @@
 import {
-  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type ApiProvider, type Capabilities, type Capability,
+  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type Capabilities, type Capability,
 } from '@orbital/shared/providers';
 import type { DriverModes } from './modes.js';
-import type { ProviderDriver } from './types.js';
+import type { DriverHistory, ProviderDriver } from './types.js';
 
 /** What a provider can do, as whoever only asks about it needs it. */
 export type ProviderAbilities = Pick<ProviderRegistry, 'capabilitiesOf' | 'refusal'>;
 
-/** An operation a session's provider lacks, or any at all on a provider this Orbital does not know. */
+/** An operation a session's provider lacks, or any at all on one that is switched off or that this Orbital does not know. */
 export class ProviderRefusal extends Error {
   readonly code = UNSUPPORTED_BY_PROVIDER;
   /**
@@ -17,8 +17,10 @@ export class ProviderRefusal extends Error {
    */
   readonly statusCode = 422;
 
-  constructor(readonly provider: string, operation: string, known: boolean) {
-    super(known
+  constructor(readonly provider: string, operation: string, known: boolean, off: string | null = null) {
+    super(off !== null
+      ? `${operation} is not available in this session. ${off}`
+      : known
       ? `${operation} is not available in this session: it runs on "${provider}", which does not support it.`
       : `${operation} is not available in this session: it runs on "${provider}", which this version of Orbital does not know.`);
     this.name = 'ProviderRefusal';
@@ -38,18 +40,21 @@ export class ProviderRegistry {
     this.drivers = new Map(drivers.map((driver) => [driver.id, driver]));
   }
 
-  /** The provider's driver; throws `ProviderRefusal`, naming `operation`, where there is none. */
+  /** The provider's driver, for `operation`; throws the refusal that names it where nothing may be started. */
   driver(provider: string, operation: string): ProviderDriver {
-    const driver = this.drivers.get(provider);
-    if (!driver) throw new ProviderRefusal(provider, operation, false);
-    return driver;
+    const refusal = this.refusal(provider, operation);
+    if (refusal) throw refusal;
+    return this.drivers.get(provider)!;
   }
 
-  /** The providers sessions can run on. */
-  list(): ApiProvider[] {
-    return [...this.drivers.values()].map(({ id, capabilities, modes }) => ({
-      id, capabilities, modes: { list: modes.list, default: modes.default, mostCareful: modes.mostCareful },
-    }));
+  /** Every driver there is, switched off or not: for what only looks. */
+  list(): ProviderDriver[] {
+    return [...this.drivers.values()];
+  }
+
+  /** The provider's own store of its conversations, or null where Orbital reads them from a file, or there is no driver. */
+  historyOf(provider: string): DriverHistory | null {
+    return this.drivers.get(provider)?.history ?? null;
   }
 
   /** The provider's permission modes, or null where there is no driver. */
@@ -73,6 +78,8 @@ export class ProviderRegistry {
   refusal(provider: string, operation: string, capability?: Capability): ProviderRefusal | null {
     const driver = this.drivers.get(provider);
     if (!driver) return new ProviderRefusal(provider, operation, false);
+    const off = driver.off?.() ?? null;
+    if (off !== null) return new ProviderRefusal(provider, operation, true, off);
     if (capability && !driver.capabilities[capability]) return new ProviderRefusal(provider, operation, true);
     return null;
   }

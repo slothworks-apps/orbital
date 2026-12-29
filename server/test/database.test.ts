@@ -189,6 +189,8 @@ describe('openDb', () => {
     expect(Object.fromEntries(settingsRows.map((r) => [r.key, r.value]))).toEqual({
       ...LEGACY_SETTINGS,
       default_model: 'sonnet',
+      codex_enabled: 'false',
+      codex_executable_path: '',
       remember_model_per_project: 'true',
       name_sessions_automatically: 'true',
       session_name_rules: '',

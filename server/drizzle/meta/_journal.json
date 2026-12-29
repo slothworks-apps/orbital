@@ -351,6 +351,13 @@
       "when": 1798564559875,
       "tag": "0049_session_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798575563267,
+      "tag": "0050_session_effort",
+      "breakpoints": true
     }
   ]
 }

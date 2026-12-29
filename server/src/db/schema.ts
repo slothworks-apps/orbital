@@ -190,6 +190,12 @@ export const sessions = sqliteTable(
      * `runnerStatus`.
      */
     providerSessionId: text('provider_session_id'),
+    /**
+     * How hard the model was asked to think, in the provider's own word, null
+     * when nobody chose or the provider has no levels. Declared last for the
+     * same reason as `runnerStatus`.
+     */
+    effort: text('effort'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),

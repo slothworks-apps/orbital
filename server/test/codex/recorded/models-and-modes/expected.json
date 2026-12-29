@@ -1,402 +1,407 @@
 [
   {
-    "callback": "models",
+    "callback": "check",
     "args": [
       {
-        "id": "gpt-6.3-astra",
-        "name": "GPT-6.3-Astra",
-        "description": "Our most capable and intuitive model.",
-        "isDefault": true,
-        "efforts": [
+        "status": "ready",
+        "models": [
           {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
+            "id": "gpt-6.3-astra",
+            "name": "GPT-6.3-Astra",
+            "description": "Our most capable and intuitive model.",
+            "isDefault": true,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              },
+              {
+                "id": "persistent",
+                "description": "Keep working on long-running tasks"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
+            "id": "gpt-6.2-sol",
+            "name": "GPT-6.2-Sol",
+            "description": "Fast, go-to model for coding and everyday work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
+            "id": "gpt-6.2-astra",
+            "name": "GPT-6.2-Astra",
+            "description": "Previous generation model for complex coding and professional work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
+            "id": "gpt-6.1-terra",
+            "name": "GPT-6.1 Terra",
+            "description": "Efficient model that excels at visual understanding and computer use.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
+            "id": "gpt-6.1-sol",
+            "name": "GPT-6.1-Sol",
+            "description": "Previous generation model for coding and everyday work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
+            "id": "gpt-6-astra",
+            "name": "GPT-6-Astra",
+            "description": "Previous generation model for complex coding and professional work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
           },
           {
-            "id": "persistent",
-            "description": "Keep working on long-running tasks"
+            "id": "gpt-6-sol",
+            "name": "GPT-6-Sol",
+            "description": "Legacy model for coding and everyday work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "medium",
+            "takesImages": true
+          },
+          {
+            "id": "gpt-6-luna",
+            "name": "GPT-6-Luna",
+            "description": "Fast and affordable model for easier tasks.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              }
+            ],
+            "defaultEffort": "medium",
+            "takesImages": true
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "name": "GPT-5.6-Sol",
+            "description": "Legacy model for coding and everyday work.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "low",
+            "takesImages": true
+          },
+          {
+            "id": "gpt-5.6-terra",
+            "name": "GPT-5.6-Terra",
+            "description": "Legacy balanced model for agentic coding.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              },
+              {
+                "id": "ultra",
+                "description": "Maximum reasoning with automatic task delegation"
+              }
+            ],
+            "defaultEffort": "medium",
+            "takesImages": true
+          },
+          {
+            "id": "gpt-5.6-luna",
+            "name": "GPT-5.6-Luna",
+            "description": "Legacy fast model for simpler tasks.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              },
+              {
+                "id": "max",
+                "description": "Maximum reasoning depth for the hardest problems"
+              }
+            ],
+            "defaultEffort": "medium",
+            "takesImages": true
+          },
+          {
+            "id": "gpt-5.5",
+            "name": "GPT-5.5",
+            "description": "Legacy coding model.",
+            "isDefault": false,
+            "efforts": [
+              {
+                "id": "low",
+                "description": "Fast responses with lighter reasoning"
+              },
+              {
+                "id": "medium",
+                "description": "Balances speed and reasoning depth for everyday tasks"
+              },
+              {
+                "id": "high",
+                "description": "Greater reasoning depth for complex problems"
+              },
+              {
+                "id": "xhigh",
+                "description": "Extra high reasoning depth for complex problems"
+              }
+            ],
+            "defaultEffort": "medium",
+            "takesImages": true
           }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6.2-sol",
-        "name": "GPT-6.2-Sol",
-        "description": "Fast, go-to model for coding and everyday work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6.2-astra",
-        "name": "GPT-6.2-Astra",
-        "description": "Previous generation model for complex coding and professional work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6.1-terra",
-        "name": "GPT-6.1 Terra",
-        "description": "Efficient model that excels at visual understanding and computer use.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6.1-sol",
-        "name": "GPT-6.1-Sol",
-        "description": "Previous generation model for coding and everyday work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6-astra",
-        "name": "GPT-6-Astra",
-        "description": "Previous generation model for complex coding and professional work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6-sol",
-        "name": "GPT-6-Sol",
-        "description": "Legacy model for coding and everyday work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "medium",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-6-luna",
-        "name": "GPT-6-Luna",
-        "description": "Fast and affordable model for easier tasks.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "defaultEffort": "medium",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-5.6-sol",
-        "name": "GPT-5.6-Sol",
-        "description": "Legacy model for coding and everyday work.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "low",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-5.6-terra",
-        "name": "GPT-5.6-Terra",
-        "description": "Legacy balanced model for agentic coding.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          },
-          {
-            "id": "ultra",
-            "description": "Maximum reasoning with automatic task delegation"
-          }
-        ],
-        "defaultEffort": "medium",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-5.6-luna",
-        "name": "GPT-5.6-Luna",
-        "description": "Legacy fast model for simpler tasks.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "id": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "defaultEffort": "medium",
-        "takesImages": true
-      },
-      {
-        "id": "gpt-5.5",
-        "name": "GPT-5.5",
-        "description": "Legacy coding model.",
-        "isDefault": false,
-        "efforts": [
-          {
-            "id": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "id": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "id": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "id": "xhigh",
-            "description": "Extra high reasoning depth for complex problems"
-          }
-        ],
-        "defaultEffort": "medium",
-        "takesImages": true
+        ]
       }
     ]
   },

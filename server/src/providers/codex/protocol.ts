@@ -1,3 +1,5 @@
+import type { ProviderModel } from '@orbital/shared/providers';
+
 /**
  * The few shapes of Codex's app-server protocol the driver uses, written by
  * hand and read tolerantly (spec 2026-12-29-codex-a-working-session-design).
@@ -53,6 +55,14 @@ export type ThreadItem = { id: string; startedAtMs: number | null; completedAtMs
   | { type: 'webSearch'; query: string; action: { does: 'search' | 'fetch'; target: string | null } }
   | { type: 'imageView'; path: string }
   | { type: 'imageGeneration'; status: ItemStatus; prompt: string | null; savedPath: string | null; result: string | null; failed: boolean }
+  | { type: 'plan'; text: string }
+  /** Something the model did with a subagent, or heard of it. `agentThreadId` is the subagent's own thread. */
+  | { type: 'subAgentActivity'; does: string; agentThreadId: string; agentPath: string }
+  /** The same from a Codex that names each tool instead, and the wait for subagents from any. */
+  | { type: 'collabAgentToolCall'; tool: string; status: ItemStatus; receivers: string[]; prompt: string | null }
+  | { type: 'contextCompaction' }
+  /** What a hook told the model. */
+  | { type: 'hookPrompt'; texts: string[]; hook: string | null }
   /** One this driver has never heard of, or has nothing of its own to say about. */
   | { type: 'other'; name: string; fields: Json }
 );
@@ -116,6 +126,25 @@ export function threadItem(value: unknown): ThreadItem | null {
         ...base, type, status: status(item.status), prompt: text(item.revisedPrompt), savedPath: text(item.savedPath),
         result: text(item.result), failed: record(item.failure) !== null || item.status === 'failed',
       };
+    case 'plan':
+      return { ...base, type, text: text(item.text) ?? '' };
+    case 'subAgentActivity': {
+      const agentThreadId = text(item.agentThreadId);
+      return agentThreadId === null
+        ? null
+        : { ...base, type, does: text(item.kind) ?? '', agentThreadId, agentPath: text(item.agentPath) ?? '' };
+    }
+    case 'collabAgentToolCall':
+      return {
+        ...base, type, tool: text(item.tool) ?? '', status: status(item.status), receivers: texts(item.receiverThreadIds),
+        prompt: text(item.prompt),
+      };
+    case 'contextCompaction':
+      return { ...base, type };
+    case 'hookPrompt': {
+      const fragments = read(item.fragments, record);
+      return { ...base, type, texts: fragments.flatMap((f) => text(f.text) ?? []), hook: text(fragments[0]?.hookRunId) };
+    }
     default: {
       const { id: _id, type: _type, startedAtMs: _started, completedAtMs: _completed, ...fields } = item;
       return { ...base, type: 'other', name: type, fields };
@@ -157,13 +186,24 @@ export function turn(value: unknown): Turn | null {
 export interface OpenThread {
   id: string;
   model: string | null;
+  effort: string | null;
+  /** The thread was left in plan mode. */
+  planning: boolean;
 }
+
+/** Codex's word for its plan mode, one of its ways of working beside the sandbox. */
+export const PLAN_COLLABORATION = 'plan';
 
 /** What `thread/start` and `thread/resume` answer. */
 export function openThread(value: unknown): OpenThread | null {
   const answer = record(value);
   const id = text(record(answer?.thread)?.id);
-  return id ? { id, model: text(answer?.model) } : null;
+  return id
+    ? {
+        id, model: text(answer?.model), effort: text(answer?.reasoningEffort),
+        planning: record(answer?.collaborationMode)?.mode === PLAN_COLLABORATION,
+      }
+    : null;
 }
 
 export interface TurnsPage {
@@ -179,14 +219,66 @@ export function turnsPage(value: unknown): TurnsPage | null {
 /** Everything the driver listens to. A notification that is none of these is skipped. */
 export type Notification =
   | { method: 'turn/started' | 'turn/completed'; threadId: string; turn: Turn }
-  | { method: 'item/started' | 'item/completed'; threadId: string; item: ThreadItem }
+  | { method: 'item/started' | 'item/completed'; threadId: string; turnId: string | null; item: ThreadItem }
+  | { method: 'item/commandExecution/outputDelta'; threadId: string; itemId: string; delta: string }
   | { method: 'item/agentMessage/delta'; threadId: string; itemId: string; delta: string }
   | { method: 'item/reasoning/summaryTextDelta' | 'item/reasoning/textDelta'; threadId: string; itemId: string; delta: string; part: number }
   | { method: 'thread/tokenUsage/updated'; threadId: string; used: number; window: number | null }
-  | { method: 'serverRequest/resolved'; threadId: string; requestId: string | number };
+  | { method: 'serverRequest/resolved'; threadId: string; requestId: string | number }
+  | { method: 'hook/started' | 'hook/completed'; threadId: string; run: HookRun }
+  /** Codex speaks for itself. Without a thread it is about the whole process. */
+  | { method: 'notice'; threadId: string | null; level: 'notice' | 'warning'; text: string };
+
+export interface HookRun {
+  /** The same for every run of one hook in a session, so it names a hook, not a run. */
+  id: string;
+  /** As in Codex's settings: `Stop`, `PreToolUse`. */
+  event: string;
+  /** The turn waits for it. */
+  waitedFor: boolean;
+  status: string;
+  says: { kind: string; text: string }[];
+}
+
+function hookRun(value: unknown): HookRun | null {
+  const run = record(value);
+  const [id, event] = [text(run?.id), text(run?.eventName)];
+  if (!run || id === null || !event) return null;
+  return {
+    id, event: event[0].toUpperCase() + event.slice(1), waitedFor: run.executionMode !== 'async', status: text(run.status) ?? '',
+    says: read(run.entries, (entry) => {
+      const said = text(record(entry)?.text)?.trim();
+      return said ? { kind: text(record(entry)?.kind) ?? '', text: said } : null;
+    }),
+  };
+}
+
+const sentences = (...parts: unknown[]): string => parts.flatMap((part) => text(part)?.trim() || []).join('\n');
+
+/** What Codex says beside the conversation, in the several forms it has for it. */
+function processNotice(method: string, p: Json): Notification | null {
+  const threadId = text(p.threadId);
+  const about = (level: 'notice' | 'warning', said: string): Notification | null =>
+    (said === '' ? null : { method: 'notice', threadId, level, text: said });
+  switch (method) {
+    case 'warning':
+    case 'guardianWarning':
+      return about('warning', sentences(p.message));
+    case 'configWarning':
+      return about('warning', sentences(p.summary, p.details));
+    case 'deprecationNotice':
+      return about('notice', sentences(p.summary, p.details));
+    case 'model/rerouted':
+      return about('warning', `Codex answered with ${text(p.toModel) ?? 'another model'} instead of ${text(p.fromModel) ?? 'the one chosen'}.`);
+    default:
+      return null;
+  }
+}
 
 export function notification(method: string, params: unknown): Notification | null {
   const p = record(params);
+  const said = p && processNotice(method, p);
+  if (said) return said;
   const threadId = text(p?.threadId);
   if (!p || threadId === null) return null;
   switch (method) {
@@ -198,8 +290,9 @@ export function notification(method: string, params: unknown): Notification | nu
     case 'item/started':
     case 'item/completed': {
       const item = threadItem(p.item);
-      return item && { method, threadId, item };
+      return item && { method, threadId, turnId: text(p.turnId), item };
     }
+    case 'item/commandExecution/outputDelta':
     case 'item/agentMessage/delta': {
       const [itemId, delta] = [text(p.itemId), text(p.delta)];
       return itemId === null || delta === null ? null : { method, threadId, itemId, delta };
@@ -220,9 +313,37 @@ export function notification(method: string, params: unknown): Notification | nu
       const { requestId } = p;
       return typeof requestId === 'string' || typeof requestId === 'number' ? { method, threadId, requestId } : null;
     }
+    case 'hook/started':
+    case 'hook/completed': {
+      const run = hookRun(p.run);
+      return run && { method, threadId, run };
+    }
     default:
       return null;
   }
+}
+
+/** One question of `request_user_input`. */
+export interface AskedQuestion {
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description: string }[];
+  /** The answer is a password or a key. */
+  secret: boolean;
+}
+
+function askedQuestion(value: unknown): AskedQuestion | null {
+  const it = record(value);
+  const [id, question] = [text(it?.id), text(it?.question)];
+  if (!it || id === null || !question) return null;
+  return {
+    id, question, header: text(it.header) ?? '', secret: it.isSecret === true,
+    options: read(it.options, (option) => {
+      const label = text(record(option)?.label);
+      return label === null ? null : { label, description: text(record(option)?.description) ?? '' };
+    }),
+  };
 }
 
 /** What Codex asks the user, as the driver can put it to them. */
@@ -234,6 +355,7 @@ export type Ask = { threadId: string; reason: string | null } & (
       kind: 'mcpTool'; server: string; environmentId: string | null; tool: string; params: Json; message: string | null;
       forSession: boolean;
     }
+  | { kind: 'questions'; itemId: string; questions: AskedQuestion[] }
 );
 
 /** Codex's own marks on an elicitation that is really its approval of an MCP call. */
@@ -261,6 +383,8 @@ export function ask(method: string, params: unknown): Ask | null {
       const permissions = record(p.permissions);
       return itemId === null || !permissions ? null : { ...base, kind: 'permissions', itemId, permissions, cwd: text(p.cwd) };
     }
+    case 'item/tool/requestUserInput':
+      return itemId === null ? null : { ...base, kind: 'questions', itemId, questions: read(p.questions, askedQuestion) };
     case 'mcpServer/elicitation/request': {
       const meta = record(p._meta);
       const [server, tool] = [text(p.serverName), text(meta?.tool_name)];
@@ -275,17 +399,6 @@ export function ask(method: string, params: unknown): Ask | null {
   }
 }
 
-export interface CodexModel {
-  /** What a session is started with. */
-  id: string;
-  name: string;
-  description: string;
-  isDefault: boolean;
-  efforts: { id: string; description: string }[];
-  defaultEffort: string | null;
-  takesImages: boolean;
-}
-
 /** One page of a list, and what the next is asked with. */
 export interface ListPage<T> {
   data: T[];
@@ -297,7 +410,7 @@ export function listPage<T>(value: unknown, reader: (value: unknown) => T | null
   return page && Array.isArray(page.data) ? { data: read(page.data, reader), next: text(page.nextCursor) } : null;
 }
 
-export function model(value: unknown): CodexModel | null {
+export function model(value: unknown): ProviderModel | null {
   const it = record(value);
   const id = text(it?.model) ?? text(it?.id);
   if (!it || !id || it.hidden === true) return null;
@@ -324,6 +437,18 @@ export function permissionProfile(value: unknown): PermissionProfile | null {
   const it = record(value);
   const id = text(it?.id);
   return it && id && it.allowed !== false ? { id, description: text(it.description) } : null;
+}
+
+/** A command that still runs, by the item it belongs to and by what it is stopped with. */
+export interface Terminal {
+  itemId: string;
+  processId: string;
+}
+
+export function terminal(value: unknown): Terminal | null {
+  const it = record(value);
+  const [itemId, processId] = [text(it?.itemId), text(it?.processId)];
+  return itemId === null || processId === null ? null : { itemId, processId };
 }
 
 /** The version in the `userAgent` of `initialize`: `<client>/<version> (…)`. */

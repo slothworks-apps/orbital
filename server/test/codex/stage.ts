@@ -149,8 +149,8 @@ export class Stage {
   /** Reads what Codex offers. */
   async offers(): Promise<void> {
     await this.act('read the models and the modes', async () => {
-      this.log.push({ callback: 'models', args: await this.driver.models() });
-      this.log.push({ callback: 'modes', args: [await this.driver.loadModes()] });
+      this.log.push({ callback: 'check', args: [await this.driver.check()] });
+      this.log.push({ callback: 'modes', args: [this.driver.modes] });
     });
   }
 

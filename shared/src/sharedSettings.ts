@@ -8,6 +8,7 @@
 
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
 
 /**
@@ -50,6 +51,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   SESSION_NOTES_ENABLED_KEY,
   // Labs (spec 2026-12-21-armed-alert-design).
   ARMED_ALERTS_ENABLED_KEY,
+  // Experimental (spec 2026-12-29-codex-a-working-session-design).
+  CODEX_ENABLED_KEY,
 ];
 
 /**
@@ -60,7 +63,7 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
  */
 export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   // The machine.
-  'claude_executable_path', 'default_project_dir', 'default_claude_dir', 'update_auto_download',
+  'claude_executable_path', CODEX_PATH_KEY, 'default_project_dir', 'default_claude_dir', 'update_auto_download',
   // History: a shared value would delete another Mac's sessions without the confirmation the local dialog asks for.
   'delete_sessions_older_than_days',
   // The layout.

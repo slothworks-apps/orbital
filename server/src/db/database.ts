@@ -5,6 +5,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from '@orbital/shared/providers';
 import { DATA_DIR_MODE } from '@orbital/shared/dataDir';
 import { fileURLToPath } from 'node:url';
 import * as schema from './schema.js';
@@ -223,6 +224,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
    * the packaged app (spec 2026-09-16-electron-wrapper-design §3).
    */
   claude_executable_path: '',
+  [CODEX_ENABLED_KEY]: 'false',
+  [CODEX_PATH_KEY]: '',
   /**
    * The Claude directory (`claude_dirs.id`) the New session dialog falls
    * back to and a launch without a choice runs under (spec

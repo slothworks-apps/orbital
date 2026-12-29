@@ -17,6 +17,7 @@ export function fakeDriver(id: string, lacks: readonly Capability[] = []): Provi
   const hosts: DriverHost[] = [];
   return {
     id,
+    name: id,
     capabilities: Object.fromEntries(CAPABILITIES.map((c) => [c, !lacks.includes(c)])) as Capabilities,
     modes: FAKE_MODES,
     starts,

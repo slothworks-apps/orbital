@@ -19,7 +19,11 @@ const DRAIN_MS = 1000;
 const STDERR_KEPT = 2000;
 
 /** Codex cannot run here, said so that the user can do something about it. */
-export class CodexUnavailableError extends Error {}
+export class CodexUnavailableError extends Error {
+  constructor(message: string, readonly status: 'not_found' | 'too_old' | 'failed' = 'failed') {
+    super(message);
+  }
+}
 
 /**
  * The `codex` to run: the path from the settings, or the first one on the
@@ -143,7 +147,7 @@ export async function greet(rpc: RpcClient): Promise<void> {
   }));
   const version = versionOf(answer);
   if (version !== null && isOlder(version, LOWEST_CODEX_VERSION)) {
-    throw new CodexUnavailableError(`Codex ${version} is too old for Orbital, which needs ${LOWEST_CODEX_VERSION} or newer.`);
+    throw new CodexUnavailableError(`Codex ${version} is too old for Orbital, which needs ${LOWEST_CODEX_VERSION} or newer.`, 'too_old');
   }
   rpc.notify('initialized');
 }

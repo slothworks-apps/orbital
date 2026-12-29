@@ -6,7 +6,7 @@
  */
 
 /** The providers this Orbital has a driver for. */
-export type ProviderId = 'claude';
+export type ProviderId = 'claude' | 'codex';
 
 /**
  * The provider of everything stored or sent before providers existed. An id
@@ -14,6 +14,15 @@ export type ProviderId = 'claude';
  * may have written one this one has no driver for.
  */
 export const DEFAULT_PROVIDER: ProviderId = 'claude';
+
+/**
+ * Experimental: sessions on Codex (spec
+ * 2026-12-29-codex-a-working-session-design). Off, none is started and
+ * Codex is not looked for; the sessions there are can be read.
+ */
+export const CODEX_ENABLED_KEY = 'codex_enabled';
+/** The `codex` this device runs; empty, the first one on the PATH. */
+export const CODEX_PATH_KEY = 'codex_executable_path';
 
 /** What a provider's sessions may lack. Each one hides at least one control; add none that nothing reads. */
 export const CAPABILITIES = [
@@ -69,9 +78,47 @@ export interface PermissionModes {
   mostCareful: string;
 }
 
+/** How hard a model can be told to think, in the provider's own word. */
+export interface ProviderEffort {
+  id: string;
+  description: string;
+}
+
+export interface ProviderModel {
+  /** What a session is started with. */
+  id: string;
+  name: string;
+  /** One line, or empty. */
+  description: string;
+  /** The one a session gets when nobody chose. */
+  isDefault: boolean;
+  /** Empty for a model without levels. */
+  efforts: ProviderEffort[];
+  /** The effort's id the model has when nobody chose. */
+  defaultEffort: string | null;
+  takesImages: boolean;
+}
+
+/**
+ * Whether a session can be started on a provider now. `checking`: it is
+ * being asked and has not answered yet; ask again. A word a client does not
+ * know means it cannot.
+ */
+export type ProviderStatus = 'ready' | 'off' | 'not_found' | 'too_old' | 'not_logged_in' | 'failed' | 'checking';
+
 /** A provider sessions can run on, as `GET /api/providers` lists it. */
 export interface ApiProvider {
   id: string;
+  /** What the user knows it as. */
+  name: string;
+  status: ProviderStatus;
+  /** Why it is not ready, in a sentence for the user; null when it is, and while it is being asked. */
+  message: string | null;
+  /**
+   * The models a session can be started with. Null where they are not known,
+   * and for Claude, whose models go by the profile (`GET /api/models`).
+   */
+  models: ProviderModel[] | null;
   capabilities: Capabilities;
   modes: PermissionModes;
 }
@@ -91,6 +138,9 @@ export function sessionHas(
 ): boolean {
   return session.capabilities?.[capability] !== false;
 }
+
+/** The `error` of a launch on a provider that is not ready; the answer's `message` says why. */
+export const PROVIDER_UNAVAILABLE = 'provider_unavailable';
 
 /** The `error` of a refused operation; the answer's `message` names the operation. */
 export const UNSUPPORTED_BY_PROVIDER = 'unsupported_by_provider';

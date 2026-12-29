@@ -123,6 +123,8 @@ export interface ApiSession {
   contextUsedTokens?: number | null
   /** The provider whose agent runs the session. Nothing on screen may go by it: ask `sessionHas`. Absent from an older Mac. */
   provider?: string
+  /** How hard the model was asked to think, in the provider's own word, or null. Absent from an older Mac. */
+  effort?: string | null
   /** What can be done with the session, read through `sessionHas`. Absent from an older Mac. Mirrors `server/src/api/shape.ts`. */
   capabilities?: Partial<Capabilities>
   /**

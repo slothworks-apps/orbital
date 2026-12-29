@@ -3,7 +3,7 @@ import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
-import { DEFAULT_PROVIDER, type Capabilities, type Capability } from '@orbital/shared/providers';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, type Capabilities, type Capability } from '@orbital/shared/providers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -170,6 +170,8 @@ export interface RouteContext {
   branchStatus: BranchStatusStore;
   /** `update_channel` changed: a headless server writes it for the root updater; absent elsewhere. */
   updateChannelChanged?: () => void;
+  /** The providers' settings changed: a switch, a path. */
+  providersChanged?: () => void;
   /** The editors open on this machine, per workspace (spec
    * 2026-09-23-ide-bridge-design). Read through `toApiSession`, and directly
    * by the open-files route. */
@@ -344,6 +346,7 @@ export function settingsChangedEffects(
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
     alerts?: Pick<AlertsService, 'settingsChanged'>;
+    providersChanged?: () => void;
   },
 ): void {
   const changed = new Set(keys);
@@ -358,6 +361,7 @@ export function settingsChangedEffects(
   if (changed.has(PR_SETTING) || changed.has(LINES_SETTING)) ctx.branchStatus.settingsChanged();
   // Turned off, the browser bridge drops every extension connected.
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
+  if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
 }
 
 /** Whether a `views_cdn_hosts` value is a list `readCdnHosts` reads back unchanged; empty is none. */
@@ -3726,8 +3730,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return recent;
   }
 
-  // What each provider can do and the permission modes it has, in its own words.
-  app.get('/api/providers', () => ({ providers: ctx.runner.providers.list() }));
+  // Each provider: whether a session can be started on it now, or why not, and
+  // with what, in its own words. `?refresh=1` asks it again: the user has just
+  // installed it, or logged in.
+  app.get('/api/providers', async (req) => ({
+    providers: await ctx.runner.availability.list({ refresh: (req.query as Record<string, string>).refresh === '1' }),
+  }));
 
   app.get('/api/models', async (req, reply) => {
     const dirId = ctx.claudeDirs.resolveId((req.query as Record<string, string>).claudeDir);

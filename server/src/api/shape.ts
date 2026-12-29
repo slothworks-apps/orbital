@@ -356,6 +356,8 @@ export interface ApiSession {
   claudeDirId: number;
   /** The provider whose agent runs the session. Nothing on screen goes by it: `capabilities` is what a control asks. */
   provider: string;
+  /** How hard the model was asked to think, in the provider's own word; null when nobody chose. */
+  effort: string | null;
   /**
    * What can be done with the session, for the clients to hide what cannot
    * (`sessionHas`; spec 2026-12-29-more-than-one-ai-provider-design § 2c).
@@ -529,7 +531,7 @@ export function toApiSession(
     limitWait: ctx.limits?.waitFor(row.id) ?? null,
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,
-    provider: row.provider,
+    provider: row.provider, effort: row.effort,
     capabilities: ctx.runner.providers.capabilitiesOf(row.provider),
     ...setupOf(ctx, row.id),
   };

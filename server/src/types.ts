@@ -75,6 +75,8 @@ export interface SessionRow {
   provider: string;
   /** The provider's own id of the conversation, or null when it is `id`. See db/schema.ts. */
   provider_session_id: string | null;
+  /** How hard the model was asked to think, or null. See db/schema.ts. */
+  effort: string | null;
 }
 
 /**

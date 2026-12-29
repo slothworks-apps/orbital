@@ -1,19 +1,23 @@
-import { NO_CAPABILITIES, type Capabilities } from '@orbital/shared/providers';
+import { NO_CAPABILITIES, type Capabilities, type ProviderId } from '@orbital/shared/providers';
 import type { ImageWriter } from '../../images/store.js';
 import type { DriverModes } from '../modes.js';
-import type { DriverHistory, DriverHost, DriverSession, DriverStart, ProviderDriver } from '../types.js';
+import type { DriverHistory, DriverHost, DriverSession, DriverStart, ProviderCheck, ProviderDriver } from '../types.js';
 import { CodexReader, historyPage } from './history.js';
-import { readModels } from './models.js';
+import { lacksLogin, readModels } from './models.js';
 import { CODEX_MODES, readModes } from './modes.js';
 import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
-import type { CodexModel } from './protocol.js';
 import { DisconnectedError } from './rpc.js';
 import { CodexSession } from './session.js';
 
 /** What `sessions.provider` says of a session on Codex. */
-export const CODEX_PROVIDER = 'codex';
+export const CODEX_PROVIDER: ProviderId = 'codex';
+
+const SWITCHED_OFF = 'Codex is switched off in Settings › Experimental.';
+const NOT_LOGGED_IN = 'Codex is not logged in. Run `codex login` in a terminal.';
 
 export interface CodexDriverDeps {
+  /** The switch in Settings; absent, on. */
+  isOn?: () => boolean;
   /** The path to `codex` from the settings; empty or absent, the one on the PATH. */
   codexPath?: () => string;
   /** The Codex directory (`CODEX_HOME`); absent, Codex's own default. */
@@ -27,6 +31,7 @@ export interface CodexDriverDeps {
 /** Runs sessions on `codex app-server`, one process each. */
 export class CodexDriver implements ProviderDriver {
   readonly id = CODEX_PROVIDER;
+  readonly name = 'Codex';
   /** What the first part has (spec 2026-12-29-codex-a-working-session-design § What the user gets). */
   readonly capabilities: Capabilities = { ...NO_CAPABILITIES, setModel: true };
   readonly history: DriverHistory;
@@ -52,7 +57,7 @@ export class CodexDriver implements ProviderDriver {
     };
   }
 
-  /** The last modes Codex told of (`loadModes`), or the ones every Codex has. */
+  /** The last modes Codex told of (`check`), or the ones every Codex has. */
   get modes(): DriverModes {
     return this.known;
   }
@@ -64,15 +69,22 @@ export class CodexDriver implements ProviderDriver {
     return session;
   }
 
-  /** The models of the installed Codex. Rejects with the reason where there is none to ask. */
-  models(): Promise<CodexModel[]> {
-    return this.reader().ask(readModels);
+  off(): string | null {
+    return this.deps.isOn?.() === false ? SWITCHED_OFF : null;
   }
 
-  /** Asks the installed Codex which modes its settings allow, and offers those from here on. */
-  async loadModes(cwd?: string): Promise<DriverModes> {
-    this.known = await this.reader().ask((rpc) => readModes(rpc, cwd));
-    return this.known;
+  /** Asks the installed Codex what it has, and offers the modes its settings allow from here on. */
+  async check(): Promise<ProviderCheck> {
+    try {
+      return await this.reader().ask(async (rpc) => {
+        const [models, modes, loggedOut] = await Promise.all([readModels(rpc), readModes(rpc), lacksLogin(rpc)]);
+        this.known = modes;
+        return loggedOut ? { status: 'not_logged_in', message: NOT_LOGGED_IN } : { status: 'ready', models };
+      });
+    } catch (error) {
+      const status = error instanceof CodexUnavailableError ? error.status : 'failed';
+      return { status, message: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   /** Ends what the driver keeps running for itself. The sessions are the Runner's to end. */
@@ -98,7 +110,7 @@ export class CodexDriver implements ProviderDriver {
     if (path === null) {
       throw new CodexUnavailableError(override.trim()
         ? `There is no Codex to run at ${override.trim()}.`
-        : 'Codex was not found on this computer.');
+        : 'Codex was not found on this computer.', 'not_found');
     }
     return startAppServer({ path, env: codexEnv(process.env, home) });
   }

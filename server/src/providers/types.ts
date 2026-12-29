@@ -1,5 +1,5 @@
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
-import type { Capabilities } from '@orbital/shared/providers';
+import type { Capabilities, ProviderModel, ProviderStatus } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
 import type { EventUsage, RejectedLimit } from '../limits/logic.js';
@@ -36,6 +36,21 @@ import type { SessionTools } from './tools.js';
 export interface ProviderDriver {
   /** What `sessions.provider` names. */
   readonly id: string;
+  /** What the user knows it as. */
+  readonly name: string;
+  /**
+   * Why nothing may be started on it, in a sentence for the user, or null
+   * when it may. Switched off, its sessions are only read. Absent: it cannot be.
+   */
+  off?(): string | null;
+  /**
+   * Whether a session can be started on it now, and with what. It can take as
+   * long as the agent takes to start, so it is asked through
+   * `ProviderAvailability`, which remembers. Never rejects. Absent: it always can.
+   */
+  check?(): Promise<ProviderCheck>;
+  /** Ends what the driver keeps running for itself: the server closes, or the provider was switched off. */
+  dispose?(): void;
   /**
    * What its sessions have, for the clients and the routes to go by. One named
    * after a member of `SessionControls` is true exactly when its sessions
@@ -49,6 +64,10 @@ export interface ProviderDriver {
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
 }
+
+export type ProviderCheck =
+  | { status: 'ready'; models: ProviderModel[] | null }
+  | { status: Exclude<ProviderStatus, 'ready' | 'off' | 'checking'>; message: string };
 
 export interface DriverHistory {
   /**

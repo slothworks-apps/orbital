@@ -114,7 +114,7 @@ it('a session switches only between its own provider\'s modes', async () => {
 it('GET /api/providers lists each provider\'s modes', async () => {
   const { providers } = (await app.inject({ method: 'GET', url: '/api/providers' })).json();
   expect(providers.map((p: any) => [p.id, p.modes.default, p.modes.mostCareful])).toEqual([
-    ['claude', 'acceptEdits', 'plan'], ['acme', 'auto', 'look'],
+    ['claude', 'acceptEdits', 'plan'], ['codex', ':workspace', ':read-only'], ['acme', 'auto', 'look'],
   ]);
   expect(providers[0].modes).toEqual({ list: CLAUDE_MODES.list, default: 'acceptEdits', mostCareful: 'plan' });
 });
