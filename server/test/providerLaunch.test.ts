@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { launchOnMember } from '../src/federation/launch.js';
 import { buildServer } from '../src/index.js';
 import type { ProviderCheck, ProviderDriver } from '../src/providers/types.js';
 import { remoteInjectOptions } from '../src/remote/inject.js';
@@ -19,6 +20,7 @@ const MODELS = [
 let app: FastifyInstance;
 let work: string;
 let other: ReturnType<typeof fakeDriver> & Pick<ProviderDriver, 'off' | 'check' | 'history'>;
+let third: ReturnType<typeof fakeDriver>;
 let off: string | null;
 let check: ProviderCheck;
 let conversation: ChatMessage[];
@@ -37,9 +39,10 @@ beforeEach(async () => {
     check: async () => check,
     history: { page: async () => ({ rows: conversation, before: null }) },
   });
+  third = fakeDriver('third', ['helperQueries']);
   claude = vi.fn(() => { throw new Error('Claude was asked'); });
   app = await buildServer({
-    claudeDir, dbPath: join(claudeDir, 'index.db'), apiToken: 't0ken', drivers: [other], queryFn: claude as any, titleQueryFn: claude as any,
+    claudeDir, dbPath: join(claudeDir, 'index.db'), apiToken: 't0ken', drivers: [other, third], queryFn: claude as any, titleQueryFn: claude as any,
   });
 });
 
@@ -87,8 +90,8 @@ describe('a launch on a provider that keeps its conversations', () => {
 
   it('goes on in the same conversation with the same effort after it slept, and a fresh one keeps the choice', async () => {
     const { sessionId } = (await launch()).body;
-    other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
-    other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
+    await other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
+    await other.hosts[0].emit({ type: 'turnEnded', error: null, loginLost: false });
     await vi.waitFor(async () => expect((await shapeOf(sessionId)).status).toBe('needs_input'));
     await call('POST', `/api/sessions/${sessionId}/end`);
     expect((await call('POST', `/api/sessions/${sessionId}/messages`, { text: 'Go on' })).status).toBe(200);
@@ -107,10 +110,61 @@ describe('a launch on a provider that keeps its conversations', () => {
   });
 });
 
+describe('a session that starts another', () => {
+  it('hands its model, effort and mode on to its own kind alone', async () => {
+    await launch({ permissionMode: 'auto' });
+    const spawn = other.starts[0].tools.spawn!;
+    const parent = other.starts[0].sessionId;
+    expect(spawn.providers!().map(({ id }) => id)).toEqual(['claude', 'other', 'third']);
+    await spawn(parent, { prompt: 'help' });
+    expect(other.starts[1]).toMatchObject({ model: 'big', effort: 'high', permissionMode: 'auto' });
+    await spawn(parent, { prompt: 'help', model: 'small' });
+    expect(other.starts[2]).toMatchObject({ model: 'small', permissionMode: 'auto' });
+    expect(other.starts[2].effort).toBeUndefined();
+    await spawn(parent, { prompt: 'help', provider: 'third' });
+    expect(third.starts[0]).toMatchObject({ permissionMode: 'look' });
+    expect(third.starts[0].model).toBeUndefined();
+    expect(third.starts[0].effort).toBeUndefined();
+    await expect(spawn(parent, { prompt: 'help', provider: 'later' })).rejects.toThrow('does not know the provider "later"');
+    await expect(spawn(parent, { prompt: 'help', effort: 'max' })).rejects.toThrow('has no effort "max"');
+    expect(other.starts).toHaveLength(3);
+  });
+});
+
+describe('a launch on another member', () => {
+  const launchOn = async (listed: { status: number; body: unknown }, body: object) => {
+    const sent: string[] = [];
+    const answer = await launchOnMember(async (method, path) => {
+      sent.push(`${method} ${path}`);
+      return method === 'GET' ? listed : { status: 201, body: { sessionId: 'x' } };
+    }, body);
+    return { sent, answer };
+  };
+  const SENT = 'POST /api/sessions';
+  const providers = (status: string) => ({ status: 200, body: { providers: [{ id: 'other', name: 'Other', status, message: 'It is off there.' }] } });
+
+  it('sends Claude\'s as it always did', async () => {
+    expect((await launchOn({ status: 404, body: null }, { prompt: 'x' })).sent).toEqual([SENT]);
+    expect((await launchOn({ status: 404, body: null }, { prompt: 'x', provider: 'claude' })).sent).toEqual([SENT]);
+  });
+
+  it('sends one of another provider only to a member that has it, never as Claude\'s', async () => {
+    const other = { prompt: 'x', provider: 'other' };
+    expect((await launchOn(providers('ready'), other)).sent).toEqual(['GET /api/providers', SENT]);
+    for (const listed of [{ status: 403, body: { error: 'not_allowed' } }, { status: 404, body: null }, { status: 200, body: { providers: [] } }, providers('off')]) {
+      const { sent, answer } = await launchOn(listed, other);
+      expect(sent).toEqual(['GET /api/providers']);
+      expect(answer).toMatchObject({ status: 422, body: { error: 'provider_unavailable' } });
+    }
+    const offline = { status: 409, body: { error: 'member_offline' } };
+    expect((await launchOn(offline, other)).answer).toBe(offline);
+  });
+});
+
 describe('a conversation without a transcript file', () => {
   it('is read from the provider wherever the whole of it is, and says so when it cannot be', async () => {
     const { sessionId } = (await launch()).body;
-    other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
+    await other.hosts[0].emit({ type: 'providerSession', id: 'thread-1' });
     conversation = [
       { id: 'a', role: 'user', text: 'Fix the login', timestamp: '2026-01-01T00:00:00.000Z' },
       { id: 'b', role: 'tool_use', toolName: 'show', toolUseId: 'b', timestamp: '2026-01-01T00:00:01.000Z' },

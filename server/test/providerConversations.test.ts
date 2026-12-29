@@ -74,7 +74,7 @@ describe('a conversation its provider keeps, by the page', () => {
     let page = await conversations.page('s', { limit: 100 });
     expect(page.messages[0].id).toBe('t16:2');
     thread.asked.length = 0;
-    page = await conversations.page('s', { before: 't16:2', limit: 1 });
+    await conversations.page('s', { before: 't16:2', limit: 1 });
     expect(thread.asked).toEqual(['30']);
     thread.stale = true;
     page = await conversations.page('s', { before: 't16:2', limit: 1 });

@@ -60,7 +60,7 @@ import {
   type SimulatedCompactionOutcome,
 } from '../runner/runner.js';
 import type { ArchiveOutcome, ListedSession } from '../runner/sessionsTools.js';
-import { memberSpawnNote, unknownTagMessage, type SpawnApplied } from '../runner/spawnTool.js';
+import { memberSpawnNote, unknownTagMessage, type SpawnApplied, type Spawner } from '../runner/spawnTool.js';
 import { beforeCut, mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
 import { RETENTION_KEY, deleteSessions } from '../retention.js';
 import { keepContextReport, keptContextReport } from '../contextReport/store.js';
@@ -2173,26 +2173,44 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * profile asked by name (spec
    * 2026-12-16-orbital-mentions-in-the-composer-design § `spawn_session`)
    * take the place of the parent's; here, an unknown one of either is
-   * refused before anything starts.
+   * refused before anything starts. Another provider than the parent's gets
+   * neither its model nor its mode: a word of one means nothing to the
+   * other, even where both have it, so the child starts in the most careful
+   * mode of its own.
    */
-  ctx.runner.spawner = async (parentId, input) => {
+  const spawn: Spawner = async (parentId, input) => {
     const permissionMode = ctx.runner.permissionModeOf(parentId);
     const parent = db.select(sessionColumns).from(sessions).where(eq(sessions.id, parentId)).get() as
       | SessionRow
       | undefined;
     if (!permissionMode || !parent) throw new Error('this session is no longer running');
+    const asked = input.provider?.trim() || undefined;
+    if (asked !== undefined && !ctx.runner.providers.modesOf(asked)) throw new Error(`this version of Orbital does not know the provider "${asked}"`);
+    /** What the child takes from its parent and the call, once its provider is known. */
+    const startsOn = (provider: string) => {
+      const same = provider === parent.provider;
+      const model = input.model?.trim() || (same ? parent.model : null) || undefined;
+      // The parent's effort goes with the parent's model: another one can lack it.
+      const effort = input.effort?.trim() || (same && model === (parent.model ?? undefined) ? parent.effort : null) || undefined;
+      return {
+        permissionMode: same ? permissionMode : ctx.runner.providers.modesOf(provider)?.mostCareful,
+        ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
+      };
+    };
     if (input.machine) {
       // The other member checks the directory and keeps the session; this one only asks.
       if (!input.cwd) throw new Error('cwd is required on another device: a path on that device');
       if (!ctx.spawnOnMember) throw new Error('this device is not in a group, or spawning on other devices is not available');
-      const model = input.model?.trim() || parent.model || undefined;
+      const provider = asked ?? parent.provider;
       // The names go as they are: the member has its own tags and profiles.
       const res = await ctx.spawnOnMember(input.machine, {
-        cwd: input.cwd, prompt: input.prompt, permissionMode, requireDirectory: true, ...(model ? { model } : {}),
+        cwd: input.cwd, prompt: input.prompt, requireDirectory: true, ...startsOn(provider),
+        // Said where the member would not take it for granted.
+        ...(asked !== undefined || !isClaudes({ provider }) ? { provider } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
         ...(input.profile !== undefined ? { profile: input.profile } : {}),
       });
-      const answer = res.body as { sessionId?: unknown; error?: unknown; grant?: unknown; tag?: unknown; applied?: unknown } | null;
+      const answer = res.body as { sessionId?: unknown; error?: unknown; message?: unknown; grant?: unknown; tag?: unknown; applied?: unknown } | null;
       if (res.status >= 300 || typeof answer?.sessionId !== 'string') {
         const name = ctx.remote.status().group.members.find((m) => m.id === input.machine)?.name ?? null;
         const refusal = memberRefusal(res.status, answer, name, input.machine);
@@ -2200,6 +2218,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (answer?.error === 'unknown_tag' && typeof answer.tag === 'string') {
           throw new Error(`${unknownTagMessage(answer.tag)} on that device`);
         }
+        if (typeof answer?.message === 'string') throw new Error(answer.message);
         throw new Error(`the other device did not start it: ${typeof answer?.error === 'string' ? answer.error : `HTTP ${res.status}`}`);
       }
       const note = memberSpawnNote(input, answer.applied);
@@ -2210,7 +2229,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`no such directory: ${cwd}`);
     }
-    const model = input.model?.trim() || parent.model || undefined;
     const named = input.tags === undefined ? undefined : tagsByName(input.tags);
     if (named && !named.ok) throw new Error(unknownTagMessage(named.unknown));
     const profile = input.profile === undefined ? undefined : profileByName(input.profile);
@@ -2224,20 +2242,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .where(and(eq(sessionTags.sessionId, parentId), eq(sessionTags.origin, 'manual')))
       .orderBy(sessionTags.tagId)
       .get();
-    const provider = profile?.id === undefined ? parent.provider : providerOfDir(profile.id);
+    const profiles = profile?.id === undefined ? undefined : providerOfDir(profile.id);
+    const provider = asked ?? profiles ?? parent.provider;
+    if (profiles !== undefined && provider !== profiles) throw new Error(`the profile "${input.profile}" is not one of ${provider}'s`);
+    const start = startsOn(provider);
+    const refusal = await launchRefusal(provider, start);
+    if (refusal) throw new Error(refusal.message);
     const sessionId = await launchSession({
-      cwd, prompt: input.prompt, model, spawnedBy: parentId,
+      cwd, prompt: input.prompt, ...start, spawnedBy: parentId,
       tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
       // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
-      claudeDirId: profile?.id ?? launchDirOf(parent.claude_dir_id),
+      claudeDirId: dirFor(provider, profile?.id ?? launchDirOf(parent.claude_dir_id)),
       provider,
-      // The parent's word means nothing to another provider, even where it has one of the same name.
-      permissionMode: provider === parent.provider ? permissionMode : ctx.runner.providers.modesOf(provider)?.mostCareful,
     });
     return { sessionId, cwd };
   };
+  ctx.runner.spawner = Object.assign(spawn, { providers: () => ctx.runner.availability.startable() });
 
   /**
    * The back end of `list_sessions` and `archive_session` (spec
@@ -2425,8 +2447,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     forkSession?: boolean;
   }): Promise<string> {
     const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, permissionMode: askedMode, ...start } = opts;
-    const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
-    const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(claudeDirId);
+    const askedDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
+    const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(askedDirId);
+    const claudeDirId = keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : askedDirId;
     const permissionMode = launchMode(ctx, provider, askedMode);
     // The uuid the kickoff's entry is written under, which the harness records it by.
     const promptUuid = harness ? randomUUID() : undefined;
@@ -3505,7 +3528,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         return {
           cwd: row.cwd, title: row.title ?? '', model: row.model ?? null,
           permissionMode: launchMode(ctx, row.provider, row.permission_mode),
-          claudeDirId: launchDirOf(row.claude_dir_id), source: row.source,
+          claudeDirId: launchDirOf(row.claude_dir_id), source: row.source, provider: row.provider, effort: row.effort,
         };
       },
       inSetup: (id) => !!setupStore.pending(id),

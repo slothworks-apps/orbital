@@ -88,6 +88,7 @@ import { askReviewer } from './harness/reviewer.js';
 import { gateOf } from './harness/logic.js';
 import type { HarnessGate, SessionHarness } from './harness/types.js';
 import { Narrator, type NarrateQueryFn } from './walkthrough/narrator.js';
+import { launchOnMember } from './federation/launch.js';
 import { composeAppendix } from './runner/sessionInstructions.js';
 import { ModelCatalog, catalogKeyFor, readContextWindows, recordContextWindows } from './models/catalog.js';
 import { LimitsService } from './limits/service.js';
@@ -2040,8 +2041,7 @@ export async function buildServer(overrides: {
     spawnOnMember: async (machine, body) => {
       const link = federation.link(machine);
       if (!link) return { status: 404, body: { error: 'unknown_device' } };
-      const res = await federation.request(link, 'POST', '/api/sessions', body);
-      return res;
+      return launchOnMember((method, path, sent) => federation.request(link, method, path, sent), body);
     },
     fork: {
       // Under the session's own account (adr helper-queries-run-under-the-sessions-account).

@@ -6,6 +6,7 @@
 
 import { readFileSync, rmSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from '@orbital/shared/fork';
 import { isExistingDirectory } from '../paths.js';
 import { DEVICE_HEADER } from '../remote/inject.js';
@@ -23,6 +24,8 @@ export interface ForkSource {
   model: string | null;
   permissionMode: PermissionMode;
   claudeDirId: number;
+  provider: string;
+  effort: string | null;
   /** `terminal` for a session a CLI in a terminal holds: it forks, but is not Orbital's to end. */
   source: string;
 }
@@ -38,7 +41,7 @@ export interface ForkRouteDeps {
   /** Starts a session here, the original's tags on it; answers its id. */
   launch(opts: {
     from: string; cwd: string; prompt: string; permissionMode: PermissionMode; model?: string;
-    claudeDirId: number; title?: string; resume?: string; forkSession?: boolean;
+    claudeDirId: number; title?: string; resume?: string; forkSession?: boolean; effort?: string;
   }): Promise<string>;
   /** Whether the provider a member's transcript starts on has this permission mode. */
   isImportedMode(mode: unknown): mode is string;
@@ -158,17 +161,20 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
       if (!written.ok) return reply.code(502).send({ error: 'handoff_failed', message: written.error });
       text = written.text;
     }
+    const effort = source.effort !== null ? { effort: source.effort } : {};
     const prompt = handoffPrompt({ summary: text, note, elsewhere });
     let sessionId: string;
     if (to === null) {
       sessionId = await deps.launch({
-        from: id, cwd, prompt, permissionMode: source.permissionMode, model, claudeDirId: source.claudeDirId,
+        from: id, cwd, prompt, permissionMode: source.permissionMode, model, claudeDirId: source.claudeDirId, ...effort,
         ...(titled ? { title: titled } : {}),
       });
     } else {
       if (!deps.spawnOnMember) return reply.code(409).send({ error: 'not_in_group' });
       const answer = passOn(await deps.spawnOnMember(to, {
-        cwd, prompt, permissionMode: source.permissionMode, requireDirectory: true, ...(model ? { model } : {}),
+        cwd, prompt, permissionMode: source.permissionMode, requireDirectory: true, ...(model ? { model } : {}), ...effort,
+        // An Orbital from before other providers takes the word for nothing, and needs none for Claude.
+        ...(source.provider !== DEFAULT_PROVIDER ? { provider: source.provider } : {}),
       }));
       if (answer.status !== 200) return reply.code(answer.status).send(answer.body);
       sessionId = (answer.body as { sessionId: string }).sessionId;

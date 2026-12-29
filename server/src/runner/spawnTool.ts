@@ -13,6 +13,10 @@ export interface SpawnInput {
   prompt: string;
   cwd?: string;
   model?: string;
+  /** The agent it runs on; absent, the parent's. */
+  provider?: string;
+  /** How hard its model is to think, where the provider has levels of it. */
+  effort?: string;
   /** Another group member's id: the session starts there (spec 2026-10-19-member-grants-design § 3). */
   machine?: string;
   /** Tag names: given, all of the child's hand-picked tags, in place of the parent's. */
@@ -66,7 +70,11 @@ export function memberSpawnNote(asked: { tags?: string[]; profile?: string }, ap
 }
 
 /** Starts a session on behalf of `parentId`; rejects with a message the model can relay. */
-export type Spawner = (parentId: string, input: SpawnInput) => Promise<SpawnResult>;
+export interface Spawner {
+  (parentId: string, input: SpawnInput): Promise<SpawnResult>;
+  /** The providers the tool offers; absent, or with one alone, it does not speak of them. */
+  providers?(): { id: string; name: string }[];
+}
 
 /**
  * The model is told this is not delegation, because the tool is otherwise an
@@ -80,7 +88,20 @@ const DESCRIPTION = [
   'The new session inherits this session\'s permission mode. You do not wait for it and never receive its output; the call returns its id as soon as it has started.',
 ].join(' ');
 
+/** The parameters that are there only where there is a choice of providers. */
+function providerParams(providers: { id: string; name: string }[]) {
+  const offered = providers.map(({ id, name }) => `\`${id}\` (${name})`).join(', ');
+  return {
+    provider: z.string().optional().describe(
+      `The agent to run the new session on: ${offered}. Defaults to this session's; pass one only if the user asked for it. `
+      + 'On another one than this session\'s, the new session starts in that agent\'s most careful permission mode and, without `model`, on its default model.',
+    ),
+    effort: z.string().optional().describe('How hard the model is to think, for an agent whose models have levels of it. Pass one only if the user asked for it.'),
+  };
+}
+
 export function spawnSessionTool(parentId: string, spawn: Spawner) {
+  const providers = spawn.providers?.() ?? [];
   return tool(
     'spawn_session',
     DESCRIPTION,
@@ -91,10 +112,11 @@ export function spawnSessionTool(parentId: string, spawn: Spawner) {
       machine: z.string().optional().describe('Start it on another group member (its id, from orbital_read list_devices) when the user asked for that device. Its cwd is a path on that device and is required.'),
       tags: z.array(z.string()).optional().describe('Tag names for the new session, in place of the tag it would take from this session; pass them only if the user asked for them. An unknown name is refused; no tag is created.'),
       profile: z.string().optional().describe('Profile (Claude account directory) name to run the new session under. Defaults to this session\'s profile; pass one only if the user asked for it.'),
+      ...(providers.length > 1 ? providerParams(providers) : {}),
     },
     async (args) => {
       try {
-        const { sessionId, cwd, note } = await spawn(parentId, args);
+        const { sessionId, cwd, note } = await spawn(parentId, args as SpawnInput);
         return {
           content: [{
             type: 'text' as const,

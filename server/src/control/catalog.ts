@@ -64,7 +64,7 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     does: 'How many sessions a retention of this many days would delete. Deletes nothing.', params: ['days: string — a positive integer or never'] },
   { name: 'start_session', area: 'sessions', method: 'POST', path: '/api/sessions',
     does: 'Starts a new session (a new planet) with its first message, or resumes one by id.',
-    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'],
+    params: ['cwd: string — absolute or ~', 'prompt: string — the first message', `permissionMode: ${PERMISSION_MODES}`, 'model?: string', 'provider?: string — the agent to run it on, one of list_providers; absent, Claude', 'effort?: string — one of the model\'s efforts in list_providers', 'tagId?: number', 'resume?: string — a session id to resume', 'claudeDirId?: number', 'requireDirectory?: boolean — fail instead of creating a missing cwd', 'harness?: {templateId: number, inputs: object, lucky?: boolean — the template\'s default when absent} — start on that harness; its kickoff is the first message and prompt a note after it'],
     // The steps a launch arms to ring are the user's to pick (ADR
     // an-armed-alert-may-be-loud): refused here, because a launch forwarded
     // to another device of the group no longer says it came from a session.
@@ -83,7 +83,7 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   { name: 'clear_session', area: 'sessions', method: 'POST', path: '/api/sessions/:id/clear', notOnCaller: true,
     does: 'Ends a session and, with startNew, starts an empty one in its place with the same directory, model, mode and tags.',
     params: [ID, 'startNew?: boolean', 'carryHarness?: boolean — move its harness to the new session'] },
-  { name: 'set_model', area: 'sessions', method: 'POST', path: '/api/sessions/:id/model', does: 'Switches a session\'s model.', params: [ID, 'model: string'] },
+  { name: 'set_model', area: 'sessions', method: 'POST', path: '/api/sessions/:id/model', does: 'Switches a session\'s model.', params: [ID, 'model: string', 'effort?: string — one of the model\'s efforts in list_providers'] },
   { name: 'set_permission_mode', area: 'sessions', method: 'POST', path: '/api/sessions/:id/permission-mode',
     does: 'Switches a session\'s permission mode at once.', params: [ID, `mode: ${PERMISSION_MODES}`] },
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design), while Labs → Fork and handoff is on.
@@ -233,6 +233,8 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
     does: 'Cancels the running login of a profile. Nothing is changed.', params: ['id: number', 'kind: claude | design'] },
 
   // models, commands
+  { name: 'list_providers', area: 'models', method: 'GET', path: '/api/providers',
+    does: 'The agents a session can run on (Claude and others), whether each is ready and why not, its permission modes, and the models and efforts of those that list them here; Claude\'s are in list_models.' },
   { name: 'list_models', area: 'models', method: 'GET', path: '/api/models', does: 'The models a Claude directory offers.', params: ['claudeDir?: string — its id'] },
   { name: 'validate_model', area: 'models', method: 'POST', path: '/api/models/validate', does: 'Checks a custom model id with a minimal turn.', params: ['model: string', 'claudeDir?: number'] },
   { name: 'list_commands', area: 'commands', method: 'GET', path: '/api/commands', does: 'Slash commands and skills of a session or a directory.', params: ['session?: string', 'cwd?: string', 'claudeDir?: string'] },

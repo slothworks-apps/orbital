@@ -7,6 +7,7 @@
  * came over a channel (`DEVICE_HEADER`) is never forwarded and never gets
  * another member's sessions merged in: no chaining.
  */
+import { launchOnMember } from './launch.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -129,7 +130,9 @@ export function registerFederationRoutes(
         ? await federation.setTags(link, sessionId, tagIds.filter((id): id is number => typeof id === 'number'))
         : req.method === 'GET' && sessionId
           ? await federation.read(link, sessionId, url)
-          : await federation.request(link, req.method as HttpMethod, url, body);
+          : req.method === 'POST' && path === '/api/sessions'
+            ? await launchOnMember((method, to, sent) => federation.request(link, method, to, sent), body)
+            : await federation.request(link, req.method as HttpMethod, url, body);
     } finally {
       // A spawn that failed, by answer or by a throw, leaves no id expected of the member.
       if (spawned !== null && (res === null || res.status >= 300)) federation.unexpect(link, spawned);

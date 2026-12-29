@@ -161,6 +161,8 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // included: only for who may launch (spec 2026-11-09-harness-from-new-session-design).
   ['GET', '/api/sessions/harness-templates', 'spawn'],
   ['GET', '/api/models', 'spawn'],
+  // The agents a session can be started on, with their models and modes.
+  ['GET', '/api/providers', 'spawn'],
   // New session's Custom ID…: one stripped turn, less than the session the
   // same grant may start (spec 2026-11-27-recent-model-cards-design § Phone).
   ['POST', '/api/models/validate', 'spawn'],

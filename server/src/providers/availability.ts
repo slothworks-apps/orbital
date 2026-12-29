@@ -56,6 +56,16 @@ export class ProviderAvailability {
     return described(driver, off !== null ? { status: 'off', message: off } : await this.checkOf(driver));
   }
 
+  /**
+   * The providers to offer without asking any: those that are not switched
+   * off, and were not found wanting when they were last asked.
+   */
+  startable(): Pick<ProviderDriver, 'id' | 'name'>[] {
+    return this.registry.list()
+      .filter((driver) => (driver.off?.() ?? null) === null && (this.known.get(driver.id)?.check.status ?? 'ready') === 'ready')
+      .map(({ id, name }) => ({ id, name }));
+  }
+
   /** A setting changed what the answers were about. */
   forget(): void {
     this.known.clear();
