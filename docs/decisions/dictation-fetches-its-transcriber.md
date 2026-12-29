@@ -25,7 +25,8 @@ A manual workflow (`.github/workflows/whisper-server.yml`) builds
 `whisper-server` from a pinned whisper.cpp release for macOS arm64 — static,
 Metal shaders embedded, not tuned to the build machine, signed ad hoc — and
 publishes it as an asset of the GitHub release `whisper-server-<tag>` of a
-repository of its own, `slothworks-apps/orbital-whisper-server`. The server pins that asset's URL, SHA-256 and size in
+repository of its own, `slothworks-apps/orbital-whisper-server`. The
+server pins that asset's URL, SHA-256 and size in
 `server/src/dictation/assets.ts` (`TRANSCRIBER`) and fetches it into
 `<dataDir>/dictation/` when dictation is turned on, the same way it fetches
 the model, verifying the checksum before it ever runs it. A published asset
