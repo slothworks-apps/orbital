@@ -36,5 +36,5 @@ Codex is the first provider after Claude, then Antigravity, then Grok Build.
 
 ## Consequence
 
-The existing runner has to be split first. Recordings of real Claude sessions
-are replayed before and after, and must give the same result.
+The existing runner has to be split first. The tests that drive it, and a
+recorded stream replayed through it, must give the same result before and after.

@@ -11,6 +11,7 @@ related:
   - helper-queries-run-under-the-sessions-account
   - a-paid-slothworks-relay-with-push
   - operations-a-provider-lacks-are-refused-in-one-hook
+  - record-claude-sessions-for-the-tests
 tags:
   - sessions
   - server
@@ -59,10 +60,10 @@ MCP control, pinned ids and terminal sessions.
 
 ## Order of work
 
-Each step is its own PR. Steps 3 to 5 each get their own spec first; this one
-fixes what they share.
+Steps 1 and 2 are one PR, reviewed together; each later step is its own. Steps 3
+to 5 each get their own spec first; this one fixes what they share.
 
-1. **Safety net:** recordings of real Claude sessions, replayed in tests.
+1. **Safety net:** recorded Claude sessions, replayed in tests.
 2. **Split:** the Claude driver, common tool actions, the provider field.
 3. **Codex**, in Experimental.
 4. **Antigravity**, over ACP.
@@ -125,17 +126,18 @@ scenario needs, in a folder with a neutral name. A script then replaces home
 paths, the user name, email, account and organisation ids, and fails on any it
 still finds. A person reads each file before it is committed.
 
-**Two PRs.** 1a brings the recorder, the replay and the cleaning script, proven
-on a hand-written recording. Then the profile is logged in by the user and the
-scenarios are recorded, which uses a little of the plan. 1b adds the recordings.
-
-**Done when** all twelve replay green on today's runner, and breaking the
-runner on purpose in three places (turn end, a decision, a subagent frame) turns
-at least one replay red each time.
+**What was built.** The recorder, the scenarios, the replay and the cleaning
+script, proven on a hand-written recording. The scenarios were not recorded: that
+needs a Claude profile kept for it, which the maintainer chose not to set up.
+The split therefore rests on the hand-written recording, the runner's own tests
+and a comparison of the old and new app on one made-up conversation. What a fake
+cannot show, how a real CLI behaves, is checked by using the build with real
+sessions before the merge. The recordings can still be added at any time
+([[record-claude-sessions-for-the-tests]]).
 
 ## Step 2: the split
 
-No visible change. Three PRs, in this order.
+No visible change. Three parts, in this order.
 
 ### 2a. The Claude driver
 
