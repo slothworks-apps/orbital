@@ -1,11 +1,8 @@
-import { actionOf, shellCommandOf } from '@orbital/shared/toolActions'
+import { DECLINED, actionOf, shellCommandOf } from '@orbital/shared/toolActions'
 import { homePath } from '../lib/format'
 import type { ChatMessage } from '../lib/types'
 import { QuietRow } from './QuietRow'
 import { salientInput } from './ToolRow'
-
-/** What the server writes as the result of a call the user denied, where the agent has no words of its own for it. */
-const DECLINED = 'Declined.'
 
 export function wasDeclined(toolResult: ChatMessage | undefined): boolean {
   return toolResult?.isError === true && toolResult.text === DECLINED

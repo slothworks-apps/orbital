@@ -1,4 +1,4 @@
-import { mcpToolAction, type ToolAction } from '@orbital/shared/toolActions';
+import { DECLINED, mcpToolAction, type ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../../images/store.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import { loginLostNotice } from '../../transcript/notices.js';
@@ -243,7 +243,7 @@ export const failedAs = (text: string): Pick<ChatMessage, 'text' | 'isError' | '
 function resultOf(item: ThreadItem, images?: ImageWriter): Result {
   switch (item.type) {
     case 'commandExecution': {
-      if (item.status === 'declined') return failedAs('Declined.');
+      if (item.status === 'declined') return failedAs(DECLINED);
       const failed = item.status === 'failed' || (item.exitCode ?? 0) !== 0;
       const output = item.output ?? '';
       // Codex's word for one that did not end by itself.
@@ -255,7 +255,7 @@ function resultOf(item: ThreadItem, images?: ImageWriter): Result {
         : { text: output, isError: failed };
     }
     case 'fileChange':
-      if (item.status === 'declined') return failedAs('Declined.');
+      if (item.status === 'declined') return failedAs(DECLINED);
       return item.status === 'failed' ? failedAs('The change could not be applied.') : {};
     case 'mcpToolCall': {
       if (item.error !== null) return { text: item.error, isError: true };

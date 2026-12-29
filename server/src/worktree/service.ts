@@ -16,6 +16,7 @@ import {
   type WorktreeFetchResult, type WorktreeLaunchError, type WorktreeOptions, type WorktreeRemoveRefusal, type WorktreeState,
 } from '@orbital/shared/worktree';
 import { sessionColumns, sessions } from '../db/schema.js';
+import { realPath } from '../env/realPath.js';
 import { defaultBranchOf, readBranchConfig, readGitLocation, resolveGitDirs, type GitDirs } from '../git/gitState.js';
 import { sourceOf, statusOf, type ShapeContext } from '../api/shape.js';
 import { isWithin } from '../files/preview.js';
@@ -190,15 +191,6 @@ function makeDirsInside(root: string, rel: string): boolean {
   return true;
 }
 
-/** The path with symlinks resolved, or the path itself when it does not exist. */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
 export class WorktreeService {
   private readonly cmd: GitCommands;
   /** When Orbital last fetched each repository in this process, by its shared git dir. */
@@ -244,8 +236,8 @@ export class WorktreeService {
   private occupantsOf(treeRoot: string): SessionRow[] {
     // Through realpath: a session started in `/tmp/x` records `/private/tmp/x`, and a
     // symlinked directory names the same tree by two paths.
-    const tree = realPath(treeRoot);
-    return this.liveSessions().filter(({ roots }) => roots.some((r) => realPath(r) === tree)).map(({ row }) => row);
+    const tree = realPath(treeRoot) ?? treeRoot;
+    return this.liveSessions().filter(({ roots }) => roots.some((r) => (realPath(r) ?? r) === tree)).map(({ row }) => row);
   }
 
   // -------------------------------------------------------------------------

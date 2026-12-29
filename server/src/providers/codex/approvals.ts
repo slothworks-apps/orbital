@@ -1,6 +1,6 @@
-import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Crossing, CrossingFile } from '@orbital/shared/crossing';
+import { realPath } from '../../env/realPath.js';
 import type { DecisionRequest, DecisionResult } from '../types.js';
 import { CODEX_TOOL_SERVER, PATCH_TOOL, callsOf, commandCall, mcpCall, type Call } from './items.js';
 import { record, wantsNetwork, type Ask, type Json, type ThreadItem } from './protocol.js';
@@ -17,17 +17,9 @@ export type Question = Pick<DecisionRequest, 'toolName' | 'input' | 'action' | '
 
 const NAMELESS = '';
 
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
 /** Codex names a file by the folder's real path or by the one the session was started with. */
 function isOutside(path: string, folder: string): boolean {
-  return [folder, realPath(folder)].every((dir) => {
+  return [folder, realPath(folder) ?? folder].every((dir) => {
     const way = relative(dir, resolve(folder, path));
     return way.startsWith('..') || isAbsolute(way);
   });

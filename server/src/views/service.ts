@@ -10,7 +10,7 @@
  * memory and under `<dataDir>/views/<sessionId>/`.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { transform } from 'sucrase';
@@ -22,6 +22,7 @@ import {
   viewResultText, type ShowViewCheck, type ShowViewInput, type ViewCall, type ViewPayload, type ViewResult,
 } from '@orbital/shared/views';
 import { tool, type SessionTools, type ToolAttempt, type ToolCall } from '../providers/tools.js';
+import { realPath } from '../env/realPath.js';
 import type { PendingDecision, Runner } from '../runner/runner.js';
 import { expandHome } from '../paths.js';
 import type { ChatMessage } from '../types.js';
@@ -261,15 +262,6 @@ export function removeViewFiles(
     } catch (err) {
       onFailure(id, err);
     }
-  }
-}
-
-/** A path with its links resolved, or null when it does not exist. */
-function realPath(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
   }
 }
 

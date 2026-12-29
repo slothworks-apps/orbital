@@ -4,8 +4,9 @@
  * billed by it, so what is counted from it is an estimate and is always
  * called one. A model that is not here has no price; a similar name says
  * nothing about one.
+ *
+ * Source: https://developers.openai.com/api/docs/pricing, read 2026-12-29.
  */
-export const PRICES_SOURCE = { url: 'https://developers.openai.com/api/docs/pricing', readOn: '2026-12-29' };
 
 /** A request with more input than this, cached included, is billed whole at the `long` rates. */
 export const LONG_INPUT_TOKENS = 272_000;

@@ -326,3 +326,6 @@ export function fileEditOf(action: ToolAction, input: unknown): FileEdit | null 
       return null;
   }
 }
+
+/** What the server writes as the result of a call the user denied, where the agent has no words of its own for it. */
+export const DECLINED = 'Declined.';

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isCompactCommand } from '@orbital/shared/compaction';
+import { DECLINED } from '@orbital/shared/toolActions';
 import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
 import { AUTHENTICATION_FAILED } from '../../transcript/notices.js';
 import type { LimitWindow } from '../../limits/logic.js';
@@ -1002,7 +1003,7 @@ export class CodexSession implements DriverSession {
       agent: ofAgent ? { call: () => this.agents.mainCallOf(about.threadId, this.threadId) } : null,
     });
     if (!itsRow) {
-      loop.message([resultRow(id, now(), result.allowed ? { text: 'Allowed.' } : failedAs('Declined.'))]);
+      loop.message([resultRow(id, now(), result.allowed ? { text: 'Allowed.' } : failedAs(DECLINED))]);
     }
     if (withdrawn.signal.aborted) {
       this.goOn();

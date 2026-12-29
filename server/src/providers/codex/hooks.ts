@@ -1,9 +1,7 @@
+import { HOOK_NOTICE_AFTER_MS } from '../hookNotice.js';
 import type { DriverEvent } from '../types.js';
 import { hookNoticeRow } from './items.js';
 import type { HookRun } from './protocol.js';
-
-/** How long a hook runs before its live row is up, as in every provider's sessions: one that ends sooner would only flash it. */
-const HOOK_NOTICE_AFTER_MS = 2_000;
 
 /** How a hook that did not simply let the turn go on is said to have ended. */
 const ENDED: Record<string, string> = { blocked: 'blocked', failed: 'failed', stopped: 'stopped the turn' };

@@ -1,18 +1,7 @@
 import { STOP_HOOK_EVENT } from '@orbital/shared/hookNotice';
 import { TOOL_HOOK_EVENTS, configuredHookCommands, hookMatchQuery, hookSettingsSources } from '../../runner/hookCommand.js';
+import { HOOK_NOTICE_AFTER_MS } from '../hookNotice.js';
 import type { Hold, HoldNotice } from '../types.js';
-
-/**
- * How long a hook runs before the transcript says so (canvas `Feature - Stop
- * hook` TIMING). A hook that ends sooner — most do, in milliseconds — would
- * only flash a row under every answer and every tool call (why-orbital →
- * Nothing blinks). For the main loop's `Stop` hooks it is also when an
- * interrupt starts to cancel the hooks rather than stop the turn: before it,
- * a hook that has already finished may not have said so yet, and the
- * interrupt would land on whatever runs next (spec
- * 2026-10-31-message-beats-stop-hook-design).
- */
-export const HOOK_NOTICE_AFTER_MS = 2_000;
 
 /** The SDK's hook lifecycle messages, sent because the driver asks for them (`includeHookEvents`). */
 export const HOOK_EVENT_SUBTYPES: ReadonlySet<string> = new Set(['hook_started', 'hook_progress', 'hook_response']);
