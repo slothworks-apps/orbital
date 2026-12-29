@@ -163,5 +163,8 @@ function dictationHint(
         : words('microphone not allowed')
     case 'nomodel':
       return words('no speech model on this Mac ·', { label: 'Labs ↗', onClick: () => openLabs(onLeave) })
+    case 'dropped':
+      // Not drawn on the canvas: the words of 83c's notes, for a take the switch let go.
+      return words('switched away, the dictation was discarded')
   }
 }

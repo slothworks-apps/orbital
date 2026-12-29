@@ -310,9 +310,17 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
   }
 
   // Another scope, dictation no longer shown here, the composer gone: everything stops.
+  // Moved to another scope, a take let go is said there (`dropped`), not lost without a word.
   const { scope, shown } = mount
+  const lastScope = useRef(scope)
   useEffect(() => {
-    if (stateRef.current.phase !== 'idle') dispatch({ type: 'reset' })
+    const moved = lastScope.current !== scope
+    lastScope.current = scope
+    const { phase } = stateRef.current
+    if (phase === 'idle') return
+    // A failed take that a mount's own keeper holds (the phone's) is not lost by moving.
+    const lost = moved && (phase !== 'failed' || live.current.keeper === undefined)
+    dispatch({ type: 'reset', moved: lost })
   }, [scope, shown, dispatch])
   useEffect(
     () => () => {

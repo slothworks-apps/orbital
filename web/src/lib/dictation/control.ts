@@ -27,6 +27,12 @@ export type DictationPhase =
   | 'failed'
   | 'denied'
   | 'nomodel'
+  /**
+   * A passing note: the composer moved to another session or directory while
+   * a take listened, was transcribed or waited for Try again, and that take
+   * was let go. Said, so speech is never lost without a word.
+   */
+  | 'dropped'
 
 export type DictationState = {
   phase: DictationPhase
@@ -64,8 +70,12 @@ export type DictationEvent =
   | { type: 'note-elapsed' }
   /** The field changed by anything but dictation: typing, a paste, a send that cleared it. */
   | { type: 'edited' }
-  /** Everything stops: another session, the switch off, the composer gone. */
-  | { type: 'reset' }
+  /**
+   * Everything stops: another session, the switch off, the composer gone.
+   * `moved`: the composer now shows another session or directory, so a take
+   * it lets go is said (`dropped`).
+   */
+  | { type: 'reset'; moved?: boolean }
 
 export type DictationEffect =
   /** Remember where the text will land: the caret now. */
@@ -163,7 +173,7 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
       return phase === 'failed' ? to('transcribing', fx('retranscribe'), true) : stay
 
     case 'restore':
-      return phase === 'idle' || phase === 'nothing' || phase === 'denied' || phase === 'nomodel' ? to('failed') : stay
+      return phase === 'idle' || phase === 'nothing' || phase === 'denied' || phase === 'nomodel' || phase === 'dropped' ? to('failed') : stay
 
     case 'cancel':
       return phase === 'cancel' ? to('inserted', fx('clear-window')) : stay
@@ -172,15 +182,19 @@ export function step(state: DictationState, event: DictationEvent, ctx: Dictatio
       return phase === 'cancel' ? to('idle', fx('send')) : stay
 
     case 'note-elapsed':
-      return phase === 'nothing' || phase === 'nomodel' ? to('idle') : stay
+      return phase === 'nothing' || phase === 'nomodel' || phase === 'dropped' ? to('idle') : stay
 
     case 'edited':
       if (phase === 'cancel') return to('idle', fx('clear-window'))
-      if (phase === 'inserted' || phase === 'nothing' || phase === 'denied' || phase === 'nomodel') return to('idle')
+      if (phase === 'inserted' || phase === 'nothing' || phase === 'denied' || phase === 'nomodel' || phase === 'dropped') return to('idle')
       if (phase === 'failed') return to('idle', fx('drop-recording'))
       return stay
 
-    case 'reset':
-      return to('idle', fx('cancel-mic', 'clear-window', 'drop-recording', 'clear-field'))
+    case 'reset': {
+      const lost = event.moved === true && (phase === 'listening' || phase === 'transcribing' || phase === 'failed')
+      return lost
+        ? to('dropped', fx('cancel-mic', 'clear-window', 'drop-recording', 'clear-field', 'start-note-timer'))
+        : to('idle', fx('cancel-mic', 'clear-window', 'drop-recording', 'clear-field'))
+    }
   }
 }

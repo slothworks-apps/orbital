@@ -313,6 +313,12 @@ from it:
   transcribes it into the field and never sends it, even with send when done
   on. A failed transcription keeps it the same way. An incoming call ends the
   recording like leaving the app (83e).
+- A composer that moves to another session or directory while a take listens,
+  is transcribed or waits for Try again lets that take go, and says so in the
+  hint line for a moment ("switched away, the dictation was discarded"). Not
+  drawn on the canvas; the phone's kept recording is not lost by a move and
+  says nothing. Keeping the desktop's failed take per session, to offer it
+  again on return, was the larger change and was left out.
 - With the switch on, a phone shows a grey mic that explains itself wherever
   the session's Mac is not ready (83e).
 - The mic is also in New session's First prompt field (83j), with the same

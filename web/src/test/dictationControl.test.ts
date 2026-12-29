@@ -194,6 +194,17 @@ describe('dictation control', () => {
     expect(reset.effects.map((e) => e.type)).toEqual(['cancel-mic', 'clear-window', 'drop-recording', 'clear-field'])
   })
 
+  it('a move to another session that lets a take go says so, and the note passes', () => {
+    const listening = run([{ type: 'press', ready: true }]).state
+    const moved = step(listening, { type: 'reset', moved: true }, INSERT)
+    expect(moved.state.phase).toBe('dropped')
+    expect(moved.effects.map((e) => e.type)).toEqual(['cancel-mic', 'clear-window', 'drop-recording', 'clear-field', 'start-note-timer'])
+    expect(step(moved.state, { type: 'note-elapsed' }, INSERT).state).toEqual(IDLE)
+    // Nothing at stake, nothing said.
+    const inserted = run([{ type: 'press', ready: true }, { type: 'press', ready: true }, { type: 'heard', text: 'ahoj' }]).state
+    expect(step(inserted, { type: 'reset', moved: true }, INSERT).state).toEqual(IDLE)
+  })
+
   it('text with no field to land in is dropped: nothing inserted, nothing sent', () => {
     const transcribing = run([{ type: 'press', ready: true }, { type: 'press', ready: true }], SEND).state
     const gone = step(transcribing, { type: 'heard', text: 'Hotovo.' }, { autoSend: true, hasField: false })

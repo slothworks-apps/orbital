@@ -271,6 +271,8 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
       case 'denied':
         // 83e MIC NOT ALLOWED's words.
         return deniedLine()
+      case 'dropped':
+        return { text: 'The recording was discarded when you switched.' }
       case 'nomodel':
         return { text: `The speech model isn’t on ${name}.`, act: `Download the model on ${name}: Settings → Labs` }
       case 'failed':
