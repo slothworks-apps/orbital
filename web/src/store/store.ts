@@ -7,8 +7,9 @@ import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
 import type { FiredAlert } from '@orbital/shared/alerts'
-import { CODEX_ENABLED_KEY, type ApiProvider } from '@orbital/shared/providers'
+import { CODEX_ENABLED_KEY, DEFAULT_PROVIDER, isKnownProvider, type ApiProvider } from '@orbital/shared/providers'
 import { emitFiredAlert } from '../lib/alertEvents'
+import { hostsToReread, outdatesProviders, type ProviderHost } from '../lib/providers'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
 import {
@@ -33,7 +34,7 @@ import { withViewTransition } from '../lib/viewTransition'
 import { moveTagTo } from '../lib/tagFilter'
 import { nextTagHue } from '../lib/tagHues'
 import { focusSession } from '../lib/desktop'
-import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus } from '../lib/types'
+import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus, type GroupMember } from '../lib/types'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { EMPTY_OUTPUT, appendOutput, type OutputLines } from '../lib/backgroundTasks'
 import { historyEndedOutOfList, withDetailHistory, withHeldHistory } from '../lib/listedHistory'
@@ -1280,6 +1281,46 @@ const SESSIONS_FLUSH_FALLBACK_MS = 100
 const PROVIDERS_AGAIN_MS = 1500
 /** The newest read of each device's providers (`''` is this one) and the timer of its repeat. */
 const providerReads = new Map<string, { ticket: number; again?: ReturnType<typeof setTimeout> }>()
+/** How long several sessions of one device are waited for before its providers are asked again for them. */
+const PROVIDERS_REREAD_MS = 250
+const providerRereads = new Map<string, ReturnType<typeof setTimeout>>()
+/** The providers a device was asked again for and still does not list, so that each of their sessions does not ask once more. */
+const stillUnlisted = new Map<string, Set<string>>()
+
+/** Reads again the providers of a device that was asked for them before, whatever came of it. */
+export function rereadProviders(machine: string | undefined): void {
+  const key = machine ?? ''
+  if (!providerReads.has(key) || providerRereads.has(key)) return
+  providerRereads.set(key, setTimeout(() => {
+    providerRereads.delete(key)
+    void useOrbital.getState().loadProviders({ machine })
+  }, PROVIDERS_REREAD_MS))
+}
+
+/** `rereadProviders` for the devices `hostsToReread` names, whose answer may differ now. */
+export function rereadProvidersOf(before: readonly ProviderHost[], now: readonly ProviderHost[]): void {
+  for (const id of hostsToReread(before, now)) {
+    stillUnlisted.delete(id)
+    rereadProviders(id)
+  }
+}
+
+/** A session that came, or went, tells that a provider was switched on or off on its device. */
+function followProviderOf(session: ApiSession, state: Pick<OrbitalState, 'providers' | 'machineProviders'>, gone: boolean): void {
+  const provider = session.provider ?? DEFAULT_PROVIDER
+  if (provider === DEFAULT_PROVIDER) return
+  const machine = session.machine?.id
+  const key = machine ?? ''
+  if (gone) return rereadProviders(machine)
+  if (!outdatesProviders(session, machine === undefined ? state.providers : state.machineProviders[machine])) {
+    stillUnlisted.get(key)?.delete(provider)
+    return
+  }
+  const asked = stillUnlisted.get(key) ?? new Set()
+  if (asked.has(provider)) return
+  stillUnlisted.set(key, asked.add(provider))
+  rereadProviders(machine)
+}
 
 /**
  * Unsubscribe functions for the `session:<id>` topics `launchSession` opened
@@ -3830,6 +3871,17 @@ useOrbital.subscribe((state, prevState) => {
   if (left) dropTranscript(left)
 })
 
+const NO_MEMBERS: GroupMember[] = []
+const providerHosts = (members: readonly GroupMember[]): ProviderHost[] =>
+  members.map((m) => ({ id: m.id, up: m.state === 'online', version: m.version ?? null }))
+
+/** Another device that is back, or updated, may run what it could not before. The phone follows its own devices (`mobile/boot.ts`). */
+useOrbital.subscribe((state, prevState) => {
+  const now = state.remote?.group?.members ?? NO_MEMBERS
+  const before = prevState.remote?.group?.members ?? NO_MEMBERS
+  if (now !== before) rereadProvidersOf(providerHosts(before), providerHosts(now))
+})
+
 /**
  * What one `sessions`-topic event changes, computed against `state` — which,
  * for a batch, is the store as the events before it in the batch left it.
@@ -3850,6 +3902,7 @@ function sessionsEventPatch(
 
   if (msg.event === 'upsert') {
     const isNew = !(msg.session.id in state.sessions)
+    after.push(() => followProviderOf(msg.session, useOrbital.getState(), false))
     const held = state.sessions[msg.session.id]
     // The selected session shows its whole history, and how a subagent or a
     // task ended is not in the upsert that drops it.
@@ -3918,7 +3971,9 @@ function sessionsEventPatch(
   }
 
   if (msg.event === 'remove') {
-    if (!(msg.sessionId in state.sessions)) return null
+    const removed = state.sessions[msg.sessionId]
+    if (!removed) return null
+    after.push(() => followProviderOf(removed, useOrbital.getState(), true))
     const sessions = { ...state.sessions }
     delete sessions[msg.sessionId]
     const composerDrafts = { ...state.composerDrafts }
@@ -4259,12 +4314,13 @@ export function absorptionFor(
  * - `confirm` — an Orbital session mid-turn or waiting on the user: the End
  *   session dialog asks first, and Cancel leaves it running.
  * - `refuse` — a terminal session, whatever its status: Orbital does not own
- *   the process, so the trash will not pretend to end it.
+ *   the process, so the trash will not pretend to end it. So is one on a
+ *   provider this Orbital does not know (canvas 84g).
  */
 export type TrashDrop = 'end' | 'confirm' | 'refuse'
 
-export function trashDropFor(source: SessionSource, status: SessionStatus): TrashDrop {
-  if (source !== 'web') return 'refuse'
+export function trashDropFor(source: SessionSource, status: SessionStatus, provider?: string): TrashDrop {
+  if (source !== 'web' || !isKnownProvider(provider)) return 'refuse'
   return status === 'working' || status === 'needs_input' ? 'confirm' : 'end'
 }
 

@@ -1,4 +1,4 @@
-import { sessionHas } from '@orbital/shared/providers'
+import { canAsk } from '../lib/providers'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { type ThreeEvent } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
@@ -1727,7 +1727,7 @@ function PlanetBody({
   // failed one has already said what the badge would.
   const compactDue =
     showCompactBadge &&
-    sessionHas(session, 'compact') &&
+    canAsk(session, 'compact') &&
     contextFill?.level === 'critical' &&
     !pillMounted &&
     !compacting &&

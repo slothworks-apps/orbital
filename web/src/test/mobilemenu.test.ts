@@ -57,6 +57,12 @@ describe('menuFor', () => {
     expect(menuFor(session({ status: 'working' }), false, false, false).items).not.toContain('fork')
   })
 
+  it('asks nothing of a provider this build does not know', () => {
+    const unknown = session({ provider: 'grok', status: 'working' })
+    expect(menuFor(unknown, false, true, true, true).items).toEqual(['rename', 'tag', 'pin'])
+    expect(menuFor({ ...unknown, source: 'terminal' }, false, true).items).toEqual(['rename', 'tag', 'pin'])
+  })
+
   it('keeps the same items asleep, all inert', () => {
     expect(menuFor(session(), true)).toEqual({ items: ['rename', 'tag', 'pin', 'clear', 'end'], terminalNote: false, inert: true })
     expect(menuFor(session({ source: 'terminal' }), true).inert).toBe(true)

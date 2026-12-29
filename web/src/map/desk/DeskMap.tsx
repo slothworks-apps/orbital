@@ -1,4 +1,4 @@
-import { sessionHas } from '@orbital/shared/providers'
+import { isKnownProvider } from '@orbital/shared/providers'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions'
 import { GripDots } from '../../ui/GripDots'
@@ -30,7 +30,7 @@ import { setupBranch, setupToolLine } from '../../lib/setup'
 import { decisionHeadline } from '../../lib/decisionCard'
 import { askedForInBrief, asksToLeaveSandbox, crossingHeadline } from '../../lib/crossing'
 import { denyAsk } from '../../store/denyAsk'
-import { sessionProviderName } from '../../lib/providers'
+import { canAsk, sessionProviderName } from '../../lib/providers'
 import { loginWaitLabels } from '../../lib/profileLogin'
 import { LoginCardBlock } from '../../panels/LoginNotice'
 import { useSessionMenu, useSessionMenuSubject } from '../../panels/SessionContextMenu'
@@ -170,7 +170,7 @@ export function DeskMap() {
     const inside = x > r.left - 24 && x < r.right + 24 && y > r.top - 24 && y < r.bottom + 24
     if (!inside) return 'eligible'
     const s = useOrbital.getState().sessions[id]
-    return s && trashDropFor(s.source, s.status) === 'refuse' ? 'refused' : 'armed'
+    return s && trashDropFor(s.source, s.status, s.provider) === 'refuse' ? 'refused' : 'armed'
   }, [])
 
   const onPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -257,7 +257,7 @@ export function DeskMap() {
         if (dropAt(d.id, e.clientX, e.clientY) !== 'armed') return
         const s = useOrbital.getState().sessions[d.id]
         if (!s) return
-        const how = trashDropFor(s.source, s.status)
+        const how = trashDropFor(s.source, s.status, s.provider)
         if (how === 'end')
           trashSession(d.id, { undo: true }).catch((err: unknown) => {
             // An offline device's card stays where it was, and says nothing
@@ -595,6 +595,7 @@ const DeskCard = memo(function DeskCard({
 }) {
   const s = planet.session
   const key = sessionStateKey(s)
+  const known = isKnownProvider(s.provider)
   const pill = statePill(s)
   // 41b: every live card wears a pill, WORKING and IDLE included — unlike a
   // planet, a card has no motion of its own to say it is working.
@@ -625,7 +626,7 @@ const DeskCard = memo(function DeskCard({
   const openSubagent = useOrbital((st) => st.openSubagent)
   const failed = Boolean(s.lastCompactionFailed && fill)
   const showCompact =
-    compactBadge && sessionHas(s, 'compact') && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
+    compactBadge && canAsk(s, 'compact') && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
   const compactSec = planet.compactingSince
     ? Math.max(0, Math.floor((now - planet.compactingSince) / 1000))
     : 0
@@ -824,12 +825,13 @@ const DeskCard = memo(function DeskCard({
           )}
 
           {/* 62b: the lost login is answered on the card, as a question is;
-              a limit wait wins, as it does on the pill. */}
-          {s.loginWait && !s.limitWait && !s.pendingDecision && s.source !== 'terminal' && (
+              a limit wait wins, as it does on the pill. An agent this Orbital
+              does not know is answered nothing (canvas 84g). */}
+          {known && s.loginWait && !s.limitWait && !s.pendingDecision && s.source !== 'terminal' && (
             <LoginCardBlock session={s} offline={planet.offline} />
           )}
 
-          {needs && s.pendingDecision && (
+          {known && needs && s.pendingDecision && (
             <DecisionBlock
               sessionId={s.id}
               decision={s.pendingDecision}

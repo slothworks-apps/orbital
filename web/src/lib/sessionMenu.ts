@@ -1,4 +1,4 @@
-import { sessionHas } from '@orbital/shared/providers'
+import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { canTakeOver, setupStateKey, type ApiSession } from './types'
 
 /**
@@ -64,7 +64,7 @@ export interface MenuShape {
  * its labels wait for a session that runs (canvas 66d).
  */
 export function menuFor(
-  session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
+  session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
   asleep: boolean,
   macTakesOver = false,
   /**
@@ -89,6 +89,8 @@ export function menuFor(
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
+  // Canvas 84g: nothing is asked of an agent this Orbital does not know; its labels are Orbital's own.
+  if (!isKnownProvider(session.provider)) return { items, terminalNote: false, inert: asleep }
   if (forks && sessionHas(session, 'fork')) items.push('fork')
   if (!terminal) {
     // The handoff's summary is written by the session's own provider.

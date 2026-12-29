@@ -1,7 +1,7 @@
 import {
-  DEFAULT_PROVIDER, providerNameOf, sessionHas,
-  type ApiProvider, type LastUsed, type PermissionModeInfo, type PermissionModes,
-  type ProviderEffort, type ProviderModel, type ProviderStatus,
+  DEFAULT_PROVIDER, isKnownProvider, providerNameOf, sessionHas,
+  type ApiProvider, type Capability, type LastUsed, type PermissionModeInfo, type PermissionModes,
+  type ProviderModel, type ProviderStatus,
 } from '@orbital/shared/providers'
 import { matchModel, modelByAnyId } from './models'
 import { PERMISSION_MODES } from './permissionModes'
@@ -49,12 +49,51 @@ export function providerById(id: string | undefined, providers: readonly ApiProv
   return providers.find((p) => p.id === wanted)
 }
 
+/** `sessionHas`, for what a surface asks of the agent by itself: nothing of one this build does not know (canvas 84g). */
+export function canAsk(session: Pick<ApiSession, 'provider' | 'capabilities'>, capability: Capability): boolean {
+  return isKnownProvider(session.provider) && sessionHas(session, capability)
+}
+
 /**
  * Whether taking a session over from a terminal can end the program there.
  * Where it cannot, the user closes it, and the server refuses until then (`still_open`).
  */
 export function endsTerminalProgram(session: Parameters<typeof sessionHas>[0]): boolean {
   return sessionHas(session, 'endsTerminal')
+}
+
+// --- When a device's list is out of date --------------------------------
+
+/** A device whose providers can be asked for. `up`: a request reaches it now. */
+export interface ProviderHost {
+  id: string
+  up: boolean
+  /** Its Orbital's version; null where it is not known. */
+  version: string | null
+}
+
+/**
+ * The devices whose list may have changed between two rosters: one that can
+ * be reached again, and one that runs another Orbital. A list read from an
+ * Orbital before providers is empty, and stays so until it is asked again.
+ */
+export function hostsToReread(before: readonly ProviderHost[], now: readonly ProviderHost[]): string[] {
+  return now
+    .filter((host) => {
+      const was = before.find((h) => h.id === host.id)
+      return host.up && (!was?.up || was.version !== host.version)
+    })
+    .map((host) => host.id)
+}
+
+/**
+ * Whether a session runs on a provider its device's list, once read, lacks
+ * or has as switched off: the list is older than the session.
+ */
+export function outdatesProviders(session: Pick<ApiSession, 'provider'>, listed: readonly ApiProvider[] | undefined): boolean {
+  if (sessionProvider(session) === DEFAULT_PROVIDER || listed === undefined) return false
+  const status = providerById(session.provider, listed)?.status
+  return status === undefined || status === 'off'
 }
 
 // --- Models -------------------------------------------------------------
@@ -190,6 +229,25 @@ export function providerStateWord(status: ProviderStatus): string | null {
  */
 export function offeredProviders(providers: readonly ApiProvider[]): ApiProvider[] {
   return providers.filter((p) => p.status !== 'off' && p.status !== 'not_found')
+}
+
+/**
+ * Why a session's provider cannot run on a device with these providers; null
+ * when it can. `listed` undefined: the device has not said, as one from
+ * before providers never does.
+ */
+export function cannotRunOn(session: OfProvider, listed: readonly ApiProvider[] | undefined): string | null {
+  if (sessionProvider(session) === DEFAULT_PROVIDER) return null
+  const name = sessionProviderName(session)
+  const status = providerById(session.provider, listed ?? [])?.status
+  if (status === undefined) return `Not known to run ${name}`
+  const word = providerStateWord(status)
+  return word === null ? null : `${name}: ${word}`
+}
+
+/** Whether any provider beside Claude is switched on: what is said of Claude alone does not hold then. */
+export function othersOn(providers: readonly ApiProvider[]): boolean {
+  return providers.some((p) => p.id !== DEFAULT_PROVIDER && p.status !== 'off')
 }
 
 /** The provider New session opens on: the last one used in the folder while it can run, else the default one. */

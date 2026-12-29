@@ -734,7 +734,7 @@ export function SpaceMap({
           font,
           pillMode,
         ),
-        trash: trashDropFor(p.session.source, p.session.status),
+        trash: trashDropFor(p.session.source, p.session.status, p.session.provider),
       })),
       anchors: model.anchors.map(({ tagId, x, y }) => ({ tagId, x, y })),
       // The label column too, so resting bodies are kept off it as well as

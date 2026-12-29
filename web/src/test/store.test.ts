@@ -1969,6 +1969,7 @@ describe('trashDropFor (pure)', () => {
   it('refuses a terminal session whatever its status', () => {
     for (const status of ['working', 'needs_input', 'idle', 'ended'] as const) {
       expect(trashDropFor('terminal', status)).toBe('refuse')
+      expect(trashDropFor('web', status, 'grok')).toBe('refuse')
     }
   })
 })

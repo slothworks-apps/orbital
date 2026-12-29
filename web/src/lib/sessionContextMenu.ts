@@ -1,5 +1,5 @@
-import { sessionHas } from '@orbital/shared/providers'
 import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor } from './sessionMenu'
+import { canAsk } from './providers'
 import type { ApiSession } from './types'
 
 /**
@@ -65,7 +65,7 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  * An empty group is left out.
  */
 export function contextMenuGroups(
-  session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
+  session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
   { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
 ): ContextRow[][] {
   const { items } = menuFor(session, offline, true, forks, worktree)
@@ -73,7 +73,7 @@ export function contextMenuGroups(
   const labels: ContextAction[] = []
   // A session still setting up names its branch with its first call, so
   // there is nothing to regenerate from yet.
-  const regenerates = (!session.setup || session.setup.phase === 'ready') && sessionHas(session, 'helperQueries')
+  const regenerates = (!session.setup || session.setup.phase === 'ready') && canAsk(session, 'helperQueries')
   for (const item of items) {
     if (item === 'rename') labels.push(...(regenerates ? (['rename', 'regenerate'] as const) : (['rename'] as const)))
     else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)

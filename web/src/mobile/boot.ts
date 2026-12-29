@@ -5,10 +5,11 @@ import type { TunnelEvent } from '@orbital/shared/remote/tunnel'
 import { configureApi } from '../lib/api'
 import { configureImages } from '../lib/images'
 import { isPdfPath } from '../lib/pathLinks'
+import { hostsToReread } from '../lib/providers'
 import { configurePdf } from '../lib/pdf'
 import { configureSocket, getSocket } from '../lib/socket'
 import { configureViewSource } from '../lib/views/source'
-import { configureTranscriptPages, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
+import { configureTranscriptPages, rereadProviders, rereadProvidersOf, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
 import { connect, recheckOnForeground } from './connect'
 import { wireCache } from './cacheWriter'
 import { markSummarized, wireEndedFold } from './endedFold'
@@ -34,7 +35,7 @@ import { loadEnded, loadStandalone, loadUnpaired } from './platform/pairing'
 import { goStandalone, standaloneRelay } from './standalone'
 import { pairingFromGroup, type GroupRecord, type Pairing } from './platform/parse'
 import { installNotificationChannels, installPushListeners, registerPush } from './platform/push'
-import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, useMobile } from './state'
+import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, useMobile, type DeviceView } from './state'
 import { clientRef } from './transport/clientRef'
 import { groupRef, type GroupHandle } from './transport/groupRef'
 import { makeImageResolver } from './transport/imageResolver'
@@ -116,6 +117,7 @@ export async function boot(): Promise<void> {
   installFileOpen()
   clientRef.on(onClientEvent)
   wireSocket()
+  wireProviders()
   wireCache()
   wireEndedFold()
   await installLifecycle()
@@ -230,6 +232,18 @@ function refetchDropped(frame: unknown): void {
   if (f?.event !== 'dropped' || typeof f.topic !== 'string' || !f.topic.startsWith('session:')) return
   const id = f.topic.slice('session:'.length)
   useOrbital.getState().reloadTranscript(id).catch((err: unknown) => console.warn('[mobile] could not reload a dropped transcript', err))
+}
+
+/** A Mac that is back, or updated, may run what it could not before, and the default member's list is one of theirs. */
+function wireProviders(): void {
+  const hosts = (devices: readonly DeviceView[]) => devices.map((d) => ({ id: d.id, up: d.ready, version: d.version }))
+  useMobile.subscribe((state, previous) => {
+    if (state.devices === previous.devices) return
+    const before = hosts(previous.devices)
+    const now = hosts(state.devices)
+    rereadProvidersOf(before, now)
+    if (hostsToReread(before, now).length > 0) rereadProviders(undefined)
+  })
 }
 
 function wireSocket(): void {

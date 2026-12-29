@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { NO_CAPABILITIES, type ApiProvider, type PermissionModes, type ProviderStatus } from '@orbital/shared/providers'
 import {
-  BUILT_IN_MODES, effortFor, lastUsedHere, launchProvider, mapModelName, modeShapeOf, offeredProviders, openingMode,
-  openingModel, openingProvider, providerMarkOf, providerModes, sessionProviderName,
+  BUILT_IN_MODES, cannotRunOn, effortFor, hostsToReread, lastUsedHere, launchProvider, mapModelName, modeShapeOf, offeredProviders, openingMode,
+  openingModel, openingProvider, outdatesProviders, providerMarkOf, providerModes, sessionProviderName,
 } from '../lib/providers'
 import type { ApiSession } from '../lib/types'
 
@@ -112,4 +112,31 @@ describe('modes and models as a provider has them', () => {
     expect(mapModelName(session({ provider: 'codex', model: 'new' }), known, [])).toBe('new')
     expect(mapModelName(session({ model: 'new' }), known, [])).toBeNull()
   })
+})
+
+describe('a device’s list that is out of date', () => {
+  const host = (id: string, up: boolean, version: string | null = '1') => ({ id, up, version })
+
+  it('is that of a device back in reach, new, or on another version', () => {
+    const before = [host('a', true), host('b', false), host('c', true), host('d', true)]
+    const now = [host('a', true), host('b', true), host('c', true, '2'), host('d', false), host('e', true)]
+    expect(hostsToReread(before, now)).toEqual(['b', 'c', 'e'])
+  })
+
+  it('is one without the provider of a session that came, or with it switched off', () => {
+    const codex = session({ provider: 'codex' })
+    expect(outdatesProviders(codex, [])).toBe(true)
+    expect(outdatesProviders(codex, [claude, provider('codex', 'off')])).toBe(true)
+    expect(outdatesProviders(codex, [claude, provider('codex', 'not_logged_in')])).toBe(false)
+    expect(outdatesProviders(codex, undefined)).toBe(false)
+    expect(outdatesProviders(session({}), [])).toBe(false)
+  })
+})
+
+it('a session goes only where its provider is ready; Claude’s goes anywhere', () => {
+  const codex = session({ provider: 'codex' })
+  expect(cannotRunOn(codex, [claude, provider('codex')])).toBeNull()
+  expect(cannotRunOn(codex, [claude, provider('codex', 'not_logged_in')])).toBe('Codex: not signed in')
+  expect(cannotRunOn(codex, undefined)).toBe('Not known to run Codex')
+  expect(cannotRunOn(session({}), undefined)).toBeNull()
 })
