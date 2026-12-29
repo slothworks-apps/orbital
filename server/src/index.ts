@@ -510,7 +510,7 @@ export async function buildServer(overrides: {
   // `docs/domains/subagents-in-transcripts.md` and
   // `docs/decisions/subagent-liveness-from-sdk-task-events.md`.
   const subagents = new SubagentStore();
-  // Every subagent's own transcript, buffered off the frames `pump()` routes
+  // Every subagent's own transcript, buffered off the rows the Runner routes
   // by `parent_tool_use_id` instead of onto `session:<id>` — the panel's
   // read model, catch-up for one opened mid-run, and freeze target once the
   // agent ends. Deliberately its own store rather than living inside
@@ -1110,7 +1110,7 @@ export async function buildServer(overrides: {
     onEntries: (sessionId, entries) => {
       harness.feed(sessionId, entriesToMessages(entries));
     },
-    // A session that dies on its own used to say nothing at all: `pump()`
+    // A session that dies on its own used to say nothing at all: the Runner
     // logged to the server's terminal and `finish()` greyed the planet out,
     // so a crashed launch and a finished conversation looked identical from
     // the browser. Recording it here is what puts the real reason somewhere

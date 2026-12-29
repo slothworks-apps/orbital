@@ -135,7 +135,7 @@ export type TaskEvent =
   | TaskNotificationEvent
   | BackgroundTasksChangedEvent;
 
-/** The subtypes `Runner.pump()` forwards; anything else on `system` is not about a task. */
+/** The subtypes the Claude driver forwards; anything else on `system` is not about a task. */
 export const TASK_EVENT_SUBTYPES: ReadonlySet<string> = new Set([
   'task_started',
   'task_updated',
@@ -439,7 +439,7 @@ export interface SubagentTranscript {
 export const MAX_SUBAGENT_MESSAGES = 2000;
 
 /**
- * Buffers each subagent's own transcript — the messages `pump()` routes off
+ * Buffers each subagent's own transcript — the messages the Claude driver routes off
  * `parent_tool_use_id` instead of onto `session:<id>` (spec
  * `2026-09-22-subagent-transcript-panel-design.md` §§ "The bug this
  * uncovers" and 3). Keyed by `sessionId` then by the `Agent` `tool_use` id
