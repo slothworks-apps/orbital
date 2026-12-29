@@ -76,6 +76,8 @@ export const CAPABILITIES = [
    * harness's reviewer.
    */
   'helperQueries',
+  /** Ending the agent's own program in a terminal, to take its session over. */
+  'endsTerminal',
   /** Starting a session with a progress list. */
   'progressList',
 ] as const;

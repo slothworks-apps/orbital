@@ -1,5 +1,5 @@
 import {
-  DEFAULT_PROVIDER, providerNameOf,
+  DEFAULT_PROVIDER, providerNameOf, sessionHas,
   type ApiProvider, type LastUsed, type PermissionModeInfo, type PermissionModes,
   type ProviderEffort, type ProviderModel, type ProviderStatus,
 } from '@orbital/shared/providers'
@@ -49,11 +49,10 @@ export function providerById(id: string | undefined, providers: readonly ApiProv
 
 /**
  * Whether taking a session over from a terminal can end the program there.
- * Only Claude's CLI is Orbital's to end; another provider's program the user
- * closes, and the server refuses until then (`still_open`).
+ * Where it cannot, the user closes it, and the server refuses until then (`still_open`).
  */
-export function endsTerminalProgram(session: Pick<ApiSession, 'provider'>): boolean {
-  return sessionProvider(session) === DEFAULT_PROVIDER
+export function endsTerminalProgram(session: Parameters<typeof sessionHas>[0]): boolean {
+  return sessionHas(session, 'endsTerminal')
 }
 
 // --- Models -------------------------------------------------------------
