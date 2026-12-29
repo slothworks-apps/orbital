@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "Asked \"hello\", knowing the way: false",
         "timestamp": "2026-01-01T00:00:00.278Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -144,7 +145,8 @@
       [
         {
           "name": "greet",
-          "description": "Says hello"
+          "description": "Says hello",
+          "source": "user"
         }
       ]
     ]
@@ -218,6 +220,7 @@
         "role": "assistant",
         "text": "Asked \"<skill>\", knowing the way: true",
         "timestamp": "2026-01-01T00:00:00.343Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -360,6 +363,7 @@
         "role": "assistant",
         "text": "Asked \"/nothing of the kind\", knowing the way: true",
         "timestamp": "2026-01-01T00:00:00.427Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -467,7 +471,8 @@
           "id": "msg_1_0",
           "role": "assistant",
           "text": "Asked \"hello\", knowing the way: false",
-          "timestamp": "2026-01-01T00:00:00.278Z"
+          "timestamp": "2026-01-01T00:00:00.278Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
@@ -481,7 +486,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "Asked \"<skill>\", knowing the way: true",
-          "timestamp": "2026-01-01T00:00:00.343Z"
+          "timestamp": "2026-01-01T00:00:00.343Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000012",
@@ -495,7 +501,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "Asked \"/nothing of the kind\", knowing the way: true",
-          "timestamp": "2026-01-01T00:00:00.427Z"
+          "timestamp": "2026-01-01T00:00:00.427Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

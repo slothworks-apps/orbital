@@ -1,4 +1,4 @@
-import { shellCommandOf, toolActionOf } from '@orbital/shared/toolActions';
+import { shellCommandOf, toolActionOf, type ToolAction } from '@orbital/shared/toolActions';
 import { foldedUserEntry, type TranscriptEntry, type TranscriptUsage } from '../transcript/parser.js';
 import { isHumanPrompt, liveBranch } from '../transcript/liveBranch.js';
 import type { RawUsage } from './pricing.js';
@@ -229,10 +229,12 @@ export function cutLine(text: string, max: number): string {
  * input has none of these — the input is whatever the CLI wrote, so nothing
  * here may assume a shape.
  */
-export function toolLabel(name: string, input: unknown): string {
+export const toolLabel = (name: string, input: unknown): string => actionLabel(toolActionOf(name, input), input);
+
+/** The same of a call whose provider says what it does. */
+export function actionLabel(action: ToolAction, input: unknown): string {
   if (typeof input !== 'object' || input === null) return '';
   const { description } = input as Record<string, unknown>;
-  const action = toolActionOf(name, input);
   let raw = '';
   if (action.kind === 'shell') raw = (typeof description === 'string' && description) || (shellCommandOf(input) ?? '');
   else if (action.kind === 'read' || action.kind === 'edit') raw = action.path?.split(/[\\/]/).pop() ?? '';

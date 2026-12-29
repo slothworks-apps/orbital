@@ -238,6 +238,7 @@
         "role": "assistant",
         "text": "You said: fine again",
         "timestamp": "2026-01-01T00:00:00.304Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -379,7 +380,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: fine again",
-          "timestamp": "2026-01-01T00:00:00.304Z"
+          "timestamp": "2026-01-01T00:00:00.304Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

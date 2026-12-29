@@ -191,7 +191,13 @@ How the parts above reach the routes and services.
   reviewer, the one a template is drafted on and the one that narrates are Claude's words,
   so Codex answers those on the session's model or on its default. The check for duplicate
   issues and a template about no session are asked of Claude.
-- **Stats:** [[another-providers-cost-is-stored-as-its-driver-counted-it]].
+- **Stats:** [[another-providers-cost-is-stored-as-its-driver-counted-it]]. The list of the
+  session's messages is put together when it is opened, from the conversation and the
+  usage: an answer's cost goes to the message whose turn it was, a subagent's to the call
+  that started it. What was taken back by a rewind was still paid for, and is counted
+  beside the messages.
+- **The model of an answer** is the one the usage names for its turn, and where there is no
+  usage the one the turn was started on, which the thread's file says too.
 - **Terminal sessions:** [[a-terminal-session-of-another-provider-keeps-its-providers-id]].
   Followed only while the experiment is on. One `codex exec` ran is history, never live.
   One that Orbital started and somebody went on with elsewhere is the same session, read-only
@@ -238,7 +244,6 @@ program has the session.
 ## Left
 
 - The screens for login and logout, and for a fork from a message.
-- The messages of a session's stats (their cost and time) are empty for Codex.
 
 ## Scope
 

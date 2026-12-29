@@ -1607,7 +1607,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The CLI answers `''` for plenty of commands it knows only by name;
           // the file it came from usually says more.
           description: c.description || match?.description || '',
-          source: match?.source ?? 'built-in',
+          source: match?.source ?? c.source ?? 'built-in',
           // Same for the hint the composer ghosts after the slug.
           ...(c.argumentHint || match?.argumentHint
             ? { argumentHint: c.argumentHint || match?.argumentHint }

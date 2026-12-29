@@ -132,6 +132,9 @@ export class CodexSession implements DriverSession {
   private turnId: string | null = null;
   /** The mode the turn in flight runs in; null while there is none. */
   private turnMode: string | null = null;
+  /** The model the turn in flight runs on, and the one of every turn of this process. */
+  private turnModel: string | null = null;
+  private readonly turnModels = new Map<string, string>();
   /** The last turn whose end was read: its start can be heard of after it. */
   private endedTurn: string | null = null;
   private readonly ownMessages = new Set<string>();
@@ -168,7 +171,7 @@ export class CodexSession implements DriverSession {
     this.threadMode = this.mode;
     const emit = (event: Exclude<DriverEvent, { type: 'turnEnded' }>) => this.emit(event);
     const loop = { emit, images: host.images, now };
-    this.main = new Loop(null, loop);
+    this.main = new Loop(null, { ...loop, model: () => this.turnModel });
     this.agents = new Agents(start.sessionId, {
       ...loop, emitTask: (event) => this.emit({ type: 'task', event }), registered: () => this.moved(),
     });
@@ -252,7 +255,7 @@ export class CodexSession implements DriverSession {
 
   /** Codex's skills, which `/` asks for as `$` does in its own client (`inputFor`). */
   async commands(): Promise<SessionCommand[] | null> {
-    return (await this.skills())?.map(({ name, description }) => ({ name, description })) ?? null;
+    return (await this.skills())?.map(({ name, description, source }) => ({ name, description, source })) ?? null;
   }
 
   /** Codex says how much there is, and of what it is made to nobody. */
@@ -276,11 +279,11 @@ export class CodexSession implements DriverSession {
   }
 
   /** The session's own conversation. Any other process would call its running turn interrupted. */
-  history(request: PageRequest): Promise<HistoryPage> {
+  history(request: PageRequest, models: ReadonlyMap<string, string>): Promise<HistoryPage> {
     const { connection, threadId } = this;
     if (!connection || threadId === null || this.gone) return Promise.reject(new DisconnectedError('Codex is not running'));
-    return historyPage(connection.rpc, threadId, request, this.host.images, {
-      rows: [...this.asked, ...this.main.openRows()], plans: this.plans,
+    return historyPage(connection.rpc, threadId, request, models, this.host.images, {
+      rows: [...this.asked, ...this.main.openRows()], plans: this.plans, models: this.turnModels,
     });
   }
 
@@ -408,6 +411,7 @@ export class CodexSession implements DriverSession {
     if (this.closed) return;
     this.threadId = thread.id;
     this.model = thread.model ?? this.model;
+    this.turnModel = this.model;
     this.threadEffort = thread.effort;
     this.planning = thread.planning;
     if (thread.id !== this.start.providerSessionId) this.emit({ type: 'providerSession', id: thread.id });
@@ -528,6 +532,7 @@ export class CodexSession implements DriverSession {
     };
     this.settingsChanged = false;
     this.turnMode = mode;
+    this.turnModel = this.model;
     // Running from here: the session's status must not wait for the answer.
     this.emit({ type: 'turnRunning' });
     const input = await this.inputFor(message);
@@ -603,8 +608,14 @@ export class CodexSession implements DriverSession {
   private turnStarted(id: string): void {
     if (this.turnId === id || this.endedTurn === id) return;
     this.turnId = id;
+    this.runsOn(this.turnModel);
     this.emit({ type: 'turnRunning' });
     this.moved();
+  }
+
+  private runsOn(model: string | null): void {
+    this.turnModel = model;
+    if (this.turnId !== null && model !== null) this.turnModels.set(this.turnId, model);
   }
 
   private onNotification(method: string, params: unknown): void {
@@ -613,6 +624,7 @@ export class CodexSession implements DriverSession {
     if (!about) return;
     if (about.method === 'notice') {
       if (about.threadId === null || about.threadId === this.threadId) this.notice(about.level, about.text);
+      if (about.model && about.threadId === this.threadId) this.runsOn(about.model);
     } else if (about.method === 'account/rateLimits/updated') {
       this.limitsHeard(about.snapshot);
     } else if (about.method === 'mcpServer/startupStatus/updated') {

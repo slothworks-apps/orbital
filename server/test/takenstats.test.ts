@@ -4,6 +4,7 @@ import { sessions, sessionStats } from '../src/db/schema.js';
 import type { DriverHistory, ResponseUsage } from '../src/providers/types.js';
 import { KeptSessionStats } from '../src/stats/keptStats.js';
 import { rollupOfRows, takenCost } from '../src/stats/taken.js';
+import { timelineOfRows } from '../src/stats/takenTimeline.js';
 import type { ChatMessage } from '../src/types.js';
 import { openTmpDb } from './tmp.js';
 
@@ -101,5 +102,42 @@ describe('KeptSessionStats', () => {
     other.stats.close();
     await closing;
     expect([...written, ...other.written]).toEqual([]);
+  });
+});
+
+describe('the messages of a conversation a provider keeps', () => {
+  const taking = (id: string, second: number, more: Partial<ResponseUsage> = {}) => response({ id, at: at(second), ...more });
+
+  it('have the answers, the calls and the agents that were theirs, and add up to what all of it cost', () => {
+    const timeline = timelineOfRows({
+      turns: new Set(['t1', 't2']),
+      rows: [
+        row('user', 0, { uuid: 'one', text: '\nDo it\nnow' }), row('thinking', 3),
+        // Two of one answer: the second is out after the first has its result.
+        call('sh', 4, { kind: 'shell' }), result('sh', 6), call('spawn', 5, { kind: 'subagent', description: 'reader', agentId: 'a' }), result('spawn', 5),
+        call('wait', 9, { kind: 'other', waitsFor: 'subagent' }), result('wait', 20), row('compaction', 21), row('assistant', 24),
+        // The harness's own words, then the user's.
+        row('user', 30, { uuid: 'harness', text: 'Next step' }), row('assistant', 31),
+        row('user', 100, { uuid: 'two', text: 'And this' }), row('assistant', 104),
+      ],
+      responses: [
+        taking('r1', 4, { turn: 't1' }), taking('a1', 7, { by: 'subagent', agent: 'a', turn: 'x' }), taking('r2', 9, { turn: 't1' }), taking('a2', 19, { by: 'subagent', agent: 'a', turn: 'x' }),
+        taking('g', 19, { by: 'reviewer', agent: 'g', turn: 'y' }), taking('r3', 24, { turn: 't1' }), taking('r4', 31, { turn: 't1' }),
+        // A turn that was taken back since, with an agent of its own.
+        taking('gone', 50, { turn: 't0' }), taking('gone-too', 51, { by: 'reviewer', agent: 'h', turn: 'z' }), taking('r5', 104, { turn: 't2' }),
+      ],
+    }, [], new Set(['harness']));
+    expect(timeline.messages.map(({ uuid, text, cost, compactions, turns }) => ({ uuid, text, cost, compactions, turns: turns.map((t) => [t.requestId, t.cost, t.tools.map((tool) => tool.useId)]) }))).toEqual([
+      { uuid: 'one', text: 'Do it', cost: 7, compactions: 1, turns: [['r1', 3, ['sh', 'spawn']], ['r2', 2, ['wait']], ['r3', 1, []], ['r4', 1, []]] },
+      { uuid: 'two', text: 'And this', cost: 1, compactions: 0, turns: [['r5', 1, []]] },
+    ]);
+    expect(timeline.messages[0]).toMatchObject({ localToolMs: 2000, subagentMs: 11_000, contextTokens: 111 });
+    expect(timeline.subagents).toEqual([{ useId: 'spawn', description: 'reader', agentType: '', ms: 14_000, cost: 2 }]);
+    expect(timeline.offMessageCost).toBe(2);
+  });
+
+  it('are there with their times where nobody wrote down what they took', () => {
+    const { messages } = timelineOfRows({ turns: null, responses: null, rows: [row('user', 0, { text: 'x' }), row('assistant', 4)] }, []);
+    expect(messages).toMatchObject([{ apiMs: 4000, cost: 0, turns: [{ apiMs: 4000 }] }]);
   });
 });

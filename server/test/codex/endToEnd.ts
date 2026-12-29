@@ -260,6 +260,8 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
     && shape.title === 'which model is this?', shape);
   const answered = await session.pages(100);
   check('the model was asked with them', textOf(answered).includes(`This is ${first.id} at ${effort}.`), answered);
+  check('its answer says which model it is of', answered.some(({ role, model: of }) => role === 'assistant' && of === first.id)
+    && session.live().every(({ role, model: of }) => role !== 'assistant' || of === first.id), answered);
   check('it is on the map', (await orbital.ok('GET', '/api/sessions')).sessions.some((s: { id: string }) => s.id === session.id));
 
   console.log('Turns');
@@ -345,6 +347,10 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   const cost = await orbital.call('GET', `/api/stats/sessions/${session.id}`);
   check('its stats have its turns, its time and an estimated cost',
     cost.body.session.turns > 5 && cost.body.rollup.apiMs > 0 && cost.body.rollup.toolCalls > 0 && cost.body.cost.known && cost.body.cost.estimated && cost.body.cost.total > 0, cost);
+  const timeline = await orbital.ok('GET', `/api/stats/sessions/${session.id}?timeline=1`) as { messages: { cost: number; turns: unknown[] }[]; offMessageCost: number };
+  const added = timeline.messages.reduce((sum, message) => sum + message.cost, timeline.offMessageCost);
+  check('so has each of its messages, and together they cost what the session did', timeline.messages.length > 5
+    && timeline.messages[0].cost > 0 && timeline.messages[0].turns.length > 0 && Math.abs(added - cost.body.cost.total) < 1e-9, { timeline, total: cost.body.cost.total });
   const { byProvider, totals } = await orbital.ok('GET', '/api/stats/overview?provider=codex');
   const all = byProvider.find((it: { provider: string }) => it.provider === 'codex');
   check('and are in those of all, by provider', all?.name === 'Codex' && all.tokens > 0 && all.cost >= cost.body.cost.total && all.cost === totals.costTotal, { all, totals });
@@ -365,12 +371,14 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   orbital.events.length = 0;
   await orbital.start();
   const again = new Session(orbital, session.id);
-  check('after a restart it is the same', isDeepStrictEqual(await again.pages(100), pages));
+  const read = await again.pages(100);
+  check('after a restart it is the same', isDeepStrictEqual(read, pages), read.flatMap((row, i) => (isDeepStrictEqual(row, pages[i]) ? [] : [row, pages[i]])));
   const told = await firstWords();
   check('and so is who spoke in the one it started', told?.fromSession?.id === session.id, told);
   await again.send('are you there?');
   await again.settled();
   const after = await again.pages(100);
+  check('the answers still say their model', after.every(({ role, model: of }) => role !== 'assistant' || of), after);
   check('it goes on in the same conversation', isDeepStrictEqual(idsOf(after.slice(0, pages.length)), idsOf(pages))
     && textOf(after.slice(pages.length)).includes('You said: are you there?'), after.slice(pages.length));
   check('every row that came live is in it', again.live().every((row) => row.role === 'notice' || idsOf(after).includes(row.id)));
@@ -381,6 +389,13 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   const cleared = await second.shape();
   check('a clear starts an empty one on the same model and effort, named by its first message', cleared.model === first.id && cleared.effort === effort
     && cleared.title === 'which model is this?' && (await second.pages(100)).length === 2, cleared);
+
+  const next = (await codex()).models!.find(({ id }) => id !== first.id)!;
+  await second.post('/model', { model: next.id });
+  await second.send('and which model now?');
+  await second.settled();
+  const switched = (await second.pages(100)).filter(({ role }) => role === 'assistant').map(({ model: of }) => of);
+  check('a switch of the model shows on the answers', isDeepStrictEqual(switched, [first.id, next.id]), switched);
 
   console.log('Taken back, and forked from a message');
   const back = new Session(orbital, (await launch({ prompt: 'one' })).body.sessionId);

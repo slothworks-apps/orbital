@@ -19,7 +19,8 @@ export type ToolAction =
   | { kind: 'search'; pattern?: string }
   /** `target` is the query or the URL. */
   | { kind: 'web'; does: 'search' | 'fetch'; target?: string }
-  | { kind: 'subagent'; description?: string; agentType?: string }
+  /** `agentId` is the provider's name for the one it started, where it says. */
+  | { kind: 'subagent'; description?: string; agentType?: string; agentId?: string }
   | { kind: 'question' }
   | { kind: 'plan' }
   /** The agent makes an image itself, at `path` when it says where. No tool of Claude's does. */
@@ -34,8 +35,11 @@ export type ToolAction =
    * `sentMessageOf`.
    */
   | { kind: 'sessionMessage'; does: 'send' | 'start'; target?: string; title?: string }
-  /** Anything else, a tool this build has never heard of included. `label` is what names the call, when that is known. */
-  | { kind: 'other'; label?: string };
+  /**
+   * Anything else, a tool this build has never heard of included. `label` is what names the call, when that is known.
+   * `waitsFor`: the call does nothing but wait for one, so its time is the subagent's.
+   */
+  | { kind: 'other'; label?: string; waitsFor?: 'subagent' };
 
 export type ToolActionKind = ToolAction['kind'];
 

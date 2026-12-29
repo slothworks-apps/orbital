@@ -105,12 +105,6 @@ export function ModelSwitcher({
   // away. Focus goes to the trigger so the popover's own keyboard (and
   // Escape back to the trigger) works the way it does after a click.
   const onScreen = useOrbital((s) => s.ui.selectedId === session.id)
-  // The divider is read off the answers' model, which not every provider writes down.
-  const unmarked = useOrbital((s) => {
-    if (!open) return false
-    const answers = (s.transcripts[session.id] ?? []).filter((message) => message.role === 'assistant')
-    return answers.length > 0 && !answers.some((message) => message.model)
-  })
   useCommand(
     'session.model',
     () => {
@@ -221,7 +215,7 @@ export function ModelSwitcher({
               </div>
             )}
             <div className="border-t border-line/10 px-3 pb-2.5 pt-2 font-mono fs-10 leading-[1.6] text-ink-900/60 [text-wrap:pretty]">
-              Context is kept.{unmarked ? null : ' A divider marks the switch in the transcript.'}
+              Context is kept. A divider marks the switch in the transcript.
             </div>
           </div>
         </EscapeBoundary>

@@ -46,6 +46,7 @@
         "role": "thinking",
         "text": "**Looking**\nAt the question.\n\n**Answering**\nIt is easy.",
         "timestamp": "2026-01-01T00:00:00.240Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -69,6 +70,7 @@
         "role": "assistant",
         "text": "The answer is four.",
         "timestamp": "2026-01-01T00:00:00.264Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -182,6 +184,7 @@
         "role": "assistant",
         "text": "This is gpt-6-sol at high.",
         "timestamp": "2026-01-01T00:00:00.317Z",
+        "model": "gpt-6-sol",
         "cwd": "/work/project"
       }
     }
@@ -263,13 +266,15 @@
           "id": "rs_1_0",
           "role": "thinking",
           "text": "**Looking**\nAt the question.\n\n**Answering**\nIt is easy.",
-          "timestamp": "2026-01-01T00:00:00.240Z"
+          "timestamp": "2026-01-01T00:00:00.240Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "msg_1_1",
           "role": "assistant",
           "text": "The answer is four.",
-          "timestamp": "2026-01-01T00:00:00.264Z"
+          "timestamp": "2026-01-01T00:00:00.264Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
@@ -283,7 +288,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "This is gpt-6-sol at high.",
-          "timestamp": "2026-01-01T00:00:00.317Z"
+          "timestamp": "2026-01-01T00:00:00.317Z",
+          "model": "gpt-6-sol"
         }
       ],
       "start"

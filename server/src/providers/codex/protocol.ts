@@ -249,7 +249,7 @@ export type Notification =
   | { method: 'account/rateLimits/updated'; threadId: null; snapshot: unknown }
   | { method: 'mcpServer/startupStatus/updated'; threadId: string | null; name: string; error: string | null }
   /** Codex speaks for itself. Without a thread it is about the whole process. */
-  | { method: 'notice'; threadId: string | null; level: 'notice' | 'warning'; text: string };
+  | { method: 'notice'; threadId: string | null; level: 'notice' | 'warning'; text: string; /** The one that answers instead of the chosen one. */ model?: string };
 
 export interface HookRun {
   /** The same for every run of one hook in a session, so it names a hook, not a run. */
@@ -299,8 +299,11 @@ function processNotice(method: string, p: Json): Notification | null {
       return about('warning', sentences(p.summary, p.details));
     case 'deprecationNotice':
       return about('notice', sentences(p.summary, p.details));
-    case 'model/rerouted':
-      return about('warning', `Codex answered with ${text(p.toModel) ?? 'another model'} instead of ${text(p.fromModel) ?? 'the one chosen'}.`);
+    case 'model/rerouted': {
+      const said = about('warning', `Codex answered with ${text(p.toModel) ?? 'another model'} instead of ${text(p.fromModel) ?? 'the one chosen'}.`);
+      const model = text(p.toModel);
+      return said && model !== null ? { ...said, model } as Notification : said;
+    }
     default:
       return null;
   }
@@ -514,14 +517,18 @@ export interface Skill {
   name: string;
   description: string;
   path: string;
+  /** Whose it is; Codex's own, and one of a kind this Orbital does not know, count as built in. */
+  source: 'user' | 'project' | 'built-in';
 }
+
+const SKILL_SCOPES: Record<string, Skill['source']> = { user: 'user', repo: 'project' };
 
 export function skill(value: unknown): Skill | null {
   const it = record(value);
   const [name, path] = [text(it?.name), text(it?.path)];
   if (!it || !name || path === null || it.enabled === false) return null;
   const short = text(record(it.interface)?.shortDescription) ?? text(it.shortDescription);
-  return { name, path, description: (short || text(it.description) || '').trim() };
+  return { name, path, source: SKILL_SCOPES[text(it.scope) ?? ''] ?? 'built-in', description: (short || text(it.description) || '').trim() };
 }
 
 /** The skills in the answer to `skills/list`, asked about one folder. */

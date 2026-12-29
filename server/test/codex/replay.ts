@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AppServer, StartAppServer } from '../../src/providers/codex/process.js';
-import type { UsageSource } from '../../src/providers/codex/usage.js';
+import { modelsByTurn, type UsageSource } from '../../src/providers/codex/usage.js';
 import type { IssueToolServer, ToolServerCall } from '../../src/providers/toolServer.js';
 import type { ResponseUsage } from '../../src/providers/types.js';
 import { OutputLog, isPlaceholderUuid, serialise } from '../recordings/output.js';
@@ -50,16 +50,24 @@ class Replay implements CodexSide {
   constructor(files: Entry[][], private readonly clock: Clock, private readonly log: OutputLog) {
     const all = files.flatMap((entries, process) => entries.map((entry, i) => ({ process, line: i + 1, entry })));
     this.took = all.flatMap(({ entry }) => ('took' in entry ? [entry.took] : []));
+    this.allTook = [...this.took];
     this.entries = all.filter(({ entry }) => !('took' in entry))
       .sort((a, b) => a.entry.n - b.entry.n);
     log.onChange(() => { this.activity += 1; });
   }
+
+  /** Whole, for what is asked again and again and so not written down. */
+  private readonly allTook: { thread: string; responses: ResponseUsage[] | null }[];
 
   /** Each look finds what the recorded one did, by the thread and in their order. */
   usage: UsageSource = {
     of: (_home, thread) => {
       const at = this.took.findIndex((it) => it.thread === this.asRecorded(thread));
       return Promise.resolve(at < 0 ? [] : JSON.parse(this.asMinted(JSON.stringify(this.took.splice(at, 1)[0].responses))));
+    },
+    modelsOf: (_home, thread) => {
+      const responses = this.allTook.flatMap((it) => (it.thread === this.asRecorded(thread) ? it.responses ?? [] : []));
+      return Promise.resolve(modelsByTurn(JSON.parse(this.asMinted(JSON.stringify(responses)))));
     },
   };
 

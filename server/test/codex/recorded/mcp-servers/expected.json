@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "You said: something",
         "timestamp": "2026-01-01T00:00:00.270Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -219,6 +220,7 @@
         "role": "assistant",
         "text": "You said: something else",
         "timestamp": "2026-01-01T00:00:00.340Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -385,6 +387,7 @@
         "role": "assistant",
         "text": "You said: and again",
         "timestamp": "2026-01-01T00:00:00.402Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }

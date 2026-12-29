@@ -1,7 +1,7 @@
 import type { ImageWriter } from '../../images/store.js';
 import type { ChatMessage } from '../../types.js';
 import type { DriverEvent } from '../types.js';
-import { REASONING_BREAK, rowsOf } from './items.js';
+import { REASONING_BREAK, rowsOf, saidBy } from './items.js';
 import type { ThreadItem } from './protocol.js';
 
 /** Text of one item as it is written. */
@@ -20,6 +20,8 @@ export interface LoopDeps {
   emit(event: Exclude<DriverEvent, { type: 'turnEnded' }>): void;
   images?: ImageWriter;
   now(): string;
+  /** The model the turn runs on; absent or null, it is not known. */
+  model?(): string | null;
 }
 
 /**
@@ -84,7 +86,7 @@ export class Loop {
 
   /** Rows of the driver's own making, in their place in this transcript. */
   message(rows: ChatMessage[]): void {
-    this.deps.emit({ type: 'message', agent: this.agent, rows });
+    this.deps.emit({ type: 'message', agent: this.agent, rows: saidBy(this.deps.model?.(), rows) });
   }
 
   /** Nothing waits for these calls any more, whether or not they have their result. */

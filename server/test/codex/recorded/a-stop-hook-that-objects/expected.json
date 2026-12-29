@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "You said: finish",
         "timestamp": "2026-01-01T00:00:00.202Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -84,6 +85,7 @@
         "role": "assistant",
         "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
         "timestamp": "2026-01-01T00:00:00.263Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -165,7 +167,8 @@
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: finish",
-          "timestamp": "2026-01-01T00:00:00.202Z"
+          "timestamp": "2026-01-01T00:00:00.202Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "msg_01a2c398-72de-7062-8eff-f53227f123ed",
@@ -180,7 +183,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: <hook_prompt hook_run_id=\"stop:0:/work/codex/hooks.json\">Run the tests first.</hook_prompt>",
-          "timestamp": "2026-01-01T00:00:00.263Z"
+          "timestamp": "2026-01-01T00:00:00.263Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

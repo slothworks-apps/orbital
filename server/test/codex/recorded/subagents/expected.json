@@ -38,7 +38,8 @@
       1767225600228,
       {
         "kind": "subagent",
-        "description": "asker"
+        "description": "asker",
+        "agentId": "00000000-0000-4000-8000-000000000005"
       }
     ]
   },
@@ -55,7 +56,8 @@
         },
         "action": {
           "kind": "subagent",
-          "description": "asker"
+          "description": "asker",
+          "agentId": "00000000-0000-4000-8000-000000000005"
         },
         "toolUseId": "call_1_0",
         "timestamp": "2026-01-01T00:00:00.227Z",
@@ -101,7 +103,8 @@
       {},
       1767225600239,
       {
-        "kind": "other"
+        "kind": "other",
+        "waitsFor": "subagent"
       }
     ]
   },
@@ -115,7 +118,8 @@
         "toolName": "wait_agent",
         "toolInput": {},
         "action": {
-          "kind": "other"
+          "kind": "other",
+          "waitsFor": "subagent"
         },
         "toolUseId": "call_2_0",
         "timestamp": "2026-01-01T00:00:00.239Z",
@@ -334,6 +338,7 @@
         "role": "assistant",
         "text": "The main one is done.",
         "timestamp": "2026-01-01T00:00:00.333Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -432,7 +437,8 @@
       1767225600358,
       {
         "kind": "subagent",
-        "description": "slow"
+        "description": "slow",
+        "agentId": "00000000-0000-4000-8000-000000000011"
       }
     ]
   },
@@ -449,7 +455,8 @@
         },
         "action": {
           "kind": "subagent",
-          "description": "slow"
+          "description": "slow",
+          "agentId": "00000000-0000-4000-8000-000000000011"
         },
         "toolUseId": "call_6_0",
         "timestamp": "2026-01-01T00:00:00.358Z",
@@ -506,6 +513,7 @@
         "role": "assistant",
         "text": "The main one is done.",
         "timestamp": "2026-01-01T00:00:00.398Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -633,7 +641,8 @@
           },
           "action": {
             "kind": "subagent",
-            "description": "asker"
+            "description": "asker",
+            "agentId": "00000000-0000-4000-8000-000000000005"
           },
           "toolUseId": "call_1_0",
           "timestamp": "2026-01-01T00:00:00.227Z"
@@ -651,7 +660,8 @@
           "toolName": "wait_agent",
           "toolInput": {},
           "action": {
-            "kind": "other"
+            "kind": "other",
+            "waitsFor": "subagent"
           },
           "toolUseId": "call_2_0",
           "timestamp": "2026-01-01T00:00:00.239Z"
@@ -667,7 +677,8 @@
           "id": "msg_5_0",
           "role": "assistant",
           "text": "The main one is done.",
-          "timestamp": "2026-01-01T00:00:00.333Z"
+          "timestamp": "2026-01-01T00:00:00.333Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000010",
@@ -686,7 +697,8 @@
           },
           "action": {
             "kind": "subagent",
-            "description": "slow"
+            "description": "slow",
+            "agentId": "00000000-0000-4000-8000-000000000011"
           },
           "toolUseId": "call_6_0",
           "timestamp": "2026-01-01T00:00:00.358Z"
@@ -702,7 +714,8 @@
           "id": "msg_7_0",
           "role": "assistant",
           "text": "The main one is done.",
-          "timestamp": "2026-01-01T00:00:00.398Z"
+          "timestamp": "2026-01-01T00:00:00.398Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

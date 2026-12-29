@@ -79,15 +79,16 @@ export class CodexDriver implements ProviderDriver {
     this.history = {
       page: async (of, request) => {
         const running = this.runs(of.providerSessionId);
+        const models = await this.usage.modelsOf(this.usageHome(of.claudeDirId), of.providerSessionId);
         if (running) {
           try {
-            return await running.history(request);
+            return await running.history(request, models);
           } catch (error) {
             // It ended with the question on its way; the reader has what it wrote.
             if (!(error instanceof DisconnectedError)) throw error;
           }
         }
-        return this.about(of, (rpc) => historyPage(rpc, of.providerSessionId, request, deps.images));
+        return this.about(of, (rpc) => historyPage(rpc, of.providerSessionId, request, models, deps.images));
       },
       usage: ({ providerSessionId, claudeDirId }) => this.taken(providerSessionId, claudeDirId),
       rewindPlace: (of, uuid) => this.about(of, (rpc) => rewindPlace(rpc, of.providerSessionId, uuid)),
@@ -176,7 +177,11 @@ export class CodexDriver implements ProviderDriver {
   }
 
   private taken(threadId: string, claudeDirId?: number): Promise<ResponseUsage[] | null> {
-    return this.usage.of(codexHomeOf(process.env, this.homeOf(claudeDirId)), threadId);
+    return this.usage.of(this.usageHome(claudeDirId), threadId);
+  }
+
+  private usageHome(claudeDirId?: number): string {
+    return codexHomeOf(process.env, this.homeOf(claudeDirId));
   }
 
   private homeOf(claudeDirId?: number): string {

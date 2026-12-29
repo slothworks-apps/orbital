@@ -5,6 +5,7 @@ import { computeStats, type StatsRollup } from '../stats/compute.js';
 import { sessionCost } from '../stats/pricing.js';
 import type { TakenCost } from '../stats/taken.js';
 import { buildTimeline, type SessionTimeline } from '../stats/messages.js';
+import { timelineOfRows } from '../stats/takenTimeline.js';
 import {
   cacheRatioSeries,
   daySeries,
@@ -229,7 +230,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     };
   });
 
-  app.get('/api/stats/sessions/:id', (req, reply) => {
+  app.get('/api/stats/sessions/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     // The turn timeline is a fresh full-transcript (+ subagents) reparse on
     // every read, and only the surfaces that draw the waterfall — the
@@ -278,22 +279,29 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
     // The on-demand timeline (Ruling 7): re-read the transcript + its
     // subagent files through Task 3's helper and recompute — never the
     // stored rollup, which is what `rollup` above already is. A session with
-    // no `project_dir` yet (just launched) has no file to read at all, nor has
-    // one whose provider keeps the conversation: it has no messages here.
+    // no `project_dir` yet (just launched) has no file to read at all; one
+    // whose provider keeps the conversation is asked for there.
     let timeline: SessionTimeline = { messages: [], subagents: [], offMessageCost: 0, unmatchedSubagentCost: 0 };
-    if (wantTimeline && sessionRow.projectDir && !ctx.runner.providers.historyOf(sessionRow.provider)) {
+    const keeps = ctx.runner.providers.historyOf(sessionRow.provider) !== null;
+    if (wantTimeline && (keeps || sessionRow.projectDir)) {
       try {
-        const path = ctx.transcriptPath(id, sessionRow.projectDir, sessionRow.claudeDirId);
-        const stats = computeStats(readSessionEntries(path), readPermissionWaits(db, id));
-        // Priced at the model the total is priced at, so the messages and
-        // `offMessageCost` add up to this pass's total (spec
-        // 2026-12-21-session-stats-by-message-design § Rulings).
         // What Orbital sent for a harness is not a message of the user's.
         const harnessSaid = new Set(
           db.select({ uuid: harnessMessages.uuid }).from(harnessMessages)
             .where(eq(harnessMessages.sessionId, id)).all().map((r) => r.uuid),
         );
-        timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path), harnessSaid, known);
+        const waits = readPermissionWaits(db, id);
+        if (keeps) {
+          const kept = await ctx.conversations?.kept(id);
+          if (kept) timeline = timelineOfRows(kept, waits, harnessSaid);
+        } else {
+          const path = ctx.transcriptPath(id, sessionRow.projectDir, sessionRow.claudeDirId);
+          const stats = computeStats(readSessionEntries(path), waits);
+          // Priced at the model the total is priced at, so the messages and
+          // `offMessageCost` add up to this pass's total (spec
+          // 2026-12-21-session-stats-by-message-design § Rulings).
+          timeline = buildTimeline(stats, pricingModel, readSubagentMetas(path), harnessSaid, known);
+        }
         if (timelineParam === TIMELINE_SUMMARY) {
           timeline = { ...timeline, messages: timeline.messages.map((m) => ({ ...m, turns: [] })), subagents: [] };
         }

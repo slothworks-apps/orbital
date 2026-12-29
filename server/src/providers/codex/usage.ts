@@ -17,6 +17,8 @@ import { lineSplitter } from './rpc.js';
 
 /** Codex writes one of these when an answer is whole, before it says the turn is over. */
 const USAGE_RECORD = 'token_usage_record';
+/** What a turn was started with, written before its first answer. */
+const TURN_CONTEXT = 'turn_context';
 
 /** `rollout-<when>-<thread>.jsonl`, with a part of its own after the thread for what came after a rewind; `.zst` once it is old. */
 const THREAD_FILE = /^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_[0-9a-f-]+)?\.jsonl(?:\.zst)?$/;
@@ -46,6 +48,8 @@ interface Origin {
 interface Read {
   bytes: number;
   responses: ResponseUsage[];
+  /** The model each turn was started on. */
+  started: Map<string, string>;
   /** The file holds an answer, whether or not what it took is written there. */
   answered: boolean;
 }
@@ -130,12 +134,30 @@ export function responseIn(line: string, by: ResponseUsage['by']): ResponseUsage
   const usd = costOfRequest(said.model, tokens);
   return {
     id: `${String(said.thread_id)}:${String(said.response_id)}`, by, model: said.model,
+    ...(by !== 'session' ? { agent: String(said.thread_id) } : {}),
     turn: typeof said.turn_id === 'string' ? said.turn_id : null,
     at: typeof entry?.timestamp === 'string' ? entry.timestamp : null,
     tokens: { ...tokens, reasoning: count(usage.reasoning_output_tokens) },
     cost: usd === null ? null : { usd, estimated: true },
   };
 }
+
+/** A line that opens a turn, as the turn and the model it was started on; null for every other line. */
+function openingIn(line: string): { turn: string; model: string } | null {
+  if (!line.includes(TURN_CONTEXT)) return null;
+  let entry;
+  try {
+    entry = record(JSON.parse(line));
+  } catch {
+    return null;
+  }
+  const said = entry?.type === TURN_CONTEXT ? record(entry.payload) : null;
+  return typeof said?.turn_id === 'string' && typeof said.model === 'string' ? { turn: said.turn_id, model: said.model } : null;
+}
+
+/** Of answers oldest first. */
+export const modelsByTurn = (responses: readonly ResponseUsage[]): ReadonlyMap<string, string> =>
+  new Map(responses.flatMap(({ turn, model }) => (turn === null ? [] : [[turn, model] as const])));
 
 /** What the sessions of a Codex directory took. */
 export interface UsageSource {
@@ -145,6 +167,8 @@ export interface UsageSource {
    * not written down, as before Codex kept it.
    */
   of(home: string, thread: string): Promise<ResponseUsage[] | null>;
+  /** The model each turn of the thread was last answered by, or was started on where no answer of it is written down. */
+  modelsOf(home: string, thread: string): Promise<ReadonlyMap<string, string>>;
 }
 
 export class UsageFiles implements UsageSource {
@@ -169,6 +193,13 @@ export class UsageFiles implements UsageSource {
     return responses.length === 0 && read.some(({ answered }) => answered) ? null : responses;
   }
 
+  async modelsOf(home: string, thread: string): Promise<ReadonlyMap<string, string>> {
+    const since = startOf(thread);
+    const files = (await filesSince(home, Number.isNaN(since) ? 0 : since)).filter((file) => file.thread === thread);
+    const read = await Promise.all(files.map(({ path }) => this.readFile(path, 'session')));
+    return new Map([...read.flatMap(({ started }) => [...started]), ...modelsByTurn(read.flatMap(({ responses }) => responses))]);
+  }
+
   private async originOf({ path, thread }: ThreadFile): Promise<Origin | null> {
     const known = this.origins.get(thread);
     if (known) return known;
@@ -181,12 +212,14 @@ export class UsageFiles implements UsageSource {
   private async readFile(path: string, by: ResponseUsage['by']): Promise<Read> {
     const compressed = path.endsWith(COMPRESSED);
     const size = (await stat(path).catch(() => null))?.size ?? 0;
-    const known = this.read.get(path) ?? { bytes: 0, responses: [], answered: false };
+    const known = this.read.get(path) ?? { bytes: 0, responses: [], started: new Map(), answered: false };
     if (size <= known.bytes) return known;
-    const next: Read = { bytes: known.bytes, responses: [...known.responses], answered: known.answered };
+    const next: Read = { bytes: known.bytes, responses: [...known.responses], started: new Map(known.started), answered: known.answered };
     const split = lineSplitter((line) => {
       const response = responseIn(line, by);
+      const opening = response ? null : openingIn(line);
       if (response) next.responses.push(response);
+      else if (opening) next.started.set(opening.turn, opening.model);
       else if (!next.answered && line.includes('"role":"assistant"')) next.answered = true;
     });
     try {

@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.284Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -178,6 +179,7 @@
         "role": "assistant",
         "text": "It was long.",
         "timestamp": "2026-01-01T00:00:00.331Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -345,7 +347,8 @@
       1767225600382,
       {
         "kind": "subagent",
-        "description": "reader"
+        "description": "reader",
+        "agentId": "00000000-0000-4000-8000-000000000014"
       }
     ]
   },
@@ -362,7 +365,8 @@
         },
         "action": {
           "kind": "subagent",
-          "description": "reader"
+          "description": "reader",
+          "agentId": "00000000-0000-4000-8000-000000000014"
         },
         "toolUseId": "call_4_0",
         "timestamp": "2026-01-01T00:00:00.382Z",
@@ -408,7 +412,8 @@
       {},
       1767225600396,
       {
-        "kind": "other"
+        "kind": "other",
+        "waitsFor": "subagent"
       }
     ]
   },
@@ -422,7 +427,8 @@
         "toolName": "wait_agent",
         "toolInput": {},
         "action": {
-          "kind": "other"
+          "kind": "other",
+          "waitsFor": "subagent"
         },
         "toolUseId": "call_5_0",
         "timestamp": "2026-01-01T00:00:00.396Z",
@@ -583,6 +589,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.451Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -765,6 +772,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.550Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -955,6 +963,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.590Z",
+        "model": "no-such-model",
         "cwd": "/work/project"
       }
     }
@@ -1252,6 +1261,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:01.037Z",
+        "model": "no-such-model",
         "cwd": "/work/project"
       }
     }

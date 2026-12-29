@@ -23,9 +23,9 @@ beforeEach(() => {
 afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
 const meta = (payload: object) => `${JSON.stringify({ type: 'session_meta', payload })}\n`;
-const took = (thread: string, id: string, input = 100) => `${JSON.stringify({
+const took = (thread: string, id: string, { input = 100, turn = 't', model = 'gpt-6-luna' } = {}) => `${JSON.stringify({
   timestamp: `2026-12-29T10:00:0${id}.000Z`, type: 'token_usage_record',
-  payload: { thread_id: thread, turn_id: 't', response_id: id, model: 'gpt-6-luna', usage: { input_tokens: input, output_tokens: 1 } },
+  payload: { thread_id: thread, turn_id: turn, response_id: id, model, usage: { input_tokens: input, output_tokens: 1 } },
 })}\n`;
 const ids = async (files: UsageFiles) => (await files.of(home, MAIN))?.map(({ id, by }) => [id.split(':')[1], by]);
 
@@ -48,6 +48,16 @@ describe('what Codex wrote down of what its answers took', () => {
       zstdCompressSync(Buffer.from(meta({ source: { subagent: { thread_spawn: { parent_thread_id: MAIN } } } }) + took(CHILD, '2'))));
     writeFileSync(join(day, `rollout-2026-12-29T11-00-02-${OTHER}.jsonl`), meta({ source: 'cli' }) + took(OTHER, '4'));
     expect(await ids(new UsageFiles())).toEqual([['1', 'session'], ['2', 'subagent'], ['3', 'session']]);
+  });
+
+  const opens = (turn: string, model: string) => `${JSON.stringify({ timestamp: '2026-12-29T10:00:00.000Z', type: 'turn_context', payload: { turn_id: turn, model } })}\n`;
+
+  it('says which model a turn of the session ended on, or began on when it was cut off, not what those it started ran on', async () => {
+    writeFileSync(join(day, `rollout-2026-12-29T11-00-00-${MAIN}.jsonl`), meta({}) + opens('a', 'gpt-6-luna') + took(MAIN, '1', { turn: 'a' }) + opens('b', 'gpt-6-luna')
+      + took(MAIN, '2', { turn: 'b' }) + took(MAIN, '3', { turn: 'b', model: 'gpt-6-sol' }) + opens('cut', 'gpt-6-sol'));
+    writeFileSync(join(day, `rollout-2026-12-29T11-00-01-${CHILD}.jsonl`),
+      meta({ source: { subagent: { thread_spawn: { parent_thread_id: MAIN } } } }) + took(CHILD, '4', { turn: 'c' }));
+    expect([...await new UsageFiles().modelsOf(home, MAIN)]).toEqual([['a', 'gpt-6-luna'], ['b', 'gpt-6-sol'], ['cut', 'gpt-6-sol']]);
   });
 
   it('is not known for a conversation whose Codex did not write it', async () => {

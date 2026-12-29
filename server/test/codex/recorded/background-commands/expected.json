@@ -82,6 +82,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.709Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -210,7 +211,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.709Z"
+          "timestamp": "2026-01-01T00:00:00.709Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"
@@ -256,6 +258,7 @@
         "role": "assistant",
         "text": "You said: meanwhile",
         "timestamp": "2026-01-01T00:00:00.747Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -448,6 +451,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:04.778Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }

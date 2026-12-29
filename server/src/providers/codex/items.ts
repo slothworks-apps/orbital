@@ -140,8 +140,8 @@ const AGENT_TOOLS: Record<string, string> = { interacted: 'followup_task', inter
 
 const snakeCase = (word: string): string => word.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
-function spawnCall(id: string, description: string): Call {
-  return { id, toolName: SPAWN_TOOL, action: { kind: 'subagent', description }, toolInput: { description } };
+function spawnCall(id: string, description: string, agentId?: string): Call {
+  return { id, toolName: SPAWN_TOOL, action: { kind: 'subagent', description, ...(agentId !== undefined ? { agentId } : {}) }, toolInput: { description } };
 }
 
 /** `/root/reader` is the subagent `reader`. */
@@ -164,15 +164,15 @@ export function callsOf(item: ThreadItem): Call[] {
       return [{ id, toolName: PLAN_CALL, action: { kind: 'plan' }, toolInput: { plan: item.text } }];
     case 'subAgentActivity': {
       const name = agentName(item.agentPath);
-      if (item.does === 'started') return [spawnCall(id, name)];
+      if (item.does === 'started') return [spawnCall(id, name, item.agentThreadId)];
       const toolName = AGENT_TOOLS[item.does];
       // That it is over is on its moon.
       return toolName === undefined ? [] : [{ id, toolName, action: { kind: 'other', label: name }, toolInput: { target: name } }];
     }
     case 'collabAgentToolCall':
-      if (item.tool === 'spawnAgent') return [spawnCall(id, agentNameFromTask(item.prompt))];
+      if (item.tool === 'spawnAgent') return [spawnCall(id, agentNameFromTask(item.prompt), item.receivers[0])];
       return [{
-        id, toolName: item.tool === 'wait' ? 'wait_agent' : snakeCase(item.tool), action: { kind: 'other' },
+        id, toolName: item.tool === 'wait' ? 'wait_agent' : snakeCase(item.tool), action: { kind: 'other', ...(item.tool === 'wait' ? { waitsFor: 'subagent' as const } : {}) },
         toolInput: item.prompt !== null ? { message: item.prompt } : {},
       }];
     case 'commandExecution':
@@ -200,6 +200,10 @@ export function callsOf(item: ThreadItem): Call[] {
       return [{ id, toolName: item.name, action: { kind: 'other' }, toolInput: item.fields }];
   }
 }
+
+/** What a model said, with the model that said it, where it is known. */
+export const saidBy = (model: string | null | undefined, rows: ChatMessage[]): ChatMessage[] =>
+  (model ? rows.map((row) => (row.role === 'assistant' || row.role === 'thinking' ? { ...row, model } : row)) : rows);
 
 export function callRow({ id, toolName, toolInput, action }: Call, timestamp?: string): ChatMessage {
   return { id, role: 'tool_use', toolName, toolInput, action, toolUseId: id, ...at(timestamp) };

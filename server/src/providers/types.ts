@@ -230,6 +230,8 @@ export interface ResponseUsage {
   id: string;
   /** Who asked: the session itself, a subagent of it, or an agent of the provider's own that decides about its approvals. */
   by: 'session' | 'subagent' | 'reviewer';
+  /** Which agent of it that was; absent for the session itself. */
+  agent?: string;
   /** The provider's id of the turn. */
   turn: string | null;
   /** ISO. */
@@ -264,6 +266,8 @@ export interface RewindPlace {
 export interface HistoryPage {
   /** Oldest first. */
   rows: ChatMessage[];
+  /** The provider's ids of the turns the rows are of, where it has any: what `ResponseUsage.turn` names. */
+  turns?: string[];
   /** What the page before this one is asked with, or null at the start of the conversation. */
   before: string | null;
 }
@@ -514,6 +518,8 @@ export type DecisionKind = 'question' | 'permission' | 'plan' | 'view';
 export interface SessionCommand {
   name: string;
   description: string;
+  /** Whose it is, where the provider says; absent, its own. */
+  source?: 'user' | 'project' | 'built-in';
   argumentHint?: string;
   aliases?: string[];
 }

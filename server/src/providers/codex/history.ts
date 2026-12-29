@@ -1,7 +1,7 @@
 import type { ImageWriter } from '../../images/store.js';
 import type { ChatMessage } from '../../types.js';
 import type { HistoryPage, RewindPlace } from '../types.js';
-import { failureRow, rowsOf, uuidOf } from './items.js';
+import { failureRow, rowsOf, saidBy, uuidOf } from './items.js';
 import { lastPlanOf, planResultRow, startsWithApproval, type PlanFate } from './plan.js';
 import { connect, greet, type AppServer, type StartAppServer } from './process.js';
 import { turnsPage, type Turn } from './protocol.js';
@@ -28,6 +28,8 @@ export interface LiveRows {
   rows: { turnId: string; rows: ChatMessage[] }[];
   /** What became of a plan, by its id, before a turn after it says so. */
   plans: ReadonlyMap<string, PlanFate>;
+  /** The model of each turn it ran. */
+  models: ReadonlyMap<string, string>;
 }
 
 /** `rows` with those of `more` it does not have, each where its time puts it. */
@@ -107,9 +109,9 @@ function openingOf(turn: Turn) {
   return first?.type === 'userMessage' && !startsWithApproval(turn) ? first : null;
 }
 
-/** One page of a thread, asked of a Codex that is up. */
+/** One page of a thread, asked of a Codex that is up. Its turns name no model, so `models` has them by turn. */
 export async function historyPage(
-  rpc: RpcClient, threadId: string, { before, turns, until }: PageRequest, images?: ImageWriter, live?: LiveRows,
+  rpc: RpcClient, threadId: string, { before, turns, until }: PageRequest, models: ReadonlyMap<string, string>, images?: ImageWriter, live?: LiveRows,
 ): Promise<HistoryPage> {
   let approved = before?.startsWith(APPROVES) === true;
   const page = before === undefined && until !== undefined
@@ -120,12 +122,12 @@ export async function historyPage(
   // Newest first, as Codex answers: each turn is read knowing the one after it.
   const rows = page.turns.map((turn, i, all) => {
     const opening = next !== null || i < all.length - 1 ? openingOf(turn) : null;
-    const its = rowsOfTurn(turn, approved, images, live)
+    const its = saidBy(models.get(turn.id) ?? live?.models.get(turn.id), rowsOfTurn(turn, approved, images, live))
       .map((row) => (opening && row.id === opening.id ? { ...row, rewindable: true as const } : row));
     approved = startsWithApproval(turn);
     return its;
   });
-  return { rows: rows.reverse().flat(), before: next === null ? null : `${approved ? APPROVES : ''}${next}` };
+  return { rows: rows.reverse().flat(), turns: page.turns.map(({ id }) => id), before: next === null ? null : `${approved ? APPROVES : ''}${next}` };
 }
 
 const TURNS_LOOKED_THROUGH = 50;

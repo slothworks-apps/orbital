@@ -44,7 +44,7 @@ export function takenCost(responses: readonly ResponseUsage[] | null): TakenCost
 const HUMAN_TOOLS = { question: 'AskUserQuestion', plan: 'ExitPlanMode' } as const;
 
 /** How a call is counted: under which name, and as whose time. */
-function countedAs(call: ChatMessage): { name: string; kind: ToolKind } {
+export function countedAs(call: ChatMessage): { name: string; kind: ToolKind } {
   const action = actionOf(call);
   const name = call.toolName ?? '';
   switch (action.kind) {
@@ -58,12 +58,15 @@ function countedAs(call: ChatMessage): { name: string; kind: ToolKind } {
       return { name, kind: 'mcp' };
     case 'subagent':
       return { name, kind: 'subagent' };
+    case 'other':
+      return { name, kind: action.waitsFor === 'subagent' ? 'subagent' : 'local' };
     default:
       return { name, kind: 'local' };
   }
 }
 
-const timeOf = ({ timestamp }: ChatMessage): number | null => {
+/** When a row was; null where it does not say. */
+export const timeOf = ({ timestamp }: ChatMessage): number | null => {
   const at = timestamp === undefined ? Number.NaN : Date.parse(timestamp);
   return Number.isNaN(at) ? null : at;
 };
@@ -106,11 +109,16 @@ export function rollupOfRows(
   return rollup;
 }
 
-function closeCall(rollup: StatsRollup, call: ChatMessage, result: ChatMessage, waitMs: number): void {
-  const { name, kind } = countedAs(call);
+/** How long a call ran, less the wait for the user; null where its ends are not known. */
+export function runMsOf(call: ChatMessage, result: ChatMessage, waitMs: number): { ran: number | null; ms: number } {
   const [start, end] = [timeOf(call), timeOf(result)];
   const ran = start !== null && end !== null ? Math.max(0, end - start) : null;
-  const ms = Math.max(0, (ran ?? 0) - waitMs);
+  return { ran, ms: Math.max(0, (ran ?? 0) - waitMs) };
+}
+
+function closeCall(rollup: StatsRollup, call: ChatMessage, result: ChatMessage, waitMs: number): void {
+  const { name, kind } = countedAs(call);
+  const { ran, ms } = runMsOf(call, result, waitMs);
   const breakdown = kind === 'human' ? rollup.humanBreakdown : rollup.toolBreakdown;
   const stat = (breakdown[name] ??= emptyToolStat());
   stat.calls++;

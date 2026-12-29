@@ -89,6 +89,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:03.236Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -185,7 +186,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:03.236Z"
+          "timestamp": "2026-01-01T00:00:03.236Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

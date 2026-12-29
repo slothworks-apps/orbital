@@ -39,6 +39,7 @@ class Live implements CodexSide {
         this.note({ from: 'codex', took: { thread, responses } });
         return responses;
       },
+      modelsOf: (_home, thread) => files.modelsOf(codexHome, thread),
     };
   }
 

@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "You said: first",
         "timestamp": "2026-01-01T00:00:00.235Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -187,6 +188,7 @@
         "role": "assistant",
         "text": "You said: second",
         "timestamp": "2026-01-01T00:00:00.598Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -293,6 +295,7 @@
         "role": "assistant",
         "text": "You said: third",
         "timestamp": "2026-01-01T00:00:00.634Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -375,7 +378,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: second",
-          "timestamp": "2026-01-01T00:00:00.598Z"
+          "timestamp": "2026-01-01T00:00:00.598Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
@@ -389,7 +393,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: third",
-          "timestamp": "2026-01-01T00:00:00.634Z"
+          "timestamp": "2026-01-01T00:00:00.634Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"

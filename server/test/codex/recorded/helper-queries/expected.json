@@ -73,6 +73,7 @@
         "role": "assistant",
         "text": "I am the session.",
         "timestamp": "2026-01-01T00:00:01.597Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -189,7 +190,8 @@
           "id": "msg_5_0",
           "role": "assistant",
           "text": "I am the session.",
-          "timestamp": "2026-01-01T00:00:01.597Z"
+          "timestamp": "2026-01-01T00:00:01.597Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

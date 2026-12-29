@@ -97,6 +97,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.284Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -237,6 +238,7 @@
         "role": "assistant",
         "text": "Here it is.\n",
         "timestamp": "2026-01-01T00:00:00.357Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -581,6 +583,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.462Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -721,6 +724,7 @@
         "role": "assistant",
         "text": "Here it is.\n",
         "timestamp": "2026-01-01T00:00:00.538Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -956,6 +960,7 @@
         "role": "assistant",
         "text": "Here it is.\n",
         "timestamp": "2026-01-01T00:00:00.614Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -1129,7 +1134,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.284Z"
+          "timestamp": "2026-01-01T00:00:00.284Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
@@ -1165,7 +1171,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.357Z"
+          "timestamp": "2026-01-01T00:00:00.357Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000013",
@@ -1227,7 +1234,8 @@
           "id": "msg_6_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.462Z"
+          "timestamp": "2026-01-01T00:00:00.462Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000021",
@@ -1263,7 +1271,8 @@
           "id": "msg_7_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.538Z"
+          "timestamp": "2026-01-01T00:00:00.538Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000026",
@@ -1299,7 +1308,8 @@
           "id": "msg_8_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.614Z"
+          "timestamp": "2026-01-01T00:00:00.614Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"
@@ -1343,7 +1353,8 @@
           "id": "msg_8_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.614Z"
+          "timestamp": "2026-01-01T00:00:00.614Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -1387,7 +1398,8 @@
           "id": "msg_7_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.538Z"
+          "timestamp": "2026-01-01T00:00:00.538Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -1429,7 +1441,8 @@
           "id": "msg_6_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.462Z"
+          "timestamp": "2026-01-01T00:00:00.462Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -1509,7 +1522,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "Here it is.\n",
-          "timestamp": "2026-01-01T00:00:00.357Z"
+          "timestamp": "2026-01-01T00:00:00.357Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -1552,7 +1566,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.284Z"
+          "timestamp": "2026-01-01T00:00:00.284Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

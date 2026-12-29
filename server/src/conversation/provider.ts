@@ -8,7 +8,8 @@ import type { OrbitalDb } from '../db/database.js';
 import { pendingRewinds, sessions } from '../db/schema.js';
 import type { ProviderRegistry } from '../providers/registry.js';
 import { profileOf } from '../providers/profiles.js';
-import type { ConversationRef, DriverHistory, RewindPlace } from '../providers/types.js';
+import type { ConversationRef, DriverHistory, HistoryPage, RewindPlace } from '../providers/types.js';
+import type { KeptConversation } from '../stats/takenTimeline.js';
 import type { ChatMessage } from '../types.js';
 
 /** Where one session's conversation is asked for. */
@@ -73,6 +74,8 @@ const PLACES_MAX = 1_000;
 
 interface Whole {
   messages: ChatMessage[];
+  /** Of its turns; null where the provider names none. */
+  turns: ReadonlySet<string> | null;
   /** Of the conversation, when it was asked for. */
   version: number;
   at: number;
@@ -148,7 +151,7 @@ export class ProviderConversations {
 
   /** The provider's pages, newest first, each with the cursor it was asked with. */
   private async* pagesOf(sessionId: string, turns: number, from?: string):
-    AsyncGenerator<{ rows: ChatMessage[]; before: string | null; asked: string | undefined }> {
+    AsyncGenerator<HistoryPage & { asked: string | undefined }> {
     const source = this.sourceOf(sessionId);
     const of = refOf(sessionId, source);
     if (!source || !of) return;
@@ -184,10 +187,14 @@ export class ProviderConversations {
     const done = (async () => {
       const at = this.now();
       let messages: ChatMessage[] = [];
-      for await (const { rows } of this.pagesOf(sessionId, WHOLE_TURNS)) messages = [...rows, ...messages];
+      let turns: string[] | null = [];
+      for await (const page of this.pagesOf(sessionId, WHOLE_TURNS)) {
+        messages = [...page.rows, ...messages];
+        turns = turns && page.turns ? [...turns, ...page.turns] : null;
+      }
       if ((this.wholes.get(sessionId)?.version ?? 0) > version) return;
       this.wholes.delete(sessionId);
-      this.wholes.set(sessionId, { messages, version, at, stamp: String(++this.readings) });
+      this.wholes.set(sessionId, { messages, turns: turns && new Set(turns), version, at, stamp: String(++this.readings) });
       if (this.wholes.size > WHOLE_MAX) this.wholes.delete(this.wholes.keys().next().value as string);
     })();
     const mine = { version, done };
@@ -200,8 +207,18 @@ export class ProviderConversations {
   }
 
   /** The conversation as `load` last read it; empty where it never did. */
-  whole(sessionId: string): { messages: ChatMessage[]; stamp: string } {
-    return this.wholes.get(sessionId) ?? { messages: [], stamp: '-' };
+  whole(sessionId: string): { messages: ChatMessage[]; turns: ReadonlySet<string> | null; stamp: string } {
+    return this.wholes.get(sessionId) ?? { messages: [], turns: null, stamp: '-' };
+  }
+
+  /** The conversation as it is now and what its answers took; null where no provider keeps it. */
+  async kept(sessionId: string): Promise<KeptConversation | null> {
+    const source = this.sourceOf(sessionId);
+    if (!source) return null;
+    await this.load(sessionId);
+    const of = refOf(sessionId, source);
+    const { messages: rows, turns } = this.whole(sessionId);
+    return { rows, turns, responses: of && await source.history.usage?.(of) || null };
   }
 
   /** Where a rewind to the user's message `uuid` cuts it; null for one that cannot be picked. */

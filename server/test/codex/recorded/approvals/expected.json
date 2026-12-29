@@ -364,6 +364,7 @@
         "role": "assistant",
         "text": "You said: Not that one, look around first.",
         "timestamp": "2026-01-01T00:00:00.308Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -623,6 +624,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.359Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -755,7 +757,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: Not that one, look around first.",
-          "timestamp": "2026-01-01T00:00:00.308Z"
+          "timestamp": "2026-01-01T00:00:00.308Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000010",
@@ -792,7 +795,8 @@
           "id": "msg_4_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.359Z"
+          "timestamp": "2026-01-01T00:00:00.359Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

@@ -47,6 +47,7 @@
         "text": "This will never ",
         "timestamp": "2026-01-01T00:00:00.311Z",
         "cutOff": true,
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -522,6 +523,7 @@
         "role": "assistant",
         "text": "You said: and on",
         "timestamp": "2026-01-01T00:00:00.564Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -664,7 +666,8 @@
           "id": "msg_4_0",
           "role": "assistant",
           "text": "You said: and on",
-          "timestamp": "2026-01-01T00:00:00.564Z"
+          "timestamp": "2026-01-01T00:00:00.564Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

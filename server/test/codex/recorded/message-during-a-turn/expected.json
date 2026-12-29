@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "First this. ",
         "timestamp": "2026-01-01T00:00:00.255Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -83,6 +84,7 @@
         "text": "This will never ",
         "timestamp": "2026-01-01T00:00:00.313Z",
         "cutOff": true,
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -106,6 +108,7 @@
         "role": "assistant",
         "text": "Then I stop.",
         "timestamp": "2026-01-01T00:00:00.339Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
@@ -187,7 +190,8 @@
           "id": "msg_1_0",
           "role": "assistant",
           "text": "First this. ",
-          "timestamp": "2026-01-01T00:00:00.255Z"
+          "timestamp": "2026-01-01T00:00:00.255Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000006",
@@ -200,7 +204,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "Then I stop.",
-          "timestamp": "2026-01-01T00:00:00.339Z"
+          "timestamp": "2026-01-01T00:00:00.339Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

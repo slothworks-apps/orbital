@@ -46,6 +46,7 @@
         "role": "assistant",
         "text": "That is done.",
         "timestamp": "2026-01-01T00:00:00.255Z",
+        "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
