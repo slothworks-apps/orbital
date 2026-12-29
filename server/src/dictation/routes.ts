@@ -5,9 +5,11 @@
  * Every route acts on this Mac's own model choice (`DICTATION_SETTING.model`
  * is per device), and the transcription reads the language and the
  * vocabulary from the settings, never from the request. A route that acts
- * answers 409 `unavailable` off the Mac (`dictationAvailable`), 409 `off`
- * while the Labs switch is off, and — warming and transcribing — 409
- * `not_ready` until everything the model needs is downloaded. Off the Mac
+ * answers 409 `unavailable` off the Mac (`dictationAvailable`); downloading,
+ * warming and transcribing answer 409 `off` while the Labs switch is off, and
+ * warming and transcribing 409 `not_ready` until everything the model needs
+ * is downloaded. Cancelling a download and deleting the model work with the
+ * switch off. Off the Mac
  * nothing is spawned and nothing downloaded.
  *
  * The phone reaches the status and the warm-up through the allowlist; its
@@ -46,13 +48,19 @@ export type DictationDeps = {
 
 /** Why a call did not get to act. */
 type Refusal = 'unavailable' | 'off' | 'not_ready';
+/** What a route needs besides this Mac: nothing more, the switch on, or the switch on and the assets present. */
+type Needs = 'anywhere' | 'on' | 'ready';
 
 export type MemberTranscription = { text: string } | { error: Refusal | 'failed' };
 
 export type Dictation = {
   status(): DictationStatus;
-  /** The refusal for a route that acts, if any; `needsAssets` for warming and transcribing. */
-  refusal(needsAssets: boolean): Refusal | null;
+  /**
+   * The refusal for a route that acts, if any: `unavailable` off the Mac;
+   * then, for `'on'` routes, `off`; then, for `'ready'` routes, `not_ready`.
+   * Cancelling and deleting are `'anywhere'`: freeing the disk needs no switch.
+   */
+  refusal(needs: Needs): Refusal | null;
   settings(): DictationSettings;
   deps: DictationDeps;
   /** A recording from a member of the group, transcribed as the HTTP route would. */
@@ -77,11 +85,12 @@ export function createDictation(deps: DictationDeps): Dictation {
     };
   }
 
-  function refusal(needsAssets: boolean): Refusal | null {
+  function refusal(needs: Needs): Refusal | null {
     if (!deps.available) return 'unavailable';
+    if (needs === 'anywhere') return null;
     const settings = deps.settings();
     if (!settings.enabled) return 'off';
-    if (needsAssets && store.state(settings.model).state !== 'present') return 'not_ready';
+    if (needs === 'ready' && store.state(settings.model).state !== 'present') return 'not_ready';
     return null;
   }
 
@@ -91,7 +100,7 @@ export function createDictation(deps: DictationDeps): Dictation {
     settings: deps.settings,
     deps,
     async transcribeForMember(wav) {
-      const refused = refusal(true);
+      const refused = refusal('ready');
       if (refused) return { error: refused };
       const { model, language, vocabulary } = deps.settings();
       try {
@@ -112,8 +121,8 @@ export function registerDictationRoutes(app: FastifyInstance, dictation: Dictati
   const { store, engine } = dictation.deps;
 
   /** Sends the refusal and says so; false when the route may act. */
-  function refused(reply: FastifyReply, needsAssets: boolean): boolean {
-    const error = dictation.refusal(needsAssets);
+  function refused(reply: FastifyReply, needs: Needs): boolean {
+    const error = dictation.refusal(needs);
     if (!error) return false;
     void reply.code(409).send({ error });
     return true;
@@ -123,32 +132,33 @@ export function registerDictationRoutes(app: FastifyInstance, dictation: Dictati
 
   // Turning dictation on, or "Download the model" on another Mac of the group.
   app.post('/api/dictation/download', (_req, reply) => {
-    if (refused(reply, false)) return reply;
+    if (refused(reply, 'on')) return reply;
     store.start(dictation.settings().model);
     return reply.code(202).send(dictation.status());
   });
 
+  // Cancelling and deleting work with the switch off too: freeing the disk must not mean turning dictation on.
   app.delete('/api/dictation/download', (_req, reply) => {
-    if (refused(reply, false)) return reply;
+    if (refused(reply, 'anywhere')) return reply;
     store.cancel();
     return dictation.status();
   });
 
   app.delete('/api/dictation/model', (_req, reply) => {
-    if (refused(reply, false)) return reply;
+    if (refused(reply, 'anywhere')) return reply;
     store.remove(dictation.settings().model);
     return dictation.status();
   });
 
   // The mic press: the model loads while the user speaks.
   app.post('/api/dictation/warm', (_req, reply) => {
-    if (refused(reply, true)) return reply;
+    if (refused(reply, 'ready')) return reply;
     engine.warm(dictation.settings().model);
     return reply.code(204).send();
   });
 
   app.post('/api/dictation/transcribe', async (req, reply) => {
-    if (refused(reply, true)) return reply;
+    if (refused(reply, 'ready')) return reply;
     // One byte past the cap tells a recording over it from one exactly at it.
     const part = await req.file({ limits: { fileSize: DICTATION_PUT_MAX_BYTES + 1 }, throwFileSizeLimit: false });
     if (!part) return reply.code(400).send({ error: 'missing_file' });

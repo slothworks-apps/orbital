@@ -132,14 +132,24 @@ describe('the routes that act', () => {
     expect(engine.transcribe).not.toHaveBeenCalled();
   });
 
-  it('answer 409 off while the switch is off', async () => {
-    const { deps } = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
+  it('download, warm and transcribe answer 409 off while the switch is off', async () => {
+    const { deps, store } = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
     const server = await serve(deps);
-    for (const [method, url] of ROUTES) {
+    for (const [method, url] of ROUTES.filter(([method]) => method === 'POST')) {
       const res = await server.inject({ method, url, ...(url.endsWith('transcribe') ? upload(Buffer.from('RIFF')) : {}) });
       expect(res.statusCode, `${method} ${url}`).toBe(409);
       expect(res.json(), `${method} ${url}`).toEqual({ error: 'off' });
     }
+    expect(store.start).not.toHaveBeenCalled();
+  });
+
+  it('cancel and delete work with the switch off: freeing the disk needs no switch', async () => {
+    const { deps, store } = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
+    const server = await serve(deps);
+    expect((await server.inject({ method: 'DELETE', url: '/api/dictation/download' })).statusCode).toBe(200);
+    expect(store.cancel).toHaveBeenCalled();
+    expect((await server.inject({ method: 'DELETE', url: '/api/dictation/model' })).statusCode).toBe(200);
+    expect(store.remove).toHaveBeenCalledWith('large-v3-turbo-q5_0');
   });
 
   it('warm and transcribe answer 409 not_ready without the assets; download still starts', async () => {

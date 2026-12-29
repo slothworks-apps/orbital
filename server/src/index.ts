@@ -53,7 +53,7 @@ import { registerBrowserRoutes } from './browser/routes.js';
 import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation';
 import { transcriberOverride } from './dictation/assets.js';
 import { AssetStore } from './dictation/download.js';
-import { DictationEngine } from './dictation/engine.js';
+import { DictationEngine, KILL_GRACE_MS } from './dictation/engine.js';
 import { createDictation, dictationAvailable, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
@@ -2114,14 +2114,47 @@ function exitWithParent(app: FastifyInstance, parentPid: number): void {
     }
     if (alive) return;
     clearInterval(timer);
+    if (shuttingDown) return;
     console.log('orbital: the desktop app that started this server is gone; stopping');
-    setTimeout(() => process.exit(0), ORPHAN_CLOSE_TIMEOUT_MS).unref();
-    app.close().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
+    shutDown(app, ORPHAN_CLOSE_TIMEOUT_MS);
   }, PARENT_POLL_MS);
   timer.unref();
+}
+
+/**
+ * How long a signalled server gets to close before it just exits: the
+ * transcriber's whole stop (`KILL_GRACE_MS` for SIGTERM, as long again after
+ * SIGKILL) and a little for everything else `onClose` does.
+ */
+const SIGNAL_CLOSE_TIMEOUT_MS = 2 * KILL_GRACE_MS + 1_000;
+
+/** Set once a shutdown has begun, by a signal or by the parent's loss; a second one never starts. */
+let shuttingDown = false;
+
+/** Closes the server, so every `onClose` hook runs, and exits; after `deadlineMs` it exits regardless. */
+function shutDown(app: FastifyInstance, deadlineMs: number): void {
+  shuttingDown = true;
+  setTimeout(() => process.exit(0), deadlineMs).unref();
+  app.close().then(
+    () => process.exit(0),
+    () => process.exit(1),
+  );
+}
+
+/**
+ * The desktop app stops its server with SIGTERM, and Ctrl-C sends SIGINT.
+ * Node's default for both exits at once, skipping `onClose` — and with it the
+ * transcriber's stop, which would leave whisper-server running on its own.
+ * So both close the server first; a second signal exits at once.
+ */
+function closeOnSignals(app: FastifyInstance): void {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, () => {
+      if (shuttingDown) process.exit(0);
+      console.log(`orbital: ${signal}; stopping`);
+      shutDown(app, SIGNAL_CLOSE_TIMEOUT_MS);
+    });
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -2139,6 +2172,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const app = await buildServer({ apiToken });
   const parentPid = desktopParentPid();
   if (parentPid !== null) exitWithParent(app, parentPid);
+  closeOnSignals(app);
   await app.listen({ host: '127.0.0.1', port: CONFIG.port });
   for (const line of startupLines({
     port: CONFIG.port,
