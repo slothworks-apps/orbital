@@ -142,11 +142,12 @@ human's entry, and the entry itself stays.
 ## The live path
 
 Orbital-run sessions do not read the file. They get SDK frames, which
-`sdkToChatMessages` in `server/src/runner/runner.ts` turns into messages.
+`sdkToChatMessages` in `server/src/providers/claude/messages.ts` turns into
+messages.
 The SDK has no `isMeta` field. The CLI sets `isSynthetic: true` on a user
 frame when the entry is `isMeta`, `isVisibleInTranscriptOnly` or
 `isCompactSummary`. `sdkToChatMessages` drops synthetic user frames. When
-the runner passes frames to `onEntries` (the titler), it sets `isMeta` back
+the Claude driver passes frames on to `onEntries` (the titler), it sets `isMeta` back
 on them. A compact summary is a string body, which the live path never
 rendered. On the file path it still shows as a user turn, because it is not
 `isMeta`.

@@ -19,7 +19,7 @@ than merely missing.
 ## What happens now
 
 Both converters handle exactly `text`, `tool_use` and `tool_result`:
-`sdkToChatMessages` for live messages (`server/src/runner/runner.ts`) and
+`sdkToChatMessages` for live messages (`server/src/providers/claude/messages.ts`) and
 `entriesToMessages` for history (`server/src/transcript/parser.ts`). An
 `image` block matches none of those branches and is **silently dropped**, so a
 screenshot pasted into a terminal session simply is not in Orbital's transcript.
