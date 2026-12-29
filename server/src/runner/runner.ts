@@ -446,7 +446,6 @@ export class Runner {
   private exits = new Map<string, Promise<void>>();
   private seq = 0;
   private hub: Hub;
-  /** What runs the sessions. One provider so far. */
   /** The drivers, by the provider a session names. */
   readonly providers: ProviderRegistry;
   /** See the `folderExists` dep; the routes ask it before a revive. */

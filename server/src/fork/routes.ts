@@ -46,6 +46,7 @@ export interface ForkRouteDeps {
   /** The original of a handoff did not end; recorded for the error log. */
   endFailed(id: string, err: unknown): void;
   transcriptPathOf(id: string): string | null;
+  /** Refuses a session whose provider cannot be asked. */
   writeHandoff(id: string, source: ForkSource, instructions: string): Promise<HandoffOutcome>;
   uncommittedFiles(cwd: string): Promise<number | null>;
   spawnOnMember?(machine: string, body: Record<string, unknown>): Promise<MemberAnswer>;
@@ -59,6 +60,15 @@ function optionalText(value: unknown): string | undefined | null {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string' || value.length > FORK_TEXT_MAX_CHARS) return null;
   return value;
+}
+
+/**
+ * The summary a handoff was sent with, or undefined when Orbital has to write
+ * one: a blank one says nothing. The provider guard asks this too, so that
+ * what it lets through is what the route then writes nothing for.
+ */
+export function handoffSummaryOf(body: Record<string, unknown>): string | undefined {
+  return (typeof body.summary === 'string' && body.summary.trim()) || undefined;
 }
 
 /** A member's refusal, passed on as it came; one it gave no words for named by its status. */
@@ -83,9 +93,9 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     const mode = raw.mode;
     if (mode !== 'fork' && mode !== 'handoff') return reply.code(400).send({ error: 'invalid_mode' });
     const note = optionalText(raw.note);
-    const summary = optionalText(raw.summary);
     const cwdAsked = optionalText(raw.cwd);
-    if (note === null || summary === null || cwdAsked === null) return reply.code(400).send({ error: 'invalid_text' });
+    if (note === null || optionalText(raw.summary) === null || cwdAsked === null) return reply.code(400).send({ error: 'invalid_text' });
+    const summary = handoffSummaryOf(raw);
     if (summary !== undefined && mode !== 'handoff') return reply.code(400).send({ error: 'invalid_text' });
     if (raw.to !== undefined && raw.to !== null && typeof raw.to !== 'string') return reply.code(400).send({ error: 'invalid_device' });
     const self = deps.selfId();
@@ -138,8 +148,8 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
     // ended: only the user ends a session (adr a-session-ends-only-when-the-user-ends-it).
     const caller = raw.caller === true;
     if (caller && summary === undefined) return reply.code(400).send({ error: 'summary_required' });
-    let text = summary?.trim();
-    if (!text) {
+    let text = summary;
+    if (text === undefined) {
       const written = await deps.writeHandoff(
         id, source, instructionsOf(deps.settings.get(HANDOFF_INSTRUCTIONS_KEY), DEFAULT_HANDOFF_INSTRUCTIONS),
       );

@@ -9,6 +9,8 @@
 
 import { realpathSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { sessions } from '../db/schema.js';
 import { DEFAULT_DRAFT_MODEL, DRAFT_MODELS, INTERVIEW_PROMPT, MAX_EVENTS_PAGE, type Deliver, type TemplateBody } from '../harness/service.js';
 import { projectRootOf } from '../harness/project.js';
 import { expandHome } from '../paths.js';
@@ -17,6 +19,7 @@ import { NAME_SESSIONS_KEY } from '../titler/titler.js';
 import type { HarnessTemplate } from '../harness/types.js';
 import type { ChatMessage, PermissionMode, SessionPurpose } from '../types.js';
 import { startedTurn } from './delivery.js';
+import { refusalBody } from './providerGuard.js';
 import type { RouteContext } from './routes.js';
 import type { LaunchHarnessPlan } from '@orbital/shared/worktree';
 
@@ -173,6 +176,11 @@ export function registerHarnessRoutes(
     if (!description && !sessionId) return reply.code(400).send({ error: 'describe the work or pick a session' });
     let messages: ChatMessage[] | undefined;
     if (sessionId) {
+      // The draft is asked of Claude, with the session's conversation in it.
+      const provider = ctx.db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
+      const refusal = provider === undefined
+        ? null : ctx.runner.providers.refusal(provider, 'Drafting a harness from the session', 'helperQueries');
+      if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
       const read = readTranscript(sessionId);
       if (!read) return reply.code(404).send({ error: 'session not found' });
       messages = read;

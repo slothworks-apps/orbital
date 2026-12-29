@@ -76,6 +76,8 @@ const LACKED: [string, string, string, unknown?][] = [
   ['Rewinding the conversation', 'POST', 'rewind', { messageId: 'm' }],
   ['Forking the session', 'POST', 'fork', { mode: 'fork' }],
   ['Handing the session off', 'POST', 'fork', { mode: 'handoff' }],
+  ['Handing the session off', 'POST', 'fork', { mode: 'handoff', summary: ' \n' }],
+  ['Feeling lucky', 'PATCH', 'harness', { options: { lucky: true } }],
   ['Naming the session from its contents', 'POST', 'retitle', {}],
   ['Narrating the walkthrough', 'POST', 'walkthrough/narrate', {}],
   ['Managing MCP servers', 'GET', 'mcp'],
@@ -91,6 +93,52 @@ describe('an operation the session\'s provider lacks', () => {
 
     const allowed = await call(method, `/api/sessions/full/${path}`, body);
     expect(allowed.body).not.toContain('unsupported_by_provider');
+  });
+
+  it('is refused to a HEAD, which runs the handler of the GET', async () => {
+    expect((await call('HEAD', '/api/sessions/acme/context-report')).statusCode).toBe(409);
+  });
+
+  it('hands off with a summary of its own, which asks nobody for one', async () => {
+    const res = await call('POST', '/api/sessions/acme/fork', { mode: 'handoff', summary: 'all of it' });
+    expect(res.statusCode).toBe(200);
+    expect(acme.starts).toHaveLength(1);
+    expect(claude).not.toHaveBeenCalled();
+  });
+
+  it('is refused to a resume that opens with it', async () => {
+    const resume = (id: string, prompt: string) =>
+      call('POST', '/api/sessions', { cwd: '/', resume: id, prompt, permissionMode: 'plan' });
+    const refused = await resume('acme', '/compact');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().message).toContain('Compacting the context');
+    expect(acme.starts).toEqual([]);
+    expect((await resume('acme', 'go on')).statusCode).toBe(201);
+    expect((await resume('full', '/compact')).statusCode).toBe(201);
+  });
+
+  it('cannot be asked for by a launch: a fork and a rewind have routes of their own', async () => {
+    const res = await call('POST', '/api/sessions', {
+      cwd: '/', resume: 'full', prompt: 'go on', permissionMode: 'plan', forkSession: true, resumeSessionAt: 'u1',
+    });
+    expect(res.statusCode).toBe(201);
+    expect(full.starts).toMatchObject([{ sessionId: 'full', resume: 'full', fork: false }]);
+    expect(full.starts[0].rewind).toBeUndefined();
+  });
+
+  it('is refused to a harness drafted from the session', async () => {
+    const res = await call('POST', '/api/harness/templates/draft', { sessionId: 'acme' });
+    expect(res.json()).toMatchObject({ error: 'unsupported_by_provider', message: expect.stringContaining('Drafting a harness') });
+    expect(claude).not.toHaveBeenCalled();
+  });
+
+  it('leaves a harness free to pause and to turn things off', async () => {
+    for (const body of [{ paused: true }, { options: { lucky: false } }]) {
+      expect((await call('PATCH', '/api/sessions/later/harness', body)).body).not.toContain('unsupported_by_provider');
+    }
+    const resumed = await call('PATCH', '/api/sessions/later/harness', { paused: false });
+    expect(resumed.json()).toMatchObject({ error: 'unsupported_by_provider', message: expect.stringContaining('harness') });
+    expect((await call('PATCH', '/api/sessions/acme/harness', { paused: false })).body).not.toContain('unsupported_by_provider');
   });
 
   it('is refused through a session\'s own tools too, in words the agent reads', async () => {

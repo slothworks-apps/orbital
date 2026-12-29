@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Capability } from '@orbital/shared/providers';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions } from '../db/schema.js';
+import { handoffSummaryOf } from '../fork/routes.js';
 import type { ProviderAbilities, ProviderRefusal } from '../providers/registry.js';
 
 /** What a request asks of a session's provider. */
@@ -18,6 +19,13 @@ type Body = Record<string, unknown>;
 /** A `/compact`, alone or with instructions, typed or sent by the map's badge. */
 const COMPACT_RE = /^\/compact(\s|$)/;
 
+/** What a turn asks, by its words: a message's, or the first one of a session resumed with it. */
+export function turnNeed(text: unknown): Need {
+  return typeof text === 'string' && COMPACT_RE.test(text.trim())
+    ? { operation: 'Compacting the context', capability: 'compact' }
+    : { operation: 'Sending a message' };
+}
+
 const HARNESS: Need = { operation: 'Following a harness' };
 const MOVE: Need = { operation: 'Moving the session to another folder' };
 
@@ -25,12 +33,10 @@ const MOVE: Need = { operation: 'Moving the session to another folder' };
  * What each route on a session needs of its provider, by method and route
  * template. A route that is not here needs nothing: it reads, or it changes
  * only what is Orbital's own (a title, a tag, a pin, the End stamp).
+ * `sessionRoutes.test.ts` fails on a route that is in neither list.
  */
-const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
-  'POST /api/sessions/:id/messages': ({ text }) =>
-    typeof text === 'string' && COMPACT_RE.test(text.trim())
-      ? { operation: 'Compacting the context', capability: 'compact' }
-      : { operation: 'Sending a message' },
+export const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
+  'POST /api/sessions/:id/messages': ({ text }) => turnNeed(text),
   'POST /api/sessions/:id/interrupt': { operation: 'Interrupting the turn' },
   'POST /api/sessions/:id/model': { operation: 'Changing the model', capability: 'setModel' },
   'POST /api/sessions/:id/permission-mode': { operation: 'Changing the permission mode', capability: 'setMode' },
@@ -38,9 +44,9 @@ const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
   'POST /api/sessions/:id/tasks/:taskId/stop': { operation: 'Stopping a background task', capability: 'stopTask' },
   'POST /api/sessions/:id/rewind': { operation: 'Rewinding the conversation', capability: 'rewind' },
   // Without a summary of its own, a handoff asks the provider to write one.
-  'POST /api/sessions/:id/fork': ({ mode, summary }) =>
-    mode === 'handoff'
-      ? { operation: 'Handing the session off', ...(typeof summary === 'string' ? {} : { capability: 'helperQueries' as const }) }
+  'POST /api/sessions/:id/fork': (body) =>
+    body.mode === 'handoff'
+      ? { operation: 'Handing the session off', ...(handoffSummaryOf(body) !== undefined ? {} : { capability: 'helperQueries' as const }) }
       : { operation: 'Forking the session', capability: 'fork' },
   'POST /api/sessions/:id/retitle': { operation: 'Naming the session from its contents', capability: 'helperQueries' },
   'POST /api/sessions/:id/walkthrough/narrate': { operation: 'Narrating the walkthrough', capability: 'helperQueries' },
@@ -51,19 +57,33 @@ const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
   'POST /api/sessions/:id/relocate': MOVE,
   'POST /api/sessions/:id/move': MOVE,
   'POST /api/sessions/:id/harness': HARNESS,
+  // Pausing and turning things off ask nothing. Lucky hands the gates to a reviewer of Orbital's own.
+  'PATCH /api/sessions/:id/harness': ({ paused, options }) =>
+    (options as { lucky?: unknown } | null | undefined)?.lucky === true
+      ? { operation: 'Feeling lucky', capability: 'helperQueries' }
+      : paused === false ? HARNESS : null,
   'POST /api/sessions/:id/harness/steps/:index/approve': HARNESS,
   'POST /api/sessions/:id/harness/steps/:index/reopen': HARNESS,
   'POST /api/sessions/:id/harness/steps/:index/go-back': HARNESS,
   'POST /api/sessions/:id/harness/carry': HARNESS,
+  // The wait it brings back ends in a message.
+  'POST /api/sessions/:id/limit-wait/undo': { operation: 'Going on after the limit' },
 };
 
 /** Every route about a session's MCP servers, whatever it does with them. */
 const MCP_ROUTE = '/api/sessions/:id/mcp';
+const isMcpRoute = (route: string): boolean => route === MCP_ROUTE || route.startsWith(`${MCP_ROUTE}/`);
 const MCP: Need = { operation: 'Managing MCP servers', capability: 'mcp' };
 
+/** Whether the table says what a route needs. */
+export function isGuarded(method: string, route: string): boolean {
+  return isMcpRoute(route) || `${method} ${route}` in NEEDS;
+}
+
 function needOf(method: string, route: string, body: unknown): Need | null {
-  if (route === MCP_ROUTE || route.startsWith(`${MCP_ROUTE}/`)) return MCP;
-  const need = NEEDS[`${method} ${route}`] ?? null;
+  if (isMcpRoute(route)) return MCP;
+  // Fastify runs a GET's handler for a HEAD too.
+  const need = NEEDS[`${method === 'HEAD' ? 'GET' : method} ${route}`] ?? null;
   return typeof need === 'function' ? need(typeof body === 'object' && body !== null ? (body as Body) : {}) : need;
 }
 
