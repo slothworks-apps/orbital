@@ -29,6 +29,11 @@ when the session ends and when somebody opens its stats. A script's session is c
 once it is over, or has been silent for a while. A conversation the provider no longer
 has keeps what was counted of it.
 
+`session_stats.counted_at` says when the conversation was read. A session that did
+something later is counted again when the server starts or its profile is listed: turns
+the cadence left for later when the server stopped, and those somebody had in a terminal
+while Orbital was not running.
+
 ## Ruled out
 
 - **Pricing at read, as for Claude.** The rules are the provider's own: a request with a

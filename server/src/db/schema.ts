@@ -416,6 +416,12 @@ export const sessionStats = sqliteTable('session_stats', {
     .notNull()
     .default({}),
   statsVersion: integer('stats_version').notNull().default(0),
+  /**
+   * When the conversation was read for this, epoch ms: a session that did
+   * something later is counted again. Null for one whose conversation is in a
+   * file, which the indexer watches.
+   */
+  countedAt: integer('counted_at'),
   /** Waiting on the user inside tool calls — never part of the four work columns above. */
   humanWaitMs: integer('human_wait_ms').notNull().default(0),
   /** `AskUserQuestion` and `ExitPlanMode` runs, kept out of `toolBreakdown`. */

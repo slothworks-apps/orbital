@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions, sessionStats } from '../db/schema.js';
 import type { ChatMessage } from '../types.js';
@@ -18,6 +18,7 @@ export interface KeptStatsOptions {
   read: (sessionId: string) => Promise<KeptConversation | null>;
   /** The providers whose conversations can be asked for now. */
   providers: () => string[];
+  now?: () => number;
   onStats?: SessionStatsWritten;
   /** The whole conversation, oldest first, as it was read for the stats. */
   onRead?: (sessionId: string, rows: readonly ChatMessage[]) => void;
@@ -39,9 +40,14 @@ export class KeptSessionStats {
   private readonly uncounted = new Map<string, number>();
   /** The sessions that had at least the cadence's turns when they were last counted: a shorter one is read after each. */
   private readonly long = new Set<string>();
+  private filling: Promise<void> = Promise.resolve();
   private closed = false;
 
-  constructor(private readonly opts: KeptStatsOptions) {}
+  private readonly now: () => number;
+
+  constructor(private readonly opts: KeptStatsOptions) {
+    this.now = opts.now ?? Date.now;
+  }
 
   /** A turn is over and all of it can be read. Resolves once it is counted, or left for later. Never rejects. */
   async turnEnded(sessionId: string): Promise<void> {
@@ -88,14 +94,29 @@ export class KeptSessionStats {
     return state.done;
   }
 
-  /** Writes what is missing or was counted by an older Orbital, one session after another. */
-  async fill(): Promise<void> {
+  /**
+   * Writes what is missing, was counted by an older Orbital, or lacks what
+   * came since: turns the cadence left for later when the server stopped, and
+   * those somebody had in a terminal without it. One session after another,
+   * and one filling after another: the next one finds what the last has done.
+   */
+  fill(): Promise<void> {
+    const filled = this.filling.then(() => this.fillOnce());
+    this.filling = filled.catch(() => {});
+    return filled;
+  }
+
+  private async fillOnce(): Promise<void> {
+    if (this.closed) return;
     const { db } = this.opts;
     const stale = db.select({ id: sessions.id, provider: sessions.provider }).from(sessions)
       .leftJoin(sessionStats, eq(sessionStats.sessionId, sessions.id))
       .where(and(
         inArray(sessions.provider, this.opts.providers()),
-        or(isNull(sessionStats.sessionId), ne(sessionStats.statsVersion, STATS_VERSION)),
+        or(
+          isNull(sessionStats.sessionId), ne(sessionStats.statsVersion, STATS_VERSION),
+          isNull(sessionStats.countedAt), gt(sessions.lastAt, sessionStats.countedAt),
+        ),
       ))
       .all();
     for (const { id, provider } of stale) {
@@ -112,15 +133,17 @@ export class KeptSessionStats {
 
   private async write(sessionId: string): Promise<void> {
     const counted = this.uncounted.get(sessionId) ?? 0;
+    const countedAt = this.now();
     const kept = await this.opts.read(sessionId);
     // Closed, or deleted, while it was read.
     if (!kept || this.closed || !this.opts.keeps(sessionId)) return;
     if (kept.gone) {
       // What was counted while it was there is all there is to know of it.
-      if (this.opts.db.select({ id: sessionStats.sessionId }).from(sessionStats).where(eq(sessionStats.sessionId, sessionId)).get()) return;
+      const known = this.opts.db.update(sessionStats).set({ countedAt, statsVersion: STATS_VERSION }).where(eq(sessionStats.sessionId, sessionId)).run();
+      if (known.changes > 0) return;
     } else this.opts.onRead?.(sessionId, kept.rows);
     const rollup = rollupOfRows(kept.rows, kept.responses, readPermissionWaits(this.opts.db, sessionId));
-    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(kept.responses));
+    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(kept.responses), countedAt);
     this.uncounted.set(sessionId, Math.max(0, (this.uncounted.get(sessionId) ?? 0) - counted));
     if (rollup.turns >= STATS_LIVE_RECOMPUTE_TURNS) this.long.add(sessionId);
     else this.long.delete(sessionId);

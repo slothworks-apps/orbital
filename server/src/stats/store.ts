@@ -77,8 +77,9 @@ export function upsertSessionStats(
   onWrite?: SessionStatsWritten,
   /** For a session whose cost its driver counts. */
   takenCost: TakenCost | null = null,
+  countedAt: number | null = null,
 ): void {
-  const columns = { ...statsColumns(rollup), takenCost };
+  const columns = { ...statsColumns(rollup), takenCost, countedAt };
   db.insert(sessionStats)
     .values({ sessionId, ...columns })
     .onConflictDoUpdate({ target: sessionStats.sessionId, set: columns })
