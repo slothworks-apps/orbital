@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { CONTEXT_REPORT_TIMEOUT_MS } from '@orbital/shared/contextReport';
-import { readRateLimitInfo } from '../../limits/logic.js';
+import { readEventUsage, readRateLimitInfo } from '../../limits/logic.js';
 import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
 import {
   AUTHENTICATION_FAILED, designLoginLine, isDesignSyncTool, noticeFromSdkMessage, stopHookCancelledNotice, textOfContent,
@@ -294,7 +294,11 @@ export class ClaudeSession implements DriverSession {
       // The plan's usage, as the CLI hears it per request.
       case 'rate_limit_event': {
         const read = readRateLimitInfo(msg.rate_limit_info);
-        this.emit({ type: 'limit', rejected: read === 'allowed' ? null : read, info: msg.rate_limit_info });
+        this.emit({
+          type: 'limit',
+          rejected: read === 'allowed' ? null : read,
+          usage: readEventUsage(msg.rate_limit_info),
+        });
         return;
       }
       // The answer as it is written — the main loop's, or a subagent's, each

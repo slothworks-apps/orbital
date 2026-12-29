@@ -159,8 +159,13 @@ Three places need the line drawn more finely:
   and cancelling a hook stay in the driver.
 - **Callbacks with Claude's payloads.** `onEntries`, `onTaskEvent`,
   `onRateLimit` and `onTurnUsage` stay as they are in 2a: the event carries the
-  payload, and the runner passes it on without reading it. They become neutral
-  in 2b, whose expected files change only for that and for the added `action`.
+  payload, and the runner passes it on without reading it. 2b's expected files
+  change only for what it makes neutral and for the added `action`. In 2b
+  `onRateLimit` becomes neutral: it carries the use of a window, a shape the
+  limits already had. The other three stay Claude's until step 3 brings a
+  second producer to shape them by: `onTurnUsage` has one reader, which takes
+  one number per model from it, while `onEntries` and `onTaskEvent` are pinned
+  as they are by the runner's tests.
 - **Tools given to sessions.** Notes, views, alerts, progress and the harness
   keep the SDK's tool type in 2a and hand it through. Step 3 replaces it with a
   plain definition, when the MCP server needs one.

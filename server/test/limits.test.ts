@@ -451,6 +451,26 @@ describe('Runner — usage limits', () => {
     return { runner, script, hits, events: () => events };
   }
 
+  it('hands on the use a limit report carries, and that one came without any', async () => {
+    const script = scripted();
+    const reported: unknown[] = [];
+    const runner = new Runner({
+      hub: new Hub(), queryFn: script.fn as any, newSessionId: () => 'web-1',
+      onRateLimit: (_sessionId, usage) => reported.push(usage),
+    });
+    await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
+    script.push({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'allowed_warning', resetsAt: 1_791_000_000, rateLimitType: 'five_hour', utilization: 0.5 },
+    });
+    script.push({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } });
+    await vi.waitFor(() => expect(reported).toEqual([
+      { rateLimitType: 'five_hour', percent: 50, resetsAt: 1_791_000_000_000 },
+      null,
+    ]));
+    await runner.stop('web-1');
+  });
+
   it('a rejected event and a turn ending on the limit error settle the session idle', async () => {
     const { runner, script, hits, events } = limitRunner();
     await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });

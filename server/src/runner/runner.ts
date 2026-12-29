@@ -10,7 +10,7 @@ import type { PermissionWait } from '../stats/compute.js';
 import type { LaunchingCall } from '../transcript/backgroundTasks.js';
 import { questionAnswersOf } from '../transcript/parser.js';
 import { hookRunningNotice, loginLostNotice } from '../transcript/notices.js';
-import type { RejectedLimit } from '../limits/logic.js';
+import type { EventUsage, RejectedLimit } from '../limits/logic.js';
 import { failureMessage, type CompactionFailureRecord } from '../transcript/compaction.js';
 import type { ImageStore } from '../images/store.js';
 import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
@@ -466,7 +466,7 @@ export class Runner {
   private onTaskOutputPath?: (sessionId: string, toolUseId: string, path: string) => void;
   private onTurnBoundary?: (sessionId: string, ended: boolean) => void;
   private onDecision?: (sessionId: string) => void;
-  private onRateLimit?: (sessionId: string, info: unknown) => void;
+  private onRateLimit?: (sessionId: string, usage: EventUsage | null) => void;
   private onLimitHit?: (sessionId: string, rejected: RejectedLimit, turnError: string | null) => unknown;
   private isLimitWaiting?: (sessionId: string) => boolean;
   private onTurnEnd?: (sessionId: string, info: TurnEndInfo) => void;
@@ -676,11 +676,10 @@ export class Runner {
      */
     onDecision?: (sessionId: string) => void;
     /**
-     * A `rate_limit_event` arrived, whatever its status — the limits view
-     * reads again, and keeps the use the event carries (`info`, its
-     * `rate_limit_info` as it came).
+     * The agent reported the plan's limits, whatever their status — the limits
+     * view reads again, and keeps the use the report carries, if any.
      */
-    onRateLimit?: (sessionId: string, info: unknown) => void;
+    onRateLimit?: (sessionId: string, usage: EventUsage | null) => void;
     /**
      * A main turn ended after a `rejected` `rate_limit_event`; `turnError` is
      * the error its last main-loop frame carried. Awaited before the status
@@ -1258,7 +1257,7 @@ export class Runner {
         // A `rejected` one is remembered for the turn's end, which decides
         // whether it makes a wait; every one asks the limits view to read again.
         if (event.rejected) state.limitRejected = event.rejected;
-        this.onRateLimit?.(sessionId, event.info);
+        this.onRateLimit?.(sessionId, event.usage);
         return;
       case 'loginLost': {
         if (event.kind === 'design') state.designLoginLost = true;

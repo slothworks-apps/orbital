@@ -20,13 +20,13 @@ import {
   continueTextOf,
   probeResetFor,
   probeWindowFor,
-  readEventUsage,
   readUsageAnswer,
   windowKeyOf,
   waitFromLimitHit,
   whatFiringSends,
   workedRecently,
   type ClaudeDirLimits,
+  type EventUsage,
   type ExtraUsage,
   type LimitWait,
   type LimitWindow,
@@ -457,14 +457,13 @@ export class LimitsService {
   }
 
   /**
-   * A running session heard a `rate_limit_event`: its own directory's plan
-   * is read again, and a use the event carries is a reading of its window
+   * A running session's agent reported its limits: its own directory's plan
+   * is read again, and a use the report carries is a reading of its window
    * at no cost.
    */
-  rateLimitEvent(sessionId: string, info?: unknown): void {
+  rateLimitEvent(sessionId: string, usage: EventUsage | null = null): void {
     if (!this.deps.tracked) return;
     const dir = this.dirs.dirOf(sessionId);
-    const usage = readEventUsage(info);
     if (usage) {
       const key = this.readingKey(dir);
       const w = probeWindowFor(usage.rateLimitType, this.reading(key).windows);
