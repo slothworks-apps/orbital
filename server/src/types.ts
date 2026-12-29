@@ -73,6 +73,10 @@ export interface SessionRow {
   relocated_offset: number | null;
   /** The folder a waiting move takes the session to, or null. See db/schema.ts. */
   pending_move: string | null;
+  /** The provider whose agent runs the session. See db/schema.ts. */
+  provider: string;
+  /** The provider's own id of the conversation, or null when it is `id`. See db/schema.ts. */
+  provider_session_id: string | null;
 }
 
 /**

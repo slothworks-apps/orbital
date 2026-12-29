@@ -12,12 +12,14 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
 import { startupLines } from './startupLog.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
-import { ClaudeDirsService, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
+import { ClaudeDirsService, isClaudes, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
+import type { ProviderDriver } from './providers/types.js';
 import {
   countSweepable,
   parseRetentionDays,
@@ -163,6 +165,9 @@ function rowlessSession(ctx: PublishContext, live: LiveSession) {
     backgroundTaskCount: tasks.length,
     recentTools: ctx.recentTools.all(live.sessionId),
     claudeDirId: live.claudeDirId ?? FIRST_CLAUDE_DIR_ID,
+    // The live registry is Claude Code's own.
+    provider: DEFAULT_PROVIDER,
+    capabilities: ctx.runner.providers.capabilitiesOf(DEFAULT_PROVIDER),
   };
 }
 
@@ -322,6 +327,8 @@ export async function buildServer(overrides: {
   exposeHub?: (hub: Hub) => void;
   /** Where an update comes from; tests inject one. Unset, `chooseUpdateBackend` picks it from the environment. */
   updateBackend?: UpdateBackend;
+  /** Drivers beside Claude's. Tests only. */
+  drivers?: readonly ProviderDriver[];
 } = {}): Promise<FastifyInstance> {
   const apiToken = overrides.apiToken;
   if (apiToken === undefined && !process.env.VITEST) {
@@ -448,7 +455,21 @@ export async function buildServer(overrides: {
    */
   const envForDir = (claudeDirId: number): Record<string, string> | undefined =>
     claudeDirs.envFor(claudeDirId) ?? claudeDirs.envFor(claudeDirs.defaultId());
-  const envForSession = (sessionId: string) => envForDir(dirOfSession(sessionId));
+  /**
+   * The environment of Orbital's own question about a session. The question
+   * carries the session's content and is asked of Claude, so a session whose
+   * provider has no such questions throws instead: its content goes to no
+   * other provider (adr helper-queries-run-under-the-sessions-account).
+   */
+  const envForHelper = (sessionId: string) => {
+    const refusal = helperRefusal(sessionId);
+    if (refusal) throw refusal;
+    return envForDir(dirOfSession(sessionId));
+  };
+  const helperRefusal = (sessionId: string) => {
+    const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+    return row ? runner.providers.refusal(row.provider, 'A question of Orbital\'s own', 'helperQueries') : null;
+  };
 
   // Usage limits (spec 2026-10-03-usage-limits-design): the probe behind the
   // limits view, and the waits that continue a session after a reset. With an
@@ -464,7 +485,7 @@ export async function buildServer(overrides: {
     claudeExecutablePath: claudeCli.path,
     // One plan per directory: each is probed under its own login.
     claudeDirs: {
-      list: () => claudeDirs.list().map(({ id, name }) => ({ id, name })),
+      list: () => claudeDirs.list().filter(isClaudes).map(({ id, name }) => ({ id, name })),
       envFor: envForDir,
       dirOf: dirOfSession,
       // Directories of one account share one plan, and one probe reads it.
@@ -632,7 +653,8 @@ export async function buildServer(overrides: {
   const titler = new SessionTitler({
     queryFn: overrides.titleQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
-    envFor: envForSession,
+    envFor: envForHelper,
+    mayAsk: (sessionId) => helperRefusal(sessionId) === null,
     userRules: () => settingsStore.get(NAME_RULES_KEY),
     readSession: (sessionId) =>
       db
@@ -703,11 +725,11 @@ export async function buildServer(overrides: {
     // helper-queries-run-under-the-sessions-account).
     askWatcher: (prompt, sessionId) =>
       askWatcher(overrides.titleQueryFn ?? query, prompt, {
-        claudeExecutablePath: claudeCli.path, env: envForSession(sessionId),
+        claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
       }),
     askReviewer: (prompt, cwd, { model, abortController, sessionId }) =>
       askReviewer(overrides.titleQueryFn ?? query, prompt, {
-        cwd, model, abortController, claudeExecutablePath: claudeCli.path, env: envForSession(sessionId),
+        cwd, model, abortController, claudeExecutablePath: claudeCli.path, env: envForHelper(sessionId),
       }),
     // The reviewer's default: the model the session asked for, else the one that ran.
     modelOf: (sessionId) => {
@@ -766,7 +788,7 @@ export async function buildServer(overrides: {
     db,
     queryFn: overrides.narrateQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
-    envFor: envForSession,
+    envFor: envForHelper,
     model: () => settingsStore.get('narrate_model'),
     onFinish: (sessionId) => hub.publish(`session:${sessionId}`, { event: 'walkthrough_narration' }),
     onError: (sessionId, err) =>
@@ -866,7 +888,11 @@ export async function buildServer(overrides: {
   // `claudeDirs` is declared below; nothing here calls it before then.
   const logins: LoginService = new LoginService({
     cliPath: mcpCliPath,
-    dirPath: (claudeDirId) => claudeDirs.get(claudeDirId)?.path,
+    // Another provider's directory reads as none: this login is Claude's.
+    dirPath: (claudeDirId) => {
+      const dir = claudeDirs.get(claudeDirId);
+      return dir && isClaudes(dir) ? dir.path : undefined;
+    },
     dirName: (claudeDirId) => claudeDirs.get(claudeDirId)?.name,
     accountEmail: (claudeDirId) => claudeDirs.accountOf(claudeDirId)?.email ?? null,
     publish: (login) => hub.publish(PROFILE_LOGINS_TOPIC, { event: 'login', login }),
@@ -901,6 +927,7 @@ export async function buildServer(overrides: {
   const runner = new Runner({
     hub,
     queryFn: overrides.queryFn,
+    drivers: overrides.drivers,
     folderExists: overrides.folderExists,
     claudeExecutablePath: claudeCli.path,
     images,
@@ -1955,8 +1982,8 @@ export async function buildServer(overrides: {
     },
     // Names a worktree's branch at launch, under the account the session will run under.
     // A failure is recorded; the user gets the temporary name and no word of it.
-    nameBranch: ({ sessionId, prompt, recentNames, claudeDirId }) =>
-      nameBranch(
+    nameBranch: async ({ sessionId, prompt, recentNames, claudeDirId }) =>
+      helperRefusal(sessionId) ? null : nameBranch(
         {
           queryFn: overrides.titleQueryFn ?? query, claudeExecutablePath: claudeCli.path, maxPromptChars: MAX_PROMPT_CHARS,
           userRules: () => settingsStore.get(NAME_RULES_KEY),

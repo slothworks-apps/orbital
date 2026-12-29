@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { homedir } from 'node:os';
 import { isAbsolute } from 'node:path';
 import type { OrbitalDb } from '../db/database.js';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { claudeDirs, sessions, settings as settingsTable } from '../db/schema.js';
 import { resolveClaudeDir } from '../paths.js';
 import {
@@ -33,6 +34,13 @@ export interface ClaudeDir {
   path: string;
   /** Row 1's path comes from the environment, not from the row. */
   overriddenByEnv: boolean;
+  /** The provider whose sessions run under it. Any but Claude's has no context here: everything a context runs is Claude's. */
+  provider: string;
+}
+
+/** Whether Claude Code itself runs under the directory. */
+export function isClaudes(dir: Pick<ClaudeDir, 'provider'>): boolean {
+  return dir.provider === DEFAULT_PROVIDER;
 }
 
 /** One row of `GET /api/claude-dirs`. */
@@ -138,10 +146,10 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     return typeof id === 'number' && Number.isInteger(id) && this.has(id) ? id : null;
   }
 
-  /** The environment a CLI runs under for this directory (`claudeDirEnv`); undefined for an unknown id. */
+  /** The environment a CLI runs under for this directory (`claudeDirEnv`); undefined for an unknown id and for another provider's. */
   envFor(id: number): Record<string, string> | undefined {
     const dir = this.get(id);
-    return dir ? claudeDirEnv(this.deps.baseEnv ?? process.env, dir.path, this.home) : undefined;
+    return dir && isClaudes(dir) ? claudeDirEnv(this.deps.baseEnv ?? process.env, dir.path, this.home) : undefined;
   }
 
   /** The running context of a directory, while it is configured. */
@@ -254,6 +262,7 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
 
   private startOne(dir: ClaudeDir): void {
     this.stopOne(dir.id);
+    if (!isClaudes(dir)) return;
     this.contexts.set(dir.id, this.deps.startContext(dir));
   }
 
@@ -266,11 +275,11 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     return this.deps.db.select({ path: claudeDirs.path }).from(claudeDirs).where(eq(claudeDirs.id, id)).get()?.path;
   }
 
-  private shape(row: { id: number; name: string; path: string }): ClaudeDir {
+  private shape(row: { id: number; name: string; path: string; provider: string }): ClaudeDir {
     const override = row.id === FIRST_CLAUDE_DIR_ID ? this.deps.override?.trim() : undefined;
     if (override) {
-      return { id: row.id, name: row.name, path: resolveClaudeDir({ override, home: this.home }), overriddenByEnv: true };
+      return { id: row.id, name: row.name, path: resolveClaudeDir({ override, home: this.home }), overriddenByEnv: true, provider: row.provider };
     }
-    return { id: row.id, name: row.name, path: row.path, overriddenByEnv: false };
+    return { id: row.id, name: row.name, path: row.path, overriddenByEnv: false, provider: row.provider };
   }
 }

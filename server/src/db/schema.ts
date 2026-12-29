@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql, getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import {
   sqliteTable,
   text,
@@ -175,6 +176,20 @@ export const sessions = sqliteTable(
      * for the same reason as `runnerStatus`.
      */
     pendingMove: text('pending_move'),
+    /**
+     * The provider whose agent runs the session (spec
+     * 2026-12-29-more-than-one-ai-provider-design § 2c): kept for its whole
+     * life, and handed to a fork or a Clear's successor. A plain string on
+     * the way out: a newer Orbital may have written one this one has no
+     * driver for. Declared last for the same reason as `runnerStatus`.
+     */
+    provider: text('provider').notNull().default(DEFAULT_PROVIDER),
+    /**
+     * The provider's own id of the conversation, null when it equals `id`,
+     * as every Claude session's does. Declared last for the same reason as
+     * `runnerStatus`.
+     */
+    providerSessionId: text('provider_session_id'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),
@@ -202,6 +217,11 @@ export const claudeDirs = sqliteTable('claude_dirs', {
   path: text('path').notNull().unique(),
   /** Epoch ms. */
   createdAt: integer('created_at').notNull(),
+  /**
+   * The provider whose sessions run under this directory. Declared last, as
+   * a column added to an existing table is.
+   */
+  provider: text('provider').notNull().default(DEFAULT_PROVIDER),
 });
 
 /**

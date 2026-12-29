@@ -111,7 +111,7 @@ describe('seeding the first directory', () => {
     db.insert(settingsTable).values({ key: 'claude_directory', value: '~/.claude-old/' }).run();
     seedClaudeDirs(db, { home: HOME, now: 5 });
     expect(db.select().from(claudeDirs).all())
-      .toEqual([{ id: 1, name: 'Personal', path: '/Users/fixture/.claude-old', createdAt: 5 }]);
+      .toEqual([{ id: 1, name: 'Personal', path: '/Users/fixture/.claude-old', createdAt: 5, provider: 'claude' }]);
     expect(setting(db, 'claude_directory')).toBeUndefined();
   });
 
@@ -231,7 +231,7 @@ describe('the directories service', () => {
   it('lets the environment override the first directory, and says so', () => {
     const { dirs } = service(openTmpDb('dirs'), '~/.claude-env');
     expect(dirs.list()).toEqual([
-      { id: 1, name: 'Personal', path: '/Users/fixture/.claude-env', overriddenByEnv: true },
+      { id: 1, name: 'Personal', path: '/Users/fixture/.claude-env', overriddenByEnv: true, provider: 'claude' },
     ]);
   });
 
@@ -240,7 +240,7 @@ describe('the directories service', () => {
     const { dirs, store, started, stopped } = service(db);
     const work = makeTmpDir('work');
     const added = dirs.add({ name: ' Work ', path: work });
-    expect(added).toEqual({ ok: true, dir: { id: 2, name: 'Work', path: work, overriddenByEnv: false } });
+    expect(added).toEqual({ ok: true, dir: { id: 2, name: 'Work', path: work, overriddenByEnv: false, provider: 'claude' } });
     expect(started).toEqual([1, 2]);
     expect(dirs.resolveId(undefined)).toBe(1);
     expect(dirs.resolveId('2')).toBe(2);
