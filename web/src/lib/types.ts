@@ -953,6 +953,13 @@ export interface ChatMessage {
   /** tool_result only: the block carried `is_error: true`. */
   isError?: boolean
   /**
+   * tool_result of a call that was to make a picture, where the provider
+   * tells this only once it is over: where the file is, what was drawn, and
+   * that it was not because the plan's limit is reached. Mirrors
+   * `server/src/types.ts`.
+   */
+  picture?: { path?: string; prompt?: string; limit?: { resetsAt: string | null } }
+  /**
    * `orbital`: `text` is Orbital's own sentence about what happened, for a
    * provider that did not say. It is never quoted as the provider's. Absent:
    * the words are the provider's or the tool's. Mirrors `server/src/types.ts`.

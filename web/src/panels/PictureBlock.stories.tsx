@@ -55,3 +55,17 @@ export const Several: Story = {
 
 /** One line with the provider's own reason, in no alarm colour. */
 export const Failed: Story = { args: { calls: [call('hero-desktop', 'failed')] } }
+
+/** The account's limit is reached: when it resets, and the way to the limits. */
+export const OutOfLimit: Story = {
+  args: {
+    calls: [{
+      key: 'hero',
+      toolUse: { id: 'hero', role: 'tool_use', toolName: 'image_generation', toolUseId: 'hero', action: { kind: 'image' }, timestamp: ago(9) },
+      toolResult: {
+        id: 'hero:result', role: 'tool_result', toolUseId: 'hero', timestamp: ago(8), isError: true, saidBy: 'orbital',
+        text: 'The image was not made: the usage limit is reached.', picture: { limit: { resetsAt: ago(-3600) } },
+      },
+    }],
+  },
+}

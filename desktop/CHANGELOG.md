@@ -7,7 +7,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Settings → Experimental → Providers other than Claude: start and follow sessions that run on Codex, next to your Claude ones. New session offers the provider, its models, effort levels and permission modes, and opens on the one last used in the folder. While a Codex session is there, every session says which provider it runs on. Switched off, everything looks as before.
 - A message that another session sent says which session it is from, instead of looking like your own. It works between your devices too, once each has this version.
 - Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
-- Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done.
+- Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
 - Sessions that run on Codex have stats: busy time, tokens, and a cost estimated from the public price list.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.

@@ -2,6 +2,8 @@ import { useRef, type ReactNode } from 'react'
 import { formatElapsed } from '../lib/compaction'
 import { FileMessageContext, fileOpenHandlers } from '../lib/fileOpen'
 import { formatToolDuration } from '../lib/format'
+import { formatResetCell } from '../lib/limits'
+import { LIMITS_PATH } from '../limits/route'
 import { pictureSpanMs, picturesOf, type Picture, type PictureCall } from '../lib/pictures'
 import { useNow } from '../lib/useNow'
 import { ImageThumb } from './ImageThumb'
@@ -92,7 +94,7 @@ export function PictureBlock({ calls, live, providerName }: PictureBlockProps) {
   )
 }
 
-const tileFailure = (p: Picture): string => (p.reason ? `not generated: ${p.reason}` : 'not generated')
+const tileFailure = (p: Picture): string => (p.limit ? 'not generated: out of limit' : p.reason ? `not generated: ${p.reason}` : 'not generated')
 
 /** Tiles fill in the order the pictures arrive, so an empty one is never left between two. */
 function inOrderOfArrival(pictures: readonly Picture[]): Picture[] {
@@ -141,18 +143,36 @@ function TimeSoFar({ pictures, lead }: { pictures: readonly Picture[]; lead: str
   return span === null ? null : <span className="tabular-nums">{lead + formatElapsed(span)}</span>
 }
 
+function LimitsLink() {
+  const open = fileOpenHandlers()?.openLimits
+  const look = 'flex-none whitespace-nowrap font-mono fs-11 text-sky hover:text-sky-soft'
+  return open ? (
+    // A thumb's height, reaching into the row's own padding.
+    <button type="button" onClick={open} className={`${look} -my-2.5 flex min-h-11 items-center`}>
+      limits ›
+    </button>
+  ) : (
+    <a href={LIMITS_PATH} className={`${look} no-underline`}>
+      limits ›
+    </a>
+  )
+}
+
 /** Canvas 84d FAILED and OUT OF LIMIT. In no alarm colour: the agent goes on, and usually tries again. */
 function NotMade({ picture, providerName }: { picture: Picture; providerName: string }) {
   return (
     <div data-picture-failed className="flex items-center gap-3 rounded-[9px] border border-line/16 bg-space/45 px-3 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="fs-12.5 font-semibold text-ink-100">Image not generated</div>
-        {picture.reason && (
+        {(picture.limit || picture.reason) && (
           <div className="mt-[3px] fs-12 leading-[1.45] text-ink-600/80 [overflow-wrap:anywhere] [text-wrap:pretty]">
-            {providerName}: “{picture.reason}”
+            {picture.limit
+              ? `The limit of this ${providerName} account is used up.${picture.limit.resetsAt ? ` Resets ${formatResetCell(picture.limit.resetsAt)}.` : ''}`
+              : `${providerName}: “${picture.reason}”`}
           </div>
         )}
       </div>
+      {picture.limit && <LimitsLink />}
     </div>
   )
 }

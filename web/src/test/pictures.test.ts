@@ -29,6 +29,23 @@ describe('picturesOf', () => {
   })
 })
 
+describe('a provider that tells of the picture only once it is over', () => {
+  const bare = (result: object): PictureCall => ({
+    key: 'a', toolUse: { id: 'a', role: 'tool_use', action: { kind: 'image' } }, toolResult: { id: 'r', role: 'tool_result', ...result },
+  })
+
+  it('names it from the result', () => {
+    const images = [{ ref: 'x', w: 30, h: 20, bytes: 1 }]
+    expect(picturesOf(bare({ images, picture: { path: '/work/out/hills.png', prompt: 'Hills' } }), true)[0]).toMatchObject({ name: 'hills.png', prompt: 'Hills' })
+  })
+
+  it('does not take a sentence of Orbital for the reason it gave', () => {
+    const failed = { isError: true, saidBy: 'orbital', text: 'The image was not made.' }
+    expect(picturesOf(bare(failed), true)[0]).toMatchObject({ state: 'failed', reason: null, limit: null })
+    expect(picturesOf(bare({ ...failed, picture: { limit: { resetsAt: null } } }), true)[0]).toMatchObject({ reason: null, limit: { resetsAt: null } })
+  })
+})
+
 describe('madeTogether', () => {
   it('joins a call that began while an earlier one was still going', () => {
     expect(madeTogether([call('a', 0)], call('b', 9))).toBe(true)
