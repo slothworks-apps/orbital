@@ -359,4 +359,14 @@ describe('DictationEngine', () => {
     await expect(pending).rejects.toMatchObject({ code: 'exited', message: expect.stringMatching(/ENOENT/) });
     expect(engine.running()).toBe(false);
   });
+
+  it('signals a process that is still alive when it reports an error', async () => {
+    const { engine, spawned } = setup({ healthy: () => false });
+    const pending = engine.transcribe('large-v3-turbo-q5_0', wav, opts);
+    await vi.waitFor(() => expect(spawned).toHaveLength(1));
+    spawned[0].emit('error', new Error('write EPIPE'));
+    await expect(pending).rejects.toMatchObject({ code: 'exited', message: expect.stringMatching(/EPIPE/) });
+    expect(spawned[0].signals).toEqual(['SIGTERM']);
+    expect(engine.running()).toBe(false);
+  });
 });

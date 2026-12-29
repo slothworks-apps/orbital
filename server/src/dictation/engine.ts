@@ -256,7 +256,7 @@ export class DictationEngine {
   private async requestFailure(run: Run, err: unknown): Promise<TranscriberError> {
     if (isTimeout(err)) {
       void this.stopRun(run);
-      return new TranscriberError('timeout');
+      return new TranscriberError('timeout', `no answer after ${INFERENCE_TIMEOUT_MS} ms`);
     }
     await Promise.race([run.exit, sleep(EXIT_SETTLE_MS)]);
     if (run.stopped) return new TranscriberError('stopped');
@@ -342,15 +342,20 @@ export class DictationEngine {
       });
       const ended = new Promise<never>((_, reject) => {
         const end = (detail: string, gone: boolean) => {
+          const stoppedBefore = run.stopped;
           if (gone) {
             this.live.delete(proc);
             run.exited = true;
             exited();
+            // Over before `stopRun`, so it only lets go: the process ended on its own, or was already being stopped.
+            run.over = true;
+            if (this.run === run) void this.stopRun(run);
+          } else {
+            // An `error` from a process still alive (a failed kill, a broken pipe): `stopRun`
+            // signals it, and is a no-op when it is already being stopped.
+            void this.stopRun(run);
           }
-          // Over before `stopRun`, so it only lets go: the process ended on its own, or was already being stopped.
-          run.over = true;
-          if (this.run === run) void this.stopRun(run);
-          if (run.stopped) reject(new TranscriberError('stopped'));
+          if (stoppedBefore) reject(new TranscriberError('stopped'));
           else reject(new TranscriberError('exited', [detail, run.stderr].filter(Boolean).join('\n')));
         };
         // `on`, not `once`: a failed kill emits `error` again, and an unheard `error` throws.
