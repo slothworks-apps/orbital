@@ -2,7 +2,7 @@
 id: 2026-12-29-codex-a-working-session-design
 title: "Codex, part one: a working session"
 type: spec
-status: draft
+status: active
 domain: sessions
 related:
   - 2026-12-29-more-than-one-ai-provider-design
