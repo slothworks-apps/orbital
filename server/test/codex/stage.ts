@@ -246,6 +246,16 @@ export class Stage {
     });
   }
 
+  /** Goes on with the conversation in another session, while this one may have it. */
+  async takeOver(prompt: string): Promise<void> {
+    await this.act(`take it over and say "${prompt}"`, async () => {
+      this.id = COPY_ID;
+      await this.runner.start({
+        provider: 'codex', cwd: this.cwd, prompt, permissionMode: this.mode, resume: this.id, providerSessionId: this.threadId,
+      });
+    });
+  }
+
   /** Asks something on Orbital's own account; `ofIt`: of a copy of the conversation. */
   async ask(query: HelperQuery, ofIt = false): Promise<void> {
     await this.act(`ask "${query.prompt}"`, async () => {

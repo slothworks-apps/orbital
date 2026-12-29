@@ -42,6 +42,11 @@ const SOON_MS = 2_000;
 /** A thread that never ran a turn was never written down, so there is nothing to go on from. */
 const NEVER_WRITTEN = /no rollout found/i;
 
+/** Codex lets one program at a time write to a conversation. The one it runs terminals in lets go a while after the last is closed. */
+const OPEN_ELSEWHERE = /already has an active writer/i;
+const OPEN_ELSEWHERE_SAID = 'This conversation is open in Codex somewhere else. Close it there first; ' +
+  'Codex can take a minute to let go of it. A copy of it can be started right away.';
+
 /** Codex did not take the conversation back to where the session was to go on from. */
 class RewindRefused extends Error {}
 
@@ -384,6 +389,7 @@ export class CodexSession implements DriverSession {
       return await this.connection!.rpc.call(method, { ...options, threadId: providerSessionId, excludeTurns: true });
     } catch (error) {
       if (!(error instanceof RpcError)) throw error;
+      if (OPEN_ELSEWHERE.test(error.message)) throw rewind ? new RewindRefused(OPEN_ELSEWHERE_SAID) : new Error(OPEN_ELSEWHERE_SAID);
       // With a place to go back to there was a conversation, so none is started in its stead.
       if (rewind) throw new RewindRefused(error.message);
       if (NEVER_WRITTEN.test(error.message)) return null;

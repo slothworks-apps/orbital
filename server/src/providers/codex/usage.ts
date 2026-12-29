@@ -22,6 +22,9 @@ const USAGE_RECORD = 'token_usage_record';
 const THREAD_FILE = /^rollout-.*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_[0-9a-f-]+)?\.jsonl(?:\.zst)?$/;
 const COMPRESSED = '.zst';
 
+/** The thread a file of Codex's sessions belongs to, by its name; null for any other file. */
+export const threadOfFile = (name: string): string | null => THREAD_FILE.exec(name)?.[1] ?? null;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** More of a file's first line than any was seen to have. */
@@ -64,8 +67,8 @@ async function filesSince(home: string, since: number): Promise<ThreadFile[]> {
       .filter((day) => `${year}-${month}-${day}` >= first).map((day) => join(root, year, month, day))));
   }))).flat(2);
   const found = await Promise.all([...days, archive].map(async (dir) => (await names(dir)).flatMap((name) => {
-    const thread = THREAD_FILE.exec(name)?.[1];
-    return thread !== undefined && startOf(thread) >= since ? [{ path: join(dir, name), thread }] : [];
+    const thread = threadOfFile(name);
+    return thread !== null && startOf(thread) >= since ? [{ path: join(dir, name), thread }] : [];
   })));
   return found.flat();
 }

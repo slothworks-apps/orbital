@@ -14,6 +14,7 @@ import { ASK_USER_TOOL } from './questions.js';
 import { CodexUnavailableError, codexEnv, codexHomeOf, findCodex, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError, type RpcClient } from './rpc.js';
 import { CodexSession } from './session.js';
+import { TerminalThreads } from './terminalThreads.js';
 import { UsageFiles, type UsageSource } from './usage.js';
 
 /** What `sessions.provider` says of a session on Codex. */
@@ -49,6 +50,7 @@ export class CodexDriver implements ProviderDriver {
   readonly name = 'Codex';
   readonly questionTool = ASK_USER_TOOL;
   readonly history: DriverHistory;
+  readonly terminalSessions: TerminalThreads;
   private known: DriverModes = CODEX_MODES;
   private compacts = true;
   private readonly sessions = new Set<CodexSession>();
@@ -61,9 +63,14 @@ export class CodexDriver implements ProviderDriver {
   constructor(private readonly deps: CodexDriverDeps = {}) {
     this.outputs = deps.outputDir !== undefined ? new OutputFiles(deps.outputDir) : null;
     this.usage = deps.usage ?? new UsageFiles();
+    this.terminalSessions = new TerminalThreads({
+      ask: (claudeDirId, question) => this.reader(claudeDirId).ask(question),
+      homeOf: (claudeDirId) => codexHomeOf(process.env, this.homeOf(claudeDirId)),
+      runs: (threadId) => this.runs(threadId) !== undefined,
+    });
     this.history = {
       page: async (of, request) => {
-        const running = [...this.sessions].find((session) => session.holds(of.providerSessionId));
+        const running = this.runs(of.providerSessionId);
         if (running) {
           try {
             return await running.history(request);
@@ -142,6 +149,10 @@ export class CodexDriver implements ProviderDriver {
   dispose(): void {
     for (const reader of this.readers.values()) reader.end();
     this.readers.clear();
+  }
+
+  private runs(threadId: string): CodexSession | undefined {
+    return [...this.sessions].find((session) => session.holds(threadId));
   }
 
   /** Asks about a conversation, in the profile it is in. */

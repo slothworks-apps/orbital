@@ -72,8 +72,49 @@ export interface ProviderDriver {
    * no other provider. Never rejects.
    */
   helperQuery?(query: HelperQuery): Promise<HelperAnswer>;
+  /** The sessions people have in the provider's own programs. Absent: Orbital finds them by their transcript files. */
+  readonly terminalSessions?: TerminalSessions;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
+}
+
+/**
+ * Sessions started without Orbital, which are shown and read
+ * (`DriverHistory`) and never driven. One is taken over by starting a session
+ * with its id as `providerSessionId`, or copied with `fork`. Only a copy works
+ * while a program has it open: two that write to one conversation the
+ * provider refuses, and the session that was to take it over fails and says so.
+ */
+export interface TerminalSessions {
+  /**
+   * Those written to after `since`, or with `ids` these very ones, by the
+   * provider's id, whoever started them: a session of Orbital's can be gone on
+   * with in a terminal. What Orbital runs itself at the moment is never in it.
+   */
+  list(of?: { claudeDirId?: number; since?: Date; ids?: string[] }): Promise<TerminalSession[]>;
+  /**
+   * Says which conversations of a profile may have changed, `list` having what
+   * became of them. An id it does not list is one of a subagent, or deleted.
+   * Returns what ends the watch.
+   */
+  watch(claudeDirId: number | undefined, onChange: (providerSessionIds: string[]) => void): () => void;
+}
+
+export interface TerminalSession {
+  providerSessionId: string;
+  /** The name the user or the provider gave it. */
+  name: string | null;
+  /** Empty when nothing was said yet. */
+  firstPrompt: string;
+  cwd: string;
+  model: string | null;
+  /** Started by a script for one answer; nobody sits at it. */
+  headless: boolean;
+  /** ISO, both. */
+  createdAt: string;
+  updatedAt: string;
+  /** `working`: a turn runs. `open`: a program has it and may go on with it. `closed`: it can be taken over. */
+  state: 'working' | 'open' | 'closed';
 }
 
 export interface HelperQuery {

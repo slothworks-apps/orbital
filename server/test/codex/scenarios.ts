@@ -548,6 +548,21 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: 'open-elsewhere',
+    model: by({}),
+    async run(s) {
+      await s.start('mine');
+      await s.turnEnd();
+      const { id } = s;
+      await s.takeOver('no, mine');
+      await s.over();
+      await s.stop(id);
+      await s.takeOver('now it is');
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
     name: 'helper-queries',
     files: { 'AGENTS.md': 'Always answer in verse.\n', 'notes.txt': 'the notes\n' },
     config: 'web_search = "live"',

@@ -423,6 +423,38 @@ export function ask(method: string, params: unknown): Ask | null {
   }
 }
 
+/** A thread as Codex lists it. */
+export interface ListedThread {
+  id: string;
+  /** What the user or Codex named it. */
+  name: string | null;
+  /** The first message, or empty. */
+  preview: string;
+  cwd: string;
+  model: string | null;
+  /** The program that started it, by its own name. */
+  originator: string | null;
+  /** `cli`, `vscode`, `exec`, `appServer`, or a word of a newer Codex. */
+  source: string | null;
+  /** It is no conversation of the user's: a subagent's, a reviewer's, or a side thread of another. */
+  ofAnother: boolean;
+  createdAt: number;
+  updatedAt: number;
+  path: string | null;
+}
+
+export function listedThread(value: unknown): ListedThread | null {
+  const it = record(value);
+  const [id, cwd] = [text(it?.id), text(it?.cwd)];
+  if (!it || id === null || cwd === null || it.ephemeral === true) return null;
+  const ms = (seconds: unknown) => (number(seconds) ?? 0) * 1000;
+  return {
+    id, cwd, name: text(it.name), preview: text(it.preview) ?? '', model: text(it.model), originator: text(it.originator),
+    source: text(it.source), path: text(it.path), createdAt: ms(it.createdAt), updatedAt: ms(it.updatedAt),
+    ofAnother: text(it.parentThreadId) !== null || text(it.attachedToThreadId) !== null || record(it.source) !== null,
+  };
+}
+
 /** One page of a list, and what the next is asked with. */
 export interface ListPage<T> {
   data: T[];
