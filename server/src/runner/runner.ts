@@ -51,7 +51,11 @@ import { sdkToChatMessages } from '../providers/claude/messages.js';
 import { rewindRefusal } from '../providers/claude/rewind.js';
 import type { McpControl, QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/claude/sessionTools.js';
-import type { DecisionKind, Hold, SessionCommand, TakenContextReport } from '../providers/types.js';
+import { StreamFold } from '../providers/claude/stream.js';
+import type {
+  DecisionKind, DriverDelta, DriverStream, Hold, SessionCommand, TakenContextReport,
+} from '../providers/types.js';
+import { DeltaPacer } from './deltaPacer.js';
 
 // What other modules and the tests know by this file, wherever it lives now.
 export {
@@ -382,57 +386,16 @@ export function decisionQuestions(input: Record<string, unknown>): string[] {
  */
 type InputMessage = unknown;
 
-/**
- * How long the runner holds a row's streamed text before publishing it as
- * one `delta`. Bounds the wire and the transcript's re-renders to a few per
- * second per row whatever the token rate; the block's end and any complete
- * message flush it at once (spec: 2026-09-24-streaming-output-design § 2).
- */
-export const STREAM_FLUSH_MS = 50;
-
-/** One text or thinking block being streamed: the row the client is filling. */
-interface StreamRow {
-  id: string;
-  role: 'assistant' | 'thinking';
-  /** Everything received for the block so far. */
-  text: string;
-}
-
-/**
- * The assistant message one loop is streaming right now — what its
- * `SDKPartialAssistantMessage` frames are folded into. The main loop has one
- * and every running subagent has its own, because agents run side by side and
- * their block indexes collide. Opened at `message_start`, rows are claimed by
- * the complete blocks that follow the stream (`idFor` in `pump()`), and
- * whatever is left is dropped at the next `message_start` of the same loop
- * (spec: 2026-09-24-streaming-output-design § 3).
- */
-interface StreamState {
-  /** The API message id, `event.message.id` at `message_start`. */
-  messageId: string;
-  model?: string;
-  /** Rows by content block index; a row leaves when a complete block claims it. */
-  rows: Map<number, StreamRow>;
-  /** Text received since the row's last publish, and where it starts. */
-  pending: Map<number, { offset: number; text: string }>;
-  flushTimer: ReturnType<typeof setTimeout> | null;
-  /** `message_stop` has been seen: no row will be added any more. */
-  stopped: boolean;
-}
-
 interface ManagedSession {
   status: SessionStatus;
   queue: Array<(msg: InputMessage) => void>;
   pending: Array<InputMessage>;
-  /** The main loop's message being streamed, or `null` between streams. */
-  stream: StreamState | null;
-  /**
-   * Each subagent's message being streamed, by the `parent_tool_use_id` its
-   * frames carry. An entry leaves once its message is stopped and every row
-   * has been claimed, so a finished agent does not hold one for the session's
-   * lifetime.
-   */
-  agentStreams: Map<string, StreamState>;
+  /** Its CLI's message streams, as Claude's driver folds them. */
+  streams: StreamFold;
+  /** The text streamed since its last publish. */
+  deltas: DeltaPacer;
+  /** The main loop has begun a message and not finished it. */
+  streaming: boolean;
   /**
    * The decision this session's CLI is blocked on, with the resolver of the
    * `canUseTool` promise that block *is*. One at a time: the model cannot ask
@@ -1228,13 +1191,7 @@ export class Runner {
     state.compacting = null;
     state.hooks?.dispose();
     this.clearHoldCancelTimer(state);
-    // A flush after the release would publish for a session nobody holds.
-    if (state.stream?.flushTimer) clearTimeout(state.stream.flushTimer);
-    state.stream = null;
-    for (const stream of state.agentStreams.values()) {
-      if (stream.flushTimer) clearTimeout(stream.flushTimer);
-    }
-    state.agentStreams.clear();
+    state.deltas.dispose();
     // Gone before the release is announced, so whoever hears it and asks
     // `status()` already finds nobody holding the session.
     this.sessions.delete(sessionId);
@@ -1316,7 +1273,13 @@ export class Runner {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
     const state: ManagedSession = {
-      status: 'working', queue: [], pending: [], stream: null, agentStreams: new Map(), generator: null, sleepTimer: null,
+      status: 'working', queue: [], pending: [], generator: null, sleepTimer: null,
+      streams: new StreamFold(
+        (index) => `${sessionId}:${++this.seq}:${index}`,
+        (event) => this.onStreamed(sessionId, state, event),
+      ),
+      deltas: new DeltaPacer((delta) => this.publishDelta(sessionId, delta)),
+      streaming: false,
       launchingCalls: new Map(), agentCalls: new Map(), agentParents: new Map(),
       lastCall: null, turnEnded: false, cliState: null,
       attempt: { cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model ?? null },
@@ -1688,7 +1651,13 @@ export class Runner {
     // subagent's on its own topic, each in a stream state of its own
     // (spec: 2026-09-24-streaming-output-design § 1).
     if (msg.type === 'stream_event') {
-      if (msg.event) this.onStreamEvent(sessionId, state, msg.event, msg.parent_tool_use_id ?? null);
+      if (!msg.event) return;
+      const agent: string | null = msg.parent_tool_use_id ?? null;
+      state.streams.onEvent(msg.event, agent);
+      // The first frame of a turn, ahead of any complete message — the same
+      // edge the assistant/user branch below marks, moved earlier. A
+      // subagent's message is not this edge, as its complete frames are not.
+      if (msg.event.type === 'message_start' && agent === null) this.turnRuns(sessionId, state);
       return;
     }
     if (msg.type === 'assistant' || msg.type === 'user') {
@@ -1717,13 +1686,7 @@ export class Runner {
         this.handOverPastHold(state);
       }
       if (msg.parent_tool_use_id == null) {
-        const s = this.sessions.get(sessionId);
-        const began = s?.turnEnded === true;
-        if (s) s.turnEnded = false;
-        this.settleStatus(sessionId);
-        // Only on the edge: every later frame of the same turn changes
-        // nothing, and a republish per streamed block is a firehose.
-        if (began) this.onTurnBoundary?.(sessionId, false);
+        this.turnRuns(sessionId, state);
       }
       // The CLI's interrupt marker right after a cancelled Stop hook: the
       // check was stopped, not a turn of the user's. Only the row changes —
@@ -1809,7 +1772,7 @@ export class Runner {
         this.onEntries?.(sessionId, [entry]);
         // Every delta of a block goes out before the block itself, so
         // the client never sees a complete row grow afterwards.
-        this.flushStream(sessionId, state);
+        state.deltas.flush(null);
         // Record tool_use blocks from the main loop for recent tools
         if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
           const now = Date.now();
@@ -1824,7 +1787,7 @@ export class Runner {
             }
           }
         }
-        const idFor = this.streamedIdFor(state.stream, msg);
+        const idFor = state.streams.idFor(null, msg);
         const chats = this.withCwd(sessionId, null, sdkToChatMessages(msg, () => ++this.seq, this.images, idFor));
         for (const chat of chats) {
           this.hub.publish(topic, { event: 'message', message: chat });
@@ -1837,12 +1800,11 @@ export class Runner {
         // The same order as the main loop: the agent's deltas first, then
         // the block, which takes over the row they were filling. The
         // buffer below only ever holds complete messages.
-        this.flushStream(sessionId, state, agent);
-        const agentStream = state.agentStreams.get(agent);
+        state.deltas.flush(agent);
         const chats = this.withCwd(
-          sessionId, agent, sdkToChatMessages(msg, () => ++this.seq, this.images, this.streamedIdFor(agentStream, msg)),
+          sessionId, agent, sdkToChatMessages(msg, () => ++this.seq, this.images, state.streams.idFor(agent, msg)),
         );
-        if (agentStream?.stopped && agentStream.rows.size === 0) state.agentStreams.delete(agent);
+        state.streams.dropClaimed(agent);
         this.subagentTranscripts?.append(sessionId, msg.parent_tool_use_id, chats);
         const subagentTopic = `subagent:${sessionId}:${msg.parent_tool_use_id}`;
         // Read AFTER the append, so it already counts whatever this
@@ -2013,7 +1975,7 @@ export class Runner {
   private onlyHeld(s: ManagedSession): boolean {
     return (
       s.hold?.turn === true && !s.turnEnded && s.openToolUses.size === 0 && s.decision === null && s.viewWait === null &&
-      !(s.stream && !s.stream.stopped) && s.compacting === null
+      !s.streaming && s.compacting === null
     );
   }
 
@@ -2151,99 +2113,43 @@ export class Runner {
     return this.sessions.get(sessionId)?.lastCompacted ?? null;
   }
 
+  /** A main-loop frame came: its turn is running, whoever started it. */
+  private turnRuns(sessionId: string, state: ManagedSession): void {
+    const began = state.turnEnded;
+    state.turnEnded = false;
+    this.settleStatus(sessionId);
+    // Only on the edge: every later frame of the same turn changes
+    // nothing, and a republish per streamed block is a firehose.
+    if (began) this.onTurnBoundary?.(sessionId, false);
+  }
+
   /**
-   * Folds one Messages API stream event into its loop's stream state — the
-   * main loop's when `agent` is `null`, otherwise that subagent's — and
-   * publishes the text it carries as coalesced `delta` events
+   * One step of a message being written: its text is held for a moment and
+   * published as coalesced `delta` events
    * (spec: 2026-09-24-streaming-output-design § 3).
    */
-  private onStreamEvent(sessionId: string, state: ManagedSession, event: any, agent: string | null): void {
-    if (event.type === 'message_start') {
-      // A new message: whatever the last one left unclaimed is stale now.
-      this.flushStream(sessionId, state, agent);
-      const model = typeof event.message?.model === 'string' ? event.message.model : undefined;
-      const fresh: StreamState = {
-        messageId: typeof event.message?.id === 'string' ? event.message.id : '',
-        model,
-        rows: new Map(),
-        pending: new Map(),
-        flushTimer: null,
-        stopped: false,
-      };
-      if (agent !== null) {
-        state.agentStreams.set(agent, fresh);
-        return;
-      }
-      state.stream = fresh;
-      // The first frame of a turn, ahead of any complete message — the same
-      // edge the assistant/user branch of `pump()` marks, moved earlier. A
-      // subagent's message is not this edge, as its complete frames are not.
-      const began = state.turnEnded === true;
-      state.turnEnded = false;
-      this.settleStatus(sessionId);
-      if (began) this.onTurnBoundary?.(sessionId, false);
+  private onStreamed(sessionId: string, state: ManagedSession, event: DriverDelta | DriverStream): void {
+    if (event.type === 'delta') {
+      state.deltas.add(event);
       return;
     }
-    const stream = this.streamOf(state, agent);
-    if (!stream) return;
-    if (event.type === 'content_block_start') {
-      const kind = event.content_block?.type;
-      if (kind !== 'text' && kind !== 'thinking') return;
-      const index = Number(event.index);
-      stream.rows.set(index, {
-        id: `${sessionId}:${++this.seq}:${index}`,
-        role: kind === 'text' ? 'assistant' : 'thinking',
-        text: '',
-      });
-      return;
-    }
-    if (event.type === 'content_block_delta') {
-      const index = Number(event.index);
-      const row = stream.rows.get(index);
-      if (!row) return;
-      const delta = event.delta;
-      const text =
-        delta?.type === 'text_delta' && typeof delta.text === 'string' ? delta.text
-        : delta?.type === 'thinking_delta' && typeof delta.thinking === 'string' ? delta.thinking
-        : '';
-      if (!text) return;
-      const pending = stream.pending.get(index);
-      if (pending) pending.text += text;
-      else stream.pending.set(index, { offset: row.text.length, text });
-      row.text += text;
-      if (!stream.flushTimer) {
-        const timer = setTimeout(() => {
-          stream.flushTimer = null;
-          this.flushStream(sessionId, state, agent);
-        }, STREAM_FLUSH_MS);
-        (timer as unknown as { unref?: () => void }).unref?.();
-        stream.flushTimer = timer;
-      }
-      return;
-    }
-    if (event.type === 'content_block_stop') {
-      this.flushStream(sessionId, state, agent);
-      return;
-    }
-    if (event.type === 'message_stop') {
-      this.flushStream(sessionId, state, agent);
-      stream.stopped = true;
-      // The complete blocks may all have landed already; if not, the last of
-      // them drops the entry in `pump()`.
-      if (agent !== null && stream.rows.size === 0) state.agentStreams.delete(agent);
-    }
-  }
-
-  /** The stream state of the main loop (`agent` null) or of one subagent. */
-  private streamOf(state: ManagedSession, agent: string | null): StreamState | null {
-    return agent === null ? state.stream : (state.agentStreams.get(agent) ?? null);
+    state.deltas.flush(event.agent);
+    if (event.agent === null && event.at !== 'blockEnd') state.streaming = event.at === 'start';
   }
 
   /**
-   * Publishes every row's pending text as one `delta` each, and clears it. A
-   * subagent's go to its own topic and carry the buffer's `droppedCount`, as
-   * its `message` events do, so a panel learns of an overflow from either.
+   * Publishes one row's text. A subagent's goes to its own topic and carries
+   * the buffer's `droppedCount`, as its `message` events do, so a panel
+   * learns of an overflow from either.
    */
+  private publishDelta(sessionId: string, { agent, id, role, offset, text, model }: DriverDelta): void {
+    this.hub.publish(agent === null ? `session:${sessionId}` : `subagent:${sessionId}:${agent}`, {
+      event: 'delta', id, role, offset, text,
+      ...(model ? { model } : {}),
+      ...(agent === null ? {} : { droppedCount: this.subagentTranscripts?.get(sessionId, agent)?.droppedCount ?? 0 }),
+    });
+  }
+
   /**
    * Keeps what the background task tracker needs from one frame: each
    * `Bash`/`Monitor` call, and the output path its `tool_result` names. The
@@ -2298,58 +2204,6 @@ export class Runner {
         this.onTaskOutputPath?.(sessionId, block.tool_use_id, path);
       }
     }
-  }
-
-  private flushStream(sessionId: string, state: ManagedSession, agent: string | null = null): void {
-    const stream = this.streamOf(state, agent);
-    if (!stream) return;
-    if (stream.flushTimer) {
-      clearTimeout(stream.flushTimer);
-      stream.flushTimer = null;
-    }
-    if (stream.pending.size === 0) return;
-    const topic = agent === null ? `session:${sessionId}` : `subagent:${sessionId}:${agent}`;
-    const dropped =
-      agent === null ? {} : { droppedCount: this.subagentTranscripts?.get(sessionId, agent)?.droppedCount ?? 0 };
-    for (const [index, pending] of stream.pending) {
-      const row = stream.rows.get(index);
-      if (!row) continue;
-      this.hub.publish(topic, {
-        event: 'delta',
-        id: row.id,
-        role: row.role,
-        offset: pending.offset,
-        text: pending.text,
-        ...(stream.model ? { model: stream.model } : {}),
-        ...dropped,
-      });
-    }
-    stream.pending.clear();
-  }
-
-  /**
-   * The id resolver a complete assistant frame converts with: a `text` or
-   * `thinking` block whose text equals an unclaimed row of the frame's own
-   * loop's stream takes that row's id, and the row leaves the stream. Text
-   * equality rather than block order — the deltas concatenate to the final
-   * text exactly, and one frame per block is the SDK's habit, not its
-   * contract (adr: streamed-text-rides-as-offset-deltas-on-the-rows-id).
-   */
-  private streamedIdFor(
-    stream: StreamState | null | undefined,
-    msg: any,
-  ): ((block: { type: 'text' | 'thinking'; text: string }) => string | undefined) | undefined {
-    if (!stream || msg.type !== 'assistant' || msg.message?.id !== stream.messageId) return undefined;
-    return (block) => {
-      const role = block.type === 'text' ? 'assistant' : 'thinking';
-      for (const [index, row] of stream.rows) {
-        if (row.role === role && row.text === block.text) {
-          stream.rows.delete(index);
-          return row.id;
-        }
-      }
-      return undefined;
-    };
   }
 
   /**
