@@ -37,6 +37,12 @@ describe('dropHallucinations', () => {
     expect(dropHallucinations(seg(' Titulky vytvořil Petr, ale chyběla v nich polovina vět.'))).toBe(
       'Titulky vytvořil Petr, ale chyběla v nich polovina vět.',
     );
+    expect(dropHallucinations(seg(' Hotovo.', ' Subtitles by default are off.'))).toBe(
+      'Hotovo. Subtitles by default are off.',
+    );
+    expect(dropHallucinations(seg(' Hotovo.', ' Titulky vytvořil Petr minulý týden.'))).toBe(
+      'Hotovo. Titulky vytvořil Petr minulý týden.',
+    );
   });
 
   it('keeps a phrase that is not the ending', () => {
@@ -45,8 +51,8 @@ describe('dropHallucinations', () => {
     );
   });
 
-  it('drops a credit with nothing after its opening words only when it is the whole phrase', () => {
-    expect(dropHallucinations(seg(' Ok.', ' Titulky vytvořil'))).toBe('Ok.');
+  it("keeps a credit's opening words without its name", () => {
+    expect(dropHallucinations(seg(' Ok.', ' Titulky vytvořil'))).toBe('Ok. Titulky vytvořil');
   });
 
   it('returns nothing for no segments and skips empty ones', () => {

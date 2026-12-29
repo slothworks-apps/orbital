@@ -2,17 +2,23 @@
  * The transcriber (spec 2026-12-29-voice-dictation-design → Transcription on
  * the Mac): whisper.cpp's `whisper-server`, fetched by `AssetStore`, started
  * on demand on a free local port and stopped after `IDLE_STOP_MS` without a
- * recording, when the model changes, and on `stop`, which Orbital's server calls when it
- * closes.
+ * recording, when the model changes, and on `stop`, which Orbital's server
+ * calls when it closes.
+ *
+ * Calls for the model already running share its process. The Mac and the
+ * phone may use different models: a call for another model waits until every
+ * call before it has settled, and only then switches, so no call loses its
+ * process to another's model.
  *
  * Every request carries its own language and vocabulary prompt: the
- * release `TRANSCRIBER` is built from reads both on `/inference` and returns to the command line's
- * values after each, so a change of language needs no restart. `-l` on the
- * command line is only the fallback for a request without one.
+ * release `TRANSCRIBER` is built from reads both on `/inference` and returns
+ * to the command line's values after each, so a change of language needs no
+ * restart. `-l` on the command line is only the fallback for a request
+ * without one.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { createServer } from 'node:net';
-import { IDLE_STOP_MS, type DictationModel } from '@orbital/shared/dictation';
+import { IDLE_STOP_MS, MAX_RECORDING_MS, type DictationModel } from '@orbital/shared/dictation';
 import { MODELS, TRANSCRIBER, VAD_MODEL } from './assets.js';
 import type { AssetStore } from './download.js';
 import { dropHallucinations } from './hallucinations.js';
@@ -21,13 +27,30 @@ import { dropHallucinations } from './hallucinations.js';
 const READY_TIMEOUT_MS = 60_000;
 /** The wait between two looks at `/health` while the model loads. */
 const HEALTH_POLL_MS = 150;
+/** How long one look at `/health` may take. */
+const HEALTH_REQUEST_TIMEOUT_MS = 2_000;
+/**
+ * How long one transcription may take: `MAX_RECORDING_MS` of speech on the
+ * full model, with room for a slow Mac. Past it the process is stopped and
+ * the next call starts a fresh one.
+ */
+const INFERENCE_TIMEOUT_MS = 2 * MAX_RECORDING_MS;
+/** whisper-server finishes the work under way on SIGTERM; past this it gets SIGKILL. */
+export const KILL_GRACE_MS = 3_000;
+/** How long a failed request waits for the process's exit, to tell a crash from a refusal. */
+const EXIT_SETTLE_MS = 250;
+/** How much of the process's last stderr is kept for a failure's detail. */
+const STDERR_TAIL_CHARS = 4096;
 /** The process's language when a request names none; every request here names one. */
 const FALLBACK_LANGUAGE = 'auto';
 
 type SpawnImpl = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
 
-/** Why a transcription failed: the process went away, never got ready, was stopped, or refused the recording. */
-export type TranscriberErrorCode = 'exited' | 'unready' | 'stopped' | 'inference';
+/**
+ * Why a transcription failed: the process went away, never got ready, was
+ * stopped, took longer than `INFERENCE_TIMEOUT_MS`, or refused the recording.
+ */
+export type TranscriberErrorCode = 'exited' | 'unready' | 'stopped' | 'timeout' | 'inference';
 
 export class TranscriberError extends Error {
   constructor(
@@ -38,13 +61,29 @@ export class TranscriberError extends Error {
   }
 }
 
+/** Calls for one model, in a row; the next phase starts once all of them have settled. */
+type Phase = {
+  model: DictationModel;
+  /** Resolves when this phase's turn has come. */
+  turn: Promise<void>;
+  /** Its calls not yet settled; a settled one leaves, so a phase that lasts all day holds none of its past. */
+  calls: Set<Promise<unknown>>;
+};
+
 type Run = {
   model: DictationModel;
   proc: ChildProcess | null;
   port: number;
-  /** Stopped by `stop`, or the process has exited: nothing waits for it any longer. */
+  /** Stopped, or its process has exited: nothing waits for it any longer. */
   over: boolean;
-  /** Settles once the model is loaded; shared by everyone who asked while it started. */
+  /** Ended by `stopRun`, not by the process itself. */
+  stopped: boolean;
+  exited: boolean;
+  /** Resolves when the process has exited. */
+  exit: Promise<void>;
+  /** The last `STDERR_TAIL_CHARS` the process wrote. */
+  stderr: string;
+  /** Settles once the model is loaded. */
   ready: Promise<void>;
 };
 
@@ -63,9 +102,15 @@ function freePort(): Promise<number> {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const isTimeout = (err: unknown) => err instanceof Error && err.name === 'TimeoutError';
+
 export class DictationEngine {
   private run: Run | null = null;
   private idle: NodeJS.Timeout | null = null;
+  /** The latest phase; a call for its model joins it. */
+  private phase: Phase | null = null;
+  /** Bumped by `stop`: a call waiting for its turn then is rejected instead of starting a process again. */
+  private epoch = 0;
 
   constructor(
     private readonly store: Pick<AssetStore, 'path'>,
@@ -73,14 +118,54 @@ export class DictationEngine {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  /** Starts loading `model` without waiting for it, so it loads while the user speaks. */
+  /** Starts loading `model` without waiting for it, so it loads while the user speaks; after the calls before it. */
   warm(model: DictationModel): void {
-    this.ensure(model).catch(() => {});
+    this.call(model, async () => {}).catch(() => {});
   }
 
   /** The text of `wav`, without the endings Whisper invents for silence. */
-  async transcribe(model: DictationModel, wav: Buffer, opts: { language: string; prompt: string }): Promise<string> {
-    const run = await this.ensure(model);
+  transcribe(model: DictationModel, wav: Buffer, opts: { language: string; prompt: string }): Promise<string> {
+    return this.call(model, (run) => this.transcribeOn(run, wav, opts));
+  }
+
+  /** Whether a transcriber process is up, loading or loaded. */
+  running(): boolean {
+    return this.run?.proc != null;
+  }
+
+  /** Stops the process, if any; calls waiting for it are rejected. */
+  stop(): void {
+    this.epoch += 1;
+    this.phase = null;
+    if (this.run) this.stopRun(this.run);
+  }
+
+  /** Runs `task` on `model`'s process once it is that model's turn. */
+  private call<T>(model: DictationModel, task: (run: Run) => Promise<T>): Promise<T> {
+    const epoch = this.epoch;
+    const phase = this.phaseFor(model);
+    const result = phase.turn.then(() => {
+      if (epoch !== this.epoch) throw new TranscriberError('stopped');
+      return task(this.switchTo(model));
+    });
+    phase.calls.add(result);
+    const leave = () => phase.calls.delete(result);
+    result.then(leave, leave);
+    return result;
+  }
+
+  private phaseFor(model: DictationModel): Phase {
+    const previous = this.phase;
+    if (previous?.model === model) return previous;
+    const turn = previous
+      ? previous.turn.then(() => Promise.allSettled([...previous.calls])).then(() => {})
+      : Promise.resolve();
+    this.phase = { model, turn, calls: new Set() };
+    return this.phase;
+  }
+
+  private async transcribeOn(run: Run, wav: Buffer, opts: { language: string; prompt: string }): Promise<string> {
+    await run.ready;
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'dictation.wav');
     form.append('response_format', 'verbose_json');
@@ -91,12 +176,21 @@ export class DictationEngine {
     try {
       let res: Response;
       try {
-        res = await this.fetchImpl(`http://127.0.0.1:${run.port}/inference`, { method: 'POST', body: form });
+        res = await this.fetchImpl(`http://127.0.0.1:${run.port}/inference`, {
+          method: 'POST',
+          body: form,
+          signal: AbortSignal.timeout(INFERENCE_TIMEOUT_MS),
+        });
       } catch (err) {
-        throw run.over ? new TranscriberError('exited') : new TranscriberError('inference', String(err));
+        throw await this.requestFailure(run, err);
       }
       if (!res.ok) throw new TranscriberError('inference', `status ${res.status}`);
-      const body = (await res.json()) as { error?: string; text?: string; segments?: { text: string }[] };
+      let body: { error?: string; text?: string; segments?: { text: string }[] };
+      try {
+        body = (await res.json()) as typeof body;
+      } catch (err) {
+        throw await this.requestFailure(run, err);
+      }
       if (body.error) throw new TranscriberError('inference', body.error);
       return dropHallucinations(body.segments ?? [{ text: body.text ?? '' }]);
     } finally {
@@ -104,40 +198,60 @@ export class DictationEngine {
     }
   }
 
-  /** Whether a transcriber process is up, loading or loaded. */
-  running(): boolean {
-    return this.run?.proc != null;
+  /** What a request that threw means: a stuck process (stopped), a crash, or a refusal. */
+  private async requestFailure(run: Run, err: unknown): Promise<TranscriberError> {
+    if (isTimeout(err)) {
+      this.stopRun(run);
+      return new TranscriberError('timeout');
+    }
+    await Promise.race([run.exit, sleep(EXIT_SETTLE_MS)]);
+    if (run.stopped) return new TranscriberError('stopped');
+    if (run.exited) return new TranscriberError('exited', run.stderr);
+    return new TranscriberError('inference', String(err));
   }
 
-  /** Stops the process, if any; calls waiting for its start are rejected. */
-  stop(): void {
-    const run = this.forget();
-    if (!run || run.over) return;
-    run.over = true;
-    run.proc?.kill();
-  }
-
-  /** Lets go of the current run and its idle timer, and returns it. */
-  private forget(): Run | null {
-    if (this.idle) clearTimeout(this.idle);
-    this.idle = null;
-    const run = this.run;
-    this.run = null;
-    return run;
-  }
-
-  private ensure(model: DictationModel): Promise<Run> {
+  /** The run for `model`, started if it is not the current one; the current one is stopped then. */
+  private switchTo(model: DictationModel): Run {
     if (this.run?.model !== model) {
-      this.stop();
+      if (this.run) this.stopRun(this.run);
       this.run = this.start(model);
     }
     this.touch();
-    const run = this.run;
-    return run.ready.then(() => run);
+    return this.run;
+  }
+
+  /** Lets go of `run` and ends its process: SIGTERM, then SIGKILL after `KILL_GRACE_MS`. */
+  private stopRun(run: Run): void {
+    if (this.run === run) {
+      if (this.idle) clearTimeout(this.idle);
+      this.idle = null;
+      this.run = null;
+    }
+    if (run.over) return;
+    run.over = true;
+    run.stopped = true;
+    const proc = run.proc;
+    if (!proc || run.exited) return;
+    proc.kill('SIGTERM');
+    const escalate = setTimeout(() => {
+      if (!run.exited) proc.kill('SIGKILL');
+    }, KILL_GRACE_MS);
+    void run.exit.then(() => clearTimeout(escalate));
   }
 
   private start(model: DictationModel): Run {
-    const run: Run = { model, proc: null, port: 0, over: false, ready: Promise.resolve() };
+    let exited!: () => void;
+    const run: Run = {
+      model,
+      proc: null,
+      port: 0,
+      over: false,
+      stopped: false,
+      exited: false,
+      exit: new Promise<void>((resolve) => (exited = resolve)),
+      stderr: '',
+      ready: Promise.resolve(),
+    };
     run.ready = (async () => {
       const port = await freePort();
       if (run.over) throw new TranscriberError('stopped');
@@ -152,25 +266,33 @@ export class DictationEngine {
       const proc = this.spawnImpl(this.store.path(TRANSCRIBER), args, { stdio: ['ignore', 'ignore', 'pipe'] });
       run.proc = proc;
       run.port = port;
-      proc.stderr?.resume();
+      proc.stderr?.setEncoding('utf8');
+      proc.stderr?.on('data', (chunk: string) => {
+        run.stderr = (run.stderr + chunk).slice(-STDERR_TAIL_CHARS);
+      });
       const ended = new Promise<never>((_, reject) => {
-        const end = (error: TranscriberError) => {
+        const end = (detail: string, gone: boolean) => {
+          if (gone) {
+            run.exited = true;
+            exited();
+          }
+          // Over before `stopRun`, so it only lets go: the process ended on its own, or was already being stopped.
           run.over = true;
-          if (this.run === run) this.forget();
-          reject(error);
+          if (this.run === run) this.stopRun(run);
+          if (run.stopped) reject(new TranscriberError('stopped'));
+          else reject(new TranscriberError('exited', [detail, run.stderr].filter(Boolean).join('\n')));
         };
         // `on`, not `once`: a failed kill emits `error` again, and an unheard `error` throws.
-        proc.on('error', (err) => end(new TranscriberError('exited', err.message)));
-        proc.once('exit', (code, signal) => end(new TranscriberError('exited', `code ${code}, signal ${signal}`)));
+        // A spawn that failed emits `error` and no `exit`: there is no process to wait for.
+        proc.on('error', (err) => end(err.message, proc.pid === undefined));
+        proc.once('exit', (code, signal) => end(`code ${code}, signal ${signal}`, true));
       });
       // The process may exit long after its start has settled; nothing waits on this then.
       ended.catch(() => {});
       await Promise.race([ended, this.waitHealthy(run)]);
     })();
-    // A failed start is let go: its process, if any, is killed and the next call starts afresh.
-    run.ready.catch(() => {
-      if (this.run === run) this.stop();
-    });
+    // A failed start is let go: its process, if any, is ended and the next call starts afresh.
+    run.ready.catch(() => this.stopRun(run));
     return run;
   }
 
@@ -179,12 +301,15 @@ export class DictationEngine {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (!run.over) {
       try {
-        const res = await this.fetchImpl(`http://127.0.0.1:${run.port}/health`);
-        if (res.ok) return;
+        const res = await this.fetchImpl(`http://127.0.0.1:${run.port}/health`, {
+          signal: AbortSignal.timeout(HEALTH_REQUEST_TIMEOUT_MS),
+        });
+        const body = (await res.json()) as { status?: string };
+        if (res.ok && body.status === 'ok') return;
       } catch {
         // Not listening yet.
       }
-      if (Date.now() >= deadline) throw new TranscriberError('unready');
+      if (Date.now() >= deadline) throw new TranscriberError('unready', run.stderr);
       await sleep(HEALTH_POLL_MS);
     }
     throw new TranscriberError('stopped');
@@ -192,7 +317,9 @@ export class DictationEngine {
 
   private touch(): void {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.stop(), IDLE_STOP_MS);
+    this.idle = setTimeout(() => {
+      if (this.run) this.stopRun(this.run);
+    }, IDLE_STOP_MS);
     this.idle.unref();
   }
 }
