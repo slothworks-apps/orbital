@@ -9,6 +9,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Sessions that run on Codex: a request to leave the sandbox says what it needs and why, with Allow for session where Codex offers it. After Deny the composer offers the place to say what to do instead.
 - Sessions that run on Codex: a picture the agent makes has its place in the conversation from the start, and opens in the media viewer once it is done. When the account's limit is used up, it says when it resets.
 - Sessions that run on Codex have stats: busy time, tokens, and a cost estimated from the public price list.
+- With sessions on more than one provider, Stats can be filtered by provider and the cost opens into a table with each one's part. It says how much of the cost is an estimate and how many sessions have no price. Limits lists each account under its provider, with the windows that provider reports.
 - Sessions that run on Codex are named from what they are about, handed off, narrated and reviewed by Codex itself. Nothing of them is sent to Claude, nor the other way round.
 - Sessions that run on Codex can be rewound to one of your messages, and forked.
 - Codex sessions you have in a terminal or an editor are on the map too, to read while they are open there. Once closed there, take one over and go on in Orbital.
