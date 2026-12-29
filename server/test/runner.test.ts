@@ -2996,11 +2996,11 @@ describe('Runner decisions — the editor as a second route', () => {
 
 /**
  * A second ask on a session whose first one is over — the setup the
- * late-verdict test needs. `decide` is what `canUseTool` is bound to, so
+ * late-verdict test needs. `canUseTool` is what the SDK is given, so
  * calling it directly is the same park the SDK would have made.
  */
 function secondAsk(runner: Runner, sessionId: string): Promise<any> {
-  return (runner as any).decide(sessionId, 'Edit', EDIT_INPUT, {
+  return (runner as any).sessions.get(sessionId).agent.canUseTool('Edit', EDIT_INPUT, {
     signal: new AbortController().signal, toolUseID: 'tu-2', requestId: 'req-2',
   });
 }

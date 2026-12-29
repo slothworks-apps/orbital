@@ -1,77 +1,44 @@
 import { randomUUID } from 'node:crypto';
-import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import type { Hub } from '../api/hub.js';
 import type { PermissionMode, SessionStatus, ChatMessage, McpServerRow } from '../types.js';
 import type { TurnEndInfo } from '../login/service.js';
 import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
-import { shapeMcpServers } from '../mcp/rows.js';
-import { undecidedServers, type McpjsonFingerprints } from '../mcp/mcpjson.js';
-import { CLAUDE_CONFIG_DIR, cliDefaultDir } from '../claudeDirs/paths.js';
-import { mcpLoginUrl } from '../mcp/login.js';
+import type { McpjsonFingerprints } from '../mcp/mcpjson.js';
 import type { TranscriptEntry } from '../transcript/parser.js';
-import {
-  SUBAGENT_TOOLS,
-  TASK_EVENT_SUBTYPES,
-  type TaskEvent,
-  type SubagentTranscripts,
-} from '../transcript/subagents.js';
+import type { TaskEvent, SubagentTranscripts } from '../transcript/subagents.js';
 import type { PermissionWait } from '../stats/compute.js';
-import { TASK_LAUNCHING_TOOLS, withoutIntentMarker, type LaunchingCall } from '../transcript/backgroundTasks.js';
-import { isInterruptMarker, questionAnswersOf } from '../transcript/parser.js';
-import {
-  AUTHENTICATION_FAILED, designLoginLine, isDesignSyncTool, loginLostNotice,
-  noticeFromSdkMessage, hookRunningNotice, stopHookCancelledNotice, textOfContent,
-} from '../transcript/notices.js';
-import { CONTEXT_REPORT_TIMEOUT_MS } from '@orbital/shared/contextReport';
-import { readRateLimitInfo, type RejectedLimit } from '../limits/logic.js';
-import {
-  compactSummaryText,
-  failureMessage,
-  markFromSdkBoundary,
-  type CompactionFailureRecord,
-} from '../transcript/compaction.js';
+import type { LaunchingCall } from '../transcript/backgroundTasks.js';
+import { questionAnswersOf } from '../transcript/parser.js';
+import { hookRunningNotice, loginLostNotice } from '../transcript/notices.js';
+import type { RejectedLimit } from '../limits/logic.js';
+import { failureMessage, type CompactionFailureRecord } from '../transcript/compaction.js';
 import type { ImageStore } from '../images/store.js';
 import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
-import { ORBITAL_MCP_SERVER, orbitalMcpServer, type Spawner } from './spawnTool.js';
-import { LIST_SESSIONS_TOOL, type SessionKeeper } from './sessionsTools.js';
-import { CONTROL_READ_TOOLS, type ControlCall } from './controlTools.js';
-import { sessionEnv, shellIntentHooks } from './shellIntentHook.js';
+import { ORBITAL_MCP_SERVER, type Spawner } from './spawnTool.js';
+import type { SessionKeeper } from './sessionsTools.js';
+import type { ControlCall } from './controlTools.js';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
-import { compactTriggerOf, isCompactSummaryFrame } from '../providers/claude/compaction.js';
-import {
-  askContextReport, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary, contextUsedFromContextUsage,
-} from '../providers/claude/contextUsage.js';
-import { shapeCommands } from '../providers/claude/commands.js';
-import { decisionKindFor } from '../providers/claude/decisions.js';
-import { HOOK_EVENT_SUBTYPES, HOOK_NOTICE_AFTER_MS, SessionHooks } from '../providers/claude/hooks.js';
-import { sdkToChatMessages } from '../providers/claude/messages.js';
-import { rewindRefusal } from '../providers/claude/rewind.js';
-import type { McpControl, QueryFn } from '../providers/claude/sdk.js';
+import { ClaudeDriver } from '../providers/claude/driver.js';
+import type { QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/claude/sessionTools.js';
-import { StreamFold } from '../providers/claude/stream.js';
 import type {
-  DecisionKind, DriverDelta, DriverStream, Hold, SessionCommand, TakenContextReport,
+  CompactionStep, DecisionKind, DecisionRequest, DecisionResult, DriverDelta, DriverEvent, DriverSession, Hold,
+  McpControls, ProviderDriver, SessionCommand, SimulatedCompactionOutcome, TakenContextReport, UserTurn,
 } from '../providers/types.js';
 import { DeltaPacer } from './deltaPacer.js';
 
 // What other modules and the tests know by this file, wherever it lives now.
+export { compactTriggerOf } from '../providers/claude/compaction.js';
 export {
-  HOOK_NOTICE_AFTER_MS, askContextReport, compactTriggerOf, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary,
-  contextUsedFromContextUsage, decisionKindFor, rewindRefusal, sdkToChatMessages,
-};
-export type { DecisionKind, QueryFn, SessionCommand, SessionTools, TakenContextReport };
-
-/**
- * How long a turn's end waits for the CLI to say how full the window is
- * before falling back to the turn's last API call. Short on purpose: the
- * request is answered by an idle CLI in milliseconds, and the thing it is
- * holding up — every subsequent message of the session — matters more than
- * the small accuracy it buys.
- */
-const CONTEXT_USAGE_TIMEOUT_MS = 2_000;
+  askContextReport, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary, contextUsedFromContextUsage,
+} from '../providers/claude/contextUsage.js';
+export { decisionKindFor } from '../providers/claude/decisions.js';
+export { sdkToChatMessages } from '../providers/claude/messages.js';
+export { rewindRefusal } from '../providers/claude/rewind.js';
+export { McpStatusTimeoutError } from '../providers/types.js';
+export type { DecisionKind, QueryFn, SessionCommand, SessionTools, SimulatedCompactionOutcome, TakenContextReport };
 
 /**
  * How long a rewind waits for the session's `claude` process to exit once
@@ -144,53 +111,12 @@ export const QUEUED_TURN_PREFIX = 'queued:';
 export const SENT_TURN_PREFIX = 'sent:';
 
 /**
- * How many `Bash`/`Monitor` calls a session remembers for the background
- * task tracker. The tracker reads a call when the `task_started` it causes
- * arrives, right behind it on the stream, so only the newest few ever
- * matter; the cap keeps a long session's foreground commands from piling up.
- */
-const MAX_LAUNCHING_CALLS = 200;
-
-/**
- * The CLI's answer to a background `Bash`: `Command running in background
- * with ID: <id>. Output is being written to: <path>.output. …`. The path is
- * taken from here and from `task_notification.output_file`, never built
- * (spec 2026-09-28-background-tasks-design § 4).
- */
-const OUTPUT_PATH_IN_RESULT = /Output is being written to: (\/.*?\.output)(?=[.\s]|$)/;
-
-/**
- * Always the `claude_code` preset — replacing it would drop the CLI's own
- * instructions and its CLAUDE.md loading — with the appendix as `append`
- * when there is one. Bare (no `append` key at all) otherwise, so a
- * database that has never seen the Instructions rows sends exactly what it
- * sent before them.
- */
-function systemPromptOption(append: string | null) {
-  return append
-    ? { type: 'preset', preset: 'claude_code', append }
-    : { type: 'preset', preset: 'claude_code' };
-}
-
-/** The text of a `tool_result` block's content, string or text-block array alike. */
-function toolResultText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((part) => (part && typeof part === 'object' && typeof part.text === 'string' ? part.text : ''))
-    .join('\n');
-}
-
-/**
  * How long the `/mcp` dialog's list waits for the session to answer
  * `mcpServerStatus` before the route says it did not (504). A session that
  * stopped answering is not stood in for by its `init` snapshot (spec
  * 2026-10-01-mcp-servers-in-the-session-design § Runner).
  */
 export const MCP_STATUS_TIMEOUT_MS = 10_000;
-
-/** The session did not answer the MCP status request within `MCP_STATUS_TIMEOUT_MS`. */
-export class McpStatusTimeoutError extends Error {}
 
 /**
  * What the session was started with, kept so a failure can say what it was
@@ -231,15 +157,6 @@ export type CompactionEvent =
   | { type: 'started' }
   | { type: 'succeeded' }
   | { type: 'failed'; failure: CompactionFailureRecord };
-
-/** The outcomes the dev simulation can play. */
-export type SimulatedCompactionOutcome = 'success' | 'success_no_post_tokens' | 'failed' | 'failed_no_error';
-
-/** The simulation's stand-ins for what a real compaction would report. */
-const SIMULATED_PRE_TOKENS = 150_000;
-const SIMULATED_COMPACT_ERROR = 'Simulated: API Error 529 · Overloaded';
-const SIMULATED_SUMMARY =
-  'Simulated compaction summary.\n\nGoal: exercise the compaction UI.\nNext: carry on from here.';
 
 /** What a subagent that asked the human a question is told instead of an answer. */
 const SUBAGENT_QUESTION_REFUSAL =
@@ -320,7 +237,7 @@ export function isViewValue(answer: DecisionAnswer): answer is ViewValue {
   return !isDecisionVerdict(answer) && Object.prototype.hasOwnProperty.call(answer, 'value') && Object.keys(answer).length === 1;
 }
 
-/** The key a view's sent value rides under in a settled `view` decision's `updatedInput`. */
+/** The key a view's sent value rides under in a settled `view` decision's `input`. */
 const VIEW_VALUE_KEY = 'viewValue';
 /** The key the composer's text rides under when it answers a waiting view instead. */
 const VIEW_TYPED_KEY = 'typed';
@@ -331,13 +248,13 @@ const VIEW_TYPED_KEY = 'typed';
  * the words typed in the composer instead, or — any refusal: interrupted,
  * ended, superseded, closed — cancelled, with why.
  */
-export function viewResultOf(viewId: string, result: PermissionResult): ViewResult {
-  if (result.behavior === 'allow') {
-    const input = result.updatedInput ?? {};
+export function viewResultOf(viewId: string, result: DecisionResult): ViewResult {
+  if (result.allowed) {
+    const input = result.input ?? {};
     if (Object.prototype.hasOwnProperty.call(input, VIEW_VALUE_KEY)) return { viewId, outcome: 'sent', value: input[VIEW_VALUE_KEY] };
     if (typeof input[VIEW_TYPED_KEY] === 'string') return { viewId, outcome: 'answered', text: input[VIEW_TYPED_KEY] };
   }
-  return { viewId, outcome: 'cancelled', reason: result.behavior === 'deny' ? result.message : '' };
+  return { viewId, outcome: 'cancelled', reason: result.allowed ? '' : result.message };
 }
 
 /** The view a parked `view` decision is about. */
@@ -378,33 +295,23 @@ export function decisionQuestions(input: Record<string, unknown>): string[] {
     .filter((q): q is string => typeof q === 'string' && q.length > 0);
 }
 
-/**
- * A message on a session's input stream, or `null` — the sentinel that closes
- * it. `unknown` already admits `null`, so the alias is where that is said;
- * spelling it `unknown | null` at each use says nothing the type does not
- * already allow.
- */
-type InputMessage = unknown;
-
 interface ManagedSession {
   status: SessionStatus;
-  queue: Array<(msg: InputMessage) => void>;
-  pending: Array<InputMessage>;
-  /** Its CLI's message streams, as Claude's driver folds them. */
-  streams: StreamFold;
+  /** The running agent, null only while it is being started. */
+  agent: DriverSession | null;
   /** The text streamed since its last publish. */
   deltas: DeltaPacer;
   /** The main loop has begun a message and not finished it. */
   streaming: boolean;
   /**
-   * The decision this session's CLI is blocked on, with the resolver of the
-   * `canUseTool` promise that block *is*. One at a time: the model cannot ask
+   * The decision this session's agent is blocked on, with the resolver of the
+   * promise that block *is* (`DriverHost.decide`). One at a time: the model cannot ask
    * a second question while it waits on the first.
    */
   decision: {
     pending: PendingDecision;
-    /** Settles the SDK's promise and drops the abort listener with it. */
-    settle: (result: PermissionResult) => void;
+    /** Settles the driver's promise and drops the abort listener with it. */
+    settle: (result: DecisionResult) => void;
     /**
      * Abandons the editor's review of this decision, when one was opened —
      * which also drops the diff tab. Fired by `settleDecision`, so a verdict
@@ -422,56 +329,6 @@ interface ManagedSession {
    */
   viewWait: ManagedSession['decision'];
   /**
-   * The live query handle — the object `queryFn` returned. It is both the
-   * message stream `pump()` drains and the control channel `interrupt`,
-   * `setModel` and `supportedCommands` travel on, which is why it is kept per
-   * session rather than consumed and forgotten.
-   */
-  generator:
-    | (AsyncGenerator<any> & McpControl & {
-        interrupt?: () => Promise<void>;
-        setModel?: (model?: string) => Promise<void>;
-        setPermissionMode?: (mode: PermissionMode) => Promise<void>;
-        supportedCommands?: () => Promise<unknown[]>;
-        getContextUsage?: (opts?: { detail?: 'summary' | 'full' }) => Promise<unknown>;
-        stopTask?: (taskId: string) => Promise<void>;
-      })
-    | null;
-  /**
-   * The session's `Bash` and `Monitor` calls by `tool_use` id, with the
-   * output path their `tool_result` named once it arrived — what the
-   * background task tracker reads to tell a monitor from a shell and to show
-   * the command (spec 2026-09-28-background-tasks-design § 2). Oldest first,
-   * capped at `MAX_LAUNCHING_CALLS`; dies with the session.
-   */
-  launchingCalls: Map<string, LaunchingCall>;
-  /**
-   * Each subagent's dispatching `Agent` call, by the agent id `canUseTool`
-   * names it with (`agentID`) — `task_started` pairs the two, its `task_id`
-   * being that agent id.
-   */
-  agentCalls: Map<string, string>;
-  /**
-   * An `Agent` call made inside a subagent, and the `Agent` call that subagent
-   * came from — what walks a nested agent's prompt up to the main-chain call
-   * its time is counted in.
-   */
-  agentParents: Map<string, string>;
-  /**
-   * The window reading from the most recent main-loop API call of the turn in
-   * flight — the fallback the turn's end uses when the CLI cannot answer
-   * `get_context_usage`.
-   *
-   * The LATEST reading, never a running total: a streaming response arrives
-   * as several assistant messages sharing one `message.id`, each carrying a
-   * later `usage` for the SAME request, and consecutive requests each re-read
-   * the whole conversation from cache. Adding any of that up is the bug this
-   * field exists to avoid. Cleared when a turn ends or a compaction lands, so
-   * a turn that measures nothing reports nothing rather than re-reporting the
-   * turn before it.
-   */
-  lastCall: number | null;
-  /**
    * Whether the CLI's main loop has finished the turn it was last seen
    * running — the `result` edge, kept rather than acted on directly because
    * a finished turn is only *half* of "this session wants you". The other
@@ -480,29 +337,22 @@ interface ManagedSession {
    */
   turnEnded: boolean;
   /**
-   * The CLI's own word on its state, from `session_state_changed`: `null`
-   * until the first one, and for good on a CLI that does not send them.
-   * Its `running` lasts until the main loop AND the background agents it
-   * waits on are done, so it holds a session `working` past the `result`
-   * that sets `turnEnded` — the CLI's view, beside Orbital's own reading
-   * of the task events rather than instead of it (`settleStatus()`).
+   * The agent's own word that it is busy (Claude: `session_state_changed`);
+   * for good false on a CLI that does not send them. It lasts until the main
+   * loop AND the background agents it waits on are done, so it holds a
+   * session `working` past the turn's end that sets `turnEnded` — the
+   * agent's view, beside Orbital's own reading of the task events rather than
+   * instead of it (`settleStatus()`).
    */
-  cliState: 'idle' | 'running' | 'requires_action' | null;
-  sleepTimer:ReturnType<typeof setTimeout> | null;
+  agentBusy: boolean;
+    sleepTimer: ReturnType<typeof setTimeout> | null;
   attempt: SessionAttempt;
-  /** The session's command list once asked for (or pushed), `null` until then.
-   * It lives on the session, so it dies with it — see `release()`. */
-  commands: SessionCommand[] | null;
   /**
    * The compaction running now, with the context reading it started from —
    * what a failure's mark reports as "unchanged". Cleared by its end, by the
    * turn ending, and with the session.
    */
   compacting: (CompactingState & { preTokens: number | null }) | null;
-  /** The last successful compaction's measured duration, for its boundary. */
-  measuredCompactionMs: number | null;
-  /** A compaction mark waiting for the summary frame that follows it. */
-  heldCompaction: ChatMessage | null;
   /** The last compaction that succeeded in this process — the map's caption. */
   lastCompacted: LastCompacted | null;
   /**
@@ -510,10 +360,8 @@ interface ManagedSession {
    * between turns — what tells a `/compact` apart from an automatic one.
    */
   turnPrompt: string | null;
-  /** A truncating resume still waiting for `init` or a refusal; null otherwise. */
+  /** Whoever waits to hear whether the agent took the rewind it was started with; null otherwise. */
   rewind: RewindHooks | null;
-  /** The CLI refused this session's rewind: the error its iterator throws next is not a failure. */
-  rewindRefused: boolean;
   /**
    * The main loop's `tool_use` ids still waiting for a result. An interrupt
    * that leaves one behind leaves it on the client's screen, while the live
@@ -528,22 +376,11 @@ interface ManagedSession {
    */
   danglingCall: 'none' | 'left' | 'resetAtTurnEnd';
   /**
-   * The MCP servers `system/init` listed — the last known list, which
-   * `mcpServers` answers from when the live query cannot be asked.
-   */
-  mcpSnapshot: unknown[] | null;
-  /**
    * The `rejected` `rate_limit_event` seen during the turn in flight, or
    * null. Read and cleared when the turn ends (spec
    * 2026-10-03-usage-limits-design § Trigger).
    */
   limitRejected: RejectedLimit | null;
-  /** The `error` of the main loop's latest assistant frame this turn, or null. */
-  turnError: string | null;
-  /** The main loop's DesignSync calls this turn, by tool_use id. */
-  designCalls: Set<string>;
-  /** The hooks its CLI runs now, as Claude's driver reads them. */
-  hooks: SessionHooks | null;
   /** What runs in the session beside its answer, as its driver last said, or null for nothing. */
   hold: Hold | null;
   /** The live notice last published, so an unchanged one is not sent again; null while none is up. */
@@ -597,19 +434,19 @@ export class Runner {
   /** Every id this Runner has started, live or stopped — see `hasRun`. */
   private ran = new Set<string>();
   /**
-   * Each session's pump, by id, until its generator has finished — which is
-   * after `release()` when the session was stopped. What `stopAndWait` awaits:
+   * Each session's exit (`DriverSession.exited`), by id, until its agent's
+   * process is gone — which is after `release()` when the session was stopped. What `stopAndWait` awaits:
    * a stopped session's CLI can still be writing its transcript.
    */
   private exits = new Map<string, Promise<void>>();
   private seq = 0;
   private hub: Hub;
-  private queryFn: QueryFn;
+  /** What runs the sessions. One provider so far. */
+  private driver: ProviderDriver;
   /** See the `folderExists` dep; the routes ask it before a revive. */
   readonly folderExists: (path: string) => boolean;
   private newSessionId: () => string;
   private sleepAfterMs: number;
-  private hookNoticeAfterMs?: number;
   private stopHookCancelResultMs: number;
   private onStatus?: (sessionId: string, status: SessionStatus) => void;
   private onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
@@ -638,7 +475,6 @@ export class Runner {
   private readContextUsed?: (sessionId: string) => number | null;
   private images?: ImageStore;
   private subagentTranscripts?: SubagentTranscripts;
-  private claudeExecutablePath?: string | null;
   private ide?: IdeApprovals;
   /** See the `appendix` dep. */
   private appendix?: (session: AppendixSession) => string | null;
@@ -646,12 +482,6 @@ export class Runner {
   private mcpConfig?: (cwd: string, sessionId: string) => McpConfigSnapshot;
   /** See the `cwdOf` dep. */
   private cwdOf?: (sessionId: string, agentToolUseId: string | null) => string | null | undefined;
-  /** See the `envFor` dep. */
-  private envFor?: (claudeDirId: number) => Record<string, string> | undefined;
-  /** See the `claudeDirPath` dep. */
-  private claudeDirPath?: (claudeDirId: number) => string | undefined;
-  /** See the `mcpjsonFingerprints` dep. */
-  private mcpjsonFingerprints?: McpjsonFingerprints;
   /** See the `getDeviceName` dep. */
   private getDeviceName?: (id: string) => string | null;
   /** See the `labsOn` dep. */
@@ -708,7 +538,7 @@ export class Runner {
      * (some tests) they drop, which was always the live path's behaviour. */
     images?: ImageStore;
     /**
-     * Where `pump()` files each subagent's own frames — keyed by the `Agent`
+     * Where each subagent's own rows are filed — keyed by the `Agent`
      * `tool_use` id its `parent_tool_use_id` carries — instead of the ones
      * it still sends to `onEntries`/`session:<id>` for the parent's own.
      * Absent (most tests), a subagent's messages are converted and published
@@ -887,7 +717,7 @@ export class Runner {
     onPermissionWait?: (sessionId: string, wait: PermissionWait) => void;
     /**
      * Whatever the SDK generator threw, with the session it was running.
-     * Called from `pump()`'s catch, where the only record of a session dying
+     * Called from `onExited`, where the only record of a session dying
      * on its own used to be a line on the server's terminal that nobody was
      * reading — see
      * `docs/superpowers/specs/2026-09-17-error-surface-design.md`.
@@ -974,11 +804,10 @@ export class Runner {
     labsOn?: (key: string) => boolean;
   }) {
     this.hub = deps.hub;
-    this.queryFn = deps.queryFn ?? (query as unknown as QueryFn);
+    this.driver = new ClaudeDriver(deps);
     this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
-    this.hookNoticeAfterMs = deps.hookNoticeAfterMs;
     this.stopHookCancelResultMs = deps.stopHookCancelResultMs ?? STOP_HOOK_CANCEL_RESULT_MS;
     this.onStatus = deps.onStatus;
     this.onOwnership = deps.onOwnership;
@@ -1005,7 +834,6 @@ export class Runner {
     this.onError = deps.onError;
     this.images = deps.images;
     this.subagentTranscripts = deps.subagentTranscripts;
-    this.claudeExecutablePath = deps.claudeExecutablePath;
     this.ide = deps.ide;
     this.onCompaction = deps.onCompaction;
     this.getDeviceName = deps.getDeviceName;
@@ -1014,9 +842,6 @@ export class Runner {
     this.appendix = deps.appendix;
     this.mcpConfig = deps.mcpConfig;
     this.cwdOf = deps.cwdOf;
-    this.envFor = deps.envFor;
-    this.claudeDirPath = deps.claudeDirPath;
-    this.mcpjsonFingerprints = deps.mcpjsonFingerprints;
   }
 
   /** Stamps one frame's rows with the `cwd` they were written in, when it is known (`cwdOf`). */
@@ -1065,7 +890,7 @@ export class Runner {
    * read `working`; a map that said NEEDS INPUT through either was asking for
    * an answer nobody owed it.
    *
-   * The CLI's own `running` (`cliState`) counts as busy too. It covers the
+   * The agent's own word that it is busy (`agentBusy`) counts as busy too. It covers the
    * same two things from the CLI's side — the turn, and the background
    * agents the CLI will wake up for — so it keeps a session `working` even
    * where Orbital's reading of the task events missed one. It is only ever
@@ -1085,7 +910,7 @@ export class Runner {
   private settleStatus(sessionId: string): void {
     const s = this.sessions.get(sessionId);
     if (!s || s.decision || s.viewWait) return;
-    const busy = !s.turnEnded || s.cliState === 'running' || this.hasLiveBackgroundWork?.(sessionId) === true;
+    const busy = !s.turnEnded || s.agentBusy || this.hasLiveBackgroundWork?.(sessionId) === true;
     // A session waiting for a usage limit to reset is `idle`: nothing will
     // move before the reset, and nobody is being asked anything.
     const want: SessionStatus = busy ? 'working' : this.isLimitWaiting?.(sessionId) ? 'idle' : 'needs_input';
@@ -1106,41 +931,22 @@ export class Runner {
   }
 
   /**
-   * One SDK user message, or `null` when there is nothing to say.
+   * One turn as the driver takes it, or `null` when there is nothing to say.
    *
-   * Images first, then the text — the order the model reads them in, and the
-   * order the composer shows them in (chips above the field). Base64 exists on
-   * exactly this hop: everything Orbital stores or puts on its own wire is a
-   * ref, and only the message handed to the CLI carries bytes.
+   * Base64 exists on exactly this hop: everything Orbital stores or puts on
+   * its own wire is a ref, and only the message handed to the agent carries
+   * bytes.
    *
    * A ref the store no longer holds is skipped without a word. The alternative
    * is failing a turn over a thumbnail the cache pruned, which is a worse
    * answer than sending the rest of what was typed.
    */
-  private userMessage(sessionId: string, text: string, attachments?: string[], uuid?: string): InputMessage {
-    const content: unknown[] = [];
-    for (const ref of attachments ?? []) {
-      const image = this.images?.read(ref);
-      if (!image) continue;
-      content.push({
-        type: 'image',
-        source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
-      });
-    }
-    if (text) content.push({ type: 'text', text });
+  private userTurn(text: string, attachments?: string[], uuid?: string): UserTurn | null {
+    const images = (attachments ?? []).flatMap((ref) => this.images?.read(ref) ?? []);
     // "An empty prompt enqueues nothing" now reads "empty prompt *and* nothing
     // attached": a turn of only images is a real turn, a turn of neither is not.
-    if (content.length === 0) return null;
-    return {
-      type: 'user',
-      session_id: sessionId,
-      parent_tool_use_id: null,
-      message: { role: 'user', content },
-      // The CLI writes the entry under this uuid, so the turn can be named as
-      // a rewind target before the file is read again (spec
-      // 2026-09-29-rewind-design § Ids).
-      ...(uuid ? { uuid } : {}),
-    };
+    if (!text && images.length === 0) return null;
+    return { text, images, uuid };
   }
 
   /**
@@ -1182,14 +988,13 @@ export class Runner {
     // The backstop for the paths that do not go through stop(): a generator
     // that completed or threw while a decision was parked. No promise may
     // outlive its session.
-    this.settleParked(sessionId, { behavior: 'deny', message: 'The session ended.' });
+    this.settleParked(sessionId, { allowed: false, message: 'The session ended.' });
     if (state.sleepTimer) clearTimeout(state.sleepTimer);
     state.sleepTimer = null;
-    // A mark still waiting for its summary goes out as it is, while the
-    // session is still this one's; the compaction itself dies with it.
-    this.publishHeldCompaction(sessionId, state);
+    // While the session is still this one's: the driver may hand on a row it
+    // was holding back. A compaction itself dies with the session.
+    state.agent?.close();
     state.compacting = null;
-    state.hooks?.dispose();
     this.clearHoldCancelTimer(state);
     state.deltas.dispose();
     // Gone before the release is announced, so whoever hears it and asks
@@ -1273,25 +1078,18 @@ export class Runner {
       throw new Error(`resume collision: session ${sessionId} already active`);
     }
     const state: ManagedSession = {
-      status: 'working', queue: [], pending: [], generator: null, sleepTimer: null,
-      streams: new StreamFold(
-        (index) => `${sessionId}:${++this.seq}:${index}`,
-        (event) => this.onStreamed(sessionId, state, event),
-      ),
+      status: 'working', agent: null, sleepTimer: null,
       deltas: new DeltaPacer((delta) => this.publishDelta(sessionId, delta)),
       streaming: false,
-      launchingCalls: new Map(), agentCalls: new Map(), agentParents: new Map(),
-      lastCall: null, turnEnded: false, cliState: null,
+      turnEnded: false, agentBusy: false,
       attempt: { cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model ?? null },
-      commands: null, decision: null, viewWait: null,
-      compacting: null, measuredCompactionMs: null, heldCompaction: null, lastCompacted: null,
+      decision: null, viewWait: null,
+      compacting: null, lastCompacted: null,
       turnPrompt: opts.prompt,
-      rewind: opts.rewind ?? null, rewindRefused: false,
+      rewind: opts.rewind ?? null,
       openToolUses: new Set(), danglingCall: 'none',
-      mcpSnapshot: null,
-      limitRejected: null, turnError: null,
-      designCalls: new Set(), designLoginLost: false,
-      hooks: null, hold: null, holdNoticeShown: null, messagesBehindHold: [], messagesBehindHeldTurn: [],
+      limitRejected: null, designLoginLost: false,
+      hold: null, holdNoticeShown: null, messagesBehindHold: [], messagesBehindHeldTurn: [],
       messageBehindHeldTurn: null, promptBehindHeldTurn: null, holdCancelling: false, holdCancelTimer: null,
       results: 0, sentTurns: new Map(),
     };
@@ -1306,131 +1104,28 @@ export class Runner {
     // to the next boot like one that was never running.
     this.onOwnership?.(sessionId, state.status);
 
-    // Input stream: yields queued user messages; null closes it.
-    const dequeue = () =>
-      new Promise<InputMessage>((resolve) => {
-        if (state.pending.length) resolve(state.pending.shift());
-        else state.queue.push(resolve);
-      });
-    async function* input() {
-      while (true) {
-        const msg = await dequeue();
-        if (msg === null) return;
-        yield msg;
-      }
-    }
     const facts: StartFacts = { progressList: opts.progressList === true };
-    // The directory reaches the CLI only through its environment: it reads
-    // `CLAUDE_CONFIG_DIR` at start-up and nowhere else. Orbital's own
-    // variables go over whichever environment the session runs under.
-    const dirEnv = opts.claudeDirId !== undefined ? this.envFor?.(opts.claudeDirId) : undefined;
-    const session = sessionEnv(dirEnv ?? process.env);
-    const options: Record<string, unknown> = {
-      cwd: opts.cwd,
-      permissionMode: opts.permissionMode,
-      // Without it the CLI refuses a later switch INTO `bypassPermissions`
-      // unless the session was launched in it. It grants nothing by itself:
-      // the mode stays whatever the user picked until they pick another.
-      allowDangerouslySkipPermissions: true,
-      systemPrompt: systemPromptOption(this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null),
-      settingSources: ['user', 'project', 'local'],
-      // The subagent panel's whole feed: without this only tool_use/tool_result
-      // blocks cross from a subagent to the stream, and prose/thinking never
-      // arrive at all. An older CLI that does not know the option ignores it
-      // silently — the panel degrades to tool rows with no prose, which is
-      // accepted, not an error (spec
-      // `2026-09-22-subagent-transcript-panel-design.md` § 1).
-      forwardSubagentText: true,
-      // The streamed answer: `stream_event` frames as each block is written,
-      // ahead of the complete message that still follows
-      // (spec: 2026-09-24-streaming-output-design § 3).
-      includePartialMessages: true,
-      // Orbital stops background tasks one at a time (the task list's ■, the
-      // subagent list's ■), so the composer's Stop may abort only the turn.
-      // Undeclared, the CLI fails closed and an interrupt kills running
-      // background agents and workflows with it (adr
-      // the-composers-stop-spares-background-work).
-      perTaskStopAffordance: true,
-      // `hook_started`/`hook_response` for every hook event: the live row
-      // names whichever holds the session (`hooks`), and the main loop's
-      // `Stop` hooks can be cancelled (`stopHooks`). An older CLI ignores it,
-      // and a message then waits behind the hook as it always did.
-      includeHookEvents: true,
-      // A whole environment, not an addition: `env` replaces the child's.
-      env: session.env,
-      // Without this the SDK treats every "ask" decision as terminal and
-      // auto-denies it, which is what used to push `AskUserQuestion` into
-      // plain prose (spec 2026-09-20-interactive-decisions-design).
-      canUseTool: ((toolName, input, canUseOpts) =>
-        this.decide(sessionId, toolName, input, canUseOpts)) satisfies CanUseTool,
-    };
-    // `sessionId` and `resume` are mutually exclusive in the SDK; resuming
-    // already fixes the id, so it is only pinned for a fresh session.
-    if (opts.resume) options.resume = opts.resume;
-    if (forks) options.forkSession = true;
-    if (!opts.resume || forks) options.sessionId = sessionId;
-    if (opts.model) options.model = opts.model;
-    if (opts.resume && opts.resumeSessionAt) {
-      options.resumeSessionAt = opts.resumeSessionAt;
-      if (opts.resumeDropsTurn) options.resumeDropsTurn = opts.resumeDropsTurn;
-    }
-    // Absent, the SDK spawns its own bundled binary — which is what dev
-    // wants and what the packaged app cannot have (spec § 2).
-    if (this.claudeExecutablePath) options.pathToClaudeCodeExecutable = this.claudeExecutablePath;
-    // Beside the servers the CLI loads from settings, not instead of them:
-    // `strictMcpConfig` stays off. One `orbital` server holds every tool
-    // Orbital gives a session: `spawn_session`, `list_sessions` and
-    // `archive_session`, the control tools over Orbital's own routes, and the
-    // tools of the features that are on — the harness's checklist, a progress
-    // list's `progress_write`. Listing and reading need no permission card.
-    const harnessTools = this.sessionTools?.(sessionId, facts);
-    const { sessionKeeper: keeper, control } = this;
-    if (this.spawner || keeper || control || harnessTools) {
-      options.mcpServers = {
-        [ORBITAL_MCP_SERVER]: orbitalMcpServer(sessionId, { spawn: this.spawner, keeper, control }, {
-          ...(harnessTools ?? {}),
-          getDeviceName: this.getDeviceName,
-          ...(this.labsOn ? { labsOn: this.labsOn } : {}),
-        }),
-      };
-    }
-    const allowedTools = [
-      ...(harnessTools?.allowedTools ?? []),
-      ...(keeper ? [LIST_SESSIONS_TOOL] : []),
-      ...(control ? CONTROL_READ_TOOLS : []),
-    ];
-    if (allowedTools.length > 0) {
-      options.allowedTools = allowedTools;
-    }
-    if (harnessTools?.disallowedTools?.length) options.disallowedTools = harnessTools.disallowedTools;
-    // A background shell without its `[wait]`/`[keep]` marker is refused
-    // before `canUseTool` is asked; everything else passes the hook with no
-    // decision of its own (spec 2026-10-08-kept-shells-design § 2). A
-    // feature's own hooks run beside it.
-    // The same hook holds `timeout`s: a `[keep]` shell's lifted, a `[wait]`
-    // shell's bounded, a foreground call's held to the CLI's default cap
-    // while Orbital owns `BASH_MAX_TIMEOUT_MS` (spec
-    // 2026-12-03-kept-shells-run-until-stopped).
-    const hooks = shellIntentHooks({ ownsTimeoutCap: session.ownsTimeoutCap });
-    if (harnessTools?.preToolUse?.length) hooks.PreToolUse = [...(hooks.PreToolUse ?? []), ...harnessTools.preToolUse];
-    options.hooks = hooks;
-    // The SDK starts every `.mcp.json` server nobody turned down, where the
-    // CLI would ask first. Every start path comes through here, so the ones
-    // not yet decided are kept out of all of them — flag tier, in memory,
-    // nothing written (spec 2026-10-08-mcpjson-approval-design § Behaviour 1).
-    const claudeDir = (opts.claudeDirId !== undefined ? this.claudeDirPath?.(opts.claudeDirId) : undefined)
-      ?? process.env[CLAUDE_CONFIG_DIR] ?? cliDefaultDir();
-    state.hooks = new SessionHooks({
-      cwd: opts.cwd, claudeDir, noticeAfterMs: this.hookNoticeAfterMs,
-      newNoticeId: () => `${sessionId}:${++this.seq}:0`,
-      report: (hold) => this.onHold(sessionId, state, hold),
+    state.agent = this.driver.start({
+      sessionId, cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model,
+      resume: opts.resume, fork: forks,
+      ...(opts.resume && opts.resumeSessionAt
+        ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
+        : {}),
+      claudeDirId: opts.claudeDirId,
+      appendix: this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null,
+      tools: {
+        spawn: this.spawner, keeper: this.sessionKeeper, control: this.control,
+        extra: this.sessionTools?.(sessionId, facts),
+        getDeviceName: this.getDeviceName, labsOn: this.labsOn,
+      },
+    }, {
+      emit: (event) => this.onEvent(sessionId, state, event),
+      decide: (request) => this.decide(sessionId, request),
+      nextSeq: () => ++this.seq,
+      turnPrompt: () => state.turnPrompt,
+      images: this.images,
     });
-    const undecided = undecidedServers(opts.cwd, claudeDir, { fingerprints: this.mcpjsonFingerprints }).map((s) => s.name);
-    if (undecided.length > 0) options.settings = { disabledMcpjsonServers: undecided };
-
-    const generator = this.queryFn({ prompt: input(), options });
-    state.generator = generator;
-    const exit = this.pump(sessionId, state, generator);
+    const exit = state.agent.exited;
     this.exits.set(sessionId, exit);
     void exit.then(() => {
       if (this.exits.get(sessionId) === exit) this.exits.delete(sessionId);
@@ -1441,9 +1136,9 @@ export class Runner {
     // user turn would otherwise burn a turn on nothing (I6). Nothing reaches
     // the CLI until then, so it stays parked on stdin, which is exactly
     // `needs_input`.
-    const first = this.userMessage(sessionId, opts.prompt, opts.attachments, opts.promptUuid);
+    const first = this.userTurn(opts.prompt, opts.attachments, opts.promptUuid);
     if (first) {
-      this.enqueue(sessionId, first);
+      state.agent.send(first);
       // The state above is constructed mid-turn, so neither the status nor
       // the stream will ever show this turn's start as an edge.
       this.onTurnBoundary?.(sessionId, false);
@@ -1457,437 +1152,230 @@ export class Runner {
     return sessionId;
   }
 
-  /** Drains one session's SDK message stream onto the hub until it ends. */
-  private async pump(sessionId: string, state: ManagedSession, generator: AsyncGenerator<any>): Promise<void> {
-    try {
-      for await (const msg of generator) await this.handle(sessionId, state, msg);
-    } catch (err) {
-      // A refused rewind is not a failed session: the refusal went to whoever
-      // holds the rewind, which records it (spec 2026-09-29-rewind-design §
-      // Runner). The iterator throws the refusal's text after its `result`,
-      // or instead of it.
-      const refusal = state.rewind ? rewindRefusal(err instanceof Error ? err.message : err) : null;
-      if (refusal) this.refuseRewind(state, refusal);
-      if (state.rewindRefused) {
-        this.release(sessionId, state);
+  /**
+   * What the driver tells about a session, acted on before it returns. The
+   * driver stops telling once the session is released (`DriverSession.close`),
+   * so an event is about the session this id holds — except across the two
+   * waits of a turn's end, which guard themselves.
+   */
+  private onEvent(sessionId: string, state: ManagedSession, event: DriverEvent): void | Promise<void> {
+    const topic = `session:${sessionId}`;
+    switch (event.type) {
+      case 'ready': {
+        const { rewind } = state;
+        state.rewind = null;
+        if (rewind) {
+          try {
+            rewind.started();
+          } catch (err) {
+            console.warn('orbital: failed to record a sent rewind:', err);
+          }
+        }
+        this.onInit?.(sessionId, event.model);
         return;
       }
-      // A process that exits non-zero after stop() let go of it — a rewind's
-      // "Stop and rewind" interrupting a turn, then closing the process — is
-      // the stop working, not the session failing.
-      if (this.sessions.get(sessionId) !== state) return;
+      case 'rewindRefused':
+        this.refuseRewind(state, event.message);
+        return;
+      case 'exited':
+        this.onExited(sessionId, state, event.failure);
+        return;
+      case 'turnRunning':
+        this.turnRuns(sessionId, state);
+        return;
+      case 'answering':
+        // The message's turn runs; a cancelled turn that never sent its
+        // `result` must not leave the hand-over for the message's own result
+        // to take as its end.
+        state.messageBehindHeldTurn = null;
+        this.handOverPastHold(state);
+        return;
+      case 'busy':
+        state.agentBusy = event.busy;
+        this.settleStatus(sessionId);
+        return;
+      case 'held':
+        this.onHold(sessionId, state, event.hold);
+        return;
+      case 'turnResult':
+        this.clearHoldCancelTimer(state);
+        state.results += 1;
+        for (const [uuid, t] of state.sentTurns) if (t.due <= state.results) state.sentTurns.delete(uuid);
+        this.hub.publish(topic, { event: 'turn_result', usage: event.usage });
+        this.onTurnUsage?.(event.modelUsage);
+        return;
+      case 'turnEnded':
+        return this.onTurnOver(sessionId, state, event);
+      case 'stream':
+        state.deltas.flush(event.agent);
+        if (event.agent === null && event.at !== 'blockEnd') state.streaming = event.at === 'start';
+        return;
+      case 'delta':
+        // Held for a moment and published as coalesced `delta` events
+        // (spec: 2026-09-24-streaming-output-design § 3).
+        state.deltas.add(event);
+        return;
+      case 'message':
+        // Every delta of a block goes out before the block itself, so
+        // the client never sees a complete row grow afterwards.
+        state.deltas.flush(event.agent);
+        if (event.agent === null) this.publishMainRows(sessionId, event.rows);
+        else this.publishSubagentRows(sessionId, event.agent, event.rows);
+        return;
+      case 'notice':
+        this.hub.publish(topic, { event: 'message', message: event.row });
+        return;
+      case 'entry':
+        this.onEntries?.(sessionId, [event.entry]);
+        return;
+      case 'toolCalls':
+        for (const id of event.opened) state.openToolUses.add(id);
+        for (const id of event.settled) state.openToolUses.delete(id);
+        return;
+      case 'task':
+        this.onTaskEvent?.(sessionId, event.event);
+        // After the forward, never before: `hasLiveBackgroundWork` reads the very
+        // store the line above just fed, and this message may be the one
+        // that empties it — the last background agent reporting back, or the
+        // last background shell exiting, is what finally makes a turn-ended
+        // session `needs_input`.
+        this.settleStatus(sessionId);
+        return;
+      case 'taskOutput':
+        this.onTaskOutputPath?.(sessionId, event.toolUseId, event.path);
+        return;
+      case 'contextUsed':
+        this.onContextUsed?.(sessionId, event.tokens);
+        return;
+      case 'compaction':
+        this.onCompactionStep(sessionId, state, event);
+        return;
+      case 'limit':
+        // A `rejected` one is remembered for the turn's end, which decides
+        // whether it makes a wait; every one asks the limits view to read again.
+        if (event.rejected) state.limitRejected = event.rejected;
+        this.onRateLimit?.(sessionId, event.info);
+        return;
+      case 'loginLost': {
+        if (event.kind === 'design') state.designLoginLost = true;
+        const claudeDirId = this.claudeDirOf(sessionId) ?? null;
+        const email = claudeDirId === null ? null : (this.accountEmailOf?.(claudeDirId) ?? null);
+        const row = loginLostNotice(
+          `${sessionId}:${++this.seq}:0`, event.text, { kind: event.kind, claudeDirId, email }, event.timestamp,
+        );
+        this.hub.publish(topic, { event: 'message', message: { ...row, ...(event.uuid ? { uuid: event.uuid } : {}) } });
+      }
+    }
+  }
+
+  /** The agent's process is gone: on its own, by `stop()`, or by failing. */
+  private onExited(sessionId: string, state: ManagedSession, failure: { error: unknown } | null): void {
+    // A process that exits non-zero after stop() let go of it — a rewind's
+    // "Stop and rewind" interrupting a turn, then closing the process — is
+    // the stop working, not the session failing.
+    if (this.sessions.get(sessionId) !== state) return;
+    if (failure) {
       // Both, deliberately: the terminal keeps saying it, and the browser
       // finally gets to. A reporter that throws must not stop `release()`
       // below from running — a session that failed twice is still a session
       // whose process is gone.
-      console.warn('orbital: runner pump error:', err);
+      console.warn('orbital: runner pump error:', failure.error);
       try {
-        this.onError?.(sessionId, err, state.attempt);
+        this.onError?.(sessionId, failure.error, state.attempt);
       } catch (reportErr) {
         console.warn('orbital: failed to record runner error:', reportErr);
       }
     }
-    // Generator finished: the SDK process exited, or stop() closed the input
-    // stream. Harmless after an explicit stop() — the session is already
-    // released, so release() does nothing a second time.
     this.release(sessionId, state);
   }
 
+  /** The main loop's complete rows: on the session's own topic, its tool calls to the recent tools too. */
+  private publishMainRows(sessionId: string, rows: ChatMessage[]): void {
+    const now = Date.now();
+    for (const row of rows) {
+      if (row.role === 'tool_use' && typeof row.toolName === 'string') {
+        this.onToolUse?.(sessionId, row.toolName, row.toolInput, now);
+      }
+    }
+    for (const message of this.withCwd(sessionId, null, rows)) {
+      this.hub.publish(`session:${sessionId}`, { event: 'message', message });
+    }
+  }
+
+  /** A subagent's complete rows: in its own buffer and on its own topic, never on the session's. */
+  private publishSubagentRows(sessionId: string, agent: string, rows: ChatMessage[]): void {
+    const chats = this.withCwd(sessionId, agent, rows);
+    // The buffer only ever holds complete messages.
+    this.subagentTranscripts?.append(sessionId, agent, chats);
+    // Read AFTER the append, so it already counts whatever this
+    // frame just evicted. `droppedCount` rides every increment and
+    // not just the REST response (spec § 3: "`droppedCount` rides
+    // the REST response and the WS increments") — without it a
+    // panel that was opened before the buffer overflowed would
+    // never learn it had, and its TRUNCATED chip would stay hidden
+    // while the transcript above it silently lost its head.
+    const droppedCount = this.subagentTranscripts?.get(sessionId, agent)?.droppedCount ?? 0;
+    for (const message of chats) {
+      this.hub.publish(`subagent:${sessionId}:${agent}`, { event: 'message', message, droppedCount });
+    }
+  }
+
   /**
-   * One SDK message, as `pump()` hands it over. Its own method so the dev
-   * compaction simulation can feed fake messages through the very same path
-   * (spec 2026-09-28-context-compaction-design § Dev simulation).
+   * The turn is over — but whether the SESSION is waiting for the human
+   * depends on what it left running behind it, which is `settleStatus`'s call
+   * to make.
    */
-  private async handle(sessionId: string, state: ManagedSession, msg: any): Promise<void> {
-    const topic = `session:${sessionId}`;
-    // A stopped process can still be flushing frames when a revive starts
-    // a new session under the same id; everything keyed by `sessionId`
-    // below would land on that new session. Once `state` is no longer the
-    // session this id holds, the stream is drained unread.
-    if (this.sessions.get(sessionId) !== state) return;
-    // A truncating resume the CLI will not do is answered before `init`, by
-    // a result nothing else should read as a turn (spec
-    // 2026-09-29-rewind-design § Runner). Checked ahead of the id guard: the
-    // CLI has not loaded the session it refuses.
-    if (state.rewind && msg?.type === 'result' && msg.subtype === 'error_during_execution') {
-      const refusal = rewindRefusal(Array.isArray(msg.errors) ? msg.errors[0] : null);
-      if (refusal) {
-        this.refuseRewind(state, refusal);
-        return;
+  private async onTurnOver(
+    sessionId: string,
+    state: ManagedSession,
+    { error, loginLost }: Extract<DriverEvent, { type: 'turnEnded' }>,
+  ): Promise<void> {
+    // A turn that ended on the plan's limit becomes a wait before the
+    // status settles, so the session goes straight to `idle` rather than
+    // through NEEDS INPUT.
+    const rejected = state.limitRejected;
+    state.limitRejected = null;
+    const { designLoginLost } = state;
+    state.designLoginLost = false;
+    if (rejected && this.onLimitHit) {
+      try {
+        await this.onLimitHit(sessionId, rejected, error);
+      } catch (err) {
+        console.warn('orbital: failed to record a limit wait:', err);
       }
+      if (this.sessions.get(sessionId) !== state) return;
     }
-    // Every CLI message names the session it belongs to. Anything wearing
-    // a different id (a stray from another session) is not ours to
-    // publish; messages with no id at all are stream-level noise.
-    if (msg?.session_id !== sessionId) return;
-    // Ahead of the held compaction below: this frame says nothing about the
-    // conversation, so it must not be what publishes the mark early.
-    if (msg.type === 'system' && msg.subtype === 'session_state_changed') {
-      if (msg.state === 'idle' || msg.state === 'running' || msg.state === 'requires_action') {
-        state.cliState = msg.state;
-        this.settleStatus(sessionId);
-      }
+    const s = this.sessions.get(sessionId);
+    if (s) s.turnEnded = true;
+    // A compaction never outlives the turn it ran in; the republish below
+    // carries the cleared state to the map.
+    state.compacting = null;
+    state.turnPrompt = null;
+    // The message waiting behind what held this turn runs now: its turn
+    // starts here, the way a `send()` after the end would start it, so the
+    // session stays `working` rather than asking for what it already has.
+    // To whoever listens for turn edges the two are one turn, below.
+    const handedOver = this.handOverPastHold(state);
+    // The turn after an interrupt has put its prompt in the file, which
+    // takes the interrupted call off the live branch; the client still
+    // holds it from the stream, so it reads the transcript again.
+    if (state.danglingCall === 'resetAtTurnEnd') {
+      state.danglingCall = 'none';
+      this.hub.publish(`session:${sessionId}`, { event: 'transcript_reset' });
+    }
+    this.settleStatus(sessionId);
+    // Not a turn end: the user's message carries the turn on, so a harness
+    // does not spend its step on it, and the edge the message's own result
+    // fires stays paired with the start that came before both.
+    if (handedOver) {
+      // The status stays `working`, so `settleStatus` said nothing; a client
+      // heard the `turn_result` above, and only a `working` tells it a turn
+      // runs again, whose crash it must catch.
+      this.hub.publish(`session:${sessionId}`, { event: 'status', status: 'working' });
       return;
     }
-    // The same: a compaction's own hooks (`PreCompact`, `SessionStart:compact`)
-    // can land between its boundary and its summary.
-    if (msg.type === 'system' && HOOK_EVENT_SUBTYPES.has(msg.subtype)) {
-      state.hooks?.onEvent(msg);
-      return;
-    }
-    // A compaction's mark waits one message for its summary frame. That frame
-    // completes it; anything else publishes it as it is, ahead of itself.
-    if (state.heldCompaction) {
-      if (isCompactSummaryFrame(msg)) {
-        const summary = compactSummaryText(msg.message?.content);
-        if (summary && state.heldCompaction.compaction) state.heldCompaction.compaction.summary = summary;
-        this.publishHeldCompaction(sessionId, state);
-        // Nothing else to do with it: `sdkToChatMessages` drops a synthetic
-        // frame, and it is not a turn edge — the compaction ran inside one.
-        return;
-      }
-      if (!(msg.type === 'system' && msg.subtype === 'status')) this.publishHeldCompaction(sessionId, state);
-    }
-    if (msg.type === 'system' && msg.subtype === 'status') {
-      this.onCompactionStatus(sessionId, state, msg);
-      return;
-    }
-    if (msg.type === 'system' && msg.subtype === 'init') {
-      // The turn is running, so the CLI took the truncating resume: a refusal
-      // always comes before this.
-      const rewind = state.rewind;
-      state.rewind = null;
-      if (rewind) {
-        try {
-          rewind.started();
-        } catch (err) {
-          console.warn('orbital: failed to record a sent rewind:', err);
-        }
-      }
-      if (Array.isArray(msg.mcpServers)) state.mcpSnapshot = msg.mcpServers;
-      this.onInit?.(sessionId, typeof msg.model === 'string' ? msg.model : null);
-      return;
-    }
-    // A fire-and-forget push of the whole command list after a mid-session
-    // change (a skill discovered as the agent moves into a subdirectory).
-    // The SDK's instruction is to REPLACE the cached list with it, so that
-    // is what this does — a re-ask would return the same thing anyway.
-    // A task's life — a subagent's or a background task's — as the CLI
-    // reports it; the tool blocks below cannot tell when one ends
-    // (`onTaskEvent`). Every other `system` subtype falls through unread,
-    // as before.
-    if (msg.type === 'system' && TASK_EVENT_SUBTYPES.has(msg.subtype)) {
-      if (msg.subtype === 'task_started' && typeof msg.task_id === 'string' && typeof msg.tool_use_id === 'string') {
-        state.agentCalls.set(msg.task_id, msg.tool_use_id);
-      }
-      this.onTaskEvent?.(sessionId, msg as TaskEvent);
-      // After the forward, never before: `hasLiveBackgroundWork` reads the very
-      // store the line above just fed, and this message may be the one
-      // that empties it — the last background agent reporting back, or the
-      // last background shell exiting, is what finally makes a turn-ended
-      // session `needs_input`.
-      this.settleStatus(sessionId);
-      return;
-    }
-    // A compaction just rewrote the context, so the last `result`'s token
-    // count is history — this is what makes the map's arc shrink after a
-    // `/compact` instead of sitting full until the next turn ends
-    // (spec `context-fill-arc`). The SDK's `post_tokens` is optional;
-    // without it the reading is cleared rather than left stale.
-    if (msg.type === 'system' && msg.subtype === 'compact_boundary') {
-      // The calls before the boundary measured a conversation that no
-      // longer exists, so they must not outlive it as this turn's
-      // fallback and overwrite `post_tokens` when the turn ends.
-      state.lastCall = null;
-      // The mark (spec 2026-09-28-context-compaction-design § Success). The
-      // measured duration is the fallback for a boundary without
-      // `duration_ms`: the status pair when it arrived first, or the time
-      // since `compacting` when the boundary is what ends it.
-      const measuredMs =
-        state.measuredCompactionMs ?? (state.compacting ? Date.now() - state.compacting.startedAt : null);
-      const mark = markFromSdkBoundary(msg, { measuredMs, fallbackTrigger: state.compacting?.trigger });
-      state.measuredCompactionMs = null;
-      state.compacting = null;
-      // Set before the republish below, so the map's caption and the drained
-      // arc arrive in the same snapshot.
-      state.lastCompacted = { at: Date.now(), preTokens: mark.preTokens, postTokens: mark.postTokens };
-      this.onContextUsed?.(sessionId, contextUsedFromCompactBoundary(msg));
-      state.heldCompaction = {
-        id: `${sessionId}:${++this.seq}:0`,
-        role: 'compaction',
-        timestamp: new Date().toISOString(),
-        ...(typeof msg.uuid === 'string' ? { uuid: msg.uuid as string } : {}),
-        compaction: mark,
-      };
-      // Also when the status message already said so: the status messages
-      // sit behind a CLI flag, and the boundary must stand on its own.
-      this.onCompaction?.(sessionId, { type: 'succeeded' });
-      return;
-    }
-    // The plan's usage, as the CLI hears it per request. A `rejected` one is
-    // remembered for the turn's end, which decides whether it makes a wait;
-    // every one asks the limits view to read again.
-    if (msg.type === 'rate_limit_event') {
-      const read = readRateLimitInfo(msg.rate_limit_info);
-      if (read && read !== 'allowed') state.limitRejected = read;
-      this.onRateLimit?.(sessionId, msg.rate_limit_info);
-      return;
-    }
-    if (msg.type === 'system' && msg.subtype === 'commands_changed') {
-      const s = this.sessions.get(sessionId);
-      if (s && Array.isArray(msg.commands)) s.commands = shapeCommands(msg.commands);
-      return;
-    }
-    // The CLI speaking for itself: `local_command_output` and the loop's
-    // `informational` banner. Neither is a turn, so neither touches the
-    // session's status or its context reading — they are rows and nothing
-    // else. Every OTHER `system` subtype still falls through unread.
-    if (msg.type === 'system') {
-      const row = noticeFromSdkMessage(msg, `${sessionId}:${++this.seq}:0`);
-      if (row) this.hub.publish(topic, { event: 'message', message: row });
-      return;
-    }
-    // The answer as it is written — the main loop's on `session:<id>`, a
-    // subagent's on its own topic, each in a stream state of its own
-    // (spec: 2026-09-24-streaming-output-design § 1).
-    if (msg.type === 'stream_event') {
-      if (!msg.event) return;
-      const agent: string | null = msg.parent_tool_use_id ?? null;
-      state.streams.onEvent(msg.event, agent);
-      // The first frame of a turn, ahead of any complete message — the same
-      // edge the assistant/user branch below marks, moved earlier. A
-      // subagent's message is not this edge, as its complete frames are not.
-      if (msg.event.type === 'message_start' && agent === null) this.turnRuns(sessionId, state);
-      return;
-    }
-    if (msg.type === 'assistant' || msg.type === 'user') {
-      // Main loop and subagents alike: a background task a subagent starts
-      // reaches this session's stream and is listed under it (spec
-      // 2026-09-28-background-tasks-design, Out of scope).
-      this.noteLaunchingCalls(sessionId, state, msg);
-      // A main-loop frame means the turn is running, whoever started it.
-      // Orbital used to learn that only from its own `send()`, so every
-      // turn the CLI starts by ITSELF — a background agent reporting
-      // back, a queued message, a hook — streamed a whole answer while
-      // the map still said NEEDS INPUT. Subagent frames
-      // (`parent_tool_use_id` set) are deliberately not this signal;
-      // `hasLiveBackgroundWork` already speaks for them, and only the main
-      // loop's own turn can be said to have ended.
-      if (msg.parent_tool_use_id == null) this.noteOpenToolUses(state, msg);
-      if (msg.type === 'assistant' && msg.parent_tool_use_id == null) {
-        // No Stop hook runs once the model answers again: one whose
-        // `hook_response` never came must not hold the session as if it did.
-        state.messageBehindHeldTurn = null;
-        state.hooks?.endStop();
-        state.turnError = typeof msg.error === 'string' ? msg.error : null;
-        // The model answering means the message's turn runs; a cancelled
-        // turn that never sent its `result` must not leave the hand-over
-        // for the message's own result to take as its end.
-        this.handOverPastHold(state);
-      }
-      if (msg.parent_tool_use_id == null) {
-        this.turnRuns(sessionId, state);
-      }
-      // The CLI's interrupt marker right after a cancelled Stop hook: the
-      // check was stopped, not a turn of the user's. Only the row changes —
-      // the entry still reaches `onEntries` as the CLI wrote it — and the
-      // parser makes the same row on a reload.
-      if (msg.parent_tool_use_id == null) {
-        const cancelled = state.hooks?.takeCancelled() === true;
-        if (cancelled && msg.type === 'user' && isInterruptMarker(textOfContent(msg.message?.content).trim())) {
-          this.onEntries?.(sessionId, [msg as TranscriptEntry]);
-          const row = stopHookCancelledNotice(
-            `${sessionId}:${++this.seq}:0`, typeof msg.timestamp === 'string' ? msg.timestamp : new Date().toISOString(),
-          );
-          this.hub.publish(topic, { event: 'message', message: { ...row, ...(typeof msg.uuid === 'string' ? { uuid: msg.uuid } : {}) } });
-          return;
-        }
-      }
-      // A slash command the CLI answered by itself arrives as a SYNTHETIC
-      // assistant frame — `message.model` is the literal `<synthetic>`
-      // and `message.usage` is all zeros — with the answer in its text
-      // blocks and `local_command_source` beside them. Publishing it as
-      // an assistant turn would draw a model divider around a model that
-      // does not exist, feed the context arc's fallback a zero, and hand
-      // the auto-titler a page of `/context` output; a reload, which
-      // rebuilds the same answer from the transcript file, would then
-      // disagree with the live view about what kind of row it is. So it
-      // becomes the same notice on both paths and stops here — before
-      // the usage capture, `onEntries` and the ordinary publish, and
-      // after the turn edge above, which is real: the turn did run.
-      const localCommand = noticeFromSdkMessage(msg, `${sessionId}:${++this.seq}:0`);
-      if (localCommand) {
-        // Stamped as the file entry is, so the live row carries the time
-        // its reload does (and the /context report says when it was taken).
-        const stamped = localCommand.timestamp ? localCommand : { ...localCommand, timestamp: new Date().toISOString() };
-        this.hub.publish(topic, { event: 'message', message: stamped });
-        return;
-      }
-      // A turn that failed on the login is the CLI's synthetic assistant
-      // frame too, `error: "authentication_failed"`: a `login_lost` notice
-      // that offers the login, not an assistant message — the transcript
-      // parser makes the same row on a reload (spec
-      // 2026-10-21-log-in-from-orbital-design § 3 Recognising it).
-      if (msg.type === 'assistant' && msg.parent_tool_use_id == null && msg.error === AUTHENTICATION_FAILED) {
-        const claudeDirId = this.claudeDirOf(sessionId) ?? null;
-        const email = claudeDirId === null ? null : (this.accountEmailOf?.(claudeDirId) ?? null);
-        const row = loginLostNotice(
-          `${sessionId}:${++this.seq}:0`, textOfContent(msg.message?.content), { kind: 'claude', claudeDirId, email },
-          typeof msg.timestamp === 'string' ? msg.timestamp : new Date().toISOString(),
-        );
-        this.hub.publish(topic, { event: 'message', message: { ...row, ...(typeof msg.uuid === 'string' ? { uuid: msg.uuid } : {}) } });
-        return;
-      }
-      // How big the conversation was when this call ran — kept as the
-      // turn's fallback reading. Only the main loop's own calls: a
-      // subagent (`parent_tool_use_id` set) fills a window of its own,
-      // which is not this session's.
-      if (msg.type === 'assistant' && msg.parent_tool_use_id == null) {
-        const used = contextUsedFromAssistantUsage(msg.message?.usage);
-        const s = this.sessions.get(sessionId);
-        if (s && used !== null) s.lastCall = used;
-      }
-      // The publish itself is the other half of the `parent_tool_use_id`
-      // split above. Before `forwardSubagentText` this branch mattered
-      // only for `onEntries` and the fallback reading, because a
-      // subagent's tool_use/tool_result blocks look harmless enough on
-      // `session:<id>` — but they vanish on reload (`entriesToMessages`
-      // skips `isSidechain` entries), so live and reloaded transcripts of
-      // the same session already disagreed before today. Now that the SDK
-      // also forwards a subagent's prose and thinking, publishing it here
-      // unchanged would flood the parent with the whole nested
-      // conversation instead of the one line it used to get from the
-      // tool's own `tool_result`. So a subagent frame goes to its own
-      // buffer and its own topic instead, and touches neither `onEntries`
-      // nor `session:<id>` at all (spec
-      // `2026-09-22-subagent-transcript-panel-design.md` § "The bug this
-      // uncovers" and § 2).
-      if (msg.parent_tool_use_id == null) {
-        // The SDK's `isSynthetic` is the transcript's `isMeta` under
-        // another name; restoring it keeps a skill body or an image
-        // note out of whatever reads these as transcript entries.
-        const entry = (msg.type === 'user' && (msg as { isSynthetic?: boolean }).isSynthetic === true
-          ? { ...msg, isMeta: true }
-          : msg) as TranscriptEntry;
-        this.onEntries?.(sessionId, [entry]);
-        // Every delta of a block goes out before the block itself, so
-        // the client never sees a complete row grow afterwards.
-        state.deltas.flush(null);
-        // Record tool_use blocks from the main loop for recent tools
-        if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
-          const now = Date.now();
-          for (const block of msg.message.content) {
-            if (block && typeof block === 'object' && (block as Record<string, unknown>).type === 'tool_use') {
-              const toolBlock = block as Record<string, unknown>;
-              const toolName = toolBlock.name;
-              const toolInput = toolBlock.input;
-              if (typeof toolName === 'string') {
-                this.onToolUse?.(sessionId, toolName, toolInput, now);
-              }
-            }
-          }
-        }
-        const idFor = state.streams.idFor(null, msg);
-        const chats = this.withCwd(sessionId, null, sdkToChatMessages(msg, () => ++this.seq, this.images, idFor));
-        for (const chat of chats) {
-          this.hub.publish(topic, { event: 'message', message: chat });
-          const lost = this.designLoginLost(sessionId, state, chat);
-          if (lost) this.hub.publish(topic, { event: 'message', message: lost });
-        }
-      } else {
-        const agent: string = msg.parent_tool_use_id;
-        this.noteNestedAgentCalls(state, msg, agent);
-        // The same order as the main loop: the agent's deltas first, then
-        // the block, which takes over the row they were filling. The
-        // buffer below only ever holds complete messages.
-        state.deltas.flush(agent);
-        const chats = this.withCwd(
-          sessionId, agent, sdkToChatMessages(msg, () => ++this.seq, this.images, state.streams.idFor(agent, msg)),
-        );
-        state.streams.dropClaimed(agent);
-        this.subagentTranscripts?.append(sessionId, msg.parent_tool_use_id, chats);
-        const subagentTopic = `subagent:${sessionId}:${msg.parent_tool_use_id}`;
-        // Read AFTER the append, so it already counts whatever this
-        // frame just evicted. `droppedCount` rides every increment and
-        // not just the REST response (spec § 3: "`droppedCount` rides
-        // the REST response and the WS increments") — without it a
-        // panel that was opened before the buffer overflowed would
-        // never learn it had, and its TRUNCATED chip would stay hidden
-        // while the transcript above it silently lost its head.
-        const droppedCount =
-          this.subagentTranscripts?.get(sessionId, msg.parent_tool_use_id)?.droppedCount ?? 0;
-        for (const chat of chats) {
-          this.hub.publish(subagentTopic, { event: 'message', message: chat, droppedCount });
-        }
-      }
-    } else if (msg.type === 'result') {
-      // No hook of a turn outlives its result; a message waiting behind them runs next.
-      state.hooks?.endStop();
-      state.hooks?.endAll();
-      state.hooks?.takeCancelled();
-      this.clearHoldCancelTimer(state);
-      state.results += 1;
-      for (const [uuid, t] of state.sentTurns) if (t.due <= state.results) state.sentTurns.delete(uuid);
-      this.hub.publish(topic, { event: 'turn_result', usage: msg.usage ?? {} });
-      this.onTurnUsage?.(msg.modelUsage);
-      // How full the window is now (spec `context-fill-arc`). Deliberately
-      // NOT `msg.usage`, which is the turn's billing total across every
-      // request it made — see `contextUsedFromAssistantUsage`.
-      const used = await this.contextUsed(sessionId);
-      if (used !== null) this.onContextUsed?.(sessionId, used);
-      // The turn is over — but whether the SESSION is waiting for the
-      // human depends on what it left running behind it, which is
-      // `settleStatus`'s call to make.
-      // A turn that ended on the plan's limit becomes a wait before the
-      // status settles, so the session goes straight to `idle` rather than
-      // through NEEDS INPUT.
-      const rejected = state.limitRejected;
-      const turnError = state.turnError;
-      state.limitRejected = null;
-      state.turnError = null;
-      const designLoginLost = state.designLoginLost;
-      state.designLoginLost = false;
-      state.designCalls.clear();
-      if (rejected && this.onLimitHit) {
-        try {
-          await this.onLimitHit(sessionId, rejected, turnError);
-        } catch (err) {
-          console.warn('orbital: failed to record a limit wait:', err);
-        }
-        if (this.sessions.get(sessionId) !== state) return;
-      }
-      const s = this.sessions.get(sessionId);
-      if (s) s.turnEnded = true;
-      // A compaction never outlives the turn it ran in; the republish below
-      // carries the cleared state to the map.
-      state.compacting = null;
-      state.turnPrompt = null;
-      // The message waiting behind what held this turn runs now: its turn
-      // starts here, the way a `send()` after the end would start it, so the
-      // session stays `working` rather than asking for what it already has.
-      // To whoever listens for turn edges the two are one turn, below.
-      const handedOver = this.handOverPastHold(state);
-      // The turn after an interrupt has put its prompt in the file, which
-      // takes the interrupted call off the live branch; the client still
-      // holds it from the stream, so it reads the transcript again.
-      if (state.danglingCall === 'resetAtTurnEnd') {
-        state.danglingCall = 'none';
-        this.hub.publish(topic, { event: 'transcript_reset' });
-      }
-      this.settleStatus(sessionId);
-      // Not a turn end: the user's message carries the turn on, so a harness
-      // does not spend its step on it, and the edge the message's own result
-      // fires stays paired with the start that came before both.
-      if (handedOver) {
-        // The status stays `working`, so `settleStatus` said nothing; a client
-        // heard the `turn_result` above, and only a `working` tells it a turn
-        // runs again, whose crash it must catch.
-        this.hub.publish(topic, { event: 'status', status: 'working' });
-        return;
-      }
-      this.onTurnEnd?.(sessionId, { loginLost: turnError === AUTHENTICATION_FAILED, designLoginLost });
-      this.onTurnBoundary?.(sessionId, true);
-    }
+    this.onTurnEnd?.(sessionId, { loginLost, designLoginLost });
+    this.onTurnBoundary?.(sessionId, true);
   }
 
   /**
@@ -1900,29 +1388,6 @@ export class Runner {
     state.turnPrompt = state.promptBehindHeldTurn;
     state.promptBehindHeldTurn = null;
     return true;
-  }
-
-  /**
-   * A main-loop row that is a DesignSync failure naming `/design-login`
-   * marks the turn, and is followed by a `login_lost` notice of kind
-   * `design` — the row itself stays as it is (spec
-   * 2026-10-21-log-in-from-orbital-design § 3 Recognising it). Null for any
-   * other row.
-   */
-  private designLoginLost(sessionId: string, state: ManagedSession, chat: ChatMessage): ChatMessage | null {
-    if (chat.role === 'tool_use') {
-      if (isDesignSyncTool(chat.toolName) && chat.toolUseId) state.designCalls.add(chat.toolUseId);
-      return null;
-    }
-    if (chat.role !== 'tool_result' || chat.isError !== true || !chat.toolUseId || !state.designCalls.has(chat.toolUseId)) return null;
-    const line = designLoginLine(chat.text ?? '');
-    if (line === null) return null;
-    state.designLoginLost = true;
-    const claudeDirId = this.claudeDirOf(sessionId) ?? null;
-    return loginLostNotice(
-      `${sessionId}:${++this.seq}:0`, line, { kind: 'design', claudeDirId, email: claudeDirId === null ? null : (this.accountEmailOf?.(claudeDirId) ?? null) },
-      chat.timestamp,
-    );
   }
 
   /**
@@ -1979,24 +1444,10 @@ export class Runner {
     );
   }
 
-  /** Keeps `openToolUses` in step with one main-loop frame. */
-  private noteOpenToolUses(state: ManagedSession, msg: any): void {
-    const content = msg.message?.content;
-    if (!Array.isArray(content)) return;
-    for (const block of content) {
-      if (msg.type === 'assistant' && block?.type === 'tool_use' && typeof block.id === 'string') {
-        state.openToolUses.add(block.id);
-      } else if (msg.type === 'user' && block?.type === 'tool_result') {
-        state.openToolUses.delete(block.tool_use_id);
-      }
-    }
-  }
-
-  /** The CLI refused the session's truncating resume; tells whoever holds it, once. */
+  /** The agent refused the session's rewind; tells whoever holds it, once. */
   private refuseRewind(state: ManagedSession, message: string): void {
-    const rewind = state.rewind;
+    const { rewind } = state;
     state.rewind = null;
-    state.rewindRefused = true;
     if (!rewind) return;
     try {
       rewind.refused(message);
@@ -2005,97 +1456,50 @@ export class Runner {
     }
   }
 
-  /**
-   * The CLI's `system/status` messages, of which only a compaction's two
-   * edges mean anything here (spec 2026-09-28-context-compaction-design §
-   * Live state). `requesting`, and a bare `null` with no `compact_result`,
-   * are ignored.
-   */
-  private onCompactionStatus(sessionId: string, state: ManagedSession, msg: any): void {
-    if (msg.status === 'compacting') {
-      if (state.compacting) return;
+  /** One edge of a compaction (spec 2026-09-28-context-compaction-design § Live state). */
+  private onCompactionStep(sessionId: string, state: ManagedSession, step: CompactionStep): void {
+    if (step.step === 'started') {
       state.compacting = {
-        startedAt: Date.now(),
-        trigger: compactTriggerOf(state.turnPrompt),
-        preTokens: this.readContextUsed?.(sessionId) ?? null,
+        startedAt: step.at, trigger: step.trigger, preTokens: this.readContextUsed?.(sessionId) ?? null,
       };
-      state.measuredCompactionMs = null;
       this.onCompaction?.(sessionId, { type: 'started' });
       return;
     }
-    const result = msg.compact_result;
-    if (result !== 'success' && result !== 'failed') return;
     const started = state.compacting;
     state.compacting = null;
-    const measuredMs = started ? Date.now() - started.startedAt : null;
-    if (result === 'success') {
-      // Kept for the boundary that follows, in case it carries no duration.
-      state.measuredCompactionMs = measuredMs;
+    if (step.step === 'succeeded') {
+      if (step.sizes) {
+        // Set before the republish below, so the map's caption and the drained
+        // arc arrive in the same snapshot.
+        state.lastCompacted = { at: Date.now(), ...step.sizes };
+        this.onContextUsed?.(sessionId, step.sizes.postTokens);
+      }
       this.onCompaction?.(sessionId, { type: 'succeeded' });
       return;
     }
-    const error = typeof msg.compact_error === 'string' && msg.compact_error.trim() ? msg.compact_error : null;
     const failure: CompactionFailureRecord = {
       id: `compaction:${randomUUID()}`,
       at: Date.now(),
-      error,
+      error: step.error,
       preTokens: started ? started.preTokens : (this.readContextUsed?.(sessionId) ?? null),
-      // A failure reports no trigger, so it is Orbital's own attribution.
-      trigger: started?.trigger ?? compactTriggerOf(state.turnPrompt),
-      durationMs: measuredMs,
+      trigger: step.trigger,
+      durationMs: step.durationMs,
     };
     this.hub.publish(`session:${sessionId}`, { event: 'message', message: failureMessage(failure) });
     this.onCompaction?.(sessionId, { type: 'failed', failure });
   }
 
-  /** Publishes the compaction mark waiting for its summary, if any. */
-  private publishHeldCompaction(sessionId: string, state: ManagedSession): void {
-    const held = state.heldCompaction;
-    if (!held) return;
-    state.heldCompaction = null;
-    this.hub.publish(`session:${sessionId}`, { event: 'message', message: held });
-  }
-
   /**
-   * Plays a compaction through `handle()` with fake SDK messages, for the dev
+   * Plays a compaction as the session's agent would report one, for the dev
    * route (spec 2026-09-28-context-compaction-design § Dev simulation).
-   * Nothing reaches the CLI: the messages go where the CLI's own would, and
-   * nowhere else. `false` when this Runner does not hold the session.
+   * `false` when this Runner does not hold the session, or its provider has
+   * no simulation.
    */
   simulateCompaction(sessionId: string, outcome: SimulatedCompactionOutcome, seconds: number): boolean {
     const state = this.sessions.get(sessionId);
-    if (!state) return false;
-    const feed = (msg: Record<string, unknown>) =>
-      this.handle(sessionId, state, { session_id: sessionId, uuid: randomUUID(), ...msg });
-    void (async () => {
-      await feed({ type: 'system', subtype: 'status', status: 'compacting' });
-      const trigger = state.compacting?.trigger ?? 'auto';
-      const preTokens = state.compacting?.preTokens ?? SIMULATED_PRE_TOKENS;
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, seconds) * 1000).unref?.());
-      if (outcome === 'failed' || outcome === 'failed_no_error') {
-        await feed({
-          type: 'system', subtype: 'status', status: null, compact_result: 'failed',
-          ...(outcome === 'failed' ? { compact_error: SIMULATED_COMPACT_ERROR } : {}),
-        });
-        return;
-      }
-      await feed({ type: 'system', subtype: 'status', status: null, compact_result: 'success' });
-      // `success_no_post_tokens` also drops the duration, so the measured
-      // fallback is exercised too.
-      const full = outcome === 'success';
-      await feed({
-        type: 'system', subtype: 'compact_boundary',
-        compact_metadata: {
-          trigger,
-          pre_tokens: preTokens,
-          ...(full ? { post_tokens: Math.round(preTokens * 0.12), duration_ms: Math.round(seconds * 1000) } : {}),
-        },
-      });
-      await feed({
-        type: 'user', parent_tool_use_id: null, isSynthetic: true,
-        message: { role: 'user', content: SIMULATED_SUMMARY },
-      });
-    })();
+    if (!state?.agent?.simulateCompaction) return false;
+    const preTokens = state.compacting ? state.compacting.preTokens : (this.readContextUsed?.(sessionId) ?? null);
+    state.agent.simulateCompaction(outcome, seconds, preTokens);
     return true;
   }
 
@@ -2124,20 +1528,6 @@ export class Runner {
   }
 
   /**
-   * One step of a message being written: its text is held for a moment and
-   * published as coalesced `delta` events
-   * (spec: 2026-09-24-streaming-output-design § 3).
-   */
-  private onStreamed(sessionId: string, state: ManagedSession, event: DriverDelta | DriverStream): void {
-    if (event.type === 'delta') {
-      state.deltas.add(event);
-      return;
-    }
-    state.deltas.flush(event.agent);
-    if (event.agent === null && event.at !== 'blockEnd') state.streaming = event.at === 'start';
-  }
-
-  /**
    * Publishes one row's text. A subagent's goes to its own topic and carries
    * the buffer's `droppedCount`, as its `message` events do, so a panel
    * learns of an overflow from either.
@@ -2151,141 +1541,29 @@ export class Runner {
   }
 
   /**
-   * Keeps what the background task tracker needs from one frame: each
-   * `Bash`/`Monitor` call, and the output path its `tool_result` names. The
-   * assistant frame with the call precedes the `task_started` it causes; the
-   * result usually follows it, so a path found here is also handed on.
-   */
-  private noteNestedAgentCalls(state: ManagedSession, msg: any, parent: string): void {
-    if (msg.type !== 'assistant') return;
-    const content = msg.message?.content;
-    if (!Array.isArray(content)) return;
-    for (const block of content) {
-      if (block?.type === 'tool_use' && SUBAGENT_TOOLS.has(block.name) && typeof block.id === 'string') {
-        state.agentParents.set(block.id, parent);
-      }
-    }
-  }
-
-  /**
-   * The main-chain `Agent` call a subagent's prompt belongs to, or null when
-   * the agent's `task_started` was never seen. A nested agent is walked up to
-   * the outermost call: that is the only `Agent` run the main chain times.
-   */
-  private dispatchingAgentCall(state: ManagedSession, agentId: string): string | null {
-    let call = state.agentCalls.get(agentId);
-    if (call === undefined) return null;
-    // Bounded by the map's size, so a cycle a malformed stream could build
-    // cannot hang the settle.
-    for (let hops = 0; hops < state.agentParents.size; hops++) {
-      const parent = state.agentParents.get(call);
-      if (parent === undefined) break;
-      call = parent;
-    }
-    return call;
-  }
-
-  private noteLaunchingCalls(sessionId: string, state: ManagedSession, msg: any): void {
-    const content = msg.message?.content;
-    if (!Array.isArray(content)) return;
-    for (const block of content) {
-      if (block?.type === 'tool_use' && TASK_LAUNCHING_TOOLS.has(block.name) && typeof block.id === 'string') {
-        const input = block.input && typeof block.input === 'object' ? (block.input as Record<string, unknown>) : {};
-        state.launchingCalls.set(block.id, { name: block.name, input });
-        if (state.launchingCalls.size > MAX_LAUNCHING_CALLS) {
-          state.launchingCalls.delete(state.launchingCalls.keys().next().value!);
-        }
-      } else if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
-        const call = state.launchingCalls.get(block.tool_use_id);
-        if (!call || call.outputPath) continue;
-        const path = OUTPUT_PATH_IN_RESULT.exec(toolResultText(block.content))?.[1];
-        if (!path) continue;
-        call.outputPath = path;
-        this.onTaskOutputPath?.(sessionId, block.tool_use_id, path);
-      }
-    }
-  }
-
-  /**
-   * How full this session's window is at the end of a turn, or `null` when
-   * nothing could measure it.
+   * What the agent blocks on while it waits for a human (Claude: the SDK's
+   * `canUseTool`). An unsettled promise blocks the tool forever — nothing
+   * gives it a park deadline — so every path out of here settles exactly once.
    *
-   * Two sources, best first:
-   *
-   * 1. `get_context_usage`, where the CLI counts what it will send next —
-   *    system prompt, tool schemas, memory files, messages — and answers
-   *    with the total. A measurement, and the same number `/context` prints.
-   * 2. The turn's last main-loop API call, reconstructed from its billed
-   *    `usage`. One request behind the truth (it misses whatever the turn's
-   *    final assistant message added), and blind to anything the CLI would
-   *    trim before the next send, but close and always available.
-   *
-   * The control request is bounded rather than simply awaited: it travels the
-   * same stdio channel `pump()` is draining, and a CLI that never answers it
-   * — an old one, a wedged one — would otherwise stall the session's whole
-   * message stream behind a number that is decoration. Past the deadline the
-   * fallback answers and the late reply, if it ever comes, is dropped.
-   *
-   * Consumes `lastCall` either way: each turn measures itself, and a turn
-   * with nothing to measure must stay silent rather than re-report the
-   * previous turn's figure as if it were new.
-   */
-  private async contextUsed(sessionId: string): Promise<number | null> {
-    const s = this.sessions.get(sessionId);
-    const fallback = s?.lastCall ?? null;
-    if (s) s.lastCall = null;
-    const ask = s?.generator?.getContextUsage;
-    if (!ask) return fallback;
-    try {
-      const answer = await Promise.race([
-        ask.call(s.generator, { detail: 'summary' }),
-        new Promise((resolve) => setTimeout(() => resolve(null), CONTEXT_USAGE_TIMEOUT_MS).unref?.()),
-      ]);
-      return contextUsedFromContextUsage(answer) ?? fallback;
-    } catch {
-      // A CLI too old for the control request answers by refusing it. Not
-      // worth a log line every turn — the fallback is a good number.
-      return fallback;
-    }
-  }
-
-  private enqueue(sessionId: string, msg: InputMessage): void {
-    const s = this.sessions.get(sessionId);
-    if (!s) return;
-    const waiter = s.queue.shift();
-    if (waiter) waiter(msg);
-    else s.pending.push(msg);
-  }
-
-  /**
-   * The SDK's `canUseTool`: what the CLI blocks on while it waits for a
-   * human. An unsettled promise blocks the tool forever — the SDK gives it no
-   * park deadline — so every path out of here settles exactly once.
-   *
-   * Three kinds ride one envelope (`decisionKindFor`): the question card, the
+   * Three kinds ride one envelope (`DecisionRequest`): the question card, the
    * permission prompt, and the plan approval. Only the surface the browser
    * draws differs; the parking, the hub events, the `needs_input` status and
    * the settle-exactly-once guarantee are the same machinery for all three.
    */
-  private decide(
-    sessionId: string,
-    toolName: string,
-    input: Record<string, unknown>,
-    opts: Parameters<CanUseTool>[2],
-  ): Promise<PermissionResult> {
+  private decide(sessionId: string, request: DecisionRequest): Promise<DecisionResult> {
+    const { kind, toolName, input, signal } = request;
     const s = this.sessions.get(sessionId);
     if (!s) {
-      return Promise.resolve({ behavior: 'deny', message: `session ${sessionId} is not active` });
+      return Promise.resolve({ allowed: false, message: `session ${sessionId} is not active` });
     }
-    const kind = decisionKindFor(toolName);
-    // A question from inside a subagent (`agentID` set) is refused, not
+    // A question from inside a subagent is refused, not
     // parked: the only surface that shows it is the read-only subagent panel,
     // so a card for it would be a promise nobody can keep — and parking it
     // would also supersede whatever the parent itself is waiting on. A
     // subagent's permission ask is unaffected: the parent's card answers it
     // (adr: a-subagents-question-is-refused-not-relayed).
-    if (kind === 'question' && typeof opts.agentID === 'string' && opts.agentID !== '') {
-      return Promise.resolve({ behavior: 'deny', message: SUBAGENT_QUESTION_REFUSAL });
+    if (kind === 'question' && request.agent) {
+      return Promise.resolve({ allowed: false, message: SUBAGENT_QUESTION_REFUSAL });
     }
     // `bypassPermissions` is the user saying "do not ask me". The CLI normally
     // honours that before the callback is reached, but a rule or a safety
@@ -2294,22 +1572,22 @@ export class Runner {
     // plan approvals are not permission prompts and are unaffected: the model
     // asked the human something, and no mode answers that on their behalf.
     if (kind === 'permission' && s.attempt.permissionMode === 'bypassPermissions') {
-      return Promise.resolve({ behavior: 'allow' });
+      return Promise.resolve({ allowed: true });
     }
     if (kind === 'permission' && this.autoAllow?.(sessionId, toolName, input) === true) {
-      return Promise.resolve({ behavior: 'allow' });
+      return Promise.resolve({ allowed: true });
     }
     // Defensive: the model is blocked on the first ask, so a second cannot
     // normally arrive. If one does, the older promise is settled rather than
     // dropped — an overwritten resolver is a permanently blocked tool. A
     // waiting view is not superseded: it keeps its own slot behind this ask.
     this.settleSlot(sessionId, 'decision', {
-      behavior: 'deny',
+      allowed: false,
       message: 'Superseded by a newer request.',
     });
     const pending: PendingDecision = {
-      id: opts.toolUseID, kind, input, createdAt: Date.now(),
-      // The bridge's prompt copy, only where there is a surface that draws
+      id: request.id, kind, input, createdAt: Date.now(),
+      // The agent's own prompt copy, only where there is a surface that draws
       // it. A question card names its own tool and writes its own headline
       // out of the questions, so none of this would reach the browser — and
       // an envelope carrying fields nothing reads is one more thing that can
@@ -2320,28 +1598,27 @@ export class Runner {
         ? {}
         : {
             toolName,
-            ...(typeof opts.title === 'string' ? { title: opts.title } : {}),
-            ...(typeof opts.displayName === 'string' ? { displayName: opts.displayName } : {}),
-            // A background shell's `[wait]`/`[keep]` is said to Orbital, not to the user.
-            ...(typeof opts.description === 'string' ? { description: withoutIntentMarker(opts.description) } : {}),
-            ...(opts.defaultToNo === true ? { defaultToNo: true } : {}),
+            ...(request.title !== undefined ? { title: request.title } : {}),
+            ...(request.displayName !== undefined ? { displayName: request.displayName } : {}),
+            ...(request.description !== undefined ? { description: request.description } : {}),
+            ...(request.defaultToNo ? { defaultToNo: true } : {}),
           }),
     };
-    return new Promise<PermissionResult>((resolve) => {
+    return new Promise<DecisionResult>((resolve) => {
       // Already aborted: `addEventListener` would never fire, and parking a
       // decision nothing will ever answer is worse than denying it now.
-      if (opts.signal.aborted) {
-        resolve({ behavior: 'deny', message: 'The request was aborted.' });
+      if (signal.aborted) {
+        resolve({ allowed: false, message: 'The request was aborted.' });
         return;
       }
       const onAbort = () =>
-        this.settleDecision(sessionId, { behavior: 'deny', message: 'The request was aborted.' });
-      opts.signal.addEventListener('abort', onAbort, { once: true });
+        this.settleDecision(sessionId, { allowed: false, message: 'The request was aborted.' });
+      signal.addEventListener('abort', onAbort, { once: true });
       s.decision = {
         pending,
         settle: (result) => {
-          opts.signal.removeEventListener('abort', onAbort);
-          if (kind === 'permission') this.reportPermissionWait(sessionId, s, pending, toolName, opts.agentID, result);
+          signal.removeEventListener('abort', onAbort);
+          if (kind === 'permission') this.reportPermissionWait(sessionId, pending, toolName, request.agent, result);
           resolve(result);
         },
         review: null,
@@ -2349,7 +1626,7 @@ export class Runner {
       this.hub.publish(`session:${sessionId}`, { event: 'decision_pending', decision: pending });
       this.onDecision?.(sessionId);
       // No sleep timer is armed for this: a parked decision has no deadline,
-      // mirroring the SDK, whose `canUseTool` promise has none either.
+      // mirroring the Claude SDK, whose promise has none either.
       this.setStatus(sessionId, 'needs_input');
       // AFTER the park, and only after: the browser's card is what owns this
       // decision, and the editor is offered as a second way to answer the
@@ -2428,18 +1705,18 @@ export class Runner {
     if (parked.pending.kind !== 'permission') return false;
     if (!verdict.approved) {
       this.settleDecision(sessionId, {
-        behavior: 'deny',
+        allowed: false,
         message: verdict.message || DENIED_MESSAGE,
-        decisionClassification: 'user_reject',
+        byUser: true,
       });
     } else {
       this.settleDecision(sessionId, {
-        behavior: 'allow',
+        allowed: true,
         // Present only for a hand-edit in the diff tab. A plain approval
         // carries none, exactly as the browser's does: approving a tool must
         // not rewrite what it was asked to do.
-        ...(verdict.updatedInput ? { updatedInput: verdict.updatedInput } : {}),
-        decisionClassification: 'user_temporary',
+        ...(verdict.updatedInput ? { input: verdict.updatedInput } : {}),
+        byUser: true,
       });
     }
     this.resumeAfterAnswer(sessionId);
@@ -2448,28 +1725,27 @@ export class Runner {
 
   /**
    * Hands a settled permission prompt to `onPermissionWait`. A user's refusal
-   * carries `user_reject` on every route that has one; any other deny is the
+   * is marked `byUser` on every route that has one; any other deny is the
    * prompt being cut short — an abort, an interrupt, the session ending.
    */
   private reportPermissionWait(
     sessionId: string,
-    s: ManagedSession,
     pending: PendingDecision,
     toolName: string,
-    agentId: string | undefined,
-    result: PermissionResult,
+    agent: DecisionRequest['agent'],
+    result: DecisionResult,
   ): void {
     if (!this.onPermissionWait) return;
     const outcome =
-      result.behavior === 'allow'
+      result.allowed
         ? 'allowed'
-        : result.decisionClassification === 'user_reject'
+        : result.byUser
           ? 'denied'
           : 'aborted';
     try {
       this.onPermissionWait(sessionId, {
         toolUseId: pending.id,
-        agentToolUseId: agentId ? this.dispatchingAgentCall(s, agentId) : null,
+        agentToolUseId: agent?.call() ?? null,
         toolName,
         shownAt: pending.createdAt,
         answeredAt: Date.now(),
@@ -2486,7 +1762,7 @@ export class Runner {
    * client so their cards lock. `false` when there was nothing parked, which
    * is what makes calling this from every exit path harmless.
    */
-  private settleDecision(sessionId: string, result: PermissionResult): boolean {
+  private settleDecision(sessionId: string, result: DecisionResult): boolean {
     if (!this.settleSlot(sessionId, 'decision', result)) return false;
     // A view still waiting behind it is what every client shows again.
     const view = this.sessions.get(sessionId)?.viewWait;
@@ -2495,18 +1771,18 @@ export class Runner {
   }
 
   /** Settles this session's waiting view, if it has one, as `settleDecision` does a decision. */
-  private settleView(sessionId: string, result: PermissionResult): boolean {
+  private settleView(sessionId: string, result: DecisionResult): boolean {
     return this.settleSlot(sessionId, 'viewWait', result);
   }
 
   /** Settles both: what an interrupt, a stop or the session's end does to whatever is parked. */
-  private settleParked(sessionId: string, result: PermissionResult): void {
+  private settleParked(sessionId: string, result: DecisionResult): void {
     // The view first, so the decision's settle finds no view to show again.
     this.settleView(sessionId, result);
     this.settleDecision(sessionId, result);
   }
 
-  private settleSlot(sessionId: string, slot: 'decision' | 'viewWait', result: PermissionResult): boolean {
+  private settleSlot(sessionId: string, slot: 'decision' | 'viewWait', result: DecisionResult): boolean {
     const s = this.sessions.get(sessionId);
     const parked = s?.[slot];
     if (!s || !parked) return false;
@@ -2523,8 +1799,8 @@ export class Runner {
     // answered at once — not only the one that sent them, and before the
     // tool_result is written.
     const answers =
-      parked.pending.kind === 'question' && result.behavior === 'allow'
-        ? questionAnswersOf(result.updatedInput)
+      parked.pending.kind === 'question' && result.allowed
+        ? questionAnswersOf(result.input)
         : undefined;
     // A view's outcome rides along the same way: every client shows the view
     // sent, answered or cancelled before the tool_result is written.
@@ -2574,7 +1850,7 @@ export class Runner {
     if (!s) return Promise.resolve({ viewId: view.viewId, outcome: 'cancelled', reason: 'The session is not running.' });
     // An older waiting view is settled, never dropped (the tool refuses a
     // second one before it gets here). A decision parked meanwhile stays.
-    this.settleView(sessionId, { behavior: 'deny', message: 'Superseded by a newer request.' });
+    this.settleView(sessionId, { allowed: false, message: 'Superseded by a newer request.' });
     const pending: PendingDecision = {
       id: toolUseId,
       kind: 'view',
@@ -2589,7 +1865,7 @@ export class Runner {
         resolve({ viewId: view.viewId, outcome: 'cancelled', reason: 'The request was aborted.' });
         return;
       }
-      const onAbort = () => this.settleView(sessionId, { behavior: 'deny', message: 'The request was aborted.' });
+      const onAbort = () => this.settleView(sessionId, { allowed: false, message: 'The request was aborted.' });
       signal?.addEventListener('abort', onAbort, { once: true });
       s.viewWait = {
         pending,
@@ -2649,9 +1925,9 @@ export class Runner {
     if (kind === 'question') {
       if (isDecisionVerdict(answer)) return false;
       this.settleDecision(sessionId, {
-        behavior: 'allow',
+        allowed: true,
         // A map that happens to hold one `value` key is still a map of answers here.
-        updatedInput: { ...input, answers: answer },
+        input: { ...input, answers: answer },
       });
       this.resumeAfterAnswer(sessionId);
       return true;
@@ -2660,11 +1936,9 @@ export class Runner {
     if (!isDecisionVerdict(answer)) return false;
     if (!answer.approved) {
       this.settleDecision(sessionId, {
-        behavior: 'deny',
+        allowed: false,
         message: answer.message?.trim() || DENIED_MESSAGE,
-        // Telemetry only, but the SDK asks hosts that actually prompt a human
-        // to say so rather than let the CLI infer it.
-        decisionClassification: 'user_reject',
+        byUser: true,
       });
       // A refused tool does not end the turn: the model reads the refusal as
       // this tool's result and carries on with whatever it does instead.
@@ -2678,8 +1952,8 @@ export class Runner {
     // answered by the park being over, not by the CLI acknowledging a mode.
     if (kind === 'plan') this.leavePlanMode(sessionId);
     this.settleDecision(sessionId, {
-      behavior: 'allow',
-      decisionClassification: 'user_temporary',
+      allowed: true,
+      byUser: true,
     });
     this.resumeAfterAnswer(sessionId);
     return true;
@@ -2694,14 +1968,14 @@ export class Runner {
    */
   private answerView(sessionId: string, answer: DecisionAnswer): boolean {
     if (isViewValue(answer)) {
-      this.settleView(sessionId, { behavior: 'allow', updatedInput: { [VIEW_VALUE_KEY]: answer.value } });
+      this.settleView(sessionId, { allowed: true, input: { [VIEW_VALUE_KEY]: answer.value } });
     } else if (isDecisionVerdict(answer) && !answer.approved) {
       const words = answer.message?.trim();
       this.settleView(
         sessionId,
         words
-          ? { behavior: 'allow', updatedInput: { [VIEW_TYPED_KEY]: answer.message } }
-          : { behavior: 'deny', message: 'The user closed the view without sending anything.' },
+          ? { allowed: true, input: { [VIEW_TYPED_KEY]: answer.message } }
+          : { allowed: false, message: 'The user closed the view without sending anything.' },
       );
     } else {
       return false;
@@ -2732,7 +2006,7 @@ export class Runner {
   private leavePlanMode(sessionId: string): void {
     const s = this.sessions.get(sessionId);
     if (!s || s.attempt.permissionMode !== 'plan') return;
-    void s.generator?.setPermissionMode?.(APPROVED_PLAN_MODE)?.catch(() => {});
+    void s.agent?.setMode?.(APPROVED_PLAN_MODE).catch(() => {});
     s.attempt.permissionMode = APPROVED_PLAN_MODE;
     this.onPermissionMode?.(sessionId, APPROVED_PLAN_MODE);
   }
@@ -2763,23 +2037,23 @@ export class Runner {
         const answers: Record<string, string> = {};
         for (const question of decisionQuestions(parked.pending.input)) answers[question] = text;
         this.settleDecision(sessionId, {
-          behavior: 'allow',
-          updatedInput: { ...parked.pending.input, answers },
+          allowed: true,
+          input: { ...parked.pending.input, answers },
         });
       } else if (parked.pending.kind === 'view') {
         // A waiting view is answered in words as a question is: the text
         // becomes the tool's result (spec 2026-11-18-generated-views-design
         // § The bridge).
-        this.settleView(sessionId, { behavior: 'allow', updatedInput: { [VIEW_TYPED_KEY]: text } });
+        this.settleView(sessionId, { allowed: true, input: { [VIEW_TYPED_KEY]: text } });
       } else {
         // The CLI's own "No, and tell Claude what to do differently". Typing
         // instead of clicking approve is a refusal with a reason in it, never
         // an approval — the one reading under which a stray keystroke cannot
         // authorise anything (spec § Answering).
         this.settleDecision(sessionId, {
-          behavior: 'deny',
+          allowed: false,
           message: text,
-          decisionClassification: 'user_reject',
+          byUser: true,
         });
       }
       // The settle resumes the turn the ask paused — same mark as the send
@@ -2789,11 +2063,11 @@ export class Runner {
       return null;
     }
     const uuid = randomUUID();
-    const msg = this.userMessage(sessionId, text, attachments, uuid);
+    const turn = this.userTurn(text, attachments, uuid);
     // Nothing to say: leave the session exactly as it was. Flipping it to
     // `working` first would strand it there — no turn is running, so no
     // `result` is coming to move it back.
-    if (!msg) return null;
+    if (!turn) return null;
     if (s.danglingCall === 'left') s.danglingCall = 'resetAtTurnEnd';
     // Null the handle, not just clear it — a cleared-but-retained handle is a
     // dangling reference to a timer that can never fire again.
@@ -2811,7 +2085,7 @@ export class Runner {
     s.turnEnded = false;
     s.turnPrompt = text;
     this.setStatus(sessionId, 'working');
-    this.enqueue(sessionId, msg);
+    s.agent?.send(turn);
     const sent = this.noteSentTurn(s, uuid, text, attachments, inFlight);
     // Held behind the turn in flight, it reaches every open client now, from
     // whichever path sent it — the control API's, a harness's, a limit
@@ -2849,18 +2123,13 @@ export class Runner {
     // that follows.
     if (s.holdCancelling) return;
     s.holdCancelling = true;
-    const notice = s.hooks?.notice ?? null;
     const results = s.results;
     try {
-      // Nothing changes before it went through: refused, the hooks run on
-      // under their notice, and Cancel can be pressed again.
-      await s.generator?.interrupt?.();
+      await s.agent?.cancelHold?.();
     } finally {
       s.holdCancelling = false;
     }
     if (this.sessions.get(sessionId) !== s) return;
-    // The CLI's answer to it may already have let the hooks go.
-    if (notice !== null && s.hooks?.notice === notice) s.hooks.cancelStop();
     if (s.results !== results || s.promptBehindHeldTurn !== null || s.turnEnded) return;
     const timer = setTimeout(() => {
       s.holdCancelTimer = null;
@@ -2876,32 +2145,11 @@ export class Runner {
    * there is no live query to ask (an ended session, or one this process never
    * ran). The route treats `null` as its cue to answer from the filesystem
    * catalog alone — see spec 2026-09-20-composer-design § Server.
-   *
-   * Cached per session and thrown away with it. The cache is also *replaced*
-   * whenever the CLI pushes a new list (`system/commands_changed` in
-   * `pump()`), which is what keeps a skill discovered mid-session from needing
-   * a re-ask.
    */
   async commands(sessionId: string): Promise<SessionCommand[] | null> {
     const s = this.sessions.get(sessionId);
     if (!s) return null;
-    if (s.commands) return s.commands;
-    const generator = s.generator;
-    // A CLI too old to know the control request answers "unknown", not an error.
-    if (!generator?.supportedCommands) return null;
-    let raw: unknown[];
-    try {
-      raw = await generator.supportedCommands();
-    } catch {
-      return null;
-    }
-    if (!Array.isArray(raw)) return null;
-    const shaped = shapeCommands(raw);
-    // A push that landed while this request was in flight is newer than it, so
-    // it keeps the cache; and the session may have ended in the meantime.
-    const still = this.sessions.get(sessionId);
-    if (still && !still.commands) still.commands = shaped;
-    return still?.commands ?? shaped;
+    return (await s.agent?.commands?.()) ?? null;
   }
 
   /**
@@ -2923,15 +2171,14 @@ export class Runner {
     }
     // Nothing is auto-answered on the user's behalf: an interrupted ask
     // is a denied one, and its card locks unanswered.
-    this.settleParked(sessionId, { behavior: 'deny', message: 'The user interrupted.' });
+    this.settleParked(sessionId, { allowed: false, message: 'The user interrupted.' });
     const s = this.sessions.get(sessionId);
     if (s) {
       // What waited behind a held turn is dropped with it, not handed over.
       s.messageBehindHeldTurn = null;
       s.promptBehindHeldTurn = null;
-      s.hooks?.interrupted();
     }
-    await s?.generator?.interrupt?.();
+    await s?.agent?.interrupt();
     if (s) {
       this.endCutTurn(sessionId, s);
     } else {
@@ -2964,7 +2211,6 @@ export class Runner {
     }
     // A turn the user cut short did not end on a lost login, whatever it ran into.
     s.designLoginLost = false;
-    s.designCalls.clear();
     this.onTurnEnd?.(sessionId, { loginLost: false, designLoginLost: false });
     this.onTurnBoundary?.(sessionId, true);
   }
@@ -2976,26 +2222,23 @@ export class Runner {
    * query for the session to send it on.
    */
   async stopTask(sessionId: string, taskId: string): Promise<boolean> {
-    const generator = this.sessions.get(sessionId)?.generator;
-    if (!generator?.stopTask) return false;
-    await generator.stopTask(taskId);
-    return true;
+    return (await this.sessions.get(sessionId)?.agent?.stopTask?.(taskId)) ?? false;
   }
 
   /**
    * The full `/context` breakdown of a session this Runner holds a live query
-   * for, asked on the side (`askContextReport`): no turn, no message, nothing
+   * for, asked on the side (`SessionControls.contextReport`): no turn, no message, nothing
    * in the transcript.
    */
   async contextReport(sessionId: string): Promise<TakenContextReport> {
-    const generator = this.sessions.get(sessionId)?.generator;
-    if (!generator) return { error: 'not_running' };
-    return askContextReport(generator, CONTEXT_REPORT_TIMEOUT_MS);
+    const agent = this.sessions.get(sessionId)?.agent;
+    if (!agent) return { error: 'not_running' };
+    return (await agent.contextReport?.()) ?? { error: 'unsupported' };
   }
 
   /** The `Bash`/`Monitor` call with this `tool_use` id, as this session's stream carried it. */
   launchingCall(sessionId: string, toolUseId: string): LaunchingCall | undefined {
-    return this.sessions.get(sessionId)?.launchingCalls.get(toolUseId);
+    return this.sessions.get(sessionId)?.agent?.launchingCall?.(toolUseId);
   }
 
   /**
@@ -3006,7 +2249,7 @@ export class Runner {
   async setModel(sessionId: string, model: string): Promise<void> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error(`session ${sessionId} is not active`);
-    await s.generator?.setModel?.(model);
+    await s.agent?.setModel?.(model);
   }
 
   /**
@@ -3018,7 +2261,7 @@ export class Runner {
   async setPermissionMode(sessionId: string, mode: PermissionMode): Promise<void> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error(`session ${sessionId} is not active`);
-    await s.generator?.setPermissionMode?.(mode);
+    await s.agent?.setMode?.(mode);
     s.attempt.permissionMode = mode;
   }
 
@@ -3029,49 +2272,26 @@ export class Runner {
     return s;
   }
 
-  /** The live query's MCP control `name`, or an error when this CLI has none — never a silent no-op. */
-  private mcpControl<K extends keyof McpControl>(sessionId: string, name: K): NonNullable<McpControl[K]> {
-    const generator = this.activeSession(sessionId).generator;
-    const method = generator?.[name];
-    if (!generator || typeof method !== 'function') {
-      throw new Error(`this session's CLI cannot ${name}`);
-    }
-    return (method as (...args: never[]) => unknown).bind(generator) as NonNullable<McpControl[K]>;
+  /** The MCP controls of a session this Runner runs, or an error — never a silent no-op. */
+  private mcpOf(sessionId: string): McpControls {
+    const mcp = this.activeSession(sessionId).agent?.mcp;
+    if (!mcp) throw new Error('this session has no MCP servers to control');
+    return mcp;
   }
 
   /**
    * The session's MCP servers as the `/mcp` dialog lists them (spec
-   * 2026-10-01-mcp-servers-in-the-session-design § Runner). Asked live; the
-   * `system/init` snapshot answers only when the CLI has no
-   * `mcpServerStatus` at all. A call that throws or outlasts
-   * `MCP_STATUS_TIMEOUT_MS` is an error — the snapshot would show a session
-   * that stopped answering as fine.
+   * 2026-10-01-mcp-servers-in-the-session-design § Runner). A call that
+   * throws or outlasts `MCP_STATUS_TIMEOUT_MS` is an error.
    */
   async mcpServers(sessionId: string, timeoutMs = MCP_STATUS_TIMEOUT_MS): Promise<McpServerRow[]> {
     const s = this.activeSession(sessionId);
     const config = this.mcpConfig?.(s.attempt.cwd, sessionId);
-    const generator = s.generator;
-    if (!generator?.mcpServerStatus) {
-      if (!s.mcpSnapshot) throw new Error("this session's CLI cannot list its MCP servers yet");
-      return shapeMcpServers(s.mcpSnapshot, config);
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new McpStatusTimeoutError(`the session did not answer within ${timeoutMs / 1000} s`)),
-        timeoutMs,
-      );
-    });
-    try {
-      const raw = await Promise.race([generator.mcpServerStatus(), timeout]);
-      return shapeMcpServers(raw, config);
-    } finally {
-      clearTimeout(timer);
-    }
+    return this.mcpOf(sessionId).servers(config, timeoutMs);
   }
 
   async reconnectMcpServer(sessionId: string, name: string): Promise<void> {
-    await this.mcpControl(sessionId, 'reconnectMcpServer')(name);
+    await this.mcpOf(sessionId).reconnect(name);
   }
 
   /**
@@ -3082,7 +2302,7 @@ export class Runner {
    */
   async toggleMcpServer(sessionId: string, name: string, enabled: boolean): Promise<void> {
     if (name === ORBITAL_MCP_SERVER) throw new Error(`the ${ORBITAL_MCP_SERVER} MCP server cannot be switched`);
-    await this.mcpControl(sessionId, 'toggleMcpServer')(name, enabled);
+    await this.mcpOf(sessionId).toggle(name, enabled);
   }
 
   /**
@@ -3092,13 +2312,12 @@ export class Runner {
    * Orbital to relay the callback is refused, not half-started.
    */
   async mcpLogin(sessionId: string, name: string): Promise<{ authUrl: string }> {
-    const answer = await this.mcpControl(sessionId, 'mcpAuthenticate')(name);
-    return { authUrl: mcpLoginUrl(answer) };
+    return this.mcpOf(sessionId).login(name);
   }
 
   /** Makes the running session connect a server just added to its config (spec § Verify first, 2). */
   async reloadMcpConfig(sessionId: string): Promise<void> {
-    await this.mcpControl(sessionId, 'reloadPlugins')();
+    await this.mcpOf(sessionId).reload();
   }
 
   /**
@@ -3115,9 +2334,8 @@ export class Runner {
     if (!s) return;
     // Before the input stream closes, so the CLI is unblocked while it can
     // still read the answer to the question it is parked on.
-    this.settleParked(sessionId, { behavior: 'deny', message: 'The session ended.' });
-    this.enqueue(sessionId, null); // close the input stream
-    this.release(sessionId, s);
+    this.settleParked(sessionId, { allowed: false, message: 'The session ended.' });
+    this.release(sessionId, s); // closes the input stream
   }
 
   /**
@@ -3136,7 +2354,7 @@ export class Runner {
     const exit = this.exits.get(sessionId);
     if (!exit) return;
     const s = this.sessions.get(sessionId);
-    const generator = s?.generator ?? null;
+    const agent = s?.agent ?? null;
     const within = (p: Promise<unknown>, ms: number) =>
       new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => resolve(false), ms);
@@ -3149,12 +2367,12 @@ export class Runner {
           resolve(true);
         });
       });
-    if (s && s.status === 'working' && generator?.interrupt) {
-      await within(generator.interrupt().catch(() => {}), timeoutMs / 4);
+    if (s && s.status === 'working' && agent) {
+      await within(agent.interrupt({ stopping: true }).catch(() => {}), timeoutMs / 4);
     }
     await this.stop(sessionId);
     if (await within(exit, timeoutMs / 2)) return;
-    (generator as { close?: () => void } | null)?.close?.();
+    agent?.kill();
     if (await within(exit, timeoutMs / 2)) return;
     throw new Error(`the session's claude process did not exit within ${timeoutMs / 1000} s`);
   }
@@ -3240,7 +2458,7 @@ export class Runner {
     const s = this.sessions.get(sessionId);
     if (!s || s.status !== 'working' || !s.turnEnded) return false;
     // Past its `result`, the CLI stays `running` only for the agents it waits on.
-    return s.cliState === 'running' || this.hasLiveBackgroundWork?.(sessionId) === true;
+    return s.agentBusy || this.hasLiveBackgroundWork?.(sessionId) === true;
   }
 
   active(): string[] {
