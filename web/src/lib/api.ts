@@ -1479,16 +1479,17 @@ export const api = {
     return remoteCall('GET', machine === undefined ? url : `${url}?${new URLSearchParams({ machine })}`, undefined, LOGIN_REFUSALS)
   },
 
-  /** Starts the login, or answers the one already running. */
+  /** Starts the login, or answers the one already running. `elsewhere`: finished in a browser that cannot reach that device, with a code. */
   async startProfileLogin(
     claudeDirId: number,
     kind: LoginKind,
     machine?: string,
+    elsewhere = false,
   ): Promise<ProfileLogin | { error: ProfileLoginRefusal }> {
     return remoteCall(
       'POST',
       apiPath`/api/claude-dirs/${claudeDirId}/login`,
-      machine === undefined ? { kind } : { kind, machine },
+      { kind, ...(machine === undefined ? {} : { machine }), ...(elsewhere ? { elsewhere } : {}) },
       LOGIN_REFUSALS,
     )
   },

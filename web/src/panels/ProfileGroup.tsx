@@ -43,7 +43,7 @@ export function ProfileAccount({ account, actions = {}, onExperimental, error = 
         : account.state === 'signed_in'
           ? account.plan
           : account.state === 'signing_in'
-            ? <SignInNote account={account} onOpenPage={actions.onOpenPage} />
+            ? <SignInNote account={account} onOpenPage={actions.onOpenPage} onUseCode={actions.onUseCode} />
             : null)
   return (
     <div className="flex min-w-0 flex-1 items-center gap-[13px]">

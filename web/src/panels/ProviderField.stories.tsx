@@ -46,7 +46,7 @@ export const SigningIn: Story = {
     signInNote: (
       <>
         Finish signing in in the browser.{' '}
-        <SignInNote account={{ state: 'signing_in', page: 'https://example.com/login', code: null, from: null }} onOpenPage={() => {}} />
+        <SignInNote account={{ state: 'signing_in', page: 'https://example.com/login', code: null, from: null }} onOpenPage={() => {}} onUseCode={() => {}} />
       </>
     ),
     onCancelLogIn: () => {},

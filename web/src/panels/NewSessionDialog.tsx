@@ -1414,7 +1414,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                   signingIn={signingIn && (signedOut ?? null)}
                   signInNote={signingIn && (
                     <>
-                      {signingInTitle(signingIn)}. <SignInNote account={signingIn} onOpenPage={logIn.actions.onOpenPage} />
+                      {signingInTitle(signingIn)}. <SignInNote account={signingIn} onOpenPage={logIn.actions.onOpenPage} onUseCode={logIn.actions.onUseCode} />
                     </>
                   )}
                   onCancelLogIn={signingIn?.from === null ? logIn.actions.onCancel : undefined}

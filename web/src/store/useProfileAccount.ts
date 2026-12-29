@@ -1,10 +1,12 @@
 import { accountOf, type ProviderAccount } from '../lib/profileAccount'
 import type { LoginRun } from '../lib/types'
-import { cancelLogin, openSignInPage, profileKey, startedHere, startLogin, useProfileLogin } from './profileLogins'
+import { cancelLogin, loginWithCode, openSignInPage, profileKey, startedHere, startLogin, useProfileLogin } from './profileLogins'
 
 export interface ProviderAccountActions {
   onLogIn?: () => void
   onOpenPage?: () => void
+  /** For a page whose answer cannot come back to this server. */
+  onUseCode?: () => void
   onCancel?: () => void
   onSwitch?: () => void
 }
@@ -38,6 +40,7 @@ export function useProfileAccount(claudeDirId: number | null | undefined, machin
       onSwitch: start,
       onCancel: () => void cancelLogin(claudeDirId, 'claude', machine),
       onOpenPage: page === null ? undefined : () => openSignInPage(page),
+      onUseCode: remote || page === null ? undefined : () => void loginWithCode(claudeDirId, 'claude'),
     },
   }
 }

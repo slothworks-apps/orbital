@@ -140,7 +140,7 @@ export function ProviderCard({
             (account.state === 'signed_out' ? (
               (account.message ?? 'Opens the browser. Orbital keeps no copy of the account.')
             ) : account.state === 'signing_in' ? (
-              <SignInNote account={account} onOpenPage={accountActions.onOpenPage} />
+              <SignInNote account={account} onOpenPage={accountActions.onOpenPage} onUseCode={accountActions.onUseCode} />
             ) : account.state === 'signed_in' ? (
               [account.plan, 'more accounts in Profiles'].filter(Boolean).join(' · ')
             ) : (

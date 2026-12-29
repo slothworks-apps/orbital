@@ -16,7 +16,7 @@ const meta = {
     onCheck: nothing,
     onInstallGuide: nothing,
     program: { state: 'found', path: '/opt/homebrew/bin/codex', version: '0.147.0' },
-    accountActions: { onLogIn: nothing, onOpenPage: nothing, onCancel: nothing, onSwitch: nothing },
+    accountActions: { onLogIn: nothing, onOpenPage: nothing, onUseCode: nothing, onCancel: nothing, onSwitch: nothing },
   },
   decorators: [(Story) => <div className="w-[620px]"><Story /></div>],
 } satisfies Meta<typeof ProviderCard>

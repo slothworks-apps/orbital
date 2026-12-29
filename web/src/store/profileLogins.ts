@@ -214,12 +214,14 @@ async function act(
  * sign-in, and another provider's login, hand their URL to the web, which
  * opens it — `url` on this Mac, the code page on another device
  * (`opensInBrowser`).
+ *
+ * `elsewhere` asks for a code to type in instead.
  */
-export async function startLogin(claudeDirId: number, kind: LoginKind, machine?: string): Promise<void> {
+export async function startLogin(claudeDirId: number, kind: LoginKind, machine?: string, elsewhere = false): Promise<void> {
   const key = profileKey(claudeDirId, machine)
   const before = useProfileLogins.getState().entries[key]?.login?.runs[kind] ?? null
   const sentAt = Date.now()
-  const login = await act(claudeDirId, kind, machine, () => api.startProfileLogin(claudeDirId, kind, machine), 'Could not start the login')
+  const login = await act(claudeDirId, kind, machine, () => api.startProfileLogin(claudeDirId, kind, machine, elsewhere), 'Could not start the login')
   const run = login?.runs[kind]
   if (!run || !startedByThisRequest(run, before, sentAt)) return
   rememberStarted(key, run)
@@ -292,6 +294,16 @@ export async function submitLoginCode(claudeDirId: number, kind: LoginKind, code
 
 export async function cancelLogin(claudeDirId: number, kind: LoginKind, machine?: string): Promise<void> {
   await act(claudeDirId, kind, machine, () => api.cancelProfileLogin(claudeDirId, kind, machine), 'Could not cancel the login')
+}
+
+/**
+ * Starts the login over with a code. The page of the running one hands its
+ * answer to this server's own machine, which the browser may not be on: the
+ * web app opened over a tunnel, or a server in WSL.
+ */
+export async function loginWithCode(claudeDirId: number, kind: LoginKind): Promise<void> {
+  await cancelLogin(claudeDirId, kind)
+  await startLogin(claudeDirId, kind, undefined, true)
 }
 
 // ---- The topic -------------------------------------------------------------
