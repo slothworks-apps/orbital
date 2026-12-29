@@ -4,7 +4,6 @@ import {
   APPROVED_PLAN_MODE,
   Runner,
   contextUsedFromAssistantUsage,
-  contextUsedFromCompactBoundary,
   contextUsedFromContextUsage,
   decisionKindFor,
   sdkToChatMessages,
@@ -2874,7 +2873,7 @@ describe('Runner decisions — the editor as a second route', () => {
     expect(runner.status(id)).toBe('needs_input');
     expect(received.some((m) => m.event === 'decision_pending')).toBe(true);
     expect(editor.reviews).toHaveLength(1);
-    expect(editor.reviews[0]).toMatchObject({ cwd: '/w', toolName: 'Edit', decisionId: 'tu-1' });
+    expect(editor.reviews[0]).toMatchObject({ cwd: '/w', action: { kind: 'edit' }, decisionId: 'tu-1' });
   });
 
   it('opens no diff for a question, a plan, or an editor that cannot show one', async () => {
@@ -3766,30 +3765,6 @@ describe('contextUsedFromContextUsage', () => {
     // The `/context` result's snake_case twin is a different message and
     // must not be mistaken for this one.
     expect(contextUsedFromContextUsage({ context_usage: { total_tokens: 99 } })).toBeNull();
-  });
-});
-
-describe('contextUsedFromCompactBoundary', () => {
-  it('reads what the compaction left behind', () => {
-    expect(
-      contextUsedFromCompactBoundary({
-        type: 'system', subtype: 'compact_boundary',
-        compact_metadata: { trigger: 'manual', pre_tokens: 180_000, post_tokens: 24_000 },
-      }),
-    ).toBe(24_000);
-  });
-
-  it('is null when the boundary does not say how much survived', () => {
-    // `post_tokens` is optional in the SDK type; the pre-compaction reading
-    // must not be the answer, or the arc stays full after a /compact.
-    expect(
-      contextUsedFromCompactBoundary({
-        type: 'system', subtype: 'compact_boundary',
-        compact_metadata: { trigger: 'auto', pre_tokens: 180_000 },
-      }),
-    ).toBeNull();
-    expect(contextUsedFromCompactBoundary({ type: 'system', subtype: 'compact_boundary' })).toBeNull();
-    expect(contextUsedFromCompactBoundary(null)).toBeNull();
   });
 });
 

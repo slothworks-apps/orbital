@@ -1,4 +1,4 @@
-import { actionOf, fileEditOf, isShownEdit, type FileEdit } from '@orbital/shared/toolActions';
+import { actionOf, editedPathOf, fileEditOf, isShownEdit, type FileEdit } from '@orbital/shared/toolActions';
 import type { ChatMessage } from '../types.js';
 import type { FileSummary, Gap, Spine, Step, StepCall, StepFate, TimelineEntry } from './types.js';
 import type { WalkthroughTag } from './tag.js';
@@ -66,12 +66,6 @@ function inputString(input: unknown, key: string): string | null {
   if (!input || typeof input !== 'object') return null;
   const v = (input as Record<string, unknown>)[key];
   return typeof v === 'string' ? v : null;
-}
-
-/** The file a writing call changes, or null for a call that writes none or names none. */
-export function pathOf(call: ChatMessage): string | null {
-  const action = actionOf(call);
-  return isShownEdit(action) ? action.path ?? null : null;
 }
 
 /** What a call does to its file; null when it is no edit, or its input cannot be read as one. */
@@ -268,14 +262,14 @@ function assignFate(steps: Step[]): void {
   const all = steps.flatMap(writesOf).filter((w) => !w.call.result?.isError);
   for (let i = 0; i < all.length; i++) {
     const a = all[i];
-    const path = pathOf(a.call.call);
+    const path = editedPathOf(a.call.call);
     const aEdit = editOf(a.call.call);
     if (!path || (aEdit?.change !== 'replace' && aEdit?.change !== 'write')) continue;
     const aOld = aEdit.change === 'replace' ? aEdit.before : null;
     const aNew = aEdit.change === 'replace' ? aEdit.after : aEdit.content;
     for (let j = i + 1; j < all.length; j++) {
       const b = all[j];
-      if (b.step === a.step || pathOf(b.call.call) !== path) continue;
+      if (b.step === a.step || editedPathOf(b.call.call) !== path) continue;
       // Once per later step and path, across all of this step's calls on it.
       if (a.step.fate.some((f) => f.byStep === b.step.id && f.path === path)) continue;
       let kind: StepFate['kind'] | null = null;
@@ -297,7 +291,7 @@ function assignFate(steps: Step[]): void {
 function summarizeFiles(steps: Step[]): FileSummary[] {
   const byPath = new Map<string, FileSummary>();
   for (const { call, step } of steps.flatMap(writesOf)) {
-    const path = pathOf(call.call);
+    const path = editedPathOf(call.call);
     if (!path) continue;
     let f = byPath.get(path);
     if (!f) {

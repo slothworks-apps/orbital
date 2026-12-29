@@ -128,20 +128,6 @@ export function contextUsedFromContextUsage(response: unknown): number | null {
 }
 
 /**
- * The tokens a compaction left behind, as the SDK's
- * `SDKCompactBoundaryMessage` reports them, or `null` when it does not say.
- * `post_tokens` is optional in the SDK type, and a compaction whose size is
- * unknown must clear the stored reading rather than leave the pre-compaction
- * one standing — the arc would otherwise stay full after a `/compact`.
- */
-export function contextUsedFromCompactBoundary(msg: unknown): number | null {
-  const meta = (msg as { compact_metadata?: unknown } | null)?.compact_metadata;
-  if (!meta || typeof meta !== 'object') return null;
-  const post = (meta as { post_tokens?: unknown }).post_tokens;
-  return typeof post === 'number' && Number.isFinite(post) ? post : null;
-}
-
-/**
  * How full a session's window is at the end of a turn, or `null` when
  * nothing could measure it.
  *

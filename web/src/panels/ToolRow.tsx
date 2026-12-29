@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { actionOf, isShownEdit, linePathOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
+import { TASK_LAUNCHING_TOOLS, actionOf, isShownEdit, linePathOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
 import { useOrbital, editDiffsExpanded } from '../store/store'
 import type { BackgroundTask, ChatMessage, Subagent } from '../lib/types'
 import { opensOutput } from '../lib/backgroundTasks'
@@ -22,13 +22,6 @@ import {
   pageHost,
   parseToolScreenshotPage,
 } from '../lib/browserBridge'
-
-/**
- * The tools that can start a background task. By Claude's names, as all of
- * background task tracking is until another provider has it (spec
- * 2026-12-29-more-than-one-ai-provider-design § 2b).
- */
-const TASK_LAUNCHING_TOOLS = new Set(['Bash', 'Monitor'])
 
 /** What started a row's chip: the subagent or the background task joined on its `toolUseId`. */
 export type ToolRowChipTarget = { kind: 'subagent'; subagent: Subagent } | { kind: 'task'; task: BackgroundTask }

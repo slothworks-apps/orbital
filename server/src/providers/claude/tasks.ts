@@ -1,5 +1,6 @@
 import { toolActionOf } from '@orbital/shared/toolActions';
-import { TASK_LAUNCHING_TOOLS, type LaunchingCall } from '../../transcript/backgroundTasks.js';
+import { TASK_LAUNCHING_TOOLS } from '@orbital/shared/toolActions';
+import type { LaunchingCall } from '../../transcript/backgroundTasks.js';
 
 /**
  * How many `Bash`/`Monitor` calls a session remembers for the background

@@ -47,9 +47,6 @@ export interface LaunchingCall {
   outputPath?: string;
 }
 
-/** The tool names whose calls the Runner keeps for the tracker. */
-export const TASK_LAUNCHING_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
-
 /**
  * What the agent said a background shell is for, by the marker that opens its
  * `Bash` call's `description` (spec 2026-10-08-kept-shells-design § 1):
