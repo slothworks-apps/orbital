@@ -1,7 +1,7 @@
 /**
  * The transcriber (spec 2026-12-29-voice-dictation-design → Transcription on
  * the Mac): whisper.cpp's `whisper-server`, fetched by `AssetStore`, started
- * on demand on a free local port and stopped after `IDLE_STOP_MS` without a
+ * on demand on a free local port, under a random request path, and stopped after `IDLE_STOP_MS` without a
  * recording, when the model changes, and on `stop`, which Orbital's server
  * calls when it closes.
  *
@@ -17,6 +17,7 @@
  * without one.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { DICTATION_REQUEST_TIMEOUT_MS, IDLE_STOP_MS, MAX_RECORDING_MS, type DictationModel } from '@orbital/shared/dictation';
 import { MODELS, TRANSCRIBER, VAD_MODEL } from './assets.js';
@@ -42,6 +43,8 @@ export const KILL_GRACE_MS = 3_000;
 const EXIT_SETTLE_MS = 250;
 /** How much of the process's last stderr is kept for a failure's detail. */
 const STDERR_TAIL_CHARS = 4096;
+/** The random bytes of each process's `--request-path`: past guessing. */
+const SECRET_BYTES = 16;
 /** The process's language when a request names none; every request here names one. */
 const FALLBACK_LANGUAGE = 'auto';
 
@@ -75,6 +78,12 @@ type Run = {
   model: DictationModel;
   proc: ChildProcess | null;
   port: number;
+  /**
+   * A random path every route of this process sits under (`--request-path`):
+   * whisper-server takes no key and listens on TCP only, so the path is what
+   * keeps a web page that finds the port out (ADR dictation-fetches-its-transcriber).
+   */
+  secret: string;
   /** Stopped, or its process has exited: nothing waits for it any longer. */
   over: boolean;
   /** Ended by `stopRun`, not by the process itself. */
@@ -230,7 +239,7 @@ export class DictationEngine {
     try {
       let res: Response;
       try {
-        res = await this.fetchImpl(`http://127.0.0.1:${run.port}/inference`, {
+        res = await this.fetchImpl(`http://127.0.0.1:${run.port}${run.secret}/inference`, {
           method: 'POST',
           body: form,
           signal: AbortSignal.timeout(INFERENCE_TIMEOUT_MS),
@@ -313,6 +322,7 @@ export class DictationEngine {
       model,
       proc: null,
       port: 0,
+      secret: `/${randomBytes(SECRET_BYTES).toString('hex')}`,
       over: false,
       stopped: false,
       exited: false,
@@ -327,6 +337,7 @@ export class DictationEngine {
       const args = [
         '--host', '127.0.0.1',
         '--port', String(port),
+        '--request-path', run.secret,
         '-m', this.store.path(MODELS[model]),
         '--vad',
         '--vad-model', this.store.path(VAD_MODEL),
@@ -377,7 +388,7 @@ export class DictationEngine {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (!run.over) {
       try {
-        const res = await this.fetchImpl(`http://127.0.0.1:${run.port}/health`, {
+        const res = await this.fetchImpl(`http://127.0.0.1:${run.port}${run.secret}/health`, {
           signal: AbortSignal.timeout(HEALTH_REQUEST_TIMEOUT_MS),
         });
         const body = (await res.json()) as { status?: string };

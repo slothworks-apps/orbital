@@ -31,7 +31,7 @@ class FakeProcess extends EventEmitter {
   }
 }
 
-type Inference = { port: string; fields: Record<string, string> };
+type Inference = { port: string; path: string; fields: Record<string, string> };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -57,7 +57,7 @@ function setup(
   });
   const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
-    if (url.pathname === '/health') {
+    if (url.pathname.endsWith('/health')) {
       const healthy = options.healthy?.() ?? true;
       return Response.json({ status: healthy ? 'ok' : 'loading model' }, { status: healthy ? 200 : 503 });
     }
@@ -66,7 +66,7 @@ function setup(
     form.forEach((value, key) => {
       if (typeof value === 'string') fields[key] = value;
     });
-    inferences.push({ port: url.port, fields });
+    inferences.push({ port: url.port, path: url.pathname, fields });
     if (options.inference) return options.inference(init?.signal ?? undefined);
     const segments = (options.segments ?? [' Ahoj.']).map((text, id) => ({ id, text }));
     return Response.json({ text: segments.map((s) => s.text).join(''), segments });
@@ -368,5 +368,18 @@ describe('DictationEngine', () => {
     await expect(pending).rejects.toMatchObject({ code: 'exited', message: expect.stringMatching(/EPIPE/) });
     expect(spawned[0].signals).toEqual(['SIGTERM']);
     expect(engine.running()).toBe(false);
+  });
+
+  it('puts every route of each process under its own random request path', async () => {
+    const { engine, spawned, inferences } = setup();
+    await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
+    await engine.stop();
+    await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
+    const [a, b] = spawned.map((proc) => proc.arg('--request-path'));
+    expect(a).toMatch(/^\/[0-9a-f]{32}$/);
+    expect(b).toMatch(/^\/[0-9a-f]{32}$/);
+    expect(a).not.toBe(b);
+    expect(inferences.map((i) => i.path)).toEqual([`${a}/inference`, `${b}/inference`]);
+    await engine.stop();
   });
 });

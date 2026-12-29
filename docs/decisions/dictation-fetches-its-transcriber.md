@@ -74,3 +74,22 @@ The first pin is the first whisper.cpp release whose `whisper-server` takes
   quarantines it.
 - Another repository to keep, holding only releases; its token can write
   nowhere else.
+- **whisper-server takes no key.** At the pinned commit
+  (`WHISPER_CPP_SHA`, v1.7.6) `examples/server/server.cpp` has no API key
+  or bearer check and listens on TCP only, no Unix socket; it also answers
+  every request with `Access-Control-Allow-Origin: *`. So any web page open
+  in the user's browser that found the port could post to `/inference` and
+  read the answer, or call `/load` to swap the model. What it does have is
+  `--request-path`, a prefix every route sits under (`/inference`, `/load`,
+  `/health`, the HTML form at `/`); anything else is a 404. The engine
+  starts each process under a random path of `SECRET_BYTES` random bytes,
+  new on every spawn, written to no file (it is on the process's command
+  line, which only this Mac's own processes can read), and calls it there:
+  a capability URL in place of the key the binary lacks. Left open, and
+  bounded: the static files of `--public` (a folder relative to the
+  server's working directory, absent in practice) are served outside the
+  path; and if the path ever leaked, the risk stays local to this Mac — the
+  process binds `127.0.0.1` only, keeps no speech (a recording is posted,
+  transcribed in memory and answered), and a page could at most burn the
+  GPU with its own audio or make the transcriber load another file as its
+  model until the next spawn.
