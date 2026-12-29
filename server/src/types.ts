@@ -4,6 +4,7 @@ import type { HarnessMessageKind } from './harness/types.js';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ContextReport } from '@orbital/shared/contextReport';
 import type { AlertLogEntry } from '@orbital/shared/alerts';
+import type { ToolAction } from '@orbital/shared/toolActions';
 export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
@@ -164,6 +165,11 @@ export interface ChatMessage {
   text?: string;
   toolName?: string;
   toolInput?: unknown;
+  /**
+   * `tool_use` rows only: what the call does, whatever its tool is called.
+   * Read through `actionOf`. The long texts stay in `toolInput`.
+   */
+  action?: ToolAction;
   toolUseId?: string;
   timestamp?: string;
   /** Resolved model that produced this assistant message. Absent on user turns. */

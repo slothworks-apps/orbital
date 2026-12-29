@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import {
-  editTargetPath,
-  inputForSavedContents,
-  isDiffableTool,
-  proposedContents,
-} from '../src/ide/edits.js';
+import { toolActionOf } from '@orbital/shared/toolActions';
+import * as edits from '../src/ide/edits.js';
+
+// The assertions name Claude's tools; the code under test reads their actions.
+type Input = Record<string, unknown>;
+const isDiffableTool = (tool: string) => edits.isDiffable(toolActionOf(tool));
+const editTargetPath = (tool: string, input: Input) => edits.editTargetPath(toolActionOf(tool, input));
+const proposedContents = (tool: string, input: Input, original: string | null) =>
+  edits.proposedContents(toolActionOf(tool, input), input, original);
+const inputForSavedContents = (tool: string, input: Input, original: string | null, saved: string) =>
+  edits.inputForSavedContents(toolActionOf(tool, input), input, original, saved);
 
 /**
  * The arithmetic `openDiff` rests on (spec 2026-09-23-ide-bridge-design

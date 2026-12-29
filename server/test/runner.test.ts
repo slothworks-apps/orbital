@@ -9,7 +9,7 @@ import {
   decisionKindFor,
   sdkToChatMessages,
 } from '../src/runner/runner.js';
-import type { PermissionMode, SessionRow, SessionStatus } from '../src/types.js';
+import type { ChatMessage, PermissionMode, SessionRow, SessionStatus } from '../src/types.js';
 import type { PermissionWait } from '../src/stats/compute.js';
 import { statusOf, type ShapeContext } from '../src/api/shape.js';
 import { entriesToMessages } from '../src/transcript/parser.js';
@@ -1188,6 +1188,31 @@ describe('sdkToChatMessages / entriesToMessages agree on thinking', () => {
     expect(live.role).toBe('thinking');
     expect(indexed.role).toBe('thinking');
     expect(live.text).toBe(indexed.text);
+  });
+});
+
+describe('sdkToChatMessages / entriesToMessages agree on tool calls', () => {
+  it('give a call the same action live, reloaded and in a subagent', () => {
+    const content = [
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } },
+      { type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: '/w/a.ts', old_string: 'a', new_string: 'b' } },
+      { type: 'tool_use', id: 't3', name: 'mcp__srv__do', input: {} },
+      { type: 'tool_use', id: 't4', name: 'Unheard', input: null },
+    ];
+    const frame = { type: 'assistant', session_id: 's', message: { role: 'assistant', content } };
+    const nextSeq = (() => { let n = 0; return () => ++n; })();
+    const actions = (rows: ChatMessage[]) => rows.map((m) => m.action);
+
+    const reloaded = actions(entriesToMessages([{ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content } }]));
+    expect(reloaded).toEqual([
+      { kind: 'shell' },
+      // The path, never the two texts: they are in `toolInput` already.
+      { kind: 'edit', change: 'replace', path: '/w/a.ts' },
+      { kind: 'mcp', server: 'srv', tool: 'do' },
+      { kind: 'other' },
+    ]);
+    expect(actions(sdkToChatMessages(frame, nextSeq))).toStrictEqual(reloaded);
+    expect(actions(sdkToChatMessages({ ...frame, parent_tool_use_id: 'agent-1' }, nextSeq))).toStrictEqual(reloaded);
   });
 });
 
@@ -2478,6 +2503,7 @@ describe('Runner permission decisions', () => {
       id: 'tu-9',
       kind: 'permission',
       toolName: 'Bash',
+      action: { kind: 'shell' },
       input: BASH_INPUT,
       title: 'Claude wants to run rm -rf build',
       displayName: 'Run command',
@@ -2497,7 +2523,7 @@ describe('Runner permission decisions', () => {
     // rather than travel as an empty string the browser then has to test for.
     const { runner, id } = await parkedOn('Bash', BASH_INPUT, 'acceptEdits');
     expect(runner.pendingDecision(id)).toEqual({
-      id: 'tu-1', kind: 'permission', toolName: 'Bash',
+      id: 'tu-1', kind: 'permission', toolName: 'Bash', action: { kind: 'shell' },
       input: BASH_INPUT, createdAt: expect.any(Number),
     });
   });

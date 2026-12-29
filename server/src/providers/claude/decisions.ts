@@ -1,27 +1,20 @@
 import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { toolActionOf } from '@orbital/shared/toolActions';
 import { withoutIntentMarker } from '../../transcript/backgroundTasks.js';
 import type { DecisionRequest, DecisionResult } from '../types.js';
 
-/** The tool whose call becomes a question card rather than a permission prompt. */
-const QUESTION_TOOL = 'AskUserQuestion';
-
 /**
- * The tool that asks to leave plan mode. It is a permission request as far as
- * the SDK is concerned, but approving it does something no other approval
- * does — it changes the session's permission mode — so it gets its own kind.
- */
-const PLAN_TOOL = 'ExitPlanMode';
-
-/**
- * Which surface a tool's ask belongs on. Total by design: any tool that is not
- * one of the two named ones is an ordinary permission prompt, which is the
- * whole point — the CLI can ask about a tool this build has never heard of and
- * still get a surface instead of a synthetic denial.
+ * Which surface a tool's ask belongs on. A plan is a permission request as far
+ * as the SDK is concerned, but approving it changes the session's permission
+ * mode, which no other approval does, so it gets its own kind. Total by
+ * design: any tool that is neither a question nor a plan is an ordinary
+ * permission prompt, which is the whole point — the CLI can ask about a tool
+ * this build has never heard of and still get a surface instead of a
+ * synthetic denial.
  */
 export function decisionKindFor(toolName: string): DecisionRequest['kind'] {
-  if (toolName === QUESTION_TOOL) return 'question';
-  if (toolName === PLAN_TOOL) return 'plan';
-  return 'permission';
+  const { kind } = toolActionOf(toolName);
+  return kind === 'question' || kind === 'plan' ? kind : 'permission';
 }
 
 /**
@@ -36,7 +29,7 @@ export function decisionRequest(
 ): DecisionRequest {
   const { agentID } = opts;
   return {
-    id: opts.toolUseID, kind: decisionKindFor(toolName), toolName, input,
+    id: opts.toolUseID, kind: decisionKindFor(toolName), toolName, input, action: toolActionOf(toolName, input),
     agent: typeof agentID === 'string' && agentID !== '' ? { call: () => callOf(agentID) } : null,
     ...(typeof opts.title === 'string' ? { title: opts.title } : {}),
     ...(typeof opts.displayName === 'string' ? { displayName: opts.displayName } : {}),

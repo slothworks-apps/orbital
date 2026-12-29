@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import type { ToolAction } from '@orbital/shared/toolActions';
 import type { IdeStore } from './store.js';
 import { CLOSE_TAB_TOOL, OPEN_DIFF_TOOL } from './protocol.js';
 import {
   editTargetPath,
   inputForSavedContents,
-  isDiffableTool,
   proposedContents,
 } from './edits.js';
 
@@ -25,7 +25,7 @@ export interface IdeApprovals {
    * for everything: no editor, no `openDiff`, a tool whose input is not an
    * edit, a file outside the sandbox, a patch that does not apply.
    */
-  offers(cwd: string, toolName: string, input: Record<string, unknown>): boolean;
+  offers(cwd: string, action: ToolAction, input: Record<string, unknown>): boolean;
   /**
    * Opens the diff and waits for the human. Resolves with the verdict they
    * gave in the editor, or **null for every kind of no-verdict** — no
@@ -39,6 +39,7 @@ export interface IdeApprovals {
 export interface IdeReviewRequest {
   cwd: string;
   toolName: string;
+  action: ToolAction;
   input: Record<string, unknown>;
   /** The parked decision's id — what the tab is named after, so two sessions
    * reviewing one file do not fight over one tab. */
@@ -88,27 +89,26 @@ function readOriginal(path: string): string | null {
  * and which no decision is made from. The verdict is theirs either way.
  */
 export function ideApprovals(ide: IdeStore): IdeApprovals {
-  const prepare = (cwd: string, toolName: string, input: Record<string, unknown>) => {
-    if (!isDiffableTool(toolName)) return null;
-    const path = editTargetPath(toolName, input);
+  const prepare = (cwd: string, action: ToolAction, input: Record<string, unknown>) => {
+    const path = editTargetPath(action);
     if (path === null) return null;
     if (!ide.supports(cwd, OPEN_DIFF_TOOL)) return null;
     // Without `close_tab` an abandoned review would leave a tab behind that
     // nothing can drop, which is worse than not offering the route at all.
     if (!ide.supports(cwd, CLOSE_TAB_TOOL)) return null;
     const original = readOriginal(path);
-    const contents = proposedContents(toolName, input, original);
+    const contents = proposedContents(action, input, original);
     if (contents === null) return null;
     return { path, original, contents };
   };
 
   return {
-    offers(cwd, toolName, input) {
-      return prepare(cwd, toolName, input) !== null;
+    offers(cwd, action, input) {
+      return prepare(cwd, action, input) !== null;
     },
 
     async review(req) {
-      const prepared = prepare(req.cwd, req.toolName, req.input);
+      const prepared = prepare(req.cwd, req.action, req.input);
       if (!prepared) return null;
       const tabName = diffTabName(prepared.path, req.decisionId);
       const outcome = await ide.openDiff(
@@ -137,7 +137,7 @@ export function ideApprovals(ide: IdeStore): IdeApprovals {
       // writing, so the change lands in the transcript as the tool call it
       // was; `inputForSavedContents` is what makes it write those bytes.
       const updatedInput = inputForSavedContents(
-        req.toolName,
+        req.action,
         req.input,
         prepared.original,
         saved,
