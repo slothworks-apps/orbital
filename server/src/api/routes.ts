@@ -90,10 +90,10 @@ import { MessageSenders } from '../messages/senders.js';
 import type { HiddenSessions } from '../providers/hidden.js';
 import { PROGRESS_LIST_ENABLED_KEY, type ProgressService } from '../progress/service.js';
 import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
+import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerTerminalRoutes } from './terminals.js';
-import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
 import { registerRelocationRoutes } from './relocation.js';
@@ -143,11 +143,11 @@ import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js
 import {
   LAST_CLAUDE_DIR_KEY,
   lastProfileKey,
+  providerOfDefaultKey,
   isClaudes,
   type ClaudeDirContext,
   type ClaudeDirsService,
 } from '../claudeDirs/service.js';
-  providerOfDefaultKey,
 
 export interface RouteContext {
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
@@ -156,11 +156,11 @@ export interface RouteContext {
   hidden?: Pick<HiddenSessions, 'providers'>;
   /** The conversations providers keep; absent, the routes' own. */
   conversations?: ProviderConversations;
+  /** Counts what the stats of their sessions still lack. */
+  keptStats?: Pick<KeptSessionStats, 'catchUp'>;
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
-  /** Counts what the stats of their sessions still lack. */
-  keptStats?: Pick<KeptSessionStats, 'catchUp'>;
   registry: LiveSessions;
   runner: Runner;
   /**
@@ -345,11 +345,11 @@ export interface RouteContext {
    */
   fork?: {
     writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; instructions: string }) => Promise<HandoffOutcome>;
+    /** Why a member cannot start a session on a provider; null when it can. */
+    memberRefuses?: (machine: string, provider: string) => Promise<{ status: number; body: unknown } | null>;
     forkOnMember?: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
     staging: TranscriptStaging;
   };
-    /** Why a member cannot start a session on a provider; null when it can. */
-    memberRefuses?: (machine: string, provider: string) => Promise<{ status: number; body: unknown } | null>;
 }
 
 /** What the routes use of one Claude directory's running context. */
@@ -1065,12 +1065,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     });
   }
 
-  /**
-   * Failed compactions live in the database, not the file, so they are
-   * merged in at their timestamp on every read rather than cached with it
   const compactionFailuresOf = (id: string) =>
     db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[];
 
+  /**
+   * Failed compactions live in the database, not the file, so they are
+   * merged in at their timestamp on every read rather than cached with it
    * (spec 2026-09-28-context-compaction-design § Failure). Those at or past
    * a rewind's cut went with the turns it hid.
    */
@@ -2536,10 +2536,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (before) db.update(sessions).set({ cwd }).where(eq(sessions.id, opts.sessionId!)).run();
     let sessionId: string;
     try {
+      if (opts.resume && !opts.forkSession) await waitForExit(opts.resume);
       sessionId = await ctx.runner.start({
         ...(resumed ? resumeOn(resumed) : {}), ...start, cwd, permissionMode, claudeDirId, provider, progressList,
       });
-      if (opts.resume && !opts.forkSession) await waitForExit(opts.resume);
     } catch (err) {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
@@ -2695,12 +2695,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
   }
 
-  async function deliverAs(id: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): Promise<Delivery> {
-    // Writing to an ended session reopens it, whichever path below delivers
-    // the message — a session someone is typing into is evidently not over
   /** The sessions of a provider that keeps its conversations that a message is starting again. */
   const reviving = new Map<string, Promise<unknown>>();
 
+  async function deliverAs(id: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): Promise<Delivery> {
+    // Writing to an ended session reopens it, whichever path below delivers
+    // the message — a session someone is typing into is evidently not over
     // (spec 2026-09-24-sessions-end-only-by-hand-design § 1). Only once it
     // was delivered, though: a revive that throws leaves the session ended.
     const reopen = () => db.update(sessions).set({ endedAt: null }).where(eq(sessions.id, id)).run();
@@ -2743,9 +2743,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
   }
 
-  // ---- Usage limits (spec: 2026-10-03-usage-limits-design) ---------------
-
-  if (ctx.limits) {
   /**
    * Waits out a process that was let go and is still ending, where the
    * provider keeps the conversation: it holds the conversation until it is
@@ -2755,6 +2752,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (conversations.keeps(id) && ctx.runner.isExiting(id)) await ctx.runner.stopAndWait(id, ctx.rewindStopTimeoutMs);
   }
 
+  // ---- Usage limits (spec: 2026-10-03-usage-limits-design) ---------------
+
+  if (ctx.limits) {
     const limits = ctx.limits;
     // A wait firing goes into the session the way the composer's text does:
     // sent if the Runner holds it, revived by resuming if not.
@@ -3743,10 +3743,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         fork.writeHandoff(id, { cwd: source.cwd, model: source.model, instructions }),
       uncommittedFiles: (cwd) => gitCommands.uncommittedFiles(cwd),
       ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
+      ...(fork.memberRefuses ? { memberRefuses: fork.memberRefuses } : {}),
       ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
       staging: fork.staging,
       importProjectsDir: () => join(claudeDirPathOf(claudesDefaultId()), 'projects'),
-      ...(fork.memberRefuses ? { memberRefuses: fork.memberRefuses } : {}),
     });
   }
 

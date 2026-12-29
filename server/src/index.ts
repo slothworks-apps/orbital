@@ -1490,6 +1490,7 @@ export async function buildServer(overrides: {
   // counts turns off what the tail reads and reparses on the cadence, and
   // writes a final rollup when a session ends.
   const liveStats = new LiveSessionStats({ db, transcriptPathOf, onStats: statsWritten });
+  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
   // The same for the sessions whose provider keeps the conversation.
   const keptStats: KeptSessionStats = new KeptSessionStats({
     db, onStats: statsWritten,
@@ -1500,7 +1501,6 @@ export async function buildServer(overrides: {
       const messageCount = rows.filter(({ role }) => role === 'user' || role === 'assistant').length;
       db.update(sessions).set({ messageCount }).where(and(eq(sessions.id, id), eq(sessions.source, 'terminal'))).run();
     },
-  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
     providers: () => runner.providers.list().filter((driver) => driver.history && (driver.off?.() ?? null) === null).map(({ id }) => id),
   });
   void keptStats.fill();
@@ -1799,6 +1799,10 @@ export async function buildServer(overrides: {
   /** What runs for a profile of another provider: the sessions people have in its own programs are found and followed. */
   const startProfile = ({ id: claudeDirId, provider }: ClaudeDir): { stop(): void } => {
     void logins.readStatus(claudeDirId);
+    const stopped = new AbortController();
+    /** The sessions a turn of was running when they were last listed, and the scripts' whose stats wait. */
+    const atWork = new Set<string>();
+    const quiet = new Map<string, NodeJS.Timeout>();
     const found = runner.providers.list().find(({ id }) => id === provider)?.terminalSessions;
     if (found) {
       const index = (listed: TerminalSession[]) =>
@@ -1826,10 +1830,6 @@ export async function buildServer(overrides: {
         sessions: { list, watch: (id, onChange) => found.watch(id, onChange), stillOpen: (of) => found.stillOpen(of) },
         claudeDirId, index: (listed) => indexed.get(listed) ?? new Map<string, string>(),
         changed: (ids) => {
-    const stopped = new AbortController();
-    /** The sessions a turn of was running when they were last listed, and the scripts' whose stats wait. */
-    const atWork = new Set<string>();
-    const quiet = new Map<string, NodeJS.Timeout>();
           for (const id of ids) {
             reread(id);
             const live = registry.get(id);
@@ -1865,6 +1865,8 @@ export async function buildServer(overrides: {
     }
     return {
       stop: () => {
+        stopped.abort();
+        for (const timer of quiet.values()) clearTimeout(timer);
         registry.remove(claudeDirId);
         limits.forgetDir(claudeDirId);
         logins.forgetDir(claudeDirId);
@@ -1873,8 +1875,6 @@ export async function buildServer(overrides: {
   };
 
   // Live registry → 'sessions' topic, REST-shaped (final-review ruling).
-        stopped.abort();
-        for (const timer of quiet.values()) clearTimeout(timer);
   registry.on('upsert', (s) => {
     // A terminal took the session: the CLI there resumes the file's newest
     // leaf, which is still the old branch, so a pending rewind no longer
@@ -2198,7 +2198,7 @@ export async function buildServer(overrides: {
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
     const caller = callerSession(req.headers, controlKey);
     return caller === null ? null : senders.describe(caller);
-  });
+  }, (req) => isControlRequest(req.headers, controlKey));
   // Updating this server from the group (spec 2026-10-19-headless-server-design § Updating from the group).
   const updates = new UpdateService({
     backend: updateBackend,
@@ -2294,7 +2294,7 @@ export async function buildServer(overrides: {
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,
     },
-  }, (req) => isControlRequest(req.headers, controlKey));
+  });
   // The session's own way into these routes (spec
   // 2026-10-13-orbital-controls-itself-design): in-process like a phone's
   // request, with the token, but not through the phone's allowlist — the
