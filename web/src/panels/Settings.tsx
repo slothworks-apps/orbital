@@ -124,6 +124,8 @@ import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
 import { ForkSettingsRows } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
+import { DictationLabs } from './dictation/DictationLabs'
+import { DICTATION_SETTING } from '@orbital/shared/dictation'
 import { ARMED_ALERTS_ENABLED_KEY } from '../lib/experimental'
 import { ViewsSettingsRows } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
@@ -389,7 +391,7 @@ const SECTION_KEYS = {
   // the progress list (spec 2026-11-09-progress-list-design) and views with
   // their CDN hosts (spec 2026-11-18-generated-views-design), and session
   // notes (spec 2026-12-12-session-notes-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING] as string[],
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING, ...Object.values(DICTATION_SETTING)] as string[],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -1664,6 +1666,8 @@ export function Settings({ open, onClose }: SettingsProps) {
                       {/* Spec 2026-11-29-fork-and-handoff-design § Scope: above the Browser bridge, after Views. */}
                       <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
+                      {/* `Feature - Voice dictation` 83g. */}
+                      <DictationLabs settings={settings} patchAndSet={patchAndSet} />
                       </ScopeSection>
                     </>
                   )}
