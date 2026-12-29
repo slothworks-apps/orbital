@@ -410,6 +410,9 @@ export interface OrbitalState {
   machineProviders: Record<string, ApiProvider[]>
   defaultClaudeDir: number | null
   lastClaudeDir: number | null
+  /** The same two of every provider, by its id. */
+  defaultProfiles: Record<string, number>
+  lastProfiles: Record<string, number>
   settings: Record<string, string>
   /**
    * Whether `settings` holds the server's rows — `loadInitial` landed — and
@@ -1600,6 +1603,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   machineProviders: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
+  defaultProfiles: {},
+  lastProfiles: {},
   settings: {},
   transcripts: {},
   historyLoaded: {},
@@ -1794,6 +1799,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         claudeDirs: defaults?.claudeDirs ?? [],
         defaultClaudeDir: defaults?.defaultClaudeDir ?? null,
         lastClaudeDir: defaults?.lastClaudeDir ?? null,
+        defaultProfiles: defaults?.defaultProfiles ?? {},
+        lastProfiles: defaults?.lastProfiles ?? {},
       })
     } catch {
       // Labels and the dialog's choice wait for the next read; nothing else depends on them.

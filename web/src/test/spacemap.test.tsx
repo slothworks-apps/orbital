@@ -101,6 +101,8 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     machineProviders: {},
     defaultClaudeDir: null,
     lastClaudeDir: null,
+    defaultProfiles: {},
+    lastProfiles: {},
     settings: {},
     transcripts: {},
     historyLoaded: {},

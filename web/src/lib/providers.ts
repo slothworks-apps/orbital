@@ -47,6 +47,15 @@ export function providerById(id: string | undefined, providers: readonly ApiProv
   return providers.find((p) => p.id === wanted)
 }
 
+/**
+ * Whether taking a session over from a terminal can end the program there.
+ * Only Claude's CLI is Orbital's to end; another provider's program the user
+ * closes, and the server refuses until then (`still_open`).
+ */
+export function endsTerminalProgram(session: Pick<ApiSession, 'provider'>): boolean {
+  return sessionProvider(session) === DEFAULT_PROVIDER
+}
+
 // --- Models -------------------------------------------------------------
 
 const asCatalog = new WeakMap<readonly ProviderModel[], OrbitalModel[]>()

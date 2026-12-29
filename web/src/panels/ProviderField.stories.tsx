@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { NO_CAPABILITIES, type ApiProvider, type ProviderStatus } from '@orbital/shared/providers'
 import { BUILT_IN_MODES } from '../lib/providers'
 import { ProviderField, type ProviderFieldProps } from './ProviderField'
+import { SignInNote } from './SignInNote'
 
 const provider = (id: string, name: string, status: ProviderStatus = 'ready', message: string | null = null): ApiProvider => ({
   id, name, status, message, models: null, capabilities: NO_CAPABILITIES, modes: BUILT_IN_MODES,
@@ -35,6 +36,20 @@ export const NotSignedIn: Story = {
   args: {
     providers: [provider('claude', 'Claude'), provider('codex', 'Codex', 'not_logged_in', 'Codex isn’t signed in.')],
     onLogIn: () => {},
+  },
+}
+
+export const SigningIn: Story = {
+  args: {
+    ...NotSignedIn.args,
+    signingIn: 'codex',
+    signInNote: (
+      <>
+        Finish signing in in the browser.{' '}
+        <SignInNote account={{ state: 'signing_in', page: 'https://example.com/login', code: null, from: null }} onOpenPage={() => {}} />
+      </>
+    ),
+    onCancelLogIn: () => {},
   },
 }
 

@@ -102,6 +102,8 @@ export function useSceneModel(): SceneModel {
           machineProviders,
           defaultClaudeDir: null,
           lastClaudeDir: null,
+          defaultProfiles: {},
+          lastProfiles: {},
           settings,
           transcripts: {},
           historyLoaded: {},

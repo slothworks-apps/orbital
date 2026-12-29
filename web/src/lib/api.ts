@@ -1517,13 +1517,13 @@ export const api = {
     return remoteCall('DELETE', machine === undefined ? url : `${url}?${new URLSearchParams({ machine })}`, undefined, LOGIN_REFUSALS)
   },
 
-  async addClaudeDir(body: { name: string; path: string }): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
+  async addClaudeDir(body: { name: string; path: string; provider?: string }): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
     return remoteCall('POST', '/api/claude-dirs', body, CLAUDE_DIR_REFUSALS)
   },
 
   async updateClaudeDir(
     id: number,
-    body: { name?: string; path?: string },
+    body: { name?: string; path?: string; isDefault?: true },
   ): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
     return remoteCall('PATCH', apiPath`/api/claude-dirs/${id}`, body, CLAUDE_DIR_REFUSALS)
   },

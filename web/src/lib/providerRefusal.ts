@@ -6,7 +6,10 @@ export const NO_MCP_LINE = 'Managing MCP servers is not available in this sessio
 export const NO_COMPACT_LINE = 'Compacting the context is not available in this session.'
 
 /** The refusals that say in a sentence what the provider cannot do, or why it cannot run. */
-const REFUSALS = [UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, 'unknown_model', 'invalid_effort', CLIENT_TOO_OLD]
+/** Taking over a session whose program Orbital cannot end: the user closes it there. */
+const STILL_OPEN = 'still_open'
+
+const REFUSALS = [UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, 'unknown_model', 'invalid_effort', CLIENT_TOO_OLD, STILL_OPEN]
 
 /**
  * The server's sentence for an operation the session's provider lacks, or for

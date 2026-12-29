@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useOrbital } from '../store/store'
 import { useMcpUi } from '../store/mcp'
+import { useSessionHas } from '../store/useSessionHas'
 import { api, ApiError } from '../lib/api'
 import { reportError } from '../lib/errors'
 import {
@@ -110,6 +111,8 @@ function McpPanel({
 }) {
   const session = useOrbital((s) => s.sessions[sessionId])
   const decisionPending = useOrbital((s) => s.pendingDecisions[sessionId] != null)
+  /** Without it the servers are listed, switched and logged in to, and set up elsewhere. */
+  const canConfigure = useSessionHas(sessionId, 'mcpConfig')
   const ended = session?.status === 'ended'
   const title = session?.title || 'Untitled session'
 
@@ -506,7 +509,7 @@ function McpPanel({
             </Button>
           </div>
         ) : undefined,
-      footerLead: ready ? (
+      footerLead: ready && canConfigure ? (
         <>
           <Button
             variant="primary"
@@ -530,7 +533,7 @@ function McpPanel({
       footerCaption:
         ready && !cliMissing ? (
           <span className="fs-10 text-ink-900/60">
-            via claude mcp · session {title}
+            {canConfigure ? 'via claude mcp · ' : ''}session {title}
           </span>
         ) : undefined,
       body: ended ? (
@@ -572,9 +575,19 @@ function McpPanel({
                 ON / OFF
               </span>
               <span>
-                Switching a server holds for this{' '}
-                <b className="font-semibold text-ink-100">whole project</b> — every session
-                here, terminal ones included — until you switch it back.
+                {canConfigure ? (
+                  <>
+                    Switching a server holds for this{' '}
+                    <b className="font-semibold text-ink-100">whole project</b> — every session
+                    here, terminal ones included — until you switch it back.
+                  </>
+                ) : (
+                  <>
+                    The servers are the profile’s own: switching one holds for{' '}
+                    <b className="font-semibold text-ink-100">every session of the profile</b>, terminal
+                    ones included, until you switch it back.
+                  </>
+                )}
               </span>
             </div>
           )}
@@ -600,7 +613,9 @@ function McpPanel({
           </ul>
           {!hasOwnServers(servers) && (
             <p className="pt-[26px] fs-13 leading-normal text-ink-600/85 text-pretty">
-              No servers of your own yet. Add one for this project or for all your projects.
+              {canConfigure
+                ? 'No servers of your own yet. Add one for this project or for all your projects.'
+                : 'No servers of your own yet. They are set up in the profile’s own settings.'}
             </p>
           )}
         </>

@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { screen, userEvent } from 'storybook/test'
-import { BILLING, INFRA, QUIET } from '../../../site/demo/fake/fixtures'
+import { BILLING, INFRA, ON_CODEX, QUIET } from '../../../site/demo/fake/fixtures'
 import { api } from '../lib/api'
 import type { ApiSession, ChatMessage, LoginLostNotice, LoginRun, ProfileLogin } from '../lib/types'
-import { useProfileLogins } from '../store/profileLogins'
+import { profileKey, useProfileLogins } from '../store/profileLogins'
 import { useOrbital } from '../store/store'
 import { LoginCardBlock, LoginLostRow, LoginNoticeContext, LoginRestoredRow } from './LoginNotice'
 
@@ -12,6 +12,8 @@ const LOST_AT = new Date(Date.now() - 5 * 60_000).toISOString()
 
 /** The session the notice sits in: Orbital's own, on the Work profile, waiting on the login. */
 const SESSION: ApiSession = { ...BILLING, claudeDirId: WORK, loginWait: { kind: 'claude', claudeDirId: WORK, running: false, startedBy: null } }
+
+const ON_CODEX_LOST: ApiSession = { ...ON_CODEX, claudeDirId: WORK, loginWait: SESSION.loginWait }
 
 const RUN: LoginRun = {
   kind: 'claude',
@@ -31,8 +33,9 @@ const RUN: LoginRun = {
 }
 
 /** The Work profile as the Mac answers it: logged out, its last run `run`. */
-function profile(run: LoginRun | null): ProfileLogin {
+function profile(run: LoginRun | null, provider?: string): ProfileLogin {
   return {
+    provider,
     claudeDirId: WORK,
     name: 'Work',
     account: { read: true, loggedIn: false, email: null, orgName: null, plan: null },
@@ -67,7 +70,7 @@ function seed(run: LoginRun | null, session: ApiSession = SESSION): () => () => 
   return () => {
     const before = useOrbital.getState()
     const real = api.profileLogin
-    api.profileLogin = () => Promise.resolve(profile(run))
+    api.profileLogin = () => Promise.resolve(profile(run, session.provider))
     useOrbital.setState({ sessions: { [session.id]: session, [QUIET[0].id]: QUIET[0] } })
     return () => {
       api.profileLogin = real
@@ -126,6 +129,25 @@ export const CodeUnfolded: Story = {
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: /Browser didn’t open/ }))
   },
+}
+
+/** Another provider's: its page is opened from here and can be opened again; there is no code. */
+export const OtherProvider: Story = {
+  beforeEach: seed({ ...RUN, url: 'https://example.com/login', manualUrl: null, waiting: [] }, ON_CODEX_LOST),
+  args: { sessionId: ON_CODEX_LOST.id, message: { ...lostRow(), text: 'Your access token could not be refreshed. Please log in again.' } },
+}
+
+/** Another provider's code goes the other way: shown here, typed in on the page. */
+export const OtherProviderWithACode: Story = {
+  beforeEach: () => {
+    const run: LoginRun = {
+      ...RUN, step: 'code', manualOnly: true, manualUrl: 'https://example.com/device', userCode: 'ABCD-1234',
+      startedBy: { deviceId: 'phone', name: 'Pixel 8' }, waiting: [],
+    }
+    localStorage.setItem('orbital.loginsStartedHere', JSON.stringify([`${profileKey(WORK)}|claude|${run.startedAt}`]))
+    return seed(run, ON_CODEX_LOST)()
+  },
+  args: { sessionId: ON_CODEX_LOST.id, phone: true },
 }
 
 /** Started from another device: its code is entered there. */

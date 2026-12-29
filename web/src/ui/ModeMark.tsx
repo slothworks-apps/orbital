@@ -37,8 +37,8 @@ export function ModeMark({
 
 /**
  * The square: what it holds is the sandbox. Without one its edge breaks and
- * turns red. A plan mode, which changes nothing, is the edge alone; the canvas
- * does not draw it.
+ * turns red; with a reviewer in the user's place it has a satellite. A plan
+ * mode, which changes nothing, is the edge alone; the canvas does not draw it.
  */
 function SandboxSquare({ mode, size }: { mode: PermissionModeInfo; size: 'card' | 'header' }) {
   const header = size === 'header'
@@ -55,6 +55,13 @@ function SandboxSquare({ mode, size }: { mode: PermissionModeInfo; size: 'card' 
     >
       {mode.family !== 'plan' && (
         <span className={`absolute block rounded-[1px] bg-current ${header ? 'inset-[3px]' : 'inset-[2.8px]'}`} />
+      )}
+      {mode.reviewed && (
+        <span
+          className={`absolute block rounded-full bg-current shadow-[0_0_0_1.5px_var(--color-space)] ${
+            header ? '-right-[3.6px] -top-[3.6px] size-[5px]' : '-right-[3.3px] -top-[3.3px] size-[4.6px]'
+          }`}
+        />
       )}
     </span>
   )

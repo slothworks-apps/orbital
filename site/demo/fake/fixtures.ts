@@ -406,7 +406,7 @@ export const CODEX_PROVIDER: ApiProvider = {
     mostCareful: 'plan',
     list: [
       { id: ':workspace', name: 'Ask for approval', description: 'Works in this folder without asking.', asksFor: 'Asks outside it.', neverAsks: false, family: 'sandbox' },
-      { id: ':reviewed', name: 'Approve for me', description: 'Works in this folder without asking.', asksFor: 'Outside it, a reviewer agent answers most requests.', neverAsks: false, family: 'sandbox' },
+      { id: ':reviewed', name: 'Approve for me', description: 'Works in this folder without asking.', asksFor: 'Outside it, a reviewer agent answers most requests.', neverAsks: false, reviewed: true, family: 'sandbox' },
       { id: ':full', name: 'Full access', description: 'No sandbox. Never asks.', asksFor: null, neverAsks: true, family: 'sandbox' },
       { id: 'plan', name: 'Plan', description: 'Reads, asks and writes a plan.', asksFor: 'Changes nothing until you approve it.', neverAsks: false, family: 'plan' },
     ],

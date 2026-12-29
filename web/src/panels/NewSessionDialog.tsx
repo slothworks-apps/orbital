@@ -8,6 +8,9 @@ import {
   providerById, providerCatalog, providerModel, providerModes, type ModeShape,
 } from '../lib/providers'
 import { ProviderField } from './ProviderField'
+import { SignInNote } from './SignInNote'
+import { signingInTitle } from '../lib/profileAccount'
+import { useProfileAccount } from '../store/useProfileAccount'
 import { EffortLevels } from '../ui/EffortLevels'
 import { api } from '../lib/api'
 import { chordLabel, command, matches, pasteImageHint, shortcutLabel } from '../lib/keymap'
@@ -29,7 +32,7 @@ import { Chip } from '../ui/Chip'
 import { ModeCards } from '../ui/ModeCards'
 import { ModelRow } from '../ui/ModelRow'
 import { modelByValue, modelByAnyId } from '../lib/models'
-import { claudeDirPrefill, dirsOfProvider, nextClaudeDir, openingClaudeDir } from '../lib/claudeDirs'
+import { dirsOfProvider, nextClaudeDir, profilePrefills, type ProfilePrefill } from '../lib/claudeDirs'
 import { useClaudeDirMonograms } from '../ui/ClaudeDirMark'
 import {
   CLAUDE_DIR_SEGMENTS_MAX,
@@ -223,6 +226,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const claudeDirs = useOrbital(useShallow((s) => s.claudeDirs))
   const defaultClaudeDir = useOrbital((s) => s.defaultClaudeDir)
   const lastClaudeDir = useOrbital((s) => s.lastClaudeDir)
+  const defaultProfiles = useOrbital((s) => s.defaultProfiles)
+  const lastProfiles = useOrbital((s) => s.lastProfiles)
   const select = useOrbital((s) => s.select)
   const selectedSession = useOrbital((s) => (s.ui.selectedId ? (s.sessions[s.ui.selectedId] ?? null) : null))
   /** The selected planet when it runs here: another device's Claude directory ids mean nothing on this one. */
@@ -278,6 +283,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
    */
   const [progressPick, setProgressPick] = useState<boolean | null>(null)
   const [projects, setProjects] = useState<DirectoryRow[]>([])
+  /** The chosen member's own: whether it offers the progress list (its Labs setting), and each provider's default profile. */
+  const [memberDefaults, setMemberDefaults] = useState<{ device: string; progressList: boolean; profiles: Record<string, number> } | null>(null)
   /** Where the session runs (canvas 50g): `LOCAL_DEVICE` or a member's id. */
   const [device, setDevice] = useState<string>(LOCAL_DEVICE)
   /** The folder chooser of another device is open over the fields (50g). */
@@ -299,16 +306,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const [rememberedTag, setRememberedTag] = useState<{ cwd: string; tagId: number; pickedByHand: boolean } | null>(
     null,
   )
-  /**
-   * The Claude directory the session runs under (spec
-   * 2026-10-04-multiple-claude-directories-design § 3). Only offered with two
-   * or more configured; null when the server named none.
-   */
-  const [pickedDirId, setClaudeDirId] = useState<number | null>(null)
-  /** What prefilled the choice as the dialog opened — the hint beside its label says so (canvas 44c). */
-  const [claudeDirPrefilled, setClaudeDirPrefilled] = useState<Omit<ClaudeDirOrigin, 'changed'> & { id: number | null }>(
-    { id: null, from: 'default' },
-  )
+  /** Each provider's profile picked by hand this time. */
+  const [dirPicks, setDirPicks] = useState<Record<string, number>>({})
+  /** What prefilled each as the dialog opened — the hint beside the label says so (canvas 44c). */
+  const [openedDirs, setOpenedDirs] = useState<Record<string, ProfilePrefill>>({})
   /**
    * The `.mcp.json` question (spec 2026-10-08-mcpjson-approval-design; canvas
    * 47a/47b): the servers Launch found undecided and the answers so far. Set,
@@ -346,6 +347,13 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const provider = useMemo(() => launchProvider(offered, providerPick, lastProvider), [offered, providerPick, lastProvider])
   const chosenProvider = useMemo(() => providerById(provider, offered), [provider, offered])
   const providerName = providerNameOf(provider, chosenProvider?.name)
+  /** The one that waits for a login, and its profile, on the device the session is for. */
+  const signedOut = offered.find((p) => p.status === 'not_logged_in')?.id
+  const signedOutProfile = signedOut === undefined
+    ? undefined
+    : (remote ? (memberDefaults?.device === device ? memberDefaults.profiles : undefined) : defaultProfiles)?.[signedOut]
+  const logIn = useProfileAccount(signedOutProfile, machine, open)
+  const signingIn = logIn.account?.state === 'signing_in' ? logIn.account : null
   const loadProviders = useOrbital((s) => s.loadProviders)
   useEffect(() => {
     if (open) void loadProviders({ machine, refresh: true })
@@ -363,15 +371,32 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   // so the choice is offered for this device only.
   const dirsHere = useMemo(() => dirsOfProvider(claudeDirs, provider), [claudeDirs, provider])
   const choosesDir = dirsHere.length >= 2 && !remote
-  const claudeDirId = dirsHere.some((d) => d.id === pickedDirId)
-    ? pickedDirId
-    : openingClaudeDir({ dirs: dirsHere, planet: localPlanet?.claudeDirId, last: lastClaudeDir, fallback: defaultClaudeDir })
+  const dirPrefills = useMemo(
+    () => profilePrefills({
+      dirs: claudeDirs,
+      planet: localPlanet,
+      last: lastClaudeDir === null ? lastProfiles : { ...lastProfiles, [DEFAULT_PROVIDER]: lastClaudeDir },
+      fallback: defaultClaudeDir === null ? defaultProfiles : { ...defaultProfiles, [DEFAULT_PROVIDER]: defaultClaudeDir },
+    }),
+    [claudeDirs, localPlanet, lastClaudeDir, defaultClaudeDir, lastProfiles, defaultProfiles],
+  )
+  // A dialog opened before the list arrived (a reload with it in the URL) had nothing to open on.
+  const openedDir = dirsHere.some((d) => d.id === openedDirs[provider]?.id) ? openedDirs[provider] : dirPrefills[provider]
+  /**
+   * The profile the session runs under (spec
+   * 2026-10-04-multiple-claude-directories-design § 3). Only offered with two
+   * or more of the provider's; null when the server named none.
+   */
+  const claudeDirId = dirsHere.find((d) => d.id === dirPicks[provider])?.id ?? openedDir?.id ?? null
+  const setClaudeDirId = useCallback((id: number | null) => {
+    if (id !== null) setDirPicks((picks) => ({ ...picks, [provider]: id }))
+  }, [provider])
   const claudeDirMonograms = useClaudeDirMonograms()
   const claudeDirName = dirsHere.find((d) => d.id === claudeDirId)?.name ?? null
   const claudeDirOrigin: ClaudeDirOrigin = {
-    from: claudeDirPrefilled.from,
-    planet: claudeDirPrefilled.planet,
-    changed: claudeDirId !== claudeDirPrefilled.id,
+    from: openedDir?.from ?? 'default',
+    planet: openedDir?.planet,
+    changed: claudeDirId !== (openedDir?.id ?? null),
   }
   /**
    * The chosen directory's catalog and its recent models: each account has
@@ -420,19 +445,17 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   /** What holds Launch for the model: a custom ID typed and not taken, or a pick not checked under this account. */
   const modelBlocked = customPending || modelUnchecked
 
-  /** Whether the chosen member offers the progress list: its own Labs setting, from its session defaults. */
-  const [memberProgress, setMemberProgress] = useState<{ device: string; offered: boolean } | null>(null)
   useEffect(() => {
     if (!open || !remote) return
     let live = true
     api
       .sessionDefaults(device)
       .then((defaults) => {
-        if (live) setMemberProgress({ device, offered: defaults.progressListEnabled === true })
+        if (live) setMemberDefaults({ device, progressList: defaults.progressListEnabled === true, profiles: defaults.defaultProfiles ?? {} })
       })
       .catch(() => {
         // Unread, the member offers nothing: the session starts as it always did.
-        if (live) setMemberProgress({ device, offered: false })
+        if (live) setMemberDefaults({ device, progressList: false, profiles: {} })
       })
     return () => {
       live = false
@@ -561,8 +584,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       setModelScope(CARRIED_SCOPE)
     }
     if (p.claudeDirId !== null) {
-      setClaudeDirId(p.claudeDirId)
-      setClaudeDirPrefilled({ id: p.claudeDirId, from: 'planet', planet: p.title })
+      const carriedDir: ProfilePrefill = { id: p.claudeDirId, from: 'planet', planet: p.title }
+      setOpenedDirs((opened) => ({ ...opened, [p.provider]: carriedDir }))
     }
     carried.current = { device: on, chips: attachments.adoptRefs(p.attachments) }
     if (p.progressList !== null) setProgressPick(p.progressList)
@@ -613,18 +636,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       setQuestion(null)
       setMissingDir(null)
       setViewing(null)
-      const prefill = claudeDirPrefill({
-        dirs: claudeDirs,
-        planet: localPlanet?.claudeDirId,
-        last: lastClaudeDir,
-        fallback: defaultClaudeDir,
-      })
-      setClaudeDirId(prefill?.id ?? null)
-      setClaudeDirPrefilled({
-        id: prefill?.id ?? null,
-        from: prefill?.from ?? 'default',
-        planet: prefill?.from === 'planet' ? localPlanet?.title : undefined,
-      })
+      setDirPicks({})
+      setOpenedDirs(dirPrefills)
       setProjects([])
       // Another device without a planet to start from opens on its most recent directory.
       loadProjects(startDevice, startDevice !== LOCAL_DEVICE && !startCwd ? { fallback: '' } : false)
@@ -651,26 +664,6 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, resetAttachments, resetHarness])
 
-  // A dialog opened before the directory list arrived (a reload with the
-  // dialog in the URL) had nothing to prefill from on the open transition;
-  // prefill once the list lands, unless the user already chose.
-  useEffect(() => {
-    if (!open || pickedDirId !== null || claudeDirs.length === 0) return
-    const prefill = claudeDirPrefill({
-      dirs: claudeDirs,
-      planet: localPlanet?.claudeDirId,
-      last: lastClaudeDir,
-      fallback: defaultClaudeDir,
-    })
-    if (!prefill) return
-    setClaudeDirId(prefill.id)
-    setClaudeDirPrefilled({
-      id: prefill.id,
-      from: prefill.from,
-      planet: prefill.from === 'planet' ? localPlanet?.title : undefined,
-    })
-  }, [open, pickedDirId, claudeDirs, localPlanet, lastClaudeDir, defaultClaudeDir])
-
   // Preselection, in the order 4b describes: this project's last model when
   // the toggle allows it, otherwise the Settings default, otherwise the first
   // row the catalog offers (the default may name a model this install does
@@ -687,7 +680,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   // without the field offers none — and on when this directory's last
   // session launched from here had it, unless switched now.
   const progressOffered = has('progressList') && (remote
-    ? memberProgress?.device === device && memberProgress.offered
+    ? memberDefaults?.device === device && memberDefaults.progressList
     : progressListEnabled(settings))
   const lastProgressListHere = here?.lastProgressList === true
   const progressList = progressOffered && (progressPick ?? lastProgressListHere)
@@ -862,7 +855,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       if (showDevice) rememberDevice(device)
       // The server stores the directory choice itself (the phone cannot write
       // settings); the store only learns it for the next open.
-      if (choosesDir && claudeDirId !== null) useOrbital.setState({ lastClaudeDir: claudeDirId })
+      if (choosesDir && claudeDirId !== null) {
+        useOrbital.setState((s) => ({
+          lastProfiles: { ...s.lastProfiles, [provider]: claudeDirId },
+          ...(provider === DEFAULT_PROVIDER ? { lastClaudeDir: claudeDirId } : {}),
+        }))
+      }
       // The session that could not get its worktree goes now this one runs.
       if (prefill) replacedByLaunch(prefill)
       onClose()
@@ -1180,7 +1178,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
               dirs={dirsHere}
               monograms={claudeDirMonograms}
               value={claudeDirId}
-              defaultId={defaultClaudeDir}
+              defaultId={ofProfile ? defaultClaudeDir : (defaultProfiles[provider] ?? null)}
               origin={claudeDirOrigin}
               onChange={setClaudeDirId}
             />
@@ -1412,6 +1410,15 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                   lastHere={lastProvider}
                   onChange={setProviderPick}
                   onSettings={() => openSettingsSection('experimental', { persist: false })}
+                  onLogIn={logIn.refused === null ? logIn.actions.onLogIn : undefined}
+                  signingIn={signingIn && (signedOut ?? null)}
+                  signInNote={signingIn && (
+                    <>
+                      {signingInTitle(signingIn)}. <SignInNote account={signingIn} onOpenPage={logIn.actions.onOpenPage} />
+                    </>
+                  )}
+                  onCancelLogIn={signingIn?.from === null ? logIn.actions.onCancel : undefined}
+                  logInProblem={logIn.error ?? (logIn.account?.state === 'signed_out' ? logIn.account.message : null)}
                 />
               )}
 
@@ -1440,7 +1447,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
               <div className="flex flex-col gap-2">
                 <FieldLabel>
                   MODEL
-                  {choosesDir && claudeDirName && (
+                  {/* Another provider's list is the same in all of its profiles. */}
+                  {ofProfile && choosesDir && claudeDirName && (
                     <span className="tracking-[0.04em] text-ink-900/60">· offered by {claudeDirName}’s account</span>
                   )}
                   <span aria-hidden className="flex-1" />
@@ -1585,7 +1593,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 sessionKey={
                   machine
                     ? { cwd: cwd.trim(), machine }
-                    : choosesDir && claudeDirId !== null
+                    : (choosesDir || !ofProfile) && claudeDirId !== null
                       ? { cwd: cwd.trim(), claudeDir: claudeDirId }
                       : { cwd: cwd.trim() }
                 }
@@ -1594,8 +1602,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 enter="newline"
                 placement="below"
                 variant="dialog"
-                // Without a profile of the chosen provider to ask for, the list would be Claude's.
-                commandsOffered={has('commands') && (ofProfile || choosesDir)}
+                // The list is a profile's: without one of the chosen provider's to name, it would be Claude's.
+                commandsOffered={has('commands') && (ofProfile || (!remote && claudeDirId !== null))}
                 hint={
                   step2
                     ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness${pasteImageHint()}`

@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from 'react'
+import { signingInTitle, type ProviderAccount } from '../lib/profileAccount'
+import type { ProviderAccountActions } from '../store/useProfileAccount'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
+import { SignInNote } from './SignInNote'
 
 /** What stands behind a provider on this device: the program its sessions run in. */
 export type ProviderProgram =
@@ -9,23 +12,9 @@ export type ProviderProgram =
   | { state: 'not_found' | 'too_old' | 'failed'; message: string | null; version?: string | null }
   | { state: 'found'; path: string | null; version?: string | null }
 
-/** The login of a provider's configuration directory. */
-export type ProviderAccount =
-  /** `message` stands in while logging in is not offered here. */
-  | { state: 'signed_out'; message?: string | null }
-  /** `canReopen`: there is a page to open again. */
-  | { state: 'signing_in'; canReopen: boolean }
-  | { state: 'signed_in'; name: string; plan: string | null }
-
-export interface ProviderAccountActions {
-  onLogIn?: () => void
-  onOpenPage?: () => void
-  onCancel?: () => void
-  onSwitch?: () => void
-}
-
 /** The one next step of an account (canvas 84e "each state is one sentence and one next step"); none without its action. */
 export function AccountButton({ account, actions }: { account: ProviderAccount; actions: ProviderAccountActions }) {
+  if (account.state === 'not_needed') return null
   const [label, act, lit] =
     account.state === 'signed_out'
       ? (['Log in', actions.onLogIn, true] as const)
@@ -38,6 +27,20 @@ export function AccountButton({ account, actions }: { account: ProviderAccount; 
       {label}
     </Button>
   )
+}
+
+/** An account as its row names it. */
+export function accountTitle(account: ProviderAccount): string {
+  switch (account.state) {
+    case 'signed_out':
+      return 'Not signed in'
+    case 'signing_in':
+      return signingInTitle(account)
+    case 'signed_in':
+      return account.name ?? 'Signed in'
+    case 'not_needed':
+      return 'No login needed'
+  }
 }
 
 export interface ProviderCardProps {
@@ -54,8 +57,10 @@ export interface ProviderCardProps {
   checking?: boolean
   onInstallGuide?: () => void
   /** The account row; without it, or without a program to log in with, there is none. */
-  account?: ProviderAccount
+  account?: ProviderAccount | null
   accountActions?: ProviderAccountActions
+  /** Why the last thing asked of the account did not go through. */
+  accountError?: string | null
 }
 
 /**
@@ -64,7 +69,7 @@ export interface ProviderCardProps {
  * next step, without a colour: a missing program is not a problem.
  */
 export function ProviderCard({
-  name, maker, program, path, onSetPath, onCheck, checking = false, onInstallGuide, account, accountActions = {},
+  name, maker, program, path, onSetPath, onCheck, checking = false, onInstallGuide, account, accountActions = {}, accountError = null,
 }: ProviderCardProps) {
   const [editing, setEditing] = useState(false)
   const setPathButton = onSetPath && (
@@ -129,32 +134,18 @@ export function ProviderCard({
       {account && program.state === 'found' && (
         <CardRow
           label="ACCOUNT"
-          title={
-            account.state === 'signed_out'
-              ? 'Not signed in'
-              : account.state === 'signing_in'
-                ? 'Finish signing in in the browser'
-                : account.name
-          }
+          title={accountTitle(account)}
           sub={
-            account.state === 'signed_out' ? (
-              accountActions.onLogIn ? 'Opens the browser. Orbital keeps no copy of the account.' : account.message
+            accountError ??
+            (account.state === 'signed_out' ? (
+              (account.message ?? 'Opens the browser. Orbital keeps no copy of the account.')
             ) : account.state === 'signing_in' ? (
-              account.canReopen && accountActions.onOpenPage ? (
-                <>
-                  Didn’t open?{' '}
-                  <button
-                    type="button"
-                    onClick={accountActions.onOpenPage}
-                    className="cursor-pointer border-0 bg-transparent p-0 text-sky hover:text-sky-soft"
-                  >
-                    Open the page again
-                  </button>
-                </>
-              ) : null
-            ) : (
+              <SignInNote account={account} onOpenPage={accountActions.onOpenPage} />
+            ) : account.state === 'signed_in' ? (
               [account.plan, 'more accounts in Profiles'].filter(Boolean).join(' · ')
-            )
+            ) : (
+              'Its own settings name where its models come from.'
+            ))
           }
         >
           <AccountButton account={account} actions={accountActions} />

@@ -15,8 +15,8 @@ const meta = {
   render: (args) => (
     <div className="w-[620px]">
       <ProfileGroup provider="Codex">
-        <div className="flex flex-col gap-3 px-4 py-3">
-          <div>
+        <div className="flex items-center gap-[13px] px-4 py-3">
+          <div className="w-[190px] flex-none">
             <div className="fs-13.5 font-semibold text-ink-100">Personal</div>
             <div className="font-mono fs-11 text-ink-900/70">~/.codex</div>
           </div>
@@ -31,5 +31,5 @@ type Story = StoryObj<typeof meta>
 
 export const SignedIn: Story = {}
 export const SignedOut: Story = { args: { account: { state: 'signed_out' } } }
-export const SigningIn: Story = { args: { account: { state: 'signing_in', canReopen: true } } }
+export const SigningIn: Story = { args: { account: { state: 'signing_in', page: 'https://example.com/login', code: null, from: null } } }
 export const NotFound: Story = { args: { account: { state: 'unavailable', why: 'Codex not found' } } }

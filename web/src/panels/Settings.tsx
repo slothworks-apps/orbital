@@ -37,6 +37,8 @@ import {
 } from '../map/frameSchedule'
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
 import { notifyDesktopSettingsChanged } from '../lib/desktop'
 import {
@@ -586,7 +588,8 @@ export function Settings({ open, onClose }: SettingsProps) {
   const transcriptTextScale = transcriptTextScaleSetting(settings)
   const resolvedTextScales = textScales(settings)
   const models = useOrbital(useShallow((s) => s.models))
-  const claudeDirCount = useOrbital((s) => s.claudeDirs.length)
+  const claudeDirCount = useOrbital((s) => dirsOfProvider(s.claudeDirs, DEFAULT_PROVIDER).length)
+  const providers = useOrbital((s) => s.providers)
   const hasUpdates = useAppUpdate((s) => s.source !== null)
   const members = useOrbital((s) => s.remote?.group.members)
   const [projectDirDraft, setProjectDirDraft] = useState(settings.default_project_dir ?? '')
@@ -1211,6 +1214,10 @@ export function Settings({ open, onClose }: SettingsProps) {
                 <div className="px-3 py-2.5 font-mono fs-10 leading-[1.6] text-ink-900/60">
                   <div>orbital {orbitalVersion}</div>
                   {claudeCodeVersion && <div>claude-code {claudeCodeVersion}</div>}
+                  {/* Canvas 84e: the program of every other provider that has one. */}
+                  {providers
+                    .filter((p) => p.id !== DEFAULT_PROVIDER && p.program?.version)
+                    .map((p) => <div key={p.id}>{p.id} {p.program?.version}</div>)}
                   {/* Under WSL, the distribution the sessions run in (spec
                       2026-12-12-windows-and-linux-desktop-design). */}
                   {wslDistro() && <div>wsl {wslDistro()}</div>}

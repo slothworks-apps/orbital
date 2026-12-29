@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ApiProvider } from '@orbital/shared/providers'
 import { providerStateWord } from '../lib/providers'
 import { Button } from '../ui/Button'
@@ -20,6 +20,11 @@ export interface ProviderFieldProps {
   onLogIn?: (id: string) => void
   /** The provider whose login is running now. */
   signingIn?: string | null
+  /** How that login goes on, in place of why the provider cannot run. */
+  signInNote?: ReactNode
+  onCancelLogIn?: () => void
+  /** Why the last login did not go through. */
+  logInProblem?: string | null
   /** The phone's (canvas 84g): two in a row, each with its state under its name. Its caller draws the label. */
   touch?: boolean
 }
@@ -30,7 +35,7 @@ export interface ProviderFieldProps {
  * with the way to put it right. Once it can run, the press counts.
  */
 export function ProviderField({
-  providers, value, lastHere, onChange, onSettings, onLogIn, signingIn = null, touch = false,
+  providers, value, lastHere, onChange, onSettings, onLogIn, signingIn = null, signInNote, onCancelLogIn, logInProblem = null, touch = false,
 }: ProviderFieldProps) {
   const [askedId, setAskedId] = useState<string | null>(null)
   const asked = providers.find((p) => p.id === askedId)
@@ -38,6 +43,7 @@ export function ProviderField({
     setAskedId(null)
     onChange(asked.id)
   }
+  const running = asked !== undefined && signingIn === asked.id
   const beside = !touch && providers.length <= STATE_BESIDE_MAX
 
   return (
@@ -88,9 +94,15 @@ export function ProviderField({
       {asked && asked.status !== 'ready' && (
         <div className={`flex items-center gap-3 ${touch ? '' : 'min-h-[30px]'}`}>
           <p className={`min-w-0 flex-1 leading-[1.45] ${touch ? 'fs-13 text-ink-600/90' : 'fs-12.5 text-ink-600/88'}`}>
-            {asked.message ?? `${asked.name} can’t be started now.`}
+            {(running ? signInNote : null) ?? (asked.status === 'not_logged_in' ? logInProblem : null) ?? asked.message ?? `${asked.name} can’t be started now.`}
           </p>
-          {asked.status === 'checking' || signingIn === asked.id ? null : asked.status === 'not_logged_in' && onLogIn ? (
+          {running ? (
+            onCancelLogIn && (
+              <Button variant="ghost" size={touch ? 'touch' : 'login-row'} onClick={onCancelLogIn}>
+                Cancel
+              </Button>
+            )
+          ) : asked.status === 'checking' ? null : asked.status === 'not_logged_in' && onLogIn ? (
             <Button variant="lit" size={touch ? 'touch' : 'login-row'} onClick={() => onLogIn(asked.id)}>
               Log in
             </Button>

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, type ApiProvider } from '@orbital/shared/providers'
 import { useOrbital } from '../store/store'
 import { Toggle } from '../ui/Checkbox'
-import { ProviderCard, type ProviderProgram } from './ProviderCard'
+import { useProfileAccount } from '../store/useProfileAccount'
+import { ProviderCard, type ProviderCardProps, type ProviderProgram } from './ProviderCard'
 import { Row, ScopeSection, SectionLabel } from './settingsRows'
 
 /** What Settings knows of a provider beside what the server says of it. */
@@ -10,17 +11,41 @@ const ABOUT: Record<string, { maker: string; pathKey: string; guide: string }> =
   codex: { maker: 'OpenAI', pathKey: CODEX_PATH_KEY, guide: 'https://developers.openai.com/codex/cli' },
 }
 
-function programOf(provider: ApiProvider, path: string): ProviderProgram {
-  switch (provider.status) {
+function programOf({ status, message, program, lowestVersion }: ApiProvider): ProviderProgram {
+  switch (status) {
     case 'checking':
       return { state: 'looking' }
-    case 'not_found':
     case 'too_old':
+      return {
+        state: status,
+        version: program?.version,
+        message: lowestVersion
+          ? `Orbital needs ${lowestVersion} or newer. Update it the way you installed it; Orbital checks again by itself.`
+          : message,
+      }
+    case 'not_found':
     case 'failed':
-      return { state: provider.status, message: provider.message }
+      return { state: status, message }
     default:
-      return { state: 'found', path: path || null }
+      return { state: 'found', path: program?.path ?? null, version: program?.version }
   }
+}
+
+/** A provider's card with the account of its default profile, which is the one a session starts on unless told otherwise. */
+function ConnectedCard({ provider, ...card }: { provider: ApiProvider } & Omit<ProviderCardProps, 'name' | 'program' | 'account'>) {
+  const profile = useOrbital((s) => s.defaultProfiles[provider.id])
+  const program = programOf(provider)
+  const { account, actions, error } = useProfileAccount(profile, undefined, program.state === 'found')
+  return (
+    <ProviderCard
+      {...card}
+      name={provider.name}
+      program={program}
+      account={account ?? (provider.status === 'not_logged_in' ? { state: 'signed_out' } : null)}
+      accountActions={actions}
+      accountError={error}
+    />
+  )
 }
 
 /**
@@ -47,7 +72,9 @@ export function ProviderSettingsRows({
     void load({ refresh: true })
   }, [load])
   const save = async (patch: Record<string, string>) => {
-    if (await patchAndSet(patch)) await load({ refresh: true })
+    if (!(await patchAndSet(patch))) return
+    // Its profiles come and go with it.
+    await Promise.all([load({ refresh: true }), useOrbital.getState().loadClaudeDirs()])
   }
 
   return (
@@ -72,16 +99,14 @@ export function ProviderSettingsRows({
             const path = (about && settings[about.pathKey]) ?? ''
             return (
               <div key={p.id} className="pb-3.5">
-                <ProviderCard
-                  name={p.name}
+                <ConnectedCard
+                  provider={p}
                   maker={about?.maker}
-                  program={programOf(p, path)}
                   path={path}
                   onSetPath={about ? (next) => void save({ [about.pathKey]: next }) : undefined}
                   onCheck={() => void check()}
                   checking={checking}
                   onInstallGuide={about ? () => window.open(about.guide, '_blank', 'noopener') : undefined}
-                  account={p.status === 'not_logged_in' ? { state: 'signed_out', message: p.message } : undefined}
                 />
               </div>
             )

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, ApiError, errorSentence } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { carriesHarness } from '../lib/harnessSession'
+import { endsTerminalProgram } from '../lib/providers'
 import type { MoveAnswer } from '@orbital/shared/relocation'
 import { useOrbital } from './store'
 import type { OrbitalState } from './store'
@@ -180,10 +181,12 @@ export function askToClear(id: string): void {
 
 /**
  * Take over (spec 2026-10-21-take-over-terminal-session-design): a CLI that
- * is not plainly idle asks first, since what runs there stops.
+ * is not plainly idle asks first, since what runs there stops. Where nothing
+ * there is stopped there is nothing to ask.
  */
 export function askToTakeOver(id: string): void {
   const state = useOrbital.getState()
-  if (state.sessions[id]?.status !== 'idle') state.setDialog('take-over', id)
+  const session = state.sessions[id]
+  if (session?.status !== 'idle' && (!session || endsTerminalProgram(session))) state.setDialog('take-over', id)
   else api.takeOver(id).catch((err) => reportError(err, 'Failed to take over the session'))
 }

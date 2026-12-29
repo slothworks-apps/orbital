@@ -35,6 +35,36 @@ export function claudeDirPrefill(input: {
   return first ? { id: first.id, from: 'first' } : null
 }
 
+/** Where New session's profile stands before anything is picked, and the planet that lent it. */
+export interface ProfilePrefill {
+  id: number
+  from: ClaudeDirPrefillSource
+  planet?: string
+}
+
+/**
+ * `claudeDirPrefill` of each provider among its own profiles, by the
+ * provider's id: going to another provider and back finds each as it was.
+ */
+export function profilePrefills(input: {
+  dirs: readonly ClaudeDirName[]
+  planet: { claudeDirId?: number | null; title?: string | null } | null
+  last: Readonly<Record<string, number>>
+  fallback: Readonly<Record<string, number>>
+}): Record<string, ProfilePrefill> {
+  const out: Record<string, ProfilePrefill> = {}
+  for (const provider of new Set(input.dirs.map(providerOfDir))) {
+    const prefill = claudeDirPrefill({
+      dirs: dirsOfProvider(input.dirs, provider),
+      planet: input.planet?.claudeDirId,
+      last: input.last[provider],
+      fallback: input.fallback[provider],
+    })
+    if (prefill) out[provider] = { ...prefill, ...(prefill.from === 'planet' ? { planet: input.planet?.title ?? undefined } : {}) }
+  }
+  return out
+}
+
 /** `claudeDirPrefill`'s directory alone. */
 export function openingClaudeDir(input: Parameters<typeof claudeDirPrefill>[0]): number | null {
   return claudeDirPrefill(input)?.id ?? null
@@ -85,8 +115,10 @@ function lead(word: string | undefined, n: number): string {
 export function claudeDirMonograms(dirs: readonly ClaudeDirName[]): Map<number, string> {
   const words = new Map(dirs.map((d) => [d.id, nameWords(d.name)]))
   const first = new Map(dirs.map((d) => [d.id, lead(words.get(d.id)?.[0], 1).toUpperCase() || '?']))
+  const providers = new Map(dirs.map((d) => [d.id, providerOfDir(d)]))
+  // Another provider's profile stands under its own name: the same letter there is no clash (canvas 84e).
   const clashes = (id: number, of: Map<number, string>) =>
-    dirs.some((o) => o.id !== id && of.get(o.id) === of.get(id))
+    dirs.some((o) => o.id !== id && of.get(o.id) === of.get(id) && providers.get(o.id) === providers.get(id))
 
   // A name of two or more words takes its initials on a clash.
   const initials = new Map(first)
@@ -135,9 +167,13 @@ export interface ClaudeDirMarkInfo {
   title: string
 }
 
+export function providerOfDir(dir: Pick<ClaudeDirName, 'provider'>): string {
+  return dir.provider ?? DEFAULT_PROVIDER
+}
+
 /** The profiles of one provider: each belongs to one, and they are only chosen between among its own (canvas 84e). */
 export function dirsOfProvider<T extends ClaudeDirName>(dirs: readonly T[], provider: string): T[] {
-  return dirs.filter((d) => (d.provider ?? DEFAULT_PROVIDER) === provider)
+  return dirs.filter((d) => providerOfDir(d) === provider)
 }
 
 /**
@@ -152,7 +188,7 @@ export function claudeDirMark(
 ): ClaudeDirMarkInfo | null {
   if (dirs.length < 2 || claudeDirId == null) return null
   const dir = dirs.find((d) => d.id === claudeDirId)
-  if (!dir || dirsOfProvider(dirs, dir.provider ?? DEFAULT_PROVIDER).length < 2) return null
+  if (!dir || dirsOfProvider(dirs, providerOfDir(dir)).length < 2) return null
   return { id: dir.id, mono: monograms.get(dir.id) ?? '?', name: dir.name, title: claudeDirTooltip(dir) }
 }
 

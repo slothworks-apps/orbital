@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import { Button } from '../ui/Button'
-import { AccountButton, type ProviderAccount, type ProviderAccountActions } from './ProviderCard'
+import type { ProviderAccount } from '../lib/profileAccount'
+import type { ProviderAccountActions } from '../store/useProfileAccount'
+import { AccountButton, accountTitle } from './ProviderCard'
+import { SignInNote } from './SignInNote'
 
 /**
  * One provider's profiles in Settings → Profiles (canvas 84e): a bordered
@@ -24,23 +27,29 @@ export interface ProfileAccountProps {
   actions?: ProviderAccountActions
   /** Where the program is put right, for an unavailable one. */
   onExperimental?: () => void
+  /** Why the last thing asked of the account did not go through. */
+  error?: string | null
 }
 
-/** The account of a profile whose provider is not Claude, with its one next step (canvas 84e). */
-export function ProfileAccount({ account, actions = {}, onExperimental }: ProfileAccountProps) {
-  const [title, sub] =
-    account.state === 'unavailable'
-      ? [account.why, 'see Experimental']
+/** The account of a profile whose provider is not Claude, with its one next step: the middle and the end of its row (canvas 84e). */
+export function ProfileAccount({ account, actions = {}, onExperimental, error = null }: ProfileAccountProps) {
+  const title = account.state === 'unavailable' ? account.why : accountTitle(account)
+  const sub =
+    error ??
+    (account.state === 'unavailable'
+      ? 'see Experimental'
       : account.state === 'signed_out'
-        ? ['Not signed in', null]
-        : account.state === 'signing_in'
-          ? ['Signing in…', null]
-          : [account.name, account.plan]
+        ? account.message
+        : account.state === 'signed_in'
+          ? account.plan
+          : account.state === 'signing_in'
+            ? <SignInNote account={account} onOpenPage={actions.onOpenPage} />
+            : null)
   return (
-    <div className="ml-7 flex items-center gap-3.5 border-t border-line/7 pt-3">
+    <div className="flex min-w-0 flex-1 items-center gap-[13px]">
       <div className="min-w-0 flex-1">
-        <div data-selectable className="truncate fs-13 text-ink-100">{title}</div>
-        {sub && <div className="mt-[3px] fs-12 text-ink-900/80">{sub}</div>}
+        <div data-selectable className="fs-13 text-ink-100 [overflow-wrap:anywhere]">{title}</div>
+        {sub && <div className="mt-[3px] fs-12 leading-[1.45] text-ink-900/80 [text-wrap:pretty]">{sub}</div>}
       </div>
       {account.state === 'unavailable'
         ? onExperimental && (

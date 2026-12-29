@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { api, ApiError, errorSentence, type ProfileLoginRefusal } from '../lib/api'
 import { recordError } from '../lib/errors'
 import { getSocket } from '../lib/socket'
@@ -64,8 +65,15 @@ function patch(key: string, next: Partial<ProfileLoginEntry>): void {
     entries: { ...s.entries, [key]: { ...(s.entries[key] ?? EMPTY_ENTRY), ...next } },
     succeeded: success ? s.succeeded + 1 : s.succeeded,
   }))
-  // The marks and the pickers read the names and accounts from the store.
-  if (success) void useOrbital.getState().loadClaudeDirs()
+  if (success) {
+    // The marks and the pickers read the names and accounts from the store,
+    // and a provider that waited for the login can run now.
+    void useOrbital.getState().loadClaudeDirs()
+    if ((next.login?.provider ?? DEFAULT_PROVIDER) !== DEFAULT_PROVIDER) {
+      void useOrbital.getState().loadProviders({ machine: key.split('#')[0] || undefined, refresh: true })
+    }
+  }
+  if (next.login) openAwaitedPage(key, next.login)
 }
 
 function setBusy(key: string, kind: LoginKind, busy: boolean): void {
@@ -150,8 +158,13 @@ function startedHereList(): string[] {
   }
 }
 
+/** One login of a profile, told from its others. */
+function startMark(key: string, run: LoginRun): string {
+  return `${key}|${run.kind}|${run.startedAt}`
+}
+
 function rememberStarted(key: string, run: LoginRun): void {
-  const mark = `${key}|${run.kind}|${run.startedAt}`
+  const mark = startMark(key, run)
   const list = startedHereList().filter((m) => m !== mark)
   list.push(mark)
   try {
@@ -164,7 +177,7 @@ function rememberStarted(key: string, run: LoginRun): void {
 /** Whether this device started `run` of the profile at `key`. */
 export function startedHere(key: string, run: LoginRun, remote: boolean): boolean {
   if (!remote && run.startedBy.deviceId === null) return true
-  return startedHereList().includes(`${key}|${run.kind}|${run.startedAt}`)
+  return startedHereList().includes(startMark(key, run))
 }
 
 // ---- The three actions -----------------------------------------------------
@@ -198,8 +211,9 @@ async function act(
 /**
  * Log in (spec § 1): starts the login, or answers the one running. Started
  * here, the CLI opens this Mac's browser for a Claude login itself; a design
- * sign-in hands its URL to the web, which opens it — `url` on this Mac, the
- * code page on another device (`opensInBrowser`).
+ * sign-in, and another provider's login, hand their URL to the web, which
+ * opens it — `url` on this Mac, the code page on another device
+ * (`opensInBrowser`).
  */
 export async function startLogin(claudeDirId: number, kind: LoginKind, machine?: string): Promise<void> {
   const key = profileKey(claudeDirId, machine)
@@ -211,6 +225,23 @@ export async function startLogin(claudeDirId: number, kind: LoginKind, machine?:
   rememberStarted(key, run)
   const open = opensInBrowser(run)
   if (open) openSignInPage(open)
+  else if (run.kind !== 'design' && !run.manualOnly) awaitedPages.add(startMark(key, run))
+}
+
+/**
+ * Logins this window started whose page was not there yet: a provider's
+ * program is asked for it, and the topic brings it. Claude's never comes,
+ * since its CLI opens the page itself.
+ */
+const awaitedPages = new Set<string>()
+
+function openAwaitedPage(key: string, login: ProfileLogin): void {
+  const run = login.runs.claude
+  if (!run || !awaitedPages.has(startMark(key, run))) return
+  const page = opensInBrowser(run)
+  if (page === null && run.state === 'running') return
+  awaitedPages.delete(startMark(key, run))
+  if (page !== null) openSignInPage(page)
 }
 
 /**
@@ -240,9 +271,13 @@ export function startedByThisRequest(
   return Number.isFinite(started) && started >= sentAt - START_SKEW_MS
 }
 
-/** The page a just-started login opens by itself, or null when the CLI opens it (a Claude login on this Mac) or nothing should. */
-export function opensInBrowser(run: Pick<LoginRun, 'kind' | 'manualOnly' | 'url' | 'manualUrl' | 'manualFirst'>): string | null {
-  if (run.kind !== 'design' || run.manualOnly) return null
+/**
+ * The page a login just started opens by itself, or null when nothing should,
+ * when the CLI opens it (a Claude login on this Mac, which has no `url`), and
+ * once the login is over.
+ */
+export function opensInBrowser(run: Pick<LoginRun, 'kind' | 'state' | 'manualOnly' | 'url' | 'manualUrl' | 'manualFirst'>): string | null {
+  if (run.manualOnly || run.state !== 'running') return null
   return (run.manualFirst ? run.manualUrl : run.url) ?? null
 }
 
