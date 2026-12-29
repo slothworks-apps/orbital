@@ -7,6 +7,7 @@ domain: sessions
 related:
   - 2026-12-29-codex-a-working-session-design
   - 2026-12-29-more-than-one-ai-provider-design
+  - 2026-12-29-codex-history-and-account-design
   - a-permission-mode-is-the-providers-own-word
   - a-subagents-question-is-refused-not-relayed
   - 2026-10-08-kept-shells-design
@@ -38,7 +39,7 @@ Codex 0.180.0 through `codex app-server`, with the made-up model of part one.
 | another mode with `turn/start` or `thread/settings/update` | holds from the next turn; the running one keeps its sandbox |
 | plan mode (`collaborationMode`) | only instructions to the model, no sandbox of its own; the plan is an item, then the turn ends |
 | `request_user_input` | in plan mode alone; asks the client, but leaves no item, live or in the history |
-| an MCP call nobody answers | given up after 300 s; with `tool_timeout_sec` set to a week, an answer after 12 minutes arrived, and a call given directly was still waiting after 27. Hours were not tried to the end |
+| an MCP call nobody answers | given up after 300 s; with `tool_timeout_sec` set to a week, a call given directly got its answer after 95 minutes. Longer was not tried |
 | the same through `exec`, the only way current models call tools | `exec` returns after half a minute and the model keeps asking whether it is done, a request each time |
 | the same with the server's tools given to the model directly | waits without a word (`features.code_mode.direct_only_tool_namespaces`) |
 | a command that outlives its turn | its item stays open, output keeps coming under the old turn, its end starts no turn |
