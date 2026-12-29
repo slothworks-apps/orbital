@@ -8,8 +8,9 @@
  * is someone else's job.
  */
 
+import { editedPathOf } from '@orbital/shared/toolActions';
 import type { ChatMessage } from '../types.js';
-import { pathOf, segment } from './spine.js';
+import { segment } from './spine.js';
 import type { Spine, Step, StepCall } from './types.js';
 
 /**
@@ -73,7 +74,7 @@ function writesOf(step: Step): StepCall[] {
 
 function stepPaths(step: Step): string[] {
   const paths = writesOf(step)
-    .map((c) => pathOf(c.call))
+    .map((c) => editedPathOf(c.call))
     .filter((p): p is string => p !== null);
   return [...new Set(paths)];
 }

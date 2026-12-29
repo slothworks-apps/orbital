@@ -38,7 +38,6 @@ export interface IdeApprovals {
 
 export interface IdeReviewRequest {
   cwd: string;
-  toolName: string;
   action: ToolAction;
   input: Record<string, unknown>;
   /** The parked decision's id — what the tab is named after, so two sessions

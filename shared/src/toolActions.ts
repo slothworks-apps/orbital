@@ -106,13 +106,32 @@ function mcpAction(name: string): ToolAction {
   return { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) };
 }
 
+/** A tool call as a server reports it. */
+export interface ReportedCall {
+  action?: ToolAction;
+  toolName?: string;
+  toolInput?: unknown;
+}
+
 /**
  * The action of a reported call. A server from before actions, an older Mac or
  * a member of the group, sends none, and it is derived from the raw name here
  * and nowhere else.
  */
-export function actionOf(call: { action?: ToolAction; toolName?: string; toolInput?: unknown }): ToolAction {
+export function actionOf(call: ReportedCall): ToolAction {
   return call.action ?? toolActionOf(call.toolName, call.toolInput);
+}
+
+/**
+ * The tools that can start a background task. By Claude's names, as all of
+ * background task tracking is until another provider has it (spec
+ * 2026-12-29-more-than-one-ai-provider-design § 2b).
+ */
+export const TASK_LAUNCHING_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
+
+/** Whether the call takes a screenshot, whose image is in its result. */
+export function takesScreenshot(action: ToolAction): boolean {
+  return action.kind === 'mcp' && action.screenshot === true;
 }
 
 /** The command a `shell` call runs, or undefined when its input names none. */
@@ -126,6 +145,12 @@ export function shellCommandOf(input: unknown): string | undefined {
  */
 export function isShownEdit(action: ToolAction): action is EditAction {
   return action.kind === 'edit' && action.change !== 'multi';
+}
+
+/** The file a call shown as an edit changes, or null for any other call and for one that names none. */
+export function editedPathOf(call: ReportedCall): string | null {
+  const action = actionOf(call);
+  return isShownEdit(action) ? action.path ?? null : null;
 }
 
 /**

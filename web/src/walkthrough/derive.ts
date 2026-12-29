@@ -1,4 +1,4 @@
-import { actionOf, isShownEdit, toolActionOf } from '@orbital/shared/toolActions'
+import { actionOf, editedPathOf, toolActionOf } from '@orbital/shared/toolActions'
 import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import type { ApiSession, Gap, NarrationIntent, StepCall, Walkthrough, WalkthroughStep } from '../lib/types'
 
@@ -99,8 +99,7 @@ export function callsOf(step: WalkthroughStep): StepCall[] {
 
 /** The file a writing call names, or null when its input carries none. */
 export function pathOf(c: StepCall): string | null {
-  const action = actionOf(c.call)
-  return isShownEdit(action) ? (action.path ?? null) : null
+  return editedPathOf(c.call)
 }
 
 /** Sum of `changeCounts` over every countable call on `path`; null when none is countable. */

@@ -1,7 +1,7 @@
 import type { ChatMessage, MediaItem } from './types'
 import { mediaPathsInReply } from './pathLinks'
 import { writtenImagePaths } from '@orbital/shared/paths'
-import { actionOf, toolActionOf } from '@orbital/shared/toolActions'
+import { actionOf, takesScreenshot, toolActionOf } from '@orbital/shared/toolActions'
 import { stampTime } from './format'
 import { VIEW_TOOL } from '@orbital/shared/views'
 
@@ -272,7 +272,7 @@ export function mediaArrived(arrived: readonly ChatMessage[], messages: readonly
     const action = actionOf(call)
     return (
       action.kind === 'subagent' ||
-      (action.kind === 'mcp' && action.screenshot === true) ||
+      takesScreenshot(action) ||
       writtenImagePaths(action, call.toolInput).length > 0
     )
   })

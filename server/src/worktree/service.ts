@@ -101,8 +101,6 @@ export interface RemoveOptions {
 /** The branch naming call, injected so tests need no model. */
 export type BranchNamer = (input: {
   sessionId: string; prompt: string; recentNames: readonly string[];
-  /** The Claude directory the session will run under, whose account the call goes through. */
-  claudeDirId?: number;
 }) => Promise<{ branch: string; title: string | null } | null>;
 
 export interface WorktreeServiceDeps {
@@ -333,13 +331,13 @@ export class WorktreeService {
    */
   async nameLaunchBranch(
     check: Pick<LaunchCheck, 'repoRoot'>,
-    input: { prompt: string; sessionId: string; claudeDirId?: number },
+    input: { prompt: string; sessionId: string },
   ): Promise<{ branch: string; title: string | null }> {
     const { repoRoot } = check;
     const branches = await this.cmd.branches(repoRoot);
     const taken = new Set([...branches.local, ...branches.remote.map(stripOrigin)]);
     const named = await this.deps.nameBranch?.({
-      sessionId: input.sessionId, prompt: input.prompt, recentNames: [...taken], claudeDirId: input.claudeDirId,
+      sessionId: input.sessionId, prompt: input.prompt, recentNames: [...taken],
     }) ?? null;
     let candidate = named && (await this.cmd.validBranchName(repoRoot, named.branch)) ? named.branch : null;
     const title = candidate ? named!.title : null;

@@ -35,7 +35,7 @@ import { DeltaPacer } from './deltaPacer.js';
 // What other modules and the tests know by this file, wherever it lives now.
 export { compactTriggerOf } from '../providers/claude/compaction.js';
 export {
-  askContextReport, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary, contextUsedFromContextUsage,
+  askContextReport, contextUsedFromAssistantUsage, contextUsedFromContextUsage,
 } from '../providers/claude/contextUsage.js';
 export { decisionKindFor } from '../providers/claude/decisions.js';
 export { sdkToChatMessages } from '../providers/claude/messages.js';
@@ -1663,7 +1663,7 @@ export class Runner {
   private offerReview(
     sessionId: string,
     pending: PendingDecision,
-    { toolName, action, input }: DecisionRequest,
+    { action, input }: DecisionRequest,
   ): void {
     const ide = this.ide;
     const s = this.sessions.get(sessionId);
@@ -1682,7 +1682,7 @@ export class Runner {
     parked.review = controller;
 
     void ide
-      .review({ cwd, toolName, action, input, decisionId: pending.id, signal: controller.signal })
+      .review({ cwd, action, input, decisionId: pending.id, signal: controller.signal })
       .then((verdict) => {
         // Null is no verdict at all — an editor that quit, a tab closed
         // without an answer, a call that failed, or this review being

@@ -1,3 +1,4 @@
+import { isCompactCommand } from '@orbital/shared/compaction';
 import { compactSummaryText, markFromSdkBoundary } from '../../transcript/compaction.js';
 import type { ChatMessage } from '../../types.js';
 import type { DriverEvent, SimulatedCompactionOutcome } from '../types.js';
@@ -8,7 +9,7 @@ import type { DriverEvent, SimulatedCompactionOutcome } from '../types.js';
  * including a compaction in a turn the CLI started by itself — is `auto`.
  */
 export function compactTriggerOf(turnPrompt: string | null): 'manual' | 'auto' {
-  return turnPrompt !== null && /^\/compact(\s|$)/.test(turnPrompt.trim()) ? 'manual' : 'auto';
+  return turnPrompt !== null && isCompactCommand(turnPrompt) ? 'manual' : 'auto';
 }
 
 /**

@@ -7,7 +7,7 @@
 import { statSync } from 'node:fs';
 import type { MediaItem } from '@orbital/shared/media';
 import { resolve } from 'node:path';
-import { actionOf } from '@orbital/shared/toolActions';
+import { actionOf, takesScreenshot } from '@orbital/shared/toolActions';
 import { isImagePath, isPdfPath, mediaPathsInReply, scanPaths, writtenImagePaths } from '@orbital/shared/paths';
 import { expandHome } from '../paths.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
@@ -69,11 +69,6 @@ function pathKey(path: string, cwd: string | undefined): string {
   return resolve(cwd ?? '/', expandHome(path));
 }
 
-function takesScreenshot(call: ChatMessage): boolean {
-  const action = actionOf(call);
-  return action.kind === 'mcp' && action.screenshot === true;
-}
-
 /**
  * The session's media before any file is looked at, oldest first, from its
  * transcript messages:
@@ -125,7 +120,7 @@ export function mediaCandidates(messages: readonly ChatMessage[]): MediaItem[] {
       if (m.images?.length) {
         if (m.toolUseId) imaged.add(m.toolUseId);
         m.images.forEach((image, i) => out.push(refItem(m, i, image, 'tool', tool)));
-      } else if (call && takesScreenshot(call) && m.text) {
+      } else if (call && takesScreenshot(actionOf(call)) && m.text) {
         // Saved to a file and said so, with no image in the answer.
         scanPaths(m.text, isImagePath).forEach((match, i) => writtenItem(m, i, match.path, tool, m.toolUseId));
       }
