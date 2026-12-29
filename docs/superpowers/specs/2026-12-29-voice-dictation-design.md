@@ -168,7 +168,7 @@ in its own settings screen.
 | Language | Czech / Auto / English | Czech |
 | After speaking | into the composer / send when done | into the composer |
 | Ends with | a tap / a pause | a tap |
-| Pause length | `SILENCE_MS_MIN`…`SILENCE_MS_MAX` | `SILENCE_MS_DEFAULT` |
+| Pause length | `DICTATION_PAUSE_MS_MIN`…`DICTATION_PAUSE_MS_MAX` | `DICTATION_PAUSE_MS_DEFAULT` |
 | Vocabulary | free text | the seeded list |
 
 ## Server API
