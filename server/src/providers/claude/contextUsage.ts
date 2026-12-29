@@ -1,5 +1,15 @@
 import { contextReportFromControl } from '../../transcript/notices.js';
 import type { TakenContextReport } from '../types.js';
+import type { SdkQuery } from './sdk.js';
+
+/**
+ * How long a turn's end waits for the CLI to say how full the window is
+ * before falling back to the turn's last API call. Short on purpose: the
+ * request is answered by an idle CLI in milliseconds, and the thing it is
+ * holding up — every subsequent message of the session — matters more than
+ * the small accuracy it buys.
+ */
+const CONTEXT_USAGE_TIMEOUT_MS = 2_000;
 
 /** At most this much of an unreadable answer goes into the error log. */
 const UNREADABLE_ANSWER_CHARS = 4_000;
@@ -129,4 +139,41 @@ export function contextUsedFromCompactBoundary(msg: unknown): number | null {
   if (!meta || typeof meta !== 'object') return null;
   const post = (meta as { post_tokens?: unknown }).post_tokens;
   return typeof post === 'number' && Number.isFinite(post) ? post : null;
+}
+
+/**
+ * How full a session's window is at the end of a turn, or `null` when
+ * nothing could measure it.
+ *
+ * Two sources, best first:
+ *
+ * 1. `get_context_usage`, where the CLI counts what it will send next —
+ *    system prompt, tool schemas, memory files, messages — and answers
+ *    with the total. A measurement, and the same number `/context` prints.
+ * 2. `lastCall`, the turn's last main-loop API call, reconstructed from its
+ *    billed `usage`. One request behind the truth (it misses whatever the
+ *    turn's final assistant message added), and blind to anything the CLI
+ *    would trim before the next send, but close and always available.
+ *
+ * The control request is bounded rather than simply awaited: it travels the
+ * same stdio channel the session's stream is drained from, and a CLI that
+ * never answers it — an old one, a wedged one — would otherwise stall the
+ * session's whole message stream behind a number that is decoration. Past the
+ * deadline the fallback answers and the late reply, if it ever comes, is
+ * dropped.
+ */
+export async function measureContextUsed(query: SdkQuery, lastCall: number | null): Promise<number | null> {
+  const ask = query.getContextUsage;
+  if (!ask) return lastCall;
+  try {
+    const answer = await Promise.race([
+      ask.call(query, { detail: 'summary' }),
+      new Promise((resolve) => setTimeout(() => resolve(null), CONTEXT_USAGE_TIMEOUT_MS).unref?.()),
+    ]);
+    return contextUsedFromContextUsage(answer) ?? lastCall;
+  } catch {
+    // A CLI too old for the control request answers by refusing it. Not
+    // worth a log line every turn — the fallback is a good number.
+    return lastCall;
+  }
 }

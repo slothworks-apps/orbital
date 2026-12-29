@@ -1,0 +1,41 @@
+import { query } from '@anthropic-ai/claude-agent-sdk';
+import { CLAUDE_CONFIG_DIR, cliDefaultDir } from '../../claudeDirs/paths.js';
+import type { McpjsonFingerprints } from '../../mcp/mcpjson.js';
+import type { Capabilities, DriverHost, DriverSession, DriverStart, ProviderDriver } from '../types.js';
+import type { QueryFn } from './sdk.js';
+import { ClaudeSession } from './session.js';
+
+/** What the driver takes from the server. The Runner's deps of the same names say what each is. */
+export interface ClaudeDriverDeps {
+  /** The SDK's `query`, or a test's stand-in for it. */
+  queryFn?: QueryFn;
+  claudeExecutablePath?: string | null;
+  envFor?: (claudeDirId: number) => Record<string, string> | undefined;
+  claudeDirPath?: (claudeDirId: number) => string | undefined;
+  mcpjsonFingerprints?: McpjsonFingerprints;
+  hookNoticeAfterMs?: number;
+}
+
+/** Runs sessions on the Claude Code CLI, through the Claude Agent SDK. */
+export class ClaudeDriver implements ProviderDriver {
+  readonly id = 'claude';
+  readonly capabilities: Capabilities = {
+    setModel: true, setMode: true, commands: true, contextReport: true, stopTask: true, mcp: true,
+  };
+
+  constructor(private deps: ClaudeDriverDeps) {}
+
+  start(start: DriverStart, host: DriverHost): DriverSession {
+    const { claudeDirId } = start;
+    const { queryFn, envFor, claudeDirPath, mcpjsonFingerprints, claudeExecutablePath, hookNoticeAfterMs } = this.deps;
+    return new ClaudeSession(start, host, {
+      queryFn: queryFn ?? (query as unknown as QueryFn),
+      claudeDir: (claudeDirId !== undefined ? claudeDirPath?.(claudeDirId) : undefined)
+        ?? process.env[CLAUDE_CONFIG_DIR] ?? cliDefaultDir(),
+      dirEnv: claudeDirId !== undefined ? envFor?.(claudeDirId) : undefined,
+      mcpjsonFingerprints,
+      executablePath: claudeExecutablePath,
+      hookNoticeAfterMs,
+    });
+  }
+}

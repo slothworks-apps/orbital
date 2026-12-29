@@ -1,5 +1,242 @@
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
-import type { ContextReport } from '../types.js';
+import type { ImageWriter } from '../images/store.js';
+import type { RejectedLimit } from '../limits/logic.js';
+import type { McpConfigSnapshot } from '../mcp/claudeJson.js';
+import type { ControlCall } from '../runner/controlTools.js';
+import type { SessionKeeper } from '../runner/sessionsTools.js';
+import type { Spawner } from '../runner/spawnTool.js';
+import type { LaunchingCall } from '../transcript/backgroundTasks.js';
+import type { TranscriptEntry } from '../transcript/parser.js';
+import type { TaskEvent } from '../transcript/subagents.js';
+import type { ChatMessage, ContextReport, LoginKind, McpServerRow, PermissionMode } from '../types.js';
+// The one SDK type that crosses, until the tools get a plain definition (spec
+// 2026-12-29-more-than-one-ai-provider-design § 2a, Tools given to sessions).
+import type { SessionTools } from './claude/sessionTools.js';
+
+/**
+ * What a provider of agents is to the Runner (adr
+ * a-provider-is-a-driver-under-one-runner). The driver turns its agent's
+ * stream into `DriverEvent`s and the user's side into its agent's input. The
+ * Runner keeps everything that is true of a session whatever runs in it: its
+ * status, which turn is whose, sleep, what is parked on the user, and what is
+ * published.
+ *
+ * Events are a synchronous call (`DriverHost.emit`), not an `AsyncIterable`.
+ * Each effect of one agent message is ordered against the others, and a
+ * status that `runner.status()` reads is settled before the message after it
+ * is read; through an async queue every event would land some ticks later,
+ * with a `send()`, an interrupt or a timer free to slip in between. The one
+ * event the driver waits for is `turnEnded`: the Runner may have to record a
+ * usage limit before it settles, and nothing the agent says next may be read
+ * until it has.
+ */
+
+export type ProviderId = 'claude';
+
+export interface ProviderDriver {
+  readonly id: ProviderId;
+  readonly capabilities: Capabilities;
+  /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
+  start(start: DriverStart, host: DriverHost): DriverSession;
+}
+
+/** What a session can be asked beside its turns: a provider has each of these or lacks it. */
+export interface SessionControls {
+  /** Changes the model from the next turn on. */
+  setModel(model: string): Promise<void>;
+  /** Changes the permission mode at once, mid-turn included. The request leaves before this returns. */
+  setMode(mode: PermissionMode): Promise<void>;
+  /** The slash commands the agent honours, or null when it cannot say. */
+  commands(): Promise<SessionCommand[] | null>;
+  /** The full breakdown of the context, asked on the side: no turn, nothing in the transcript. */
+  contextReport(): Promise<TakenContextReport>;
+  /** Stops one background task or subagent; false when the agent cannot be asked to. */
+  stopTask(taskId: string): Promise<boolean>;
+  mcp: McpControls;
+}
+
+/**
+ * Which of the controls a provider's sessions have. The UI is to go by this,
+ * never by the provider's name (spec § 2c, which sends it to the clients);
+ * until then nothing reads it.
+ */
+export type Capabilities = Readonly<Record<keyof SessionControls, boolean>>;
+
+/** A session's MCP servers. Every call rejects, never silently does nothing, where the agent cannot do it. */
+export interface McpControls {
+  servers(config: McpConfigSnapshot | undefined, timeoutMs: number): Promise<McpServerRow[]>;
+  reconnect(name: string): Promise<void>;
+  toggle(name: string, enabled: boolean): Promise<void>;
+  /** Starts a server's login and answers the URL the user finishes it at. */
+  login(name: string): Promise<{ authUrl: string }>;
+  /** Connects a server just added to the config. */
+  reload(): Promise<void>;
+}
+
+/** The session did not answer the MCP status request within its timeout. */
+export class McpStatusTimeoutError extends Error {}
+
+/** One running agent. */
+export interface DriverSession extends Partial<SessionControls> {
+  /** Resolves once the agent's process has finished, which can be well after `close()`. Never rejects. */
+  readonly exited: Promise<void>;
+  /** Hands the agent the user's next message; mid-turn, the agent decides when to take it up. */
+  send(turn: UserTurn): void;
+  /**
+   * Cuts the turn short. `stopping`: the session is closed right after, so
+   * nothing about what ran in the turn is reported any more.
+   */
+  interrupt(opts?: { stopping?: boolean }): Promise<void>;
+  /** Cancels what holds the turn (`Hold`), leaving the answer as it is. There where a hold can be cancelled. */
+  cancelHold?(): Promise<void>;
+  /**
+   * The Runner lets the session go. The agent's input ends, and whatever it
+   * still says is drained unread: a revive may already run a new session
+   * under the same id. A row the driver was holding back goes out first.
+   */
+  close(): void;
+  /** Ends a process that did not exit after `close()`. */
+  kill(): void;
+  /** The call that launched a background task, by its tool_use id. */
+  launchingCall?(toolUseId: string): LaunchingCall | undefined;
+  /** Plays a compaction for the dev route, as if the agent had reported it. */
+  simulateCompaction?(outcome: SimulatedCompactionOutcome, seconds: number, preTokens: number | null): void;
+}
+
+/** What a session starts with. */
+export interface DriverStart {
+  sessionId: string;
+  cwd: string;
+  permissionMode: PermissionMode;
+  model?: string;
+  /** The conversation to continue: `sessionId` itself, or with `fork` another one, copied. */
+  resume?: string;
+  fork: boolean;
+  /** With `resume`: go on from the entry `at`, dropping what follows; `dropsTurn` is the turn that must be all of it. */
+  rewind?: { at: string; dropsTurn?: string };
+  /** The Claude directory the session runs under; absent, the agent's own default. */
+  claudeDirId?: number;
+  /** Orbital's addition to the system prompt. */
+  appendix: string | null;
+  tools: DriverTools;
+}
+
+/** The tools Orbital gives a session: what backs its own, and what the features that are on add. */
+export interface DriverTools {
+  spawn?: Spawner;
+  keeper?: SessionKeeper;
+  control?: ControlCall;
+  extra?: SessionTools;
+  getDeviceName?: (id: string) => string | null;
+  labsOn?: (key: string) => boolean;
+}
+
+export interface UserTurn {
+  text: string;
+  images: { mediaType: string; base64: string }[];
+  /** The uuid the turn's entry is written under. */
+  uuid?: string;
+}
+
+/** The Runner, as one session's driver sees it. */
+export interface DriverHost {
+  /** Tells the Runner, which acts on it before this returns. Await it for `turnEnded`, whose handling can take time. */
+  emit(event: DriverEvent): void | Promise<void>;
+  /** Parks the agent until the user answers. Parked before this returns. */
+  decide(request: DecisionRequest): Promise<DecisionResult>;
+  /** The next number for a row's id, unique in this server. */
+  nextSeq(): number;
+  /** The user message that started the turn in flight, or null between turns. */
+  turnPrompt(): string | null;
+  /** Where the images in a message are kept; absent, they are dropped. */
+  images?: ImageWriter;
+}
+
+export interface DecisionRequest {
+  /** What an answer has to name to be accepted. */
+  id: string;
+  kind: Exclude<DecisionKind, 'view'>;
+  toolName: string;
+  input: Record<string, unknown>;
+  /**
+   * Set when a subagent asks. `call` is the main-chain call its time is
+   * counted in, or null while unknown; asked when the answer comes, since
+   * the agent's start may be reported after its ask.
+   */
+  agent: { call(): string | null } | null;
+  /** The agent's own wording of the ask, each part only where it sent one. */
+  title?: string;
+  displayName?: string;
+  description?: string;
+  /** The ask must open on its decline option. */
+  defaultToNo?: boolean;
+  /** Aborted when the agent no longer waits for the answer. */
+  signal: AbortSignal;
+}
+
+/**
+ * `byUser`: a person answered this very ask, rather than a rule, an
+ * interrupt or the session's end.
+ */
+export type DecisionResult =
+  | { allowed: true; input?: Record<string, unknown>; byUser?: true }
+  | { allowed: false; message: string; byUser?: true };
+
+/**
+ * Everything a driver tells the Runner. Unless an event names an `agent`, it
+ * is about the session's main loop. `entry`, `task`, `limit`'s `info` and
+ * `turnResult`'s `modelUsage` carry the agent's own payload, which the Runner
+ * hands on unread (spec § 2a, Callbacks with Claude's payloads).
+ */
+export type DriverEvent =
+  /** The agent is up, and took the rewind it was started with, if any. */
+  | { type: 'ready'; model: string | null }
+  /** It refused the rewind it was started with, in its own words. `exited` follows. */
+  | { type: 'rewindRefused'; message: string }
+  /** Its process is gone; `failure` when that was not on its own terms. */
+  | { type: 'exited'; failure: { error: unknown } | null }
+  /** The turn runs, whoever started it. Repeated with every message of it. */
+  | { type: 'turnRunning' }
+  /** The model answers: what held the turn before is behind it, and a message that waited is what runs now. */
+  | { type: 'answering' }
+  /** The agent's own word on whether it is busy, background agents it waits for included. */
+  | { type: 'busy'; busy: boolean }
+  /** What runs beside the answer changed; null when nothing does any more. */
+  | { type: 'held'; hold: Hold | null }
+  /** The agent finished the turn. `turnEnded` follows once the context is measured. */
+  | { type: 'turnResult'; usage: unknown; modelUsage: unknown }
+  /** The turn is over, with the error its last message carried, if any. The one event to await. */
+  | { type: 'turnEnded'; error: string | null; loginLost: boolean }
+  | DriverStream
+  | DriverDelta
+  /** One complete message, as the rows it becomes. */
+  | { type: 'message'; agent: string | null; rows: ChatMessage[] }
+  /** A row that is no part of the conversation: the agent speaking for itself, a compaction's mark. */
+  | { type: 'notice'; row: ChatMessage }
+  /** A main-loop message as its transcript entry. */
+  | { type: 'entry'; entry: TranscriptEntry }
+  /** Main-loop tool calls that began, and those that have their result. */
+  | { type: 'toolCalls'; opened: string[]; settled: string[] }
+  /** A subagent's or a background task's life changed. */
+  | { type: 'task'; event: TaskEvent }
+  /** Where the task a call launched writes its output. */
+  | { type: 'taskOutput'; toolUseId: string; path: string }
+  | { type: 'contextUsed'; tokens: number }
+  | CompactionStep
+  /** The plan's usage limits were reported; `rejected` when one of them stopped the turn. */
+  | { type: 'limit'; rejected: RejectedLimit | null; info: unknown }
+  /** A login the session needs is gone: the agent's own, or Claude Design's. `text` is what it said. */
+  | { type: 'loginLost'; kind: LoginKind; text: string; timestamp?: string; uuid?: string };
+
+export type CompactionStep = { type: 'compaction' } & (
+  | { step: 'started'; at: number; trigger: 'manual' | 'auto' }
+  /** `sizes` once the agent said how much there was and how much is left. It can come twice, first without. */
+  | { step: 'succeeded'; sizes: { preTokens: number | null; postTokens: number | null } | null }
+  | { step: 'failed'; error: string | null; trigger: 'manual' | 'auto'; durationMs: number | null }
+);
+
+/** The outcomes the dev simulation can play. */
+export type SimulatedCompactionOutcome = 'success' | 'success_no_post_tokens' | 'failed' | 'failed_no_error';
 
 /**
  * What kind of surface a parked decision needs. The `kind` on the envelope the
