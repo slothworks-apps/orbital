@@ -315,6 +315,13 @@ export const ROUTES: Route[] = [
   },
   {
     method: 'GET',
+    path: '/api/providers',
+    calledBy: 'store.loadInitial, New session, Settings',
+    // The demo runs on Claude alone, which the page knows without a list.
+    answer: () => ({ providers: [] }),
+  },
+  {
+    method: 'GET',
     path: '/api/limits',
     calledBy: 'the map’s limit suns, Settings → Labs → Limit suns, the phone’s Limits screen',
     answer: () => limitsSnapshot() satisfies Answer<'getLimits'>,

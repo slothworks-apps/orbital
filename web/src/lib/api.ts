@@ -2,6 +2,7 @@ import { providerRefusalIn } from './providerRefusal'
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
 import type { ForkMode } from '@orbital/shared/fork'
+import type { ApiProvider } from '@orbital/shared/providers'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -577,7 +578,12 @@ export const api = {
   async createSession(body: {
     cwd: string
     prompt: string
-    permissionMode: PermissionMode
+    /** In the provider's own words (`PermissionModeInfo.id`). */
+    permissionMode: string
+    /** The provider to run on, one of `listProviders`; omitted, Claude. */
+    provider?: string
+    /** One of the model's `efforts`; omitted, its default. */
+    effort?: string
     tagId?: number
     model?: string
     /** Minted by the browser so it can subscribe to the session's topic before
@@ -1292,11 +1298,22 @@ export const api = {
     return { models: data.models, contextWindows: data.contextWindows ?? {}, recentModels: data.recentModels ?? [] }
   },
 
-  async setSessionModel(id: string, model: string): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/model`, { model })
+  /** The providers sessions can run on, Claude first. `refresh` asks again whatever is known; `machine` asks that member. */
+  async listProviders({ refresh = false, machine }: { refresh?: boolean; machine?: string } = {}): Promise<ApiProvider[]> {
+    const params = new URLSearchParams()
+    if (refresh) params.set('refresh', '1')
+    if (machine !== undefined) params.set('machine', machine)
+    const query = params.toString()
+    const data = await request<{ providers?: ApiProvider[] }>('GET', query ? `/api/providers?${query}` : '/api/providers')
+    return data.providers ?? []
   },
 
-  async setSessionPermissionMode(id: string, mode: PermissionMode): Promise<{ ok: boolean }> {
+  /** Without `effort` the session keeps its own while the new model has it, else it gets the model's default. */
+  async setSessionModel(id: string, model: string, effort?: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/model`, { model, ...(effort !== undefined ? { effort } : {}) })
+  },
+
+  async setSessionPermissionMode(id: string, mode: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/permission-mode`, { mode })
   },
 

@@ -1,4 +1,5 @@
 import type { ClaudeDirRefusal } from './api'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { homePath } from './format'
 import type { ClaudeDirName } from './types'
 
@@ -134,10 +135,15 @@ export interface ClaudeDirMarkInfo {
   title: string
 }
 
+/** The profiles of one provider: each belongs to one, and they are only chosen between among its own (canvas 84e). */
+export function dirsOfProvider<T extends ClaudeDirName>(dirs: readonly T[], provider: string): T[] {
+  return dirs.filter((d) => (d.provider ?? DEFAULT_PROVIDER) === provider)
+}
+
 /**
  * A session's directory mark when it is worth showing: only with two or more
- * directories configured (§ 8, canvas 44f "One directory" — with one, nothing
- * changes anywhere). Null for a session of a directory the list does not hold.
+ * of its provider's directories configured (§ 8, canvas 44f "One directory" —
+ * with one, nothing changes anywhere). Null for a session of a directory the list does not hold.
  */
 export function claudeDirMark(
   dirs: readonly ClaudeDirName[],
@@ -146,7 +152,7 @@ export function claudeDirMark(
 ): ClaudeDirMarkInfo | null {
   if (dirs.length < 2 || claudeDirId == null) return null
   const dir = dirs.find((d) => d.id === claudeDirId)
-  if (!dir) return null
+  if (!dir || dirsOfProvider(dirs, dir.provider ?? DEFAULT_PROVIDER).length < 2) return null
   return { id: dir.id, mono: monograms.get(dir.id) ?? '?', name: dir.name, title: claudeDirTooltip(dir) }
 }
 

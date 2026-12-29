@@ -82,6 +82,8 @@ const initialSnapshot: OrbitalState = {
   contextWindows: {},
   recentModels: [],
   claudeDirs: [],
+  providers: [],
+  machineProviders: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
   settings: {},

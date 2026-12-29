@@ -7,6 +7,7 @@ import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
 import type { FiredAlert } from '@orbital/shared/alerts'
+import { CODEX_ENABLED_KEY, type ApiProvider } from '@orbital/shared/providers'
 import { emitFiredAlert } from '../lib/alertEvents'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
@@ -59,7 +60,6 @@ import type {
   OrbitalModel,
   PendingDecision,
   DecisionVerdict,
-  PermissionMode,
   RemoteStatus,
   SessionSource,
   SessionStatus,
@@ -404,6 +404,10 @@ export interface OrbitalState {
    * reads its name from here; with fewer than two nothing is labelled.
    */
   claudeDirs: ClaudeDirName[]
+  /** The providers sessions can run on here, Claude first; empty until read, and from an older server. */
+  providers: ApiProvider[]
+  /** The same of another device, by its id, once something asked (`useProviders`). */
+  machineProviders: Record<string, ApiProvider[]>
   defaultClaudeDir: number | null
   lastClaudeDir: number | null
   settings: Record<string, string>
@@ -726,6 +730,12 @@ export interface OrbitalActions {
    * phone's list left out, opened from a notification) is added as it comes.
    */
   loadSessionHistory(id: string): Promise<void>
+  /**
+   * Reads the providers of this device or of `machine`, again while one of
+   * them is still being asked. `refresh` has the server ask them anew.
+   * Best-effort: a failed read leaves what was known.
+   */
+  loadProviders(opts?: { machine?: string; refresh?: boolean }): Promise<void>
   /** Reads the directory names and the dialog's two fallbacks again (`claudeDirs` above). Best-effort. */
   loadClaudeDirs(): Promise<void>
   /**
@@ -781,7 +791,10 @@ export interface OrbitalActions {
   launchSession(body: {
     cwd: string
     prompt: string
-    permissionMode: PermissionMode
+    permissionMode: string
+    /** The provider to run on and how hard its model is to think (`api.createSession`). */
+    provider?: string
+    effort?: string
     tagId?: number
     model?: string
     /** Image refs the dialog's first turn carries (spec: 2026-09-20-composer-design). */
@@ -1260,6 +1273,10 @@ let sessionsFlush: { frame: number; timer: ReturnType<typeof setTimeout> } | nul
  * frame first.
  */
 const SESSIONS_FLUSH_FALLBACK_MS = 100
+/** How soon a provider still being asked is asked about again. */
+const PROVIDERS_AGAIN_MS = 1500
+/** The newest read of each device's providers (`''` is this one) and the timer of its repeat. */
+const providerReads = new Map<string, { ticket: number; again?: ReturnType<typeof setTimeout> }>()
 
 /**
  * Unsubscribe functions for the `session:<id>` topics `launchSession` opened
@@ -1579,6 +1596,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   contextWindows: {},
   recentModels: [],
   claudeDirs: [],
+  providers: [],
+  machineProviders: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
   settings: {},
@@ -1624,6 +1643,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   async loadInitial() {
     // In parallel with the rest; its keys are its own.
     const dirs = get().loadClaudeDirs()
+    void get().loadProviders()
     // A setting another window saved while this snapshot was in flight
     // (`lib/settingsBroadcast`) is newer than what the server answered.
     const settingsBefore = get().settings
@@ -1709,6 +1729,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   async loadSessions(opts = {}) {
     const dirs = get().loadClaudeDirs()
+    void get().loadProviders()
     const [page, ended, tags, modelsPayload] = await Promise.all([
       api.listSessionPage({ ended: 'exclude' }),
       opts.endedToo ? api.listSessionPage({ ended: 'only' }) : null,
@@ -1774,6 +1795,35 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       })
     } catch {
       // Labels and the dialog's choice wait for the next read; nothing else depends on them.
+    }
+  },
+
+  async loadProviders({ machine, refresh = false } = {}) {
+    const key = machine ?? ''
+    const ticket = (providerReads.get(key)?.ticket ?? 0) + 1
+    clearTimeout(providerReads.get(key)?.again)
+    providerReads.set(key, { ticket })
+    try {
+      const providers = await api.listProviders({ machine, refresh })
+      if (!Array.isArray(providers) || providerReads.get(key)?.ticket !== ticket) return
+      const held = machine === undefined ? get().providers : get().machineProviders[machine]
+      // Asked again, one that was ready stays so until the answer is in: New session must not take back a choice meanwhile.
+      const shown = providers.map((p) =>
+        p.status === 'checking' ? (held?.find((h) => h.id === p.id && h.status === 'ready') ?? p) : p,
+      )
+      // An unchanged answer must not redraw everything that names a provider.
+      if (JSON.stringify(held) !== JSON.stringify(shown)) {
+        set((state) =>
+          machine === undefined
+            ? { providers: shown }
+            : { machineProviders: { ...state.machineProviders, [machine]: shown } },
+        )
+      }
+      if (providers.some((p) => p.status === 'checking')) {
+        providerReads.set(key, { ticket, again: setTimeout(() => void get().loadProviders({ machine }), PROVIDERS_AGAIN_MS) })
+      }
+    } catch {
+      // The next read asks again; until then sessions keep the names they came with.
     }
   },
 
@@ -2322,6 +2372,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   applySettingsEvent(msg) {
     if (msg.event !== 'changed' || Object.keys(msg.settings).length === 0) return false
     set((state) => ({ settings: { ...state.settings, ...msg.settings } }))
+    // Switched on or off somewhere else: what can be started here changed with it.
+    if (CODEX_ENABLED_KEY in msg.settings) void get().loadProviders()
     return true
   },
 

@@ -65,6 +65,8 @@ export interface ClaudeDirName {
   account?: string | null
   /** False when the directory is missing on disk: shown, but not chosen (canvas 44f). */
   exists?: boolean
+  /** The provider whose sessions run under it. Absent from an older Mac: Claude's. */
+  provider?: string
 }
 
 /** One row of `GET /api/claude-dirs` (Mac only). Mirrors `server/src/claudeDirs/service.ts`. */
@@ -123,7 +125,7 @@ export interface ApiSession {
    * requiring it would rewrite every session fixture in the suite.
    */
   contextUsedTokens?: number | null
-  /** The provider whose agent runs the session. Nothing on screen may go by it: ask `sessionHas`. Absent from an older Mac. */
+  /** The provider whose agent runs the session. No control may go by it: ask `sessionHas`. Absent from an older Mac. */
   provider?: string
   /** What to call it, for one this build does not know (`isKnownProvider`): `providerNameOf(provider, providerName)`. Absent from an older Mac. */
   providerName?: string
