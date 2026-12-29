@@ -118,7 +118,6 @@ import { LineGroups } from './BranchSuffixes'
 import type { MapStatePills } from '../lib/stateStyle'
 import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
-import { wslDistro } from '../lib/platform'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
@@ -134,6 +133,7 @@ import { LimitSunsSetting } from './LimitSunsSetting'
 import { useAppUpdate } from '../store/appUpdate'
 import { ProfilesSection } from './ProfilesSection'
 import { GhLine } from './GhLine'
+import { SettingsVersions } from './ClaudeCodeFoot'
 import { SendFeedback, type FeedbackKind } from './SendFeedback'
 import { isDemo } from '../lib/demo'
 import {
@@ -1082,10 +1082,6 @@ export function Settings({ open, onClose }: SettingsProps) {
   // a placeholder, so it renders nothing when there is no catalog or no
   // matching row instead of showing something that could look real.
   const mapModelSample = modelByValue(defaultModel || null, models)?.family.toUpperCase()
-  // Canvas 1h prints a second version line. The server resolves the bundled
-  // Claude Code CLI version at boot into `claude_code_version`; when it can't
-  // (no SDK/manifest) the key stays absent and this row stays hidden.
-  const claudeCodeVersion = settings.claude_code_version
 
   if (!mounted) return null
 
@@ -1207,13 +1203,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                 </div>
                 {/* Not in the website's demo, where it would file a real issue. */}
                 {!isDemo() && <SendFeedback onPick={(kind) => setFeedback({ kind, open: true })} />}
-                <div className="px-3 py-2.5 font-mono fs-10 leading-[1.6] text-ink-900/60">
-                  <div>orbital {orbitalVersion}</div>
-                  {claudeCodeVersion && <div>claude-code {claudeCodeVersion}</div>}
-                  {/* Under WSL, the distribution the sessions run in (spec
-                      2026-12-12-windows-and-linux-desktop-design). */}
-                  {wslDistro() && <div>wsl {wslDistro()}</div>}
-                </div>
+                <SettingsVersions orbitalVersion={orbitalVersion} />
               </nav>
 
               {/* Tags & rules brings its own two columns, and Shortcuts pins a

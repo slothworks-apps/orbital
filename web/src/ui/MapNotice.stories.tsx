@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
 import { Button } from './Button'
-import { MapNotice, MapNoticeList, MapNoticeProgress, MapNoticeText } from './MapNotice'
+import {
+  MapNotice, MapNoticeCaption, MapNoticeCommand, MapNoticeHow, MapNoticeList, MapNoticeMono, MapNoticeProgress,
+  MapNoticeReceipt, MapNoticeText,
+} from './MapNotice'
 
 const meta = {
   title: 'UI/MapNotice',
@@ -79,5 +82,35 @@ export const TextOnly: Story = {
     label: 'RELAY · OFFLINE',
     actions: undefined,
     children: <MapNoticeText>The phone can't reach this Mac until the relay is back.</MapNoticeText>,
+  },
+}
+
+/** `Feature - Claude Code update` 82b: versions in mono, a caption, a command that wraps between words, a receipt. */
+export const Command: Story = {
+  args: {
+    label: 'CLAUDE CODE · 2.1.358',
+    actions: (
+      <>
+        <Button variant="quiet" size="notice-link">
+          Copy again
+        </Button>
+        <Button variant="lit" size="notice">
+          Done
+        </Button>
+      </>
+    ),
+    children: (
+      <>
+        <MapNoticeText>
+          A newer Claude Code is out: <MapNoticeMono>2.1.332 → 2.1.358</MapNoticeMono>. New models and options show up
+          in Orbital once you update it.
+        </MapNoticeText>
+        <MapNoticeHow>
+          <MapNoticeCaption>Orbital doesn’t update it. Run this in a terminal:</MapNoticeCaption>
+          <MapNoticeCommand command="npm install --global --prefix ~/.local/share/npm-global @anthropic-ai/claude-code@latest" />
+          <MapNoticeReceipt>✓ Copied as one line. New sessions use 2.1.358 once it’s installed.</MapNoticeReceipt>
+        </MapNoticeHow>
+      </>
+    ),
   },
 }

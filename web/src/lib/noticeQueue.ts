@@ -8,7 +8,7 @@ import { create } from 'zustand'
  * `mobile/notices`); nothing seen on one is marked on the other.
  *
  * - One shows at a time, chosen by kind and then age: feedback › update ›
- *   changelog › relay & pairing › usage limit › tips; within a kind, oldest
+ *   Claude Code › changelog › relay & pairing › usage limit › tips; within a kind, oldest
  *   first. `feedback` is the Mac's reply to what the user just did
  *   (`ui/FeedbackNotice`): it shows at once, and the message it covers waits
  *   in the dots until it ends.
@@ -24,10 +24,11 @@ import { create } from 'zustand'
  */
 
 /**
- * In the order they show. `feedback`, `update`, `changelog` (WHAT'S NEW) and
- * `tip` have messages; the rest are reserved.
+ * In the order they show. `feedback`, `update`, `claude-code` (canvas
+ * `Feature - Claude Code update`), `changelog` (WHAT'S NEW) and `tip` have
+ * messages; the rest are reserved.
  */
-export const NOTICE_KINDS = ['feedback', 'update', 'changelog', 'pairing', 'usage', 'tip'] as const
+export const NOTICE_KINDS = ['feedback', 'update', 'claude-code', 'changelog', 'pairing', 'usage', 'tip'] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 
 export interface NoticeEntry {

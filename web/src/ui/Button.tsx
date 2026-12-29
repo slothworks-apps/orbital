@@ -35,7 +35,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-quiet'
     | 'primary-choice'
     | 'outline-choice'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play'
+    | 'foot-chip'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play' | 'foot'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -137,6 +138,10 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   'primary-choice': 'bg-accent text-space-deep font-bold border border-accent hover:bg-ink-300 hover:border-ink-300',
   // 75b `BTN.sec`: the other choice, a line/18 hairline in rgba(220,235,255,.9) ink, 600 weight.
   'outline-choice': 'bg-transparent text-ink-200/90 font-semibold border border-line/18 hover:bg-line/8',
+  // `Feature - Claude Code update` 82c: Copy command in the Settings sidebar's foot — a line/16
+  // hairline in rgba(200,220,245,.85) ink, regular weight, lit on hover; `aria-pressed` once copied.
+  'foot-chip':
+    'bg-transparent text-ink-500/85 border border-line/16 hover:bg-line/8 hover:text-ink-100 aria-pressed:text-ink-100',
 }
 
 // `lg` is the dialog footer button (1d: 9px/18px at 13px); `sm` is 1b's
@@ -232,6 +237,8 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'answer-touch': 'h-11 whitespace-nowrap px-5 fs-14.5',
   // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
+  // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
+  foot: 'h-6 whitespace-nowrap px-[9px] fs-10 tracking-[0.04em]',
 }
 
 export function Button({
@@ -265,13 +272,13 @@ export function Button({
               ? 'rounded-[5px]'
             : size === 'choice-touch' || size === 'block-half' || size === 'copy-touch'
               ? 'rounded-[12px]'
-            : size === 'block-chip'
+            : size === 'block-chip' || size === 'foot'
               ? 'rounded-[6px]'
               : 'rounded-lg'
   // The same for the family: the strip chip is mono, and two font utilities
   // on one element would be settled by stylesheet order.
   // A link takes the family of its line, or of its size.
-  const family = size === 'strip' || size === 'row-action' ? 'font-mono' : link ? '' : 'font-sans'
+  const family = size === 'strip' || size === 'row-action' || size === 'foot' ? 'font-mono' : link ? '' : 'font-sans'
   // 1d's Cancel stays more legible while it waits than a disabled button does.
   const disabledInk = variant === 'muted-chip' ? 'disabled:opacity-55' : 'disabled:opacity-40'
 

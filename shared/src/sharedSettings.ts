@@ -61,6 +61,9 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
 export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   // The machine.
   'claude_executable_path', 'default_project_dir', 'default_claude_dir', 'update_auto_download',
+  // What this device's server found about the Claude Code it runs, and the release its message ended for.
+  'claude_code_newer', 'claude_code_update_command', 'claude_code_install', 'claude_code_checked_at',
+  'claude_code_check_failed', 'claude_code_skipped',
   // History: a shared value would delete another Mac's sessions without the confirmation the local dialog asks for.
   'delete_sessions_older_than_days',
   // The layout.

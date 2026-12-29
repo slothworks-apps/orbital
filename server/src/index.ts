@@ -37,6 +37,7 @@ import { Hub } from './api/hub.js';
 import { Runner, type QueryFn } from './runner/runner.js';
 import { resolveClaudeCodeVersion } from './runner/version.js';
 import { claudeCliVersion, resolveClaudeCli, sdkBundledCliAvailable, sdkBundledCliPath } from './runner/claudeCli.js';
+import { ClaudeCodeUpdateService, clearClaudeCodeUpdate } from './claudeCodeUpdate/service.js';
 import { McpConfig } from './mcp/config.js';
 import { claudeJsonPath } from './mcp/claudeJson.js';
 import { dbFingerprints } from './mcp/approvals.js';
@@ -1892,6 +1893,27 @@ export async function buildServer(overrides: {
   });
   // Before the routes: a request for a member's session must never reach a
   // local handler, which would answer it as an unknown session of this device.
+  // A newer Claude Code than the one this server spawns (spec
+  // 2026-12-29-claude-code-update-notice-design). Only for the user's own
+  // CLI: with none there is nothing to compare, and the SDK's bundled one
+  // (development) is updated with the SDK. Not under test, where it would
+  // ask the registry for real.
+  const claudeCodeUpdate =
+    claudeCli.path && claudeCli.source !== 'bundled' && !process.env.VITEST
+      ? new ClaudeCodeUpdateService({
+          cliPath: claudeCli.path,
+          settings: settingsStore,
+          publish: (changed) => hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed }),
+          readVersion: claudeCliVersion,
+          claudeDir: () => claudeDirs.get(claudeDirs.defaultId())?.path ?? null,
+          // A newer CLI lists newer models: every directory's catalog asks it again.
+          onInstalledChanged: () => {
+            for (const dir of claudeDirs.list()) void claudeDirs.context(dir.id)?.models.refresh(true);
+          },
+        })
+      : null;
+  if (claudeCodeUpdate) claudeCodeUpdate.start();
+  else clearClaudeCodeUpdate(settingsStore);
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images);
   // Updating this server from the group (spec 2026-10-19-headless-server-design § Updating from the group).
   const updates = new UpdateService({
@@ -2016,6 +2038,7 @@ export async function buildServer(overrides: {
     // Every login still running is killed: nobody is left to finish it.
     logins.dispose();
     updates.stop();
+    claudeCodeUpdate?.stop();
     presence.dispose();
     runner.dispose();
     registry.close();
