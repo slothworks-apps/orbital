@@ -20,11 +20,9 @@ import type { PermissionWait } from '../stats/compute.js';
 import { TASK_LAUNCHING_TOOLS, withoutIntentMarker, type LaunchingCall } from '../transcript/backgroundTasks.js';
 import { isInterruptMarker, questionAnswersOf } from '../transcript/parser.js';
 import {
-  AUTHENTICATION_FAILED, STOP_HOOK_EVENT, designLoginLine, isDesignSyncTool, loginLostNotice,
+  AUTHENTICATION_FAILED, designLoginLine, isDesignSyncTool, loginLostNotice,
   noticeFromSdkMessage, hookRunningNotice, stopHookCancelledNotice, textOfContent,
 } from '../transcript/notices.js';
-import { TOOL_HOOK_EVENTS, configuredHookCommands, hookMatchQuery, hookSettingsSources } from './hookCommand.js';
-import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import { CONTEXT_REPORT_TIMEOUT_MS } from '@orbital/shared/contextReport';
 import { readRateLimitInfo, type RejectedLimit } from '../limits/logic.js';
 import {
@@ -48,15 +46,16 @@ import {
 } from '../providers/claude/contextUsage.js';
 import { shapeCommands } from '../providers/claude/commands.js';
 import { decisionKindFor } from '../providers/claude/decisions.js';
+import { HOOK_EVENT_SUBTYPES, HOOK_NOTICE_AFTER_MS, SessionHooks } from '../providers/claude/hooks.js';
 import { sdkToChatMessages } from '../providers/claude/messages.js';
 import { rewindRefusal } from '../providers/claude/rewind.js';
 import type { McpControl, QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/claude/sessionTools.js';
-import type { DecisionKind, SessionCommand, TakenContextReport } from '../providers/types.js';
+import type { DecisionKind, Hold, SessionCommand, TakenContextReport } from '../providers/types.js';
 
 // What other modules and the tests know by this file, wherever it lives now.
 export {
-  askContextReport, compactTriggerOf, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary,
+  HOOK_NOTICE_AFTER_MS, askContextReport, compactTriggerOf, contextUsedFromAssistantUsage, contextUsedFromCompactBoundary,
   contextUsedFromContextUsage, decisionKindFor, rewindRefusal, sdkToChatMessages,
 };
 export type { DecisionKind, QueryFn, SessionCommand, SessionTools, TakenContextReport };
@@ -115,18 +114,6 @@ export interface RewindHooks {
 const SLEEP_AFTER_IDLE_MINUTES = 30;
 
 /**
- * How long a hook runs before the transcript says so (canvas `Feature - Stop
- * hook` TIMING). A hook that ends sooner — most do, in milliseconds — would
- * only flash a row under every answer and every tool call (why-orbital →
- * Nothing blinks). For the main loop's `Stop` hooks it is also when an
- * interrupt starts to cancel the hooks rather than stop the turn: before it,
- * a hook that has already finished may not have said so yet, and the
- * interrupt would land on whatever runs next (spec
- * 2026-10-31-message-beats-stop-hook-design).
- */
-export const HOOK_NOTICE_AFTER_MS = 2_000;
-
-/**
  * How long a turn whose Stop hooks the user cancelled, with no message
  * waiting, waits for its `result` once the interrupt went through. The CLI
  * sends one at once (verified against CLI 2.1.280); an interrupt may never
@@ -151,9 +138,6 @@ export const QUEUED_TURN_PREFIX = 'queued:';
  * by. A client drops the second copy by its id.
  */
 export const SENT_TURN_PREFIX = 'sent:';
-
-/** The SDK's hook lifecycle messages, sent because the runner asks for them (`includeHookEvents`). */
-const HOOK_EVENT_SUBTYPES: ReadonlySet<string> = new Set(['hook_started', 'hook_progress', 'hook_response']);
 
 /**
  * How many `Bash`/`Monitor` calls a session remembers for the background
@@ -436,21 +420,6 @@ interface StreamState {
   stopped: boolean;
 }
 
-/** A hook the CLI runs now, as its `hook_started` named it. */
-interface RunningHook {
-  event: string;
-  /** What it was matched against: the tool, for the events that run per tool call (`hookMatchQuery`). */
-  query: string | null;
-  /** The event and what it matched, together: the hooks one row names. */
-  kind: string;
-  startedAt: number;
-}
-
-/** `RunningHook.kind`. */
-function hookKind(event: string, query: string | null): string {
-  return `${event}:${query ?? ''}`;
-}
-
 interface ManagedSession {
   status: SessionStatus;
   queue: Array<(msg: InputMessage) => void>;
@@ -610,69 +579,36 @@ interface ManagedSession {
   turnError: string | null;
   /** The main loop's DesignSync calls this turn, by tool_use id. */
   designCalls: Set<string>;
+  /** The hooks its CLI runs now, as Claude's driver reads them. */
+  hooks: SessionHooks | null;
+  /** What runs in the session beside its answer, as its driver last said, or null for nothing. */
+  hold: Hold | null;
+  /** The live notice last published, so an unchanged one is not sent again; null while none is up. */
+  holdNoticeShown: string | null;
   /**
-   * The main loop's `Stop` hooks running now, by `hook_id` — the CLI runs
-   * them after the turn's last answer and before its `result`, and a message
-   * sent meanwhile waits behind them (spec
-   * 2026-10-31-message-beats-stop-hook-design). Emptied by each hook's
-   * `hook_response`, the main loop's next answer, the turn's end and an
-   * interrupt.
+   * The uuids of the messages sent while something ran beside the turn,
+   * oldest first: the notice says they wait, and the clients draw those rows
+   * under it. Forgotten when nothing runs any more.
    */
-  stopHooks: Set<string>;
+  messagesBehindHold: string[];
+  /** Those of them sent while the turn was held: the ones the row of what holds it says wait. */
+  messagesBehindHeldTurn: string[];
   /**
-   * Every hook running now, of any event, by `hook_id`: what the live row
-   * names. The `Stop` ones are in `stopHooks` as well. Emptied by each hook's
-   * `hook_response`, the turn's end and an interrupt.
+   * The text of the first message sent while the turn is held: the agent
+   * keeps it queued until what holds it ends, as the CLI does in a terminal,
+   * and the live notice says so. Forgotten with the hold (`onHold`).
    */
-  hooks: Map<string, RunningHook>;
-  /** Fires when the next running hook will have run for `HOOK_NOTICE_AFTER_MS`, at `due`. */
-  hookTimer: { timer: ReturnType<typeof setTimeout>; due: number } | null;
+  messageBehindHeldTurn: string | null;
   /**
-   * How many hooks of each kind (`RunningHook.kind`) started since none of
-   * that kind ran: what the settings must configure for the row to name
-   * their commands.
+   * The text of a message that waited behind a held turn since released. The
+   * agent runs it as soon as the held turn's end lands, so that end opens its
+   * turn instead of handing the session to the user.
    */
-  hookRuns: Map<string, number>;
-  /**
-   * The id of the live notice on the clients' screens, or null: what it names
-   * and its end must be published.
-   */
-  hookNotice: string | null;
-  /** The notice last published under `hookNotice`, so an unchanged one is not sent again. */
-  hookNoticeShown: string | null;
-  /** The notice up names the main loop's `Stop` hooks: its Cancel may cancel them. */
-  hookNoticeCancellable: boolean;
-  /**
-   * The uuids of the messages sent while hooks ran, oldest first: the notice
-   * says they wait, and the clients draw those rows under it. Forgotten when
-   * the last hook ends.
-   */
-  messagesBehindHooks: string[];
-  /** Those of them sent while only the main loop's `Stop` hooks ran: the ones a Stop row says wait. */
-  messagesBehindStop: string[];
-  /** The Claude directory whose `settings.json` the CLI reads hooks from, beside the project's (`hookCommand`). */
-  claudeDir: string | null;
-  /**
-   * A Stop hook of this turn was cancelled: the CLI's interrupt marker that
-   * follows reads "Stop hook cancelled". Consumed by the next main-loop frame.
-   */
-  stopHookCancelled: boolean;
-  /**
-   * The text of the first message sent while only `Stop` hooks run: the CLI
-   * keeps it queued until they end, as it does in a terminal, and the live
-   * notice says so. Forgotten with the hooks (`endStopHooks`).
-   */
-  messageBehindStopHooks: string | null;
-  /**
-   * The text of a message waiting behind Stop hooks the user cancelled. The
-   * CLI runs it as soon as the cancelled turn's `result` lands, so that
-   * result opens its turn instead of handing the session to the user.
-   */
-  promptBehindStopHook: string | null;
-  /** A cancel of the Stop hooks is on its way to the CLI: a second press in the meantime does nothing. */
-  stopHookCancelling: boolean;
-  /** Ends the turn of a cancelled Stop hook whose `result` does not come (`STOP_HOOK_CANCEL_RESULT_MS`). */
-  stopHookCancelTimer: ReturnType<typeof setTimeout> | null;
+  promptBehindHeldTurn: string | null;
+  /** A cancel of what holds the turn is on its way: a second press in the meantime does nothing. */
+  holdCancelling: boolean;
+  /** Ends the turn of a cancelled hold whose `result` does not come (`STOP_HOOK_CANCEL_RESULT_MS`). */
+  holdCancelTimer: ReturnType<typeof setTimeout> | null;
   /** How many `result`s the main loop has sent: tells a cancel whether its turn's came while it waited. */
   results: number;
   /**
@@ -710,7 +646,7 @@ export class Runner {
   readonly folderExists: (path: string) => boolean;
   private newSessionId: () => string;
   private sleepAfterMs: number;
-  private hookNoticeAfterMs: number;
+  private hookNoticeAfterMs?: number;
   private stopHookCancelResultMs: number;
   private onStatus?: (sessionId: string, status: SessionStatus) => void;
   private onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
@@ -1079,7 +1015,7 @@ export class Runner {
     this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
-    this.hookNoticeAfterMs = deps.hookNoticeAfterMs ?? HOOK_NOTICE_AFTER_MS;
+    this.hookNoticeAfterMs = deps.hookNoticeAfterMs;
     this.stopHookCancelResultMs = deps.stopHookCancelResultMs ?? STOP_HOOK_CANCEL_RESULT_MS;
     this.onStatus = deps.onStatus;
     this.onOwnership = deps.onOwnership;
@@ -1290,13 +1226,8 @@ export class Runner {
     // session is still this one's; the compaction itself dies with it.
     this.publishHeldCompaction(sessionId, state);
     state.compacting = null;
-    // Nothing is published: the session is let go, and a client reading it
-    // again finds no turn and so no hook.
-    if (state.hookTimer) clearTimeout(state.hookTimer.timer);
-    state.hookTimer = null;
-    this.clearStopHookCancelTimer(state);
-    state.stopHooks.clear();
-    state.hooks.clear();
+    state.hooks?.dispose();
+    this.clearHoldCancelTimer(state);
     // A flush after the release would publish for a session nobody holds.
     if (state.stream?.flushTimer) clearTimeout(state.stream.flushTimer);
     state.stream = null;
@@ -1397,10 +1328,8 @@ export class Runner {
       mcpSnapshot: null,
       limitRejected: null, turnError: null,
       designCalls: new Set(), designLoginLost: false,
-      stopHooks: new Set(), hooks: new Map(), hookTimer: null, hookRuns: new Map(), hookNotice: null,
-      hookNoticeShown: null, hookNoticeCancellable: false, messagesBehindHooks: [], messagesBehindStop: [],
-      claudeDir: null, stopHookCancelled: false,
-      messageBehindStopHooks: null, promptBehindStopHook: null, stopHookCancelling: false, stopHookCancelTimer: null,
+      hooks: null, hold: null, holdNoticeShown: null, messagesBehindHold: [], messagesBehindHeldTurn: [],
+      messageBehindHeldTurn: null, promptBehindHeldTurn: null, holdCancelling: false, holdCancelTimer: null,
       results: 0, sentTurns: new Map(),
     };
     // Registered before anything is awaited, so two concurrent start() calls
@@ -1528,7 +1457,11 @@ export class Runner {
     // nothing written (spec 2026-10-08-mcpjson-approval-design § Behaviour 1).
     const claudeDir = (opts.claudeDirId !== undefined ? this.claudeDirPath?.(opts.claudeDirId) : undefined)
       ?? process.env[CLAUDE_CONFIG_DIR] ?? cliDefaultDir();
-    state.claudeDir = claudeDir;
+    state.hooks = new SessionHooks({
+      cwd: opts.cwd, claudeDir, noticeAfterMs: this.hookNoticeAfterMs,
+      newNoticeId: () => `${sessionId}:${++this.seq}:0`,
+      report: (hold) => this.onHold(sessionId, state, hold),
+    });
     const undecided = undecidedServers(opts.cwd, claudeDir, { fingerprints: this.mcpjsonFingerprints }).map((s) => s.name);
     if (undecided.length > 0) options.settings = { disabledMcpjsonServers: undecided };
 
@@ -1636,7 +1569,7 @@ export class Runner {
     // The same: a compaction's own hooks (`PreCompact`, `SessionStart:compact`)
     // can land between its boundary and its summary.
     if (msg.type === 'system' && HOOK_EVENT_SUBTYPES.has(msg.subtype)) {
-      this.onHookEvent(sessionId, state, msg);
+      state.hooks?.onEvent(msg);
       return;
     }
     // A compaction's mark waits one message for its summary frame. That frame
@@ -1775,12 +1708,13 @@ export class Runner {
       if (msg.type === 'assistant' && msg.parent_tool_use_id == null) {
         // No Stop hook runs once the model answers again: one whose
         // `hook_response` never came must not hold the session as if it did.
-        this.endStopHooks(sessionId, state);
+        state.messageBehindHeldTurn = null;
+        state.hooks?.endStop();
         state.turnError = typeof msg.error === 'string' ? msg.error : null;
         // The model answering means the message's turn runs; a cancelled
         // turn that never sent its `result` must not leave the hand-over
         // for the message's own result to take as its end.
-        this.handOverPastStopHook(state);
+        this.handOverPastHold(state);
       }
       if (msg.parent_tool_use_id == null) {
         const s = this.sessions.get(sessionId);
@@ -1796,8 +1730,7 @@ export class Runner {
       // the entry still reaches `onEntries` as the CLI wrote it — and the
       // parser makes the same row on a reload.
       if (msg.parent_tool_use_id == null) {
-        const cancelled = state.stopHookCancelled;
-        state.stopHookCancelled = false;
+        const cancelled = state.hooks?.takeCancelled() === true;
         if (cancelled && msg.type === 'user' && isInterruptMarker(textOfContent(msg.message?.content).trim())) {
           this.onEntries?.(sessionId, [msg as TranscriptEntry]);
           const row = stopHookCancelledNotice(
@@ -1927,12 +1860,12 @@ export class Runner {
       }
     } else if (msg.type === 'result') {
       // No hook of a turn outlives its result; a message waiting behind them runs next.
-      this.letStopHooksGo(sessionId, state);
-      this.endHooks(sessionId, state);
-      this.clearStopHookCancelTimer(state);
+      state.hooks?.endStop();
+      state.hooks?.endAll();
+      state.hooks?.takeCancelled();
+      this.clearHoldCancelTimer(state);
       state.results += 1;
       for (const [uuid, t] of state.sentTurns) if (t.due <= state.results) state.sentTurns.delete(uuid);
-      state.stopHookCancelled = false;
       this.hub.publish(topic, { event: 'turn_result', usage: msg.usage ?? {} });
       this.onTurnUsage?.(msg.modelUsage);
       // How full the window is now (spec `context-fill-arc`). Deliberately
@@ -1967,11 +1900,11 @@ export class Runner {
       // carries the cleared state to the map.
       state.compacting = null;
       state.turnPrompt = null;
-      // The message waiting behind this turn's cancelled Stop hook runs now: its turn
+      // The message waiting behind what held this turn runs now: its turn
       // starts here, the way a `send()` after the end would start it, so the
       // session stays `working` rather than asking for what it already has.
       // To whoever listens for turn edges the two are one turn, below.
-      const handedOver = this.handOverPastStopHook(state);
+      const handedOver = this.handOverPastHold(state);
       // The turn after an interrupt has put its prompt in the file, which
       // takes the interrupted call off the live branch; the client still
       // holds it from the stream, so it reads the transcript again.
@@ -1996,14 +1929,14 @@ export class Runner {
   }
 
   /**
-   * Applies `promptBehindStopHook`, if one is waiting: the turn in flight is
+   * Applies `promptBehindHeldTurn`, if one is waiting: the turn in flight is
    * the message's from here. True when there was one.
    */
-  private handOverPastStopHook(state: ManagedSession): boolean {
-    if (state.promptBehindStopHook === null) return false;
+  private handOverPastHold(state: ManagedSession): boolean {
+    if (state.promptBehindHeldTurn === null) return false;
     state.turnEnded = false;
-    state.turnPrompt = state.promptBehindStopHook;
-    state.promptBehindStopHook = null;
+    state.turnPrompt = state.promptBehindHeldTurn;
+    state.promptBehindHeldTurn = null;
     return true;
   }
 
@@ -2031,187 +1964,55 @@ export class Runner {
   }
 
   /**
-   * One hook lifecycle message. Every hook is kept for the live row
-   * (`hooks`); the main loop's `Stop` hooks are kept apart as well, for the
-   * message that waits behind them and for Cancel (`stopHooks`). A
-   * subagent's end runs `SubagentStop`, which is not one of them, and the
-   * events carry no agent: a subagent's other hooks feed the row as the main
-   * loop's do, but never a `Stop` row.
+   * What runs beside the session's answer changed. A turn no longer held —
+   * what held it ended, on its own or cancelled — hands the message waiting
+   * behind it to the turn's end (`promptBehindHeldTurn`), so the `result`
+   * that follows starts its turn rather than ending one.
    */
-  private onHookEvent(sessionId: string, state: ManagedSession, msg: any): void {
-    if (typeof msg.hook_id !== 'string' || typeof msg.hook_event !== 'string') return;
-    const stop = msg.hook_event === STOP_HOOK_EVENT;
-    if (msg.subtype === 'hook_started') {
-      const query = stop ? null : hookMatchQuery(msg.hook_name, msg.hook_event);
-      const kind = hookKind(msg.hook_event, query);
-      const running = [...state.hooks.values()].some((h) => h.kind === kind);
-      state.hookRuns.set(kind, (running ? (state.hookRuns.get(kind) ?? 0) : 0) + 1);
-      state.hooks.set(msg.hook_id, { event: msg.hook_event, query, kind, startedAt: Date.now() });
-      if (stop) state.stopHooks.add(msg.hook_id);
-      this.refreshHookNotice(sessionId, state);
-      return;
+  private onHold(sessionId: string, state: ManagedSession, hold: Hold | null): void {
+    if (state.hold?.turn === true && hold?.turn !== true) {
+      state.promptBehindHeldTurn ??= state.messageBehindHeldTurn;
+      state.messageBehindHeldTurn = null;
+      state.messagesBehindHeldTurn = [];
     }
-    if (msg.subtype !== 'hook_response') return;
-    state.hooks.delete(msg.hook_id);
-    if (stop) {
-      // Also for a hook already let go of: a cancel forgets them once its
-      // interrupt went through, and the CLI's answer can come either side of it.
-      if (msg.outcome === 'cancelled') state.stopHookCancelled = true;
-      if (state.stopHooks.delete(msg.hook_id) && state.stopHooks.size === 0) {
-        this.letStopHooksGo(sessionId, state);
-        return;
-      }
+    if (hold === null) {
+      state.messagesBehindHold = [];
+      state.messagesBehindHeldTurn = [];
     }
-    // What it names, and its count, follow the hooks still running.
-    this.refreshHookNotice(sessionId, state);
+    state.hold = hold;
+    this.publishHoldNotice(sessionId, state);
   }
 
-  /**
-   * Keeps the live notice in step with the hooks running now: up for the
-   * hooks of one kind once they have run for `HOOK_NOTICE_AFTER_MS`,
-   * republished as they change, down when none such runs — and a timer for
-   * the next hook to come of age.
-   */
-  private refreshHookNotice(sessionId: string, state: ManagedSession): void {
-    if (state.hooks.size === 0) {
-      state.messagesBehindHooks = [];
-      state.messagesBehindStop = [];
-      state.hookRuns.clear();
-    }
-    const now = Date.now();
-    const hook = this.describeHooks(state, now);
-    if (hook) this.publishHookNotice(sessionId, state, hook);
-    else this.takeHookNoticeDown(sessionId, state);
-    this.armHookTimer(sessionId, state, now);
+  /** The live row of what runs beside the answer, with the messages that wait for it, or null while there is none. */
+  private holdNoticeOf(state: ManagedSession): ChatMessage | null {
+    const notice = state.hold?.notice;
+    if (!notice) return null;
+    const waiting = notice.hook.cancellable ? state.messagesBehindHeldTurn : state.messagesBehindHold;
+    return hookRunningNotice(notice.id, { ...notice.hook, messagesWaiting: waiting.length, waiting: [...waiting] });
   }
 
-  /** Times the next hook to have run for `HOOK_NOTICE_AFTER_MS`, if any is still younger. */
-  private armHookTimer(sessionId: string, state: ManagedSession, now: number): void {
-    let due = Infinity;
-    for (const h of state.hooks.values()) {
-      const at = h.startedAt + this.hookNoticeAfterMs;
-      if (at > now && at < due) due = at;
-    }
-    if (state.hookTimer?.due === due) return;
-    if (state.hookTimer) clearTimeout(state.hookTimer.timer);
-    state.hookTimer = null;
-    if (due === Infinity) return;
-    const timer = setTimeout(() => {
-      state.hookTimer = null;
-      if (this.sessions.get(sessionId) === state) this.refreshHookNotice(sessionId, state);
-    }, due - now);
-    (timer as unknown as { unref?: () => void }).unref?.();
-    state.hookTimer = { timer, due };
-  }
-
-  /**
-   * What the row says about the hooks running now, or null while none has
-   * run long enough to show. The main loop's `Stop` hooks, once the oldest
-   * of them has, come first: they are what the turn waits on, and the only
-   * ones a Cancel may stop — a `Stop` hook younger than the delay never
-   * borrows a row another kind raised. Otherwise the oldest kind of age, with
-   * the ones of its kind beside it.
-   */
-  private describeHooks(state: ManagedSession, now: number): LiveHookNotice | null {
-    const ofAge = (startedAt: number) => now - startedAt >= this.hookNoticeAfterMs;
-    const oldestBy = new Map<string, RunningHook>();
-    const counts = new Map<string, number>();
-    for (const h of state.hooks.values()) {
-      counts.set(h.kind, (counts.get(h.kind) ?? 0) + 1);
-      const held = oldestBy.get(h.kind);
-      if (!held || h.startedAt < held.startedAt) oldestBy.set(h.kind, h);
-    }
-    const stopKind = hookKind(STOP_HOOK_EVENT, null);
-    const stop = oldestBy.get(stopKind);
-    let shown: RunningHook | undefined = stop && ofAge(stop.startedAt) ? stop : undefined;
-    if (!shown) {
-      for (const h of oldestBy.values()) {
-        if (h.kind === stopKind || !ofAge(h.startedAt)) continue;
-        if (!shown || h.startedAt < shown.startedAt) shown = h;
-      }
-    }
-    if (!shown) return null;
-    const count = counts.get(shown.kind) ?? 0;
-    const started = state.hookRuns.get(shown.kind) ?? count;
-    // Named only while every hook of the run still runs and the settings
-    // configure exactly that many: one a plugin or a policy added, or one an
-    // `if` skipped, would make the counts differ.
-    const configured = count === started && state.claudeDir !== null
-      ? configuredHookCommands(hookSettingsSources(state.attempt.cwd, state.claudeDir), shown.event, shown.query)
-      : null;
-    const cancellable = shown.kind === stopKind;
-    const waiting = cancellable ? state.messagesBehindStop : state.messagesBehindHooks;
-    return {
-      event: shown.event,
-      ...(shown.query !== null && TOOL_HOOK_EVENTS.has(shown.event) ? { tool: shown.query } : {}),
-      ...(configured !== null && configured.length > 0 && configured.length === started ? { commands: configured } : {}),
-      count,
-      cancellable,
-      messagesWaiting: waiting.length,
-      waiting: [...waiting],
-    };
-  }
-
-  /** Publishes the live notice under its one id, unless it says what it said last. */
-  private publishHookNotice(sessionId: string, state: ManagedSession, hook: LiveHookNotice): void {
-    state.hookNotice ??= `${sessionId}:${++this.seq}:0`;
-    state.hookNoticeCancellable = hook.cancellable;
-    const row = hookRunningNotice(state.hookNotice, hook);
-    const shown = JSON.stringify(row);
-    if (shown === state.hookNoticeShown) return;
-    state.hookNoticeShown = shown;
+  /** Publishes the live notice, or that it is down, unless that is what was said last. */
+  private publishHoldNotice(sessionId: string, state: ManagedSession): void {
+    const row = this.holdNoticeOf(state);
+    const shown = row && JSON.stringify(row);
+    if (shown === state.holdNoticeShown) return;
+    state.holdNoticeShown = shown;
     this.hub.publish(`session:${sessionId}`, { event: 'live_notice', message: row });
   }
 
-  private takeHookNoticeDown(sessionId: string, state: ManagedSession): void {
-    if (state.hookNotice === null) return;
-    state.hookNotice = null;
-    state.hookNoticeShown = null;
-    state.hookNoticeCancellable = false;
-    this.hub.publish(`session:${sessionId}`, { event: 'live_notice', message: null });
-  }
-
-  /** Forgets the running Stop hooks, and the row moves on to whatever else runs, or goes. */
-  private endStopHooks(sessionId: string, state: ManagedSession): void {
-    for (const id of state.stopHooks) state.hooks.delete(id);
-    state.stopHooks.clear();
-    state.messageBehindStopHooks = null;
-    state.messagesBehindStop = [];
-    this.refreshHookNotice(sessionId, state);
-  }
-
-  /** Forgets every running hook, Stop or not, and takes their notice down. */
-  private endHooks(sessionId: string, state: ManagedSession): void {
-    state.hooks.clear();
-    this.endStopHooks(sessionId, state);
+  private clearHoldCancelTimer(state: ManagedSession): void {
+    if (state.holdCancelTimer) clearTimeout(state.holdCancelTimer);
+    state.holdCancelTimer = null;
   }
 
   /**
-   * The hooks ended, on their own or cancelled: `endStopHooks`, with the
-   * message waiting behind them handed to the turn's end
-   * (`promptBehindStopHook`), so the `result` that follows starts its turn
-   * rather than ending one.
+   * The main loop has finished its answer and only what holds the turn runs
+   * (Claude's `Stop` hooks): no call waits for a result, nothing streams,
+   * nothing is parked. A message now waits for it to end, as in the CLI.
    */
-  private letStopHooksGo(sessionId: string, state: ManagedSession): void {
-    if (state.messageBehindStopHooks !== null && state.promptBehindStopHook === null) {
-      state.promptBehindStopHook = state.messageBehindStopHooks;
-    }
-    this.endStopHooks(sessionId, state);
-  }
-
-  private clearStopHookCancelTimer(state: ManagedSession): void {
-    if (state.stopHookCancelTimer) clearTimeout(state.stopHookCancelTimer);
-    state.stopHookCancelTimer = null;
-  }
-
-  /**
-   * The main loop has finished its answer and only its `Stop` hooks run: no
-   * call waits for a result, nothing streams, nothing is parked. A message
-   * now waits for the hooks to end, as in the CLI.
-   */
-  private onlyStopHooksRun(s: ManagedSession): boolean {
+  private onlyHeld(s: ManagedSession): boolean {
     return (
-      s.stopHooks.size > 0 && !s.turnEnded && s.openToolUses.size === 0 && s.decision === null && s.viewWait === null &&
+      s.hold?.turn === true && !s.turnEnded && s.openToolUses.size === 0 && s.decision === null && s.viewWait === null &&
       !(s.stream && !s.stream.stopped) && s.compacting === null
     );
   }
@@ -3148,11 +2949,11 @@ export class Runner {
     // stream does. Without the mark, a task event landing in the gap before
     // the CLI's first frame would run `settleStatus` against a session that
     // still looked finished and snap it back to `needs_input`.
-    const behindStopHooks = this.onlyStopHooksRun(s);
+    const behindHeldTurn = this.onlyHeld(s);
     // Its own turn's result is then the one after the turn in flight.
     const inFlight = !s.turnEnded;
     // A turn is starting; the cancelled one's end is its `result`'s to make.
-    this.clearStopHookCancelTimer(s);
+    this.clearHoldCancelTimer(s);
     s.turnEnded = false;
     s.turnPrompt = text;
     this.setStatus(sessionId, 'working');
@@ -3164,12 +2965,12 @@ export class Runner {
     if (inFlight) {
       this.hub.publish(`session:${sessionId}`, { event: 'message', message: { ...sent, id: `${SENT_TURN_PREFIX}${uuid}` } });
     }
-    // The CLI holds it until the hooks end; the notice says it waits.
-    if (behindStopHooks && s.messageBehindStopHooks === null) s.messageBehindStopHooks = text;
-    if (inFlight && s.hooks.size > 0) {
-      s.messagesBehindHooks.push(uuid);
-      if (behindStopHooks) s.messagesBehindStop.push(uuid);
-      this.refreshHookNotice(sessionId, s);
+    // The agent holds it until the turn is released; the notice says it waits.
+    if (behindHeldTurn) s.messageBehindHeldTurn ??= text;
+    if (inFlight && s.hold) {
+      s.messagesBehindHold.push(uuid);
+      if (behindHeldTurn) s.messagesBehindHeldTurn.push(uuid);
+      this.publishHoldNotice(sessionId, s);
     }
     return uuid;
   }
@@ -3187,36 +2988,33 @@ export class Runner {
    * once and announces the turn's end, while here the answer is complete
    * and the `result` that follows ends the turn as any other — or, with a
    * message waiting, hands it over to that message
-   * (`promptBehindStopHook`), which is no turn end to the callbacks.
+   * (`promptBehindHeldTurn`), which is no turn end to the callbacks.
    */
-  private async cancelStopHooks(sessionId: string, s: ManagedSession): Promise<void> {
+  private async cancelHold(sessionId: string, s: ManagedSession): Promise<void> {
     // A second press while the first is on its way could stop the turn
     // that follows.
-    if (s.stopHookCancelling) return;
-    s.stopHookCancelling = true;
-    const notice = s.hookNotice;
+    if (s.holdCancelling) return;
+    s.holdCancelling = true;
+    const notice = s.hooks?.notice ?? null;
     const results = s.results;
     try {
       // Nothing changes before it went through: refused, the hooks run on
       // under their notice, and Cancel can be pressed again.
       await s.generator?.interrupt?.();
     } finally {
-      s.stopHookCancelling = false;
+      s.holdCancelling = false;
     }
     if (this.sessions.get(sessionId) !== s) return;
     // The CLI's answer to it may already have let the hooks go.
-    if (notice !== null && s.hookNotice === notice) {
-      s.stopHookCancelled = true;
-      this.letStopHooksGo(sessionId, s);
-    }
-    if (s.results !== results || s.promptBehindStopHook !== null || s.turnEnded) return;
+    if (notice !== null && s.hooks?.notice === notice) s.hooks.cancelStop();
+    if (s.results !== results || s.promptBehindHeldTurn !== null || s.turnEnded) return;
     const timer = setTimeout(() => {
-      s.stopHookCancelTimer = null;
+      s.holdCancelTimer = null;
       if (this.sessions.get(sessionId) !== s || s.results !== results || s.turnEnded) return;
       this.endCutTurn(sessionId, s);
     }, this.stopHookCancelResultMs);
     (timer as unknown as { unref?: () => void }).unref?.();
-    s.stopHookCancelTimer = timer;
+    s.holdCancelTimer = timer;
   }
 
   /**
@@ -3262,11 +3060,11 @@ export class Runner {
    */
   async interrupt(sessionId: string, opts: { stopHookNotice?: string } = {}): Promise<void> {
     const running = this.sessions.get(sessionId);
-    const hooksOnly = running !== undefined && running.hookNotice !== null && running.hookNoticeCancellable &&
-      this.onlyStopHooksRun(running);
-    if (opts.stopHookNotice !== undefined && (!hooksOnly || running?.hookNotice !== opts.stopHookNotice)) return;
-    if (running && hooksOnly) {
-      await this.cancelStopHooks(sessionId, running);
+    const notice = running?.hold?.notice;
+    const heldOnly = running !== undefined && notice?.hook.cancellable === true && this.onlyHeld(running);
+    if (opts.stopHookNotice !== undefined && (!heldOnly || notice?.id !== opts.stopHookNotice)) return;
+    if (running && heldOnly) {
+      await this.cancelHold(sessionId, running);
       return;
     }
     // Nothing is auto-answered on the user's behalf: an interrupted ask
@@ -3274,10 +3072,10 @@ export class Runner {
     this.settleParked(sessionId, { behavior: 'deny', message: 'The user interrupted.' });
     const s = this.sessions.get(sessionId);
     if (s) {
-      // A Stop hook the user stopped reads as one (`stopHookCancelled`).
-      if (s.stopHooks.size > 0) s.stopHookCancelled = true;
-      this.endHooks(sessionId, s);
-      s.promptBehindStopHook = null;
+      // What waited behind a held turn is dropped with it, not handed over.
+      s.messageBehindHeldTurn = null;
+      s.promptBehindHeldTurn = null;
+      s.hooks?.interrupted();
     }
     await s?.generator?.interrupt?.();
     if (s) {
@@ -3533,8 +3331,8 @@ export class Runner {
     if (!s) return [];
     for (const uuid of [...s.sentTurns.keys()]) if (inFile(uuid)) s.sentTurns.delete(uuid);
     // One the file holds was delivered: it no longer waits behind a hook.
-    s.messagesBehindHooks = s.messagesBehindHooks.filter((uuid) => s.sentTurns.has(uuid));
-    s.messagesBehindStop = s.messagesBehindStop.filter((uuid) => s.sentTurns.has(uuid));
+    s.messagesBehindHold = s.messagesBehindHold.filter((uuid) => s.sentTurns.has(uuid));
+    s.messagesBehindHeldTurn = s.messagesBehindHeldTurn.filter((uuid) => s.sentTurns.has(uuid));
     return [...s.sentTurns.values()].map((t) => t.row);
   }
 
@@ -3544,9 +3342,7 @@ export class Runner {
    */
   liveNotice(sessionId: string): ChatMessage | null {
     const s = this.sessions.get(sessionId);
-    if (!s || s.hookNotice === null) return null;
-    const hook = this.describeHooks(s, Date.now());
-    return hook ? hookRunningNotice(s.hookNotice, hook) : null;
+    return s ? this.holdNoticeOf(s) : null;
   }
 
   /**
