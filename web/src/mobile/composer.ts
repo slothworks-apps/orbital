@@ -2,7 +2,7 @@ import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import { isMcpCommand } from '../lib/mcp'
 import type { ComposerTarget } from '../lib/questionCard'
-import { providerRefusalIn } from '../lib/providerRefusal'
+import { NO_MCP_LINE, NO_REWIND_LINE, providerRefusalIn } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { formatResetAt } from '../lib/limits'
 import type { LimitWait, PendingDecision } from '../lib/types'
@@ -107,6 +107,12 @@ export const PHOTO_FAILED_LINE = "Couldn't take that photo."
  */
 export function isDesktopCommand(text: string): boolean {
   return isRewindCommand(text) || isMcpCommand(text)
+}
+
+/** What the line says to one of them: that the desktop has it, or, as the desktop does, that this session has none. */
+export function desktopCommandLine(text: string, has: { rewind: boolean; mcp: boolean }): string {
+  if (isRewindCommand(text)) return has.rewind ? DESKTOP_COMMAND_LINE : NO_REWIND_LINE
+  return has.mcp ? DESKTOP_COMMAND_LINE : NO_MCP_LINE
 }
 
 /** The route codes the phone can meet, in words; any other reads as its code. */

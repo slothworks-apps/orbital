@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useOrbital } from '../../store/store'
+import { useSessionHas } from '../../store/useSessionHas'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
 import { armedAlertsEnabled } from '../../lib/experimental'
@@ -25,7 +26,8 @@ function TemplateDetail({
   template: HarnessTemplate
   inputs: Record<string, string>
   setInputs: (next: Record<string, string>) => void
-  lucky: boolean
+  /** Null where the session's provider has no reviewer to hand the gates to: no switch. */
+  lucky: boolean | null
   setLucky: (on: boolean) => void
   /** The marked steps kept silent this run; null while the armed alert's Labs switch is off. */
   ringOff: ReadonlySet<string> | null
@@ -80,13 +82,15 @@ function TemplateDetail({
       )}
       {/* `Feature - Armed alert` 81h: under the steps, above Feeling lucky; only when the template marks steps. */}
       {ringOff && <RingSteps variant="inline" template={template} off={ringOff} onToggle={toggleRing} />}
-      <div className="flex items-center gap-2">
-        <Switch on={lucky} label="Feeling lucky" onChange={setLucky} />
-        <span aria-hidden className="flex-1" />
-        <span className="font-mono fs-9.5 text-ink-900/50">
-          template default: {template.options.lucky ? 'on' : 'off'}
-        </span>
-      </div>
+      {lucky !== null && (
+        <div className="flex items-center gap-2">
+          <Switch on={lucky} label="Feeling lucky" onChange={setLucky} />
+          <span aria-hidden className="flex-1" />
+          <span className="font-mono fs-9.5 text-ink-900/50">
+            template default: {template.options.lucky ? 'on' : 'off'}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
@@ -102,6 +106,7 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [lucky, setLucky] = useState(false)
+  const canBeLucky = useSessionHas(sessionId, 'helperQueries')
   const [busy, setBusy] = useState(false)
   /** The selected template's marked steps the user keeps silent this run (81h). */
   const [ringOff, setRingOff] = useState<ReadonlySet<string>>(new Set())
@@ -152,12 +157,15 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
     if (!selected || missing) return
     setBusy(true)
     try {
-      const { harness } = await api.attachHarness(sessionId, selected.id, inputs)
+      const { harness } = await (canBeLucky
+        ? api.attachHarness(sessionId, selected.id, inputs)
+        // The template's default may be on, which the server refuses here.
+        : api.attachHarness(sessionId, selected.id, inputs, false))
       useOrbital.setState((s) => ({ harnesses: { ...s.harnesses, [sessionId]: harness } }))
       // What is still lit is armed now the harness runs (81h); a refusal
       // leaves the harness running and the bell as the Mac holds it.
       if (ringShown) void armStartedSteps(sessionId, ringingThisRun(selected, ringOff))
-      if (lucky !== harness.options.lucky) {
+      if (canBeLucky && lucky !== harness.options.lucky) {
         const { harness: tuned } = await api.setHarnessOptions(sessionId, { lucky })
         useOrbital.setState((s) => ({ harnesses: { ...s.harnesses, [sessionId]: tuned } }))
       }
@@ -178,7 +186,7 @@ export function StartView({ sessionId, chrome }: { sessionId: string; chrome: Ch
             template={t}
             inputs={inputs}
             setInputs={setInputs}
-            lucky={lucky}
+            lucky={canBeLucky ? lucky : null}
             setLucky={setLucky}
             ringOff={ringShown ? ringOff : null}
             toggleRing={toggleRing}

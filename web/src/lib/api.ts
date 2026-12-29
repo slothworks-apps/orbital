@@ -1739,8 +1739,10 @@ export const api = {
     sessionId: string,
     templateId: number,
     inputs: Record<string, string>,
+    /** Feeling lucky, where it is not to be the template's default from the start. */
+    lucky?: boolean,
   ): Promise<{ harness: SessionHarness }> {
-    return request('POST', apiPath`/api/sessions/${sessionId}/harness`, { templateId, inputs })
+    return request('POST', apiPath`/api/sessions/${sessionId}/harness`, { templateId, inputs, ...(lucky === undefined ? {} : { lucky }) })
   },
 
   async removeHarness(sessionId: string): Promise<void> {

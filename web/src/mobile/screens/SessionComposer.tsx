@@ -10,7 +10,7 @@ import { useAttachments } from '../../panels/useAttachments'
 import { questionComposerTarget, useOrbital, type SentAttachment } from '../../store/store'
 import { refreshQuestionSetting } from '../questionSetting'
 import {
-  DESKTOP_COMMAND_LINE, composerPlaceholder, footerMode, humanizeError, isDesktopCommand, phoneError,
+  composerPlaceholder, desktopCommandLine, footerMode, humanizeError, isDesktopCommand, phoneError,
   reopenHint, viewWaitingHint,
 } from '../composer'
 import type { PhotoSource } from '../platform/photo'
@@ -87,6 +87,8 @@ function LiveComposer({ id }: { id: string }) {
   const [stopOpen, setStopOpen] = useState(false)
   const composer = useRef<ComposerControl>(null)
   const canListCommands = useSessionHas(id, 'commands')
+  const canRewind = useSessionHas(id, 'rewind')
+  const canMcp = useSessionHas(id, 'mcp')
   // The phone has no toast surface: what this client's own requests raise (a
   // send, an answer, a verdict on a card) and what its photos raise is said on
   // a line under the well. The Mac's error records (`source: 'log'`) are not.
@@ -145,7 +147,7 @@ function LiveComposer({ id }: { id: string }) {
     setError(null)
     if (isDesktopCommand(text) && !attachments.armed) {
       setComposerDraft(id, '')
-      setError(DESKTOP_COMMAND_LINE)
+      setError(desktopCommandLine(text, { rewind: canRewind, mcp: canMcp }))
       return
     }
     setComposerDraft(id, '')

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import type { PendingDecision, QuestionSpec } from '../lib/types'
 import {
-  UNNAMED_MAC, composerPlaceholder, footerMode, humanizeError, isDesktopCommand, phoneError, viewWaitingHint,
+  UNNAMED_MAC, composerPlaceholder, desktopCommandLine, footerMode, humanizeError, isDesktopCommand, phoneError, viewWaitingHint,
 } from '../mobile/composer'
 
 describe('footerMode', () => {
@@ -140,6 +140,15 @@ describe('composerPlaceholder', () => {
     expect(
       composerPlaceholder({ pending: undefined, target: null, ended: false, reopenStep: 4, limitWait: wait, now: NOW }).text,
     ).toBe('What should change in step 4?')
+  })
+})
+
+describe('desktopCommandLine', () => {
+  it('sends to the desktop only for what the session has there', () => {
+    const has = { rewind: true, mcp: false }
+    expect(desktopCommandLine('/rewind', has)).toBe('Needs the desktop app.')
+    expect(desktopCommandLine('/mcp', has)).toMatch(/not available in this session/)
+    expect(desktopCommandLine(' /rewind ', { rewind: false, mcp: true })).toMatch(/not available in this session/)
   })
 })
 

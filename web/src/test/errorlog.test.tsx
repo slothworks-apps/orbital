@@ -297,6 +297,17 @@ describe('reportError', () => {
     })
   })
 
+  it('says and records a provider\'s refusal as its sentence, with the answer as the detail', async () => {
+    const body = JSON.stringify({ error: 'unsupported_by_provider', message: 'Forking the session is not available.' })
+    reportError(new ApiError(body, 422, '/api/sessions/s1/fork'), 'Failed to fork')
+
+    expect(useOrbital.getState().toast?.message).toBe('Forking the session is not available.')
+    await waitFor(() => expect(api.reportErrorToServer).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.reportErrorToServer).mock.calls[0][0]).toMatchObject({
+      message: 'Forking the session is not available.', detail: body,
+    })
+  })
+
   it('keeps the stack as the detail for a plain Error, with no context to invent', async () => {
     reportError(new Error('network down'), 'Failed to rename')
 

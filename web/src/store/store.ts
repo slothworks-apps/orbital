@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
+import { errorMessage, providerRefusalIn } from '../lib/providerRefusal'
 import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
@@ -1459,7 +1460,7 @@ function postAnswers(
     })
     onFailed()
     if (useOrbital.getState().refusedOffline(sessionId, err)) return
-    const message = err instanceof Error ? err.message : 'Failed to send the answer'
+    const message = errorMessage(err, 'Failed to send the answer')
     useOrbital.setState({ toast: { kind: 'error', message } })
   })
 }
@@ -2738,7 +2739,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         })
         return true
       }
-      const message = err instanceof Error ? err.message : 'Failed to send message'
+      const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
     }
     return true
@@ -2838,7 +2839,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       unrecord()
       if ('text' in answer && !get().composerDrafts[sessionId]) get().setComposerDraft(sessionId, answer.text)
       if (get().refusedOffline(sessionId, err)) return
-      const message = err instanceof Error ? err.message : 'Failed to send the answer'
+      const message = errorMessage(err, 'Failed to send the answer')
       set({ toast: { kind: 'error', message } })
     })
     return true
@@ -2868,7 +2869,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         },
       }))
       if (get().refusedOffline(sessionId, err)) return false
-      const message = err instanceof Error ? err.message : 'Failed to send message'
+      const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
       return false
     }
@@ -2914,7 +2915,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         return { decisionVerdicts }
       })
       if (get().refusedOffline(sessionId, err)) return
-      const message = err instanceof Error ? err.message : 'Failed to send the answer'
+      const message = errorMessage(err, 'Failed to send the answer')
       set({ toast: { kind: 'error', message } })
     })
   },
@@ -3674,9 +3675,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         const { [key]: _dropped, ...rest } = state.stoppingTasks
         return { stoppingTasks: rest }
       })
-      // 409: it ended on its own while the click was on its way — nothing to report.
-      if (err instanceof ApiError && err.status === 409) return
-      const message = err instanceof Error ? err.message : 'Failed to stop the task'
+      // 409: it ended on its own while the click was on its way — nothing to
+      // report, unless an older server refuses so what the provider lacks.
+      if (err instanceof ApiError && err.status === 409 && providerRefusalIn(err.message) === null) return
+      const message = errorMessage(err, 'Failed to stop the task')
       set({ toast: { kind: 'error', message } })
     }
   },

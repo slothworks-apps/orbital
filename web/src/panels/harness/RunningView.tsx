@@ -1,6 +1,7 @@
 import { swatch } from '../../lib/palette'
 import { useState, type ReactNode } from 'react'
 import { useOrbital } from '../../store/store'
+import { useSessionHas } from '../../store/useSessionHas'
 import { api } from '../../lib/api'
 import { copyToClipboard } from '../../lib/clipboard'
 import type { HarnessEvent, SessionHarness, StepState } from '../../lib/types'
@@ -276,6 +277,7 @@ export function RunningView({
   const [toggled, setToggled] = useState<Record<number, boolean>>({})
   const [removing, setRemoving] = useState(false)
   const openTemplates = useOrbital((s) => s.openHarnessTemplates)
+  const canBeLucky = useSessionHas(sessionId, 'helperQueries')
   const steps = useSteps(harness, events)
   const kinds = steps.map((s) => s.kind)
   const head = headerStatus(harness, kinds)
@@ -384,11 +386,13 @@ export function RunningView({
               label="Auto-continue"
               onChange={(on) => void act(sessionId, 'Failed to change auto-continue', () => api.setHarnessPaused(sessionId, !on))}
             />
-            <Switch
-              on={harness.options.lucky}
-              label="Feeling lucky"
-              onChange={(on) => void act(sessionId, 'Failed to change Feeling lucky', () => api.setHarnessOptions(sessionId, { lucky: on }))}
-            />
+            {canBeLucky && (
+              <Switch
+                on={harness.options.lucky}
+                label="Feeling lucky"
+                onChange={(on) => void act(sessionId, 'Failed to change Feeling lucky', () => api.setHarnessOptions(sessionId, { lucky: on }))}
+              />
+            )}
           </div>
         )}
       </HeaderBlock>
