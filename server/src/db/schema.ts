@@ -203,6 +203,8 @@ export const sessions = sqliteTable(
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),
     // `GET /api/models`' recent models: one directory's sessions, newest first.
     index('idx_sessions_claude_dir_last_at').on(table.claudeDirId, table.lastAt),
+    // Which session a conversation of a provider is, asked for each one it lists.
+    index('idx_sessions_provider_session').on(table.provider, table.providerSessionId),
   ],
 );
 
@@ -578,7 +580,7 @@ export const settings = sqliteTable('settings', {
  * hidden.
  */
 export const sweptSessions = sqliteTable('swept_sessions', {
-  /** The session id, which is also its transcript's filename stem. */
+  /** The session id, which is also its transcript's filename stem, or the provider's own id of the conversation where that is another. */
   id: text('id').primaryKey(),
   /** Epoch ms of the sweep that removed it. Compared against file mtime. */
   sweptAt: integer('swept_at').notNull(),

@@ -76,6 +76,8 @@ interface Whole {
   messages: ChatMessage[];
   /** Of its turns; null where the provider names none. */
   turns: ReadonlySet<string> | null;
+  /** The provider has nothing of it (`HistoryPage.gone`). */
+  gone: boolean;
   /** Of the conversation, when it was asked for. */
   version: number;
   at: number;
@@ -150,9 +152,8 @@ export class ProviderConversations {
   }
 
   /** The provider's pages, newest first, each with the cursor it was asked with. */
-  private async* pagesOf(sessionId: string, turns: number, from?: string):
+  private async* pagesOf(sessionId: string, turns: number, from?: string, source = this.sourceOf(sessionId)):
     AsyncGenerator<HistoryPage & { asked: string | undefined }> {
-    const source = this.sourceOf(sessionId);
     const of = refOf(sessionId, source);
     if (!source || !of) return;
     let asked = from;
@@ -186,15 +187,10 @@ export class ProviderConversations {
     if (under?.version === version) return under.done;
     const done = (async () => {
       const at = this.now();
-      let messages: ChatMessage[] = [];
-      let turns: string[] | null = [];
-      for await (const page of this.pagesOf(sessionId, WHOLE_TURNS)) {
-        messages = [...page.rows, ...messages];
-        turns = turns && page.turns ? [...turns, ...page.turns] : null;
-      }
+      const read = await this.readWhole(sessionId);
       if ((this.wholes.get(sessionId)?.version ?? 0) > version) return;
       this.wholes.delete(sessionId);
-      this.wholes.set(sessionId, { messages, turns: turns && new Set(turns), version, at, stamp: String(++this.readings) });
+      this.wholes.set(sessionId, { ...read, version, at, stamp: String(++this.readings) });
       if (this.wholes.size > WHOLE_MAX) this.wholes.delete(this.wholes.keys().next().value as string);
     })();
     const mine = { version, done };
@@ -206,19 +202,31 @@ export class ProviderConversations {
     }
   }
 
-  /** The conversation as `load` last read it; empty where it never did. */
-  whole(sessionId: string): { messages: ChatMessage[]; turns: ReadonlySet<string> | null; stamp: string } {
-    return this.wholes.get(sessionId) ?? { messages: [], turns: null, stamp: '-' };
+  private async readWhole(sessionId: string, source = this.sourceOf(sessionId)): Promise<Pick<Whole, 'messages' | 'turns' | 'gone'>> {
+    const pages: HistoryPage[] = [];
+    for await (const page of this.pagesOf(sessionId, WHOLE_TURNS, undefined, source)) pages.unshift(page);
+    const named = pages.every(({ turns }) => turns !== undefined);
+    return { messages: pages.flatMap(({ rows }) => rows), turns: named ? new Set(pages.flatMap(({ turns }) => turns!)) : null, gone: pages[0]?.gone === true };
   }
 
-  /** The conversation as it is now and what its answers took; null where no provider keeps it. */
-  async kept(sessionId: string): Promise<KeptConversation | null> {
+  /** The conversation as `load` last read it; empty where it never did. */
+  whole(sessionId: string): Pick<Whole, 'messages' | 'turns' | 'gone' | 'stamp'> {
+    return this.wholes.get(sessionId) ?? { messages: [], turns: null, gone: false, stamp: '-' };
+  }
+
+  /**
+   * The conversation as it is now and what its answers took; null where no
+   * provider keeps it. `uncut`: with what a rewind that is not sent yet would
+   * take away.
+   */
+  async kept(sessionId: string, { uncut = false } = {}): Promise<KeptConversation | null> {
     const source = this.sourceOf(sessionId);
-    if (!source) return null;
-    await this.load(sessionId);
     const of = refOf(sessionId, source);
-    const { messages: rows, turns } = this.whole(sessionId);
-    return { rows, turns, responses: of && await source.history.usage?.(of) || null };
+    if (!source) return null;
+    const past = uncut && source.until !== undefined;
+    if (!past) await this.load(sessionId);
+    const { messages: rows, turns, gone } = past ? await this.readWhole(sessionId, { ...source, until: undefined }) : this.whole(sessionId);
+    return { rows, turns, gone, responses: of && await source.history.usage?.(of) || null };
   }
 
   /** Where a rewind to the user's message `uuid` cuts it; null for one that cannot be picked. */

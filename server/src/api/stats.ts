@@ -261,6 +261,7 @@ export function registerStatsRoutes(app: FastifyInstance, ctx: RouteContext): vo
       .get();
     if (!sessionRow) return reply.code(404).send({ error: 'not found' });
 
+    await ctx.keptStats?.catchUp(id);
     // A session the indexer has not reached yet (freshly launched, or its
     // first pass hasn't run) has a row but no rollup — an empty one, not a 404,
     // matches the "session stats · —" empty state the drilldown must render.

@@ -1,3 +1,4 @@
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { and, eq } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions, sweptSessions } from '../db/schema.js';
@@ -10,7 +11,12 @@ export interface IndexedProfile {
   claudeDirId: number;
   /** Whether a directory is configured: the profile takes over the sessions of one that is not. */
   isConfigured(claudeDirId: number): boolean;
+  /** Nothing is written once this is aborted. */
+  signal?: AbortSignal;
 }
+
+/** How many sessions are written before anything else gets its turn: the first listing has all there ever were. */
+const SLICE = 100;
 
 /**
  * Writes the sessions people have in another provider's programs into the
@@ -20,8 +26,22 @@ export interface IndexedProfile {
  * somebody went on with elsewhere, is the session it was. Answers with the id
  * of each, by the provider's; a swept one that has not moved since has none.
  */
-export function indexProviderSessions(db: OrbitalDb, found: readonly TerminalSession[], profile: IndexedProfile): Map<string, string> {
+export async function indexProviderSessions(
+  db: OrbitalDb, found: readonly TerminalSession[], profile: IndexedProfile,
+): Promise<Map<string, string>> {
   const known = new Map<string, string>();
+  let ruleInputsChanged = false;
+  for (let from = 0; from < found.length; from += SLICE) {
+    if (from > 0) await yieldToEventLoop();
+    if (profile.signal?.aborted) return known;
+    if (indexSlice(db, found.slice(from, from + SLICE), profile, known)) ruleInputsChanged = true;
+  }
+  if (ruleInputsChanged) regenerateRuleTags(db);
+  return known;
+}
+
+/** Adds what it found to `known`. Whether something the tag rules go by changed. */
+function indexSlice(db: OrbitalDb, found: readonly TerminalSession[], profile: IndexedProfile, known: Map<string, string>): boolean {
   let ruleInputsChanged = false;
   db.transaction((tx) => {
     for (const session of found) {
@@ -58,8 +78,7 @@ export function indexProviderSessions(db: OrbitalDb, found: readonly TerminalSes
       }).where(eq(sessions.id, row.id)).run();
     }
   });
-  if (ruleInputsChanged) regenerateRuleTags(db);
-  return known;
+  return ruleInputsChanged;
 }
 
 /**

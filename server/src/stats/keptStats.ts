@@ -1,19 +1,21 @@
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
-import { refOf, type ConversationSource } from '../conversation/provider.js';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions, sessionStats } from '../db/schema.js';
 import type { ChatMessage } from '../types.js';
-import { STATS_VERSION } from './constants.js';
+import { STATS_LIVE_RECOMPUTE_TURNS, STATS_VERSION } from './constants.js';
 import { readPermissionWaits, upsertSessionStats, type SessionStatsWritten } from './store.js';
 import { rollupOfRows, takenCost } from './taken.js';
-
-/** How many turns of a conversation one question asks for. */
-const PAGE_TURNS = 50;
+import type { KeptConversation } from './takenTimeline.js';
 
 export interface KeptStatsOptions {
   db: OrbitalDb;
-  /** Null for a session whose conversation is in a file: the indexer and `LiveSessionStats` write its stats. */
-  sourceOf: (sessionId: string) => ConversationSource | null;
+  /** False for a session whose conversation is in a file: the indexer and `LiveSessionStats` write its stats. */
+  keeps: (sessionId: string) => boolean;
+  /**
+   * The whole of a conversation, what a pending rewind would cut included.
+   * Null for a session that is not there, or whose conversation is in a file.
+   */
+  read: (sessionId: string) => Promise<KeptConversation | null>;
   /** The providers whose conversations can be asked for now. */
   providers: () => string[];
   onStats?: SessionStatsWritten;
@@ -23,17 +25,43 @@ export interface KeptStatsOptions {
 
 /**
  * Writes the stored stats of the sessions whose provider keeps the
- * conversation, which no transcript file and so no index pass covers: after
- * every turn that took something, and when the session ends. Each time from
- * the whole conversation, as for a transcript, so that what is stored never
- * drifts from what the provider has.
+ * conversation, which no transcript file and so no index pass covers. Each
+ * time from the whole conversation, as for a transcript, so that what is
+ * stored never drifts from what the provider has. That costs the more the
+ * longer the conversation is, so a long one is read every
+ * `STATS_LIVE_RECOMPUTE_TURNS` turns (`turnEnded`), when it ends, and when
+ * somebody looks at its stats (`catchUp`).
  */
 export class KeptSessionStats {
   /** The sessions being read, and whether one went on meanwhile. */
   private readonly reading = new Map<string, { again: boolean; done: Promise<void> }>();
+  /** The turns since a session was last counted. */
+  private readonly uncounted = new Map<string, number>();
+  /** The sessions that had at least the cadence's turns when they were last counted: a shorter one is read after each. */
+  private readonly long = new Set<string>();
   private closed = false;
 
   constructor(private readonly opts: KeptStatsOptions) {}
+
+  /** A turn is over and all of it can be read. Resolves once it is counted, or left for later. Never rejects. */
+  async turnEnded(sessionId: string): Promise<void> {
+    if (!this.opts.keeps(sessionId)) return;
+    const turns = (this.uncounted.get(sessionId) ?? 0) + 1;
+    this.uncounted.set(sessionId, turns);
+    if (!this.long.has(sessionId) || turns >= STATS_LIVE_RECOMPUTE_TURNS) await this.recompute(sessionId);
+  }
+
+  /** Counts the turns the cadence left for later. Never rejects. */
+  async catchUp(sessionId: string): Promise<void> {
+    if ((this.uncounted.get(sessionId) ?? 0) > 0) await this.recompute(sessionId);
+  }
+
+  /** The session is over: its final stats are written and its cadence forgotten. */
+  async ended(sessionId: string): Promise<void> {
+    await this.recompute(sessionId);
+    this.uncounted.delete(sessionId);
+    this.long.delete(sessionId);
+  }
 
   /** Never rejects. Resolves at once for a session that is not this one's to write. */
   recompute(sessionId: string): Promise<void> {
@@ -42,7 +70,7 @@ export class KeptSessionStats {
       under.again = true;
       return under.done;
     }
-    if (this.closed || !this.opts.sourceOf(sessionId)) return Promise.resolve();
+    if (this.closed || !this.opts.keeps(sessionId)) return Promise.resolve();
     const state = { again: false, done: Promise.resolve() };
     state.done = (async () => {
       try {
@@ -63,16 +91,17 @@ export class KeptSessionStats {
   /** Writes what is missing or was counted by an older Orbital, one session after another. */
   async fill(): Promise<void> {
     const { db } = this.opts;
-    const stale = db.select({ id: sessions.id }).from(sessions)
+    const stale = db.select({ id: sessions.id, provider: sessions.provider }).from(sessions)
       .leftJoin(sessionStats, eq(sessionStats.sessionId, sessions.id))
       .where(and(
         inArray(sessions.provider, this.opts.providers()),
         or(isNull(sessionStats.sessionId), ne(sessionStats.statsVersion, STATS_VERSION)),
       ))
       .all();
-    for (const { id } of stale) {
+    for (const { id, provider } of stale) {
       if (this.closed) return;
-      await this.recompute(id);
+      // Switched off meanwhile: asking would start its program again.
+      if (this.opts.providers().includes(provider)) await this.recompute(id);
     }
   }
 
@@ -82,22 +111,18 @@ export class KeptSessionStats {
   }
 
   private async write(sessionId: string): Promise<void> {
-    const source = this.opts.sourceOf(sessionId);
-    const of = refOf(sessionId, source);
-    if (!source || !of) return;
-    const { history } = source;
-    let rows: ChatMessage[] = [];
-    for (let before: string | undefined; ;) {
-      const page = await history.page(of, { ...(before !== undefined ? { before } : {}), turns: PAGE_TURNS });
-      rows = [...page.rows, ...rows];
-      if (page.before === null || page.before === before) break;
-      before = page.before;
-    }
-    const responses = await history.usage?.(of) ?? null;
+    const counted = this.uncounted.get(sessionId) ?? 0;
+    const kept = await this.opts.read(sessionId);
     // Closed, or deleted, while it was read.
-    if (this.closed || !this.opts.sourceOf(sessionId)) return;
-    this.opts.onRead?.(sessionId, rows);
-    const rollup = rollupOfRows(rows, responses, readPermissionWaits(this.opts.db, sessionId));
-    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(responses));
+    if (!kept || this.closed || !this.opts.keeps(sessionId)) return;
+    if (kept.gone) {
+      // What was counted while it was there is all there is to know of it.
+      if (this.opts.db.select({ id: sessionStats.sessionId }).from(sessionStats).where(eq(sessionStats.sessionId, sessionId)).get()) return;
+    } else this.opts.onRead?.(sessionId, kept.rows);
+    const rollup = rollupOfRows(kept.rows, kept.responses, readPermissionWaits(this.opts.db, sessionId));
+    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(kept.responses));
+    this.uncounted.set(sessionId, Math.max(0, (this.uncounted.get(sessionId) ?? 0) - counted));
+    if (rollup.turns >= STATS_LIVE_RECOMPUTE_TURNS) this.long.add(sessionId);
+    else this.long.delete(sessionId);
   }
 }

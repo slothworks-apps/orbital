@@ -19,6 +19,8 @@ export interface KeptConversation {
   turns: ReadonlySet<string> | null;
   /** Null where the provider did not write down what the answers took. */
   responses: ResponseUsage[] | null;
+  /** The provider has nothing of it (`HistoryPage.gone`). */
+  gone?: boolean;
 }
 
 /** An answer of the model, and what is told of it. */

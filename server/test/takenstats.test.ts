@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { sessions, sessionStats } from '../src/db/schema.js';
 import type { DriverHistory, ResponseUsage } from '../src/providers/types.js';
+import { STATS_LIVE_RECOMPUTE_TURNS } from '../src/stats/constants.js';
 import { KeptSessionStats } from '../src/stats/keptStats.js';
 import { rollupOfRows, takenCost } from '../src/stats/taken.js';
 import { timelineOfRows } from '../src/stats/takenTimeline.js';
 import type { ChatMessage } from '../src/types.js';
+import { ProviderConversations } from '../src/conversation/provider.js';
 import { openTmpDb } from './tmp.js';
 
 const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
@@ -59,18 +61,24 @@ describe('KeptSessionStats', () => {
   function stage() {
     const db = openTmpDb('orbital-kept-stats-');
     db.insert(sessions).values({ id: 's', projectDir: '', title: '', cwd: '/', source: 'web', provider: 'x', providerSessionId: 'thread' }).run();
-    const s = { reads: 0, taken: 1 };
+    const s = { reads: 0, taken: 1, gone: false };
     const history: DriverHistory = {
-      page: async () => { s.reads++; return { rows: [row('user', 0)], before: null }; },
+      page: async () => { s.reads++; return s.gone ? { rows: [], before: null, gone: true } : { rows: [row('user', 0)], before: null }; },
       usage: async () => Array.from({ length: s.taken }, () => response()),
     };
     const written: string[] = [];
+    const on = new Set(['x']);
+    let time = 0;
+    // An hour between two readings: none is taken from what is held.
+    const conversations = new ProviderConversations(
+      (id) => (db.select().from(sessions).where(eq(sessions.id, id)).get() ? { history, providerSessionId: 'thread' } : null), () => (time += 3_600_000),
+    );
     const stats = new KeptSessionStats({
-      db, providers: () => ['x'], onStats: (id) => written.push(id),
-      sourceOf: (id) => (db.select().from(sessions).where(eq(sessions.id, id)).get() ? { history, providerSessionId: 'thread' } : null),
+      db, providers: () => [...on], onStats: (id) => { written.push(id); },
+      keeps: (id) => conversations.keeps(id), read: (id) => conversations.kept(id, { uncut: true }),
     });
     const stored = () => db.select().from(sessionStats).where(eq(sessionStats.sessionId, 's')).get();
-    return { db, s, stats, written, stored };
+    return { db, s, stats, written, stored, on };
   }
 
   it('reads once more, and only once, where the session went on while it was read', async () => {
@@ -82,6 +90,24 @@ describe('KeptSessionStats', () => {
     expect(stored()).toMatchObject({ turns: 3, takenCost: { main: 3 } });
   });
 
+  it('is read after every turn while it is short, then on the cadence, and when somebody asks', async () => {
+    const { s, stats } = stage();
+    await stats.turnEnded('s');
+    await stats.turnEnded('s');
+    expect(s.reads).toBe(2);
+    s.taken = STATS_LIVE_RECOMPUTE_TURNS;
+    await stats.turnEnded('s');
+    for (let i = 1; i < STATS_LIVE_RECOMPUTE_TURNS; i++) await stats.turnEnded('s');
+    expect(s.reads).toBe(3);
+    await stats.turnEnded('s');
+    expect(s.reads).toBe(4);
+    await stats.catchUp('s');
+    expect(s.reads).toBe(4);
+    await stats.turnEnded('s');
+    await stats.catchUp('s');
+    expect(s.reads).toBe(5);
+  });
+
   it('fills in what is missing or old, and nothing else', async () => {
     const { db, s, stats, written } = stage();
     await stats.fill();
@@ -90,6 +116,24 @@ describe('KeptSessionStats', () => {
     db.update(sessionStats).set({ statsVersion: 0 }).run();
     await stats.fill();
     expect(written).toEqual(['s', 's']);
+  });
+
+  it('stops filling in once the provider is switched off', async () => {
+    const { db, s, stats, on } = stage();
+    db.insert(sessions).values({ id: 't', projectDir: '', title: '', cwd: '/', source: 'web', provider: 'x', providerSessionId: 'other' }).run();
+    const filling = stats.fill();
+    on.clear();
+    await filling;
+    expect(s.reads).toBe(1);
+  });
+
+  it('keeps what was counted of a conversation the provider has nothing of any more', async () => {
+    const { s, stats, stored } = stage();
+    await stats.recompute('s');
+    Object.assign(s, { gone: true, taken: 0 });
+    await stats.recompute('s');
+    expect(s.reads).toBe(2);
+    expect(stored()).toMatchObject({ turns: 1 });
   });
 
   it('writes nothing for a session deleted, or a database closed, while it was read', async () => {

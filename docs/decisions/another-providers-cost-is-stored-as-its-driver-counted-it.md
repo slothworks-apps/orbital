@@ -22,8 +22,12 @@ another provider keeps the sum its driver gave (`session_stats.taken_cost`): the
 session's part, its subagents' part, how much of both is an estimate, and how many
 answers had a price and how many had none.
 
-It is written after every turn that took something and when the session ends, each time
-from the whole conversation (`KeptSessionStats`).
+It is written each time from the whole conversation (`KeptSessionStats`), which costs
+the more the longer it is. So a short conversation is counted after every turn, and one
+past `STATS_LIVE_RECOMPUTE_TURNS` turns once in that many, as Claude's are; and either
+when the session ends and when somebody opens its stats. A script's session is counted
+once it is over, or has been silent for a while. A conversation the provider no longer
+has keeps what was counted of it.
 
 ## Ruled out
 

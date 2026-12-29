@@ -90,6 +90,7 @@ import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarne
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerTerminalRoutes } from './terminals.js';
+import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
 import { registerRelocationRoutes } from './relocation.js';
@@ -155,6 +156,8 @@ export interface RouteContext {
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
+  /** Counts what the stats of their sessions still lack. */
+  keptStats?: Pick<KeptSessionStats, 'catchUp'>;
   registry: LiveSessions;
   runner: Runner;
   /**

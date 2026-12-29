@@ -38,6 +38,7 @@ function driver() {
     terminalSessions: {
       list: async ({ claudeDirId, ids }: { claudeDirId?: number; ids?: string[] } = {}) =>
         (terminals.get(pathOf(claudeDirId)) ?? []).filter((s) => !ids || ids.includes(s.providerSessionId)),
+      stillOpen: async ({ ids }: { ids: string[] }) => ids,
       watch: (_id: number | undefined, onChange: (ids: string[]) => void) => { heard.push(onChange); return () => { heard = heard.filter((h) => h !== onChange); }; },
     },
     account: {
@@ -123,7 +124,11 @@ it('starts a session in the profile it was asked for, else in the provider\'s de
   expect(await launch({ claudeDirId: 1 })).toBe(first.id);
   expect(other.starts.map((s) => s.claudeDirId)).toEqual([first.id, second.id, second.id, first.id]);
 
-  await call('PATCH', `/api/claude-dirs/${second.id}`, { isDefault: true });
+  for (const patch of [{ default_profile_other: '1' }, { default_claude_dir: String(second.id) }, { default_profile_other: '99' }]) {
+    expect((await call('PATCH', '/api/settings', patch)).body.error).toBe('unknown_claude_dir');
+  }
+  expect((await call('PATCH', '/api/settings', { default_profile_other: String(second.id) })).status).toBe(200);
+  expect((await theirs()).map((d: { isDefault: boolean }) => d.isDefault)).toEqual([false, true]);
   expect(await launch({})).toBe(second.id);
   const defaults = (await call('GET', '/api/sessions/defaults')).body;
   expect(defaults).toMatchObject({ defaultClaudeDir: 1, lastClaudeDir: null, defaultProfiles: { claude: 1, other: second.id }, lastProfiles: { other: second.id } });
@@ -262,4 +267,22 @@ it('knows a session of its own that is gone on with elsewhere, and finds those o
   const { body: { claudeDir } } = await call('POST', '/api/claude-dirs', { name: 'Old', path: home, provider: 'other' });
   await until(async () => (await call('GET', '/api/sessions')).body.sessions.length === 1);
   expect((await sessionOf(sessionId)).claudeDirId).toBe(claudeDir.id);
+});
+
+it('reads the conversation of a script once it is over, not with everything it writes', async () => {
+  await start();
+  let reads = 0;
+  Object.assign(other, { history: { page: async () => { reads++; return { rows: [], before: null }; } } });
+  const script = terminalSession('script', { headless: true, state: 'working' });
+  terminals.set(home, [script]);
+  heard[0](['script']);
+  await until(async () => (await call('GET', '/api/sessions/script')).status === 200);
+  for (let i = 0; i < 5; i++) {
+    heard[0](['script']);
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+  expect(reads).toBe(0);
+  script.state = 'closed';
+  heard[0](['script']);
+  await until(() => reads === 1);
 });

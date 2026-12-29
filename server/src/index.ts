@@ -19,7 +19,7 @@ import { isExecutableFile } from './env/shell.js';
 import { startupLines } from './startupLog.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
 import { ClaudeDirsService, isClaudes, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
-import type { ProviderDriver, TerminalSession } from './providers/types.js';
+import type { ProviderDriver, TerminalSession, TerminalSessions } from './providers/types.js';
 import {
   countSweepable,
   parseRetentionDays,
@@ -140,6 +140,11 @@ const SESSIONS_BACK_MAX = 200;
 
 /** How often a conversation another program writes into is read again, at most, by whoever has it open. */
 const REREAD_EVERY_MS = 1_500;
+
+/** How long a session of a script writes nothing before its stats are written though it is not known to be over. */
+const SCRIPT_QUIET_MS = 60_000;
+
+const UNKNOWN_DEVICE = { status: 404, body: { error: 'unknown_device' } };
 
 /** How long a server with no window of its own waits before it rings what came while it was down. */
 const ALERT_RECOVERY_WAIT_MS = 30_000;
@@ -902,7 +907,7 @@ export async function buildServer(overrides: {
     // 2026-09-20-session-stats-design § Evaluation cadence). `liveStats`
     // is declared below, like `runner` in `publishCtx`.
     liveStats.end(sessionId);
-    void keptStats.recompute(sessionId);
+    void keptStats.ended(sessionId);
     harness.forget(sessionId);
     // Both topics: the selected session's panel listens on `session:<id>`,
     // the map on `sessions`.
@@ -1081,7 +1086,7 @@ export async function buildServer(overrides: {
     onTurnUsage: (modelUsage) => recordContextWindows(settingsStore, modelUsage),
     contextWindows,
     // Told once a turn is over and all of it can be read.
-    onUsage: (sessionId) => { void keptStats.recompute(sessionId); },
+    onUsage: (sessionId) => { void keptStats.turnEnded(sessionId); },
     // How full the session's context is, stored on the row and republished on
     // the `sessions` topic — the map subscribes to `session:<id>` only for the
     // selected session, so a map-wide indicator has to ride the `ApiSession`
@@ -1479,16 +1484,18 @@ export async function buildServer(overrides: {
   const liveStats = new LiveSessionStats({ db, transcriptPathOf, onStats: statsWritten });
   // The same for the sessions whose provider keeps the conversation.
   const keptStats: KeptSessionStats = new KeptSessionStats({
-    db, sourceOf: conversationSources(db, runner.providers), onStats: statsWritten,
+    db, onStats: statsWritten,
+    keeps: (id) => conversations.keeps(id),
+    read: (id) => conversations.kept(id, { uncut: true }),
     // Orbital counts the messages it sends itself; those of a terminal's session only the conversation has.
     onRead: (id, rows) => {
       const messageCount = rows.filter(({ role }) => role === 'user' || role === 'assistant').length;
       db.update(sessions).set({ messageCount }).where(and(eq(sessions.id, id), eq(sessions.source, 'terminal'))).run();
     },
+  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
     providers: () => runner.providers.list().filter((driver) => driver.history && (driver.off?.() ?? null) === null).map(({ id }) => id),
   });
   void keptStats.fill();
-  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
 
   // The live feed for a session the Runner does not own: a transcript tail
   // per subscribed `session:<id>` topic, publishing whatever a CLI appends to
@@ -1787,14 +1794,47 @@ export async function buildServer(overrides: {
     const found = runner.providers.list().find(({ id }) => id === provider)?.terminalSessions;
     if (found) {
       const index = (listed: TerminalSession[]) =>
-        indexProviderSessions(db, listed, { provider, claudeDirId, isConfigured: (id) => claudeDirs.has(id) });
+        indexProviderSessions(db, listed, { provider, claudeDirId, isConfigured: (id) => claudeDirs.has(id), signal: stopped.signal });
+      // Indexed as it is listed, a slice at a time; what came of it is waiting when it is asked for.
+      const indexed = new WeakMap<TerminalSession[], Map<string, string>>();
+      const list: TerminalSessions['list'] = async (of) => {
+        const listed = await found.list(of);
+        const known = await index(listed);
+        indexed.set(listed, known);
+        for (const { providerSessionId, state } of listed) {
+          const id = known.get(providerSessionId);
+          if (id !== undefined && state === 'working') atWork.add(id);
+          else if (id !== undefined) atWork.delete(id);
+        }
+        return listed;
+      };
+      const recount = (id: string) => {
+        clearTimeout(quiet.get(id));
+        quiet.delete(id);
+        void keptStats.ended(id).then(() => republish(id));
+      };
       let failed = false;
       registry.add(claudeDirId, new ProviderTerminals({
-        sessions: found, claudeDirId, index,
+        sessions: { list, watch: (id, onChange) => found.watch(id, onChange), stillOpen: (of) => found.stillOpen(of) },
+        claudeDirId, index: (listed) => indexed.get(listed) ?? new Map<string, string>(),
         changed: (ids) => {
+    const stopped = new AbortController();
+    /** The sessions a turn of was running when they were last listed, and the scripts' whose stats wait. */
+    const atWork = new Set<string>();
+    const quiet = new Map<string, NodeJS.Timeout>();
           for (const id of ids) {
             reread(id);
-            if (registry.get(id)?.status !== 'working') void keptStats.recompute(id).then(() => republish(id));
+            const live = registry.get(id);
+            if (live?.status === 'working') continue;
+            if (live) void keptStats.turnEnded(id).then(() => republish(id));
+            else if (!atWork.has(id)) recount(id);
+            else {
+              // A script's: it is nowhere as live, and may be killed without a word. Counted once it is over, or silent.
+              clearTimeout(quiet.get(id));
+              const timer = setTimeout(() => recount(id), SCRIPT_QUIET_MS);
+              timer.unref();
+              quiet.set(id, timer);
+            }
           }
           const rows = db.select(sessionColumns).from(sessions).where(inArray(sessions.id, ids)).all() as SessionRow[];
           branchStatus.transcriptActivity(rows.map((row) => trees.workingDir(row)));
@@ -1810,8 +1850,8 @@ export async function buildServer(overrides: {
       // Those of a profile that was removed, or moved, and is here now.
       const orphans = orphansOf(db, provider, claudeDirs.list().map(({ id }) => id));
       if (orphans.length > 0) {
-        found.list({ claudeDirId, ids: orphans }).then((listed) => {
-          for (const id of index(listed).values()) republish(id);
+        found.list({ claudeDirId, ids: orphans }).then(index).then((known) => {
+          for (const id of known.values()) republish(id);
         }).catch(() => {});
       }
     }
@@ -1825,6 +1865,8 @@ export async function buildServer(overrides: {
   };
 
   // Live registry → 'sessions' topic, REST-shaped (final-review ruling).
+        stopped.abort();
+        for (const timer of quiet.values()) clearTimeout(timer);
   registry.on('upsert', (s) => {
     // A terminal took the session: the CLI there resumes the file's newest
     // leaf, which is still the old branch, so a pending rewind no longer
@@ -2197,7 +2239,7 @@ export async function buildServer(overrides: {
     sharedSettings,
     updateChannelChanged,
     providersChanged,
-    conversations,
+    conversations, keptStats,
     mcpFor,
     limits,
     logins,
