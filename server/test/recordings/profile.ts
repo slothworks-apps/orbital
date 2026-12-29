@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, hostname, tmpdir, userInfo } from 'node:os';
 import { join, relative, isAbsolute } from 'node:path';
 import { cliDefaultDir, normalizeClaudeDirPath } from '../../src/claudeDirs/paths.js';
-import type { Identity } from './clean.js';
+import { REPLAY_TMP, type Identity } from './clean.js';
 import { REPLAY_CWD } from './replay.js';
 
 /** The Claude profile the recordings are made under: which one may be used, and what is private about it. */
@@ -57,7 +57,7 @@ export function identityOf(configDir: string, cwd: string, extra: string[] = [])
   const host = hostname();
   return {
     paths: [
-      ...both(cwd, REPLAY_CWD), ...both(configDir, '/work/claude'), ...both(homedir(), '/work/home'), ...both(tmpdir(), '/work/tmp'),
+      ...both(cwd, REPLAY_CWD), ...both(configDir, '/work/claude'), ...both(homedir(), '/work/home'), ...both(tmpdir(), REPLAY_TMP),
     ],
     words: [
       ...[...account, ...extra].map((value) => ({ value, as: 'removed' })),

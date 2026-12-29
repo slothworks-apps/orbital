@@ -52,7 +52,8 @@ npx tsx test/recordings/record.ts answer-then-second-turn \
 - Without a scenario name the script lists them.
 - `--private` can be repeated. Give whatever the script cannot know: a full
   name, a company, a nickname. The account, the user name, the host name and
-  the folders it reads itself.
+  the folders it reads itself. Each longer part of a name is looked for on its
+  own too, with or without accents; give a short one by itself.
 - Do not run it with other work in mind: the scenarios allow the shell commands
   the model asks for, in a fresh temporary folder.
 

@@ -21,6 +21,9 @@ export interface Identity {
   words: Array<{ value: string; as: string }>;
 }
 
+/** What a temporary folder becomes. Not a name with `/tmp` in it, which a second look would take for the real one. */
+export const REPLAY_TMP = '/work/scratch';
+
 export const NO_IDENTITY: Identity = { paths: [], words: [] };
 
 /** Under this length a name is replaced only as a whole word: "sam" is also in "same". */
@@ -28,9 +31,50 @@ const SHORT_WORD = 5;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Under this length one part of a name is left alone: "Max" and "Jan" are ordinary words too. The whole name is still replaced. */
+const SHORTEST_PART = 4;
+
+/** Words of an organization's name or of a shared mailbox that say nothing of whose it is. */
+const ORDINARY = new Set([
+  'organization', 'organisation', 'company', 'personal', 'team', 'workspace', 'info', 'admin', 'hello', 'mail', 'contact', 'office', 'support',
+]);
+
+/** Letters with a mark that Unicode does not take apart. */
+const WHOLE_LETTERS: Record<string, string> = { ł: 'l', ø: 'o', đ: 'd', ħ: 'h', ı: 'i' };
+
+const plain = (text: string) =>
+  text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[łøđħı]/g, (letter) => WHOLE_LETTERS[letter]);
+
+/** Every way a plain letter is written with an accent, by that letter. */
+const ACCENTED = new Map<string, string>();
+for (const [from, to] of [[0xc0, 0x24f], [0x1e00, 0x1eff]]) {
+  for (let code = from; code <= to; code++) {
+    const letter = String.fromCodePoint(code);
+    const base = plain(letter);
+    if (/^[a-z]$/.test(base)) ACCENTED.set(base, (ACCENTED.get(base) ?? '') + letter);
+  }
+}
+
+/** The value in any case, with or without its accents, and with any whitespace between its words. */
 function wordPattern(value: string): RegExp {
-  const word = escaped(value);
-  return new RegExp(value.length < SHORT_WORD ? `(?<![A-Za-z0-9])${word}(?![A-Za-z0-9])` : word, 'gi');
+  const base = plain(value.trim());
+  const word = base.split(/\s+/)
+    .map((part) => [...part].map((c) => (ACCENTED.has(c) ? `[${c}${ACCENTED.get(c)}]\\p{M}*` : escaped(c))).join(''))
+    .join('\\s+');
+  return new RegExp(base.length < SHORT_WORD ? `(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])` : word, 'giu');
+}
+
+/** What to look for of the known words: each whole, and what stands for it alone, a part of a name or an address without its domain. */
+function wordsToFind(words: Identity['words']): Identity['words'] {
+  const parts = words.flatMap(({ value, as }) => {
+    const at = value.indexOf('@');
+    const alone = at > 0 && !/\s/.test(value) ? [value.slice(0, at), value.slice(0, at).split('+')[0]] : value.trim().split(/\s+/);
+    return alone
+      .filter((part) => plain(part).length >= SHORTEST_PART && !ORDINARY.has(plain(part)))
+      .map((part) => ({ value: part, as }));
+  });
+  // The longest first: a part would leave the whole half replaced.
+  return [...words, ...parts].sort((a, b) => b.value.length - a.value.length);
 }
 
 /** The CLI names a project's folder by its path with everything but letters and digits as a dash. */
@@ -53,8 +97,8 @@ const PATTERNS: Array<{ what: string; pattern: RegExp; as: string }> = [
   { what: 'a home folder', pattern: /(?:\/Users|(?<!\/work)\/home)\/[^/\s"'`:;,)]+/g, as: '/work/home' },
   { what: 'a home folder', pattern: /[A-Za-z]:\\+Users\\+[^\\\s"'`:;,)]+/g, as: '/work/home' },
   { what: 'a home folder', pattern: /(?:-Users|(?<!-work)-home)-[A-Za-z0-9]+/g, as: '-work-home' },
-  { what: 'a temporary folder of the machine', pattern: /(?:\/private)?\/var\/folders\/[^/\s"']+\/[^/\s"']+(?:\/T\b)?/g, as: '/work/tmp' },
-  { what: 'a temporary folder of the machine', pattern: /(?:\/private)?\/tmp\/claude-\d+/g, as: '/work/tmp' },
+  { what: 'a temporary folder of the machine', pattern: /(?:\/private)?\/var\/folders\/[^/\s"']+\/[^/\s"']+(?:\/T\b)?/g, as: REPLAY_TMP },
+  { what: 'a temporary folder of the machine', pattern: /(?:\/private)?\/tmp\/claude-\d+/g, as: REPLAY_TMP },
   { what: 'a host name', pattern: /\b[A-Za-z0-9-]+\.(?:local|lan|home\.arpa)\b(?![.\w-])/g, as: 'host' },
 ];
 
@@ -149,8 +193,7 @@ export class Cleaner {
       // A folder before the one it is in.
       .sort((a, b) => b.path.length - a.path.length)
       .map(({ path, as }) => ({ pattern: new RegExp(`${escaped(path)}(?![A-Za-z0-9])`, 'g'), as }));
-    const words = [...identity.words]
-      .sort((a, b) => b.value.length - a.value.length)
+    const words = wordsToFind(identity.words)
       .map(({ value, as }) => ({ pattern: wordPattern(value), as }));
     this.replacements = [...paths, ...words, ...PATTERNS];
   }
@@ -197,7 +240,7 @@ export class Cleaner {
     if (!value || typeof value !== 'object') return value;
     const encrypted = (value as { type?: unknown }).type === 'redacted_thinking';
     return Object.fromEntries(Object.entries(value).flatMap(([key, v]) => {
-      if (typeof v === 'string' && PRIVATE_KEY.test(key)) return [];
+      if (PRIVATE_KEY.test(key)) return [];
       // Encrypted reasoning: unreadable, so nobody could say what is in it.
       if (typeof v === 'string' && (key === 'signature' || (encrypted && key === 'data'))) return [[key, '']];
       return [[this.text(key), this.value(v)]];
@@ -214,7 +257,7 @@ export function findPrivate(files: Entry[][], identity: Identity = NO_IDENTITY):
     ...identity.paths.flatMap(({ path }) => [path, dashed(path)]).map((path) => ({
       what: 'a folder of the machine', pattern: new RegExp(escaped(path), 'i'),
     })),
-    ...identity.words.map(({ value }) => ({ what: 'a known private value', pattern: wordPattern(value) })),
+    ...wordsToFind(identity.words).map(({ value }) => ({ what: 'a known private value', pattern: wordPattern(value) })),
   ];
   const problems: string[] = [];
   const look = (text: string, where: string) => {
@@ -231,7 +274,7 @@ export function findPrivate(files: Entry[][], identity: Identity = NO_IDENTITY):
     else if (value && typeof value === 'object') {
       for (const [key, v] of Object.entries(value)) {
         look(key, `${where} (a key)`);
-        if (typeof v === 'string' && PRIVATE_KEY.test(key)) problems.push(`${where}.${key}: a field that names an account or a secret`);
+        if (PRIVATE_KEY.test(key)) problems.push(`${where}.${key}: a field that names an account or a secret`);
         walk(v, `${where}.${key}`);
       }
     }

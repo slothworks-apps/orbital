@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { QueryFn } from '../src/runner/runner.js';
-import { Cleaner, NO_IDENTITY, findPrivate, type Identity } from './recordings/clean.js';
+import { Cleaner, NO_IDENTITY, REPLAY_TMP, findPrivate, type Identity } from './recordings/clean.js';
 import { fakeClock } from './recordings/clock.js';
 import { OutputLog } from './recordings/output.js';
 import { recordingProfile } from './recordings/profile.js';
@@ -220,8 +220,8 @@ describe('cleaning a recording', () => {
     ['a folder as the CLI names it', '/c/-Users-jdoe-x-project/1', '/c/-work-project/1'],
     ['the home folder', '/Users/jdoe/.zshrc', '/work/home/.zshrc'],
     ['somebody else\'s home folder', 'ls /home/max/y', 'ls /work/home/y'],
-    ['a temporary folder', '/private/tmp/claude-501/t/b1.output', '/work/tmp/t/b1.output'],
-    ['the per-user temporary folder', '/var/folders/ab/c_d/T/x', '/work/tmp/x'],
+    ['a temporary folder', '/private/tmp/claude-501/t/b1.output', '/work/scratch/t/b1.output'],
+    ['the per-user temporary folder', '/var/folders/ab/c_d/T/x', '/work/scratch/x'],
     ['a name in any case', 'Hello JANE DOE', 'Hello removed'],
     ['a short name as a whole word only', 'jdoe, jdoes', 'someone, jdoes'],
     ['a host name', 'janes-mac.local and other.local', 'host and host'],
@@ -231,6 +231,38 @@ describe('cleaning a recording', () => {
     const cleaner = new Cleaner(identity);
     expect(cleaner.text(before)).toBe(after);
     expect(cleaner.text(after)).toBe(after);
+  });
+
+  const named: Identity = {
+    paths: [{ path: '/tmp', as: REPLAY_TMP }],
+    words: ['Zoëlle Strønd', 'zoelle.s+rec@example.com', 'Ann Organization'].map((value) => ({ value, as: 'removed' })),
+  };
+  it.each([
+    ['one part of a name', 'ask Zoëlle now', 'ask removed now'],
+    ['a name without its accents, over a line end', 'by ZOELLE\n  Strond.', 'by removed.'],
+    ['a name whose accents are characters of their own', 'by Zoe\u0308lle', 'by removed'],
+    ['the name in an address', 'cd zoelle.s', 'cd removed'],
+    ['a temporary folder that is known', 'cd /tmp/a', 'cd /work/scratch/a'],
+  ])('replaces and finds %s', (_what, before, after) => {
+    const cleaner = new Cleaner(named);
+    const found = (text: string) => findPrivate([entries(message({ text }))], named);
+    expect(found(before)).toHaveLength(1);
+    expect(cleaner.text(before)).toBe(after);
+    expect(cleaner.text(after)).toBe(after);
+    expect(found(after)).toEqual([]);
+  });
+
+  it('leaves alone a part of a name that is an ordinary word', () => {
+    const text = 'an annotation of the organization, ann said';
+    expect(new Cleaner(named).text(text)).toBe(text);
+    expect(new Cleaner(named).text('of Ann Organization')).toBe('of removed');
+  });
+
+  it('drops a private field whatever is in it, and reports one that is left', () => {
+    const raw = message({ account: { plan: 'max' }, user_id: 7, org_name: ['x'], output_tokens: 3 });
+    expect(clean(raw)).toEqual([{ output_tokens: 3 }]);
+    expect(findPrivate([entries(raw)])).toEqual(['account', 'user_id', 'org_name'].map((key) =>
+      `1.jsonl:1 message.message.${key}: a field that names an account or a secret`));
   });
 
   it('leaves ordinary text alone', () => {
