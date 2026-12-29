@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { actionOf, fileEditOf, toolActionOf, type ToolAction } from '../src/toolActions.js';
+
+const FILE = '/w/a.ts';
+
+describe('toolActionOf', () => {
+  it.each<[string, unknown, ToolAction]>([
+    ['Bash', { command: 'npm test', description: 'Run the tests' }, { kind: 'shell' }],
+    ['Edit', { file_path: FILE, old_string: 'a', new_string: 'b' }, { kind: 'edit', change: 'replace', path: FILE }],
+    ['MultiEdit', { file_path: FILE, edits: [] }, { kind: 'edit', change: 'multi', path: FILE }],
+    ['Write', { file_path: FILE, content: 'x' }, { kind: 'edit', change: 'write', path: FILE }],
+    ['NotebookEdit', { notebook_path: '/w/a.ipynb', new_source: 'x' }, { kind: 'edit', change: 'notebook', path: '/w/a.ipynb' }],
+    ['Read', { file_path: FILE, limit: 10 }, { kind: 'read', path: FILE }],
+    ['Grep', { pattern: 'foo', path: '/w' }, { kind: 'search', pattern: 'foo' }],
+    ['Glob', { pattern: '**/*.ts' }, { kind: 'search', pattern: '**/*.ts' }],
+    ['WebSearch', { query: 'orbits' }, { kind: 'web', does: 'search', target: 'orbits' }],
+    ['WebFetch', { url: 'https://example.com', prompt: 'p' }, { kind: 'web', does: 'fetch', target: 'https://example.com' }],
+    ['Agent', { description: 'Look', subagent_type: 'Explore', prompt: 'p' }, { kind: 'subagent', description: 'Look', agentType: 'Explore' }],
+    ['Task', { description: 'Look' }, { kind: 'subagent', description: 'Look' }],
+    ['AskUserQuestion', { questions: [] }, { kind: 'question' }],
+    ['ExitPlanMode', { plan: '# Plan' }, { kind: 'plan' }],
+    ['Skill', { skill: 'review' }, { kind: 'other', label: 'review' }],
+    ['mcp__github__list_repos', { owner: 'x' }, { kind: 'mcp', server: 'github', tool: 'list_repos' }],
+    ['mcp__plugin_a_b__browser_take_screenshot', {}, { kind: 'mcp', server: 'plugin_a_b', tool: 'browser_take_screenshot', screenshot: true }],
+    // The server's own name says nothing about what its tool does.
+    ['mcp__screenshots__list', {}, { kind: 'mcp', server: 'screenshots', tool: 'list' }],
+    ['mcp__srv__a__b', {}, { kind: 'mcp', server: 'srv', tool: 'a__b' }],
+    ['mcp__srv', {}, { kind: 'mcp', server: 'srv', tool: '' }],
+    ['SomethingNew', { file_path: FILE, command: 'x' }, { kind: 'other' }],
+    ['bash', { command: 'x' }, { kind: 'other' }],
+    ['constructor', {}, { kind: 'other' }],
+    ['', {}, { kind: 'other' }],
+  ])('%s', (name, input, action) => {
+    expect(toolActionOf(name, input)).toEqual(action);
+  });
+
+  it.each([[undefined], [null], ['text'], [7], [[]], [['file_path']], [{}], [{ file_path: 42, notebook_path: null, pattern: {}, query: [], url: 1, description: false, subagent_type: 2, skill: 3 }]])(
+    'keeps the kind and leaves out what the input %j does not say',
+    (input) => {
+      const kinds: Record<string, ToolAction> = {
+        Bash: { kind: 'shell' },
+        Edit: { kind: 'edit', change: 'replace' },
+        Write: { kind: 'edit', change: 'write' },
+        NotebookEdit: { kind: 'edit', change: 'notebook' },
+        Read: { kind: 'read' },
+        Grep: { kind: 'search' },
+        WebFetch: { kind: 'web', does: 'fetch' },
+        WebSearch: { kind: 'web', does: 'search' },
+        Agent: { kind: 'subagent' },
+        Skill: { kind: 'other' },
+        mcp__a__b: { kind: 'mcp', server: 'a', tool: 'b' },
+      };
+      for (const [name, action] of Object.entries(kinds)) {
+        // Strict: a field set to undefined would tell a live row from its reloaded twin.
+        expect(toolActionOf(name, input)).toStrictEqual(action);
+        expect(fileEditOf(action, input)).toBeNull();
+      }
+    },
+  );
+
+  it.each([[undefined], [null], [7], [{}]])('takes a name that is no text: %j', (name) => {
+    expect(toolActionOf(name, { command: 'x' })).toEqual({ kind: 'other' });
+  });
+});
+
+describe('actionOf', () => {
+  it('believes the action that came, and derives one only when none did', () => {
+    const action: ToolAction = { kind: 'shell' };
+    expect(actionOf({ toolName: 'exec_command', toolInput: {}, action })).toBe(action);
+    expect(actionOf({ toolName: 'Read', toolInput: { file_path: FILE } })).toEqual({ kind: 'read', path: FILE });
+    expect(actionOf({})).toEqual({ kind: 'other' });
+  });
+});
+
+describe('fileEditOf', () => {
+  const edit = (name: string, input: unknown) => fileEditOf(toolActionOf(name, input), input);
+
+  it('reads each edit whole', () => {
+    expect(edit('Edit', { file_path: FILE, old_string: 'a', new_string: '', replace_all: true }))
+      .toEqual({ change: 'replace', path: FILE, before: 'a', after: '', replaceAll: true });
+    expect(edit('MultiEdit', { file_path: FILE, edits: [{ old_string: 'a', new_string: 'b' }] }))
+      .toEqual({ change: 'multi', path: FILE, edits: [{ before: 'a', after: 'b', replaceAll: false }] });
+    expect(edit('Write', { file_path: FILE, content: '' })).toEqual({ change: 'write', path: FILE, content: '' });
+    expect(edit('NotebookEdit', { notebook_path: '/n.ipynb', new_source: 'x', edit_mode: 'insert', cell_id: 'c' }))
+      .toEqual({ change: 'notebook', path: '/n.ipynb', source: 'x', mode: 'insert', cellId: 'c' });
+  });
+
+  it('is null for a call that is no edit or is not whole', () => {
+    expect(edit('Read', { file_path: FILE })).toBeNull();
+    expect(edit('Edit', { file_path: FILE, old_string: 'a' })).toBeNull();
+    expect(edit('Write', { file_path: FILE })).toBeNull();
+    expect(edit('MultiEdit', { file_path: FILE, edits: 'no' })).toBeNull();
+    expect(edit('MultiEdit', { file_path: FILE, edits: [{ old_string: 'a', new_string: 'b' }, null] })).toBeNull();
+    // A change only a newer Mac knows.
+    expect(fileEditOf({ kind: 'edit', change: 'move' as never, path: FILE }, {})).toBeNull();
+  });
+});
