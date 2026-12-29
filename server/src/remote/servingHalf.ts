@@ -103,6 +103,8 @@ export type ServingHalfOptions = {
    * passed on to the peer (no chaining, spec 2026-10-16-device-group-design § 7).
    */
   foreign?: (sessionId: string) => boolean;
+  /** Whether a session is hidden, its provider being switched off: a frame of its own (`file_get`) passes no guard of the routes. */
+  hidden?: (sessionId: string) => boolean;
   /** What a session runs on, for a client that knows only Claude (`OutdatedClient`); absent, every client gets all. */
   providerOf?: SessionProvider;
   /**
@@ -386,7 +388,7 @@ export class ServingHalf implements ChannelServer {
    * keeping the size and pixel size of the file itself.
    */
   private onFileGet(msg: Extract<AskMessage, { t: 'file_get' }>): void {
-    if (this.outdated && this.outdated.notice(msg.session) !== null) return this.sendFile(msg.id, { status: 404 });
+    if (this.opts.hidden?.(msg.session) || (this.outdated && this.outdated.notice(msg.session) !== null)) return this.sendFile(msg.id, { status: 404 });
     const answer = this.opts.files(msg.session, msg.path, msg.as, msg.cwd);
     if (answer.status !== 200 || !answer.bytes || msg.as !== 'image' || msg.edge === undefined) return this.sendFile(msg.id, answer);
     const asked = this.connection;

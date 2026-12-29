@@ -1,5 +1,6 @@
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { McpServerRow } from '../../types.js';
+import { loginPage } from '../../mcp/login.js';
 import { McpStatusTimeoutError, type McpControls } from '../types.js';
 import { CODEX_TOOL_SERVER } from './items.js';
 import { everyPage, record, type Notification } from './protocol.js';
@@ -78,8 +79,9 @@ export class McpServers implements McpControls {
   async login(name: string): Promise<{ authUrl: string }> {
     const { rpc, threadId } = await this.ready();
     const answer = record(await rpc.call('mcpServer/oauth/login', { name, threadId }));
-    if (typeof answer?.authorizationUrl !== 'string') throw new Error('Codex answered with no page to log in at.');
-    return { authUrl: answer.authorizationUrl };
+    const authUrl = loginPage(answer?.authorizationUrl);
+    if (authUrl === null) throw new Error('Codex answered with no page to log in at.');
+    return { authUrl };
   }
 
   async reload(): Promise<void> {

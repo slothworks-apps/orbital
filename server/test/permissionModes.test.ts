@@ -106,8 +106,8 @@ it('a session spawned on another provider starts in that one\'s usual mode, also
 
 it('a child on another provider may never do more than its parent', () => {
   const codex = CODEX_MODES;
-  expect(['plan', 'dontAsk', 'acceptEdits', 'bypassPermissions', 'a word of a newer one'].map((mode) => childMode(CLAUDE_MODES, mode, codex)))
-    .toEqual(['plan', ':workspace', ':workspace', ':workspace', 'plan']);
+  expect(['plan', 'default', 'dontAsk', 'acceptEdits', 'bypassPermissions', 'a word of a newer one'].map((mode) => childMode(CLAUDE_MODES, mode, codex)))
+    .toEqual(['plan', 'plan', 'plan', ':workspace', ':workspace', 'plan']);
   expect(['plan', ':read-only', ':workspace', ':danger-full-access'].map((mode) => childMode(codex, mode, CLAUDE_MODES)))
     .toEqual(['plan', 'plan', 'acceptEdits', 'acceptEdits']);
   expect(childMode(null, ':workspace', codex)).toBe('plan');

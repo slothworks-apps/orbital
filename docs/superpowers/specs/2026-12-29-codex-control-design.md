@@ -82,8 +82,8 @@ What the reviewer refuses leaves a quiet row with its reason, live only: Codex k
 none in the history, where the call reads as declined. What it allows leaves none.
 
 **A session started from another provider's** gets Ask for approval where its parent
-may change things, and Plan where the parent may not, or where what the parent may do
-is not known (`childMode`). It is never freer than that, not even under a parent that
+may change things unasked, and Plan where the parent may not, or where what the parent
+may do is not known (`childMode`). It is never freer than that, not even under a parent that
 never asks.
 
 A change is remembered and goes with the next `turn/start`, the profile, the approval

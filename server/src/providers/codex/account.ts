@@ -1,3 +1,4 @@
+import { loginPage } from '../../mcp/login.js';
 import type { AccountLimits, AccountLogin, AccountState, DriverAccount, LoginOutcome } from '../types.js';
 import { limitWindows } from './limits.js';
 import { connect, greet, whileStarting, type StartAppServer } from './process.js';
@@ -102,7 +103,7 @@ export class Accounts implements DriverAccount {
     try {
       await greet(rpc);
       const answer = record(await whileStarting('the login', rpc.call('account/login/start', { type: elsewhere ? 'chatgptDeviceCode' : 'chatgpt' })));
-      const url = pageOf(answer?.authUrl ?? answer?.verificationUrl);
+      const url = loginPage(answer?.authUrl ?? answer?.verificationUrl);
       if (url === null || typeof answer?.loginId !== 'string') throw new Error('Codex answered with no page to log in at.');
       login.url = url;
       login.code = text(answer.userCode);
@@ -135,10 +136,4 @@ export class Accounts implements DriverAccount {
   dispose(): void {
     for (const login of [...this.running.values()]) login.cancel();
   }
-}
-
-/** The page is opened in a browser, so it has to be one. */
-function pageOf(value: unknown): string | null {
-  if (typeof value !== 'string' || !URL.canParse(value)) return null;
-  return /^https?:$/.test(new URL(value).protocol) ? value : null;
 }

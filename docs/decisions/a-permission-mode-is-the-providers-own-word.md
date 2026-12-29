@@ -34,8 +34,10 @@ sandbox policy requires it.
   mode**, and the row is corrected to it. No word at all is the user's default for
   Claude, whose word that setting is, and the provider's own default for the rest.
 - A session spawned on another provider starts in that one's default mode where its
-  parent may change things, and in its planning mode where the parent may not, even
-  where both have a mode of the same name. Until the design of the providers it was the
+  parent may change things unasked, and in its planning mode where the parent may not,
+  even where both have a mode of the same name. A parent that asks before each change,
+  or is refused what was not allowed ahead (Claude's `default` and `dontAsk`), may not:
+  the usual mode of the other one would edit without that question. Until the design of the providers it was the
   most careful mode always, which stopped every such child at its first edit.
 
 ## Ruled out

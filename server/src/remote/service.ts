@@ -141,6 +141,8 @@ export type RemoteServiceOptions = {
   foreign?: (sessionId: string) => boolean;
   /** What a session runs on, for a client that knows only Claude (`OutdatedClient`). */
   providerOf?: SessionProvider;
+  /** Whether a session is hidden, its provider being switched off (`HiddenSessions`). */
+  hidden?: (sessionId: string) => boolean;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
   forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
 };
@@ -816,6 +818,7 @@ export class RemoteService {
       // Get current grants for this device from settings (spec 2026-10-19-member-grants-design § 1).
       getGrants: () => this.opts.settings.get('remote_grants'),
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
+      ...(this.opts.hidden ? { hidden: this.opts.hidden } : {}),
       ...(this.opts.providerOf ? { providerOf: this.opts.providerOf } : {}),
       peerKind: device.kind,
       ...(this.opts.forkIn ? { forkIn: this.opts.forkIn } : {}),

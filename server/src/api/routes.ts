@@ -2193,7 +2193,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * refused before anything starts. Another provider than the parent's gets
    * neither its model nor its mode: a word of one means nothing to the
    * other, even where both have it, so the child starts in that one's
-   * usual mode, or in its planning one under a parent that may change nothing
+   * usual mode, or in its planning one under a parent that may change nothing unasked
    * (`childMode`).
    */
   const spawn: Spawner = async (parentId, input) => {

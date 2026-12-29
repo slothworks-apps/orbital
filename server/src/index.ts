@@ -1934,6 +1934,7 @@ export async function buildServer(overrides: {
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
+    hidden: (id) => hidden.has(id),
     providerOf: (id) => {
       const provider = rowOf(id)?.provider;
       return provider === undefined || hidden.hides(provider) ? null : { provider, providerName: runner.providers.nameOf(provider) };

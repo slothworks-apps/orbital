@@ -10,6 +10,8 @@ export interface DriverModes extends PermissionModes {
   notOffered?: readonly string[];
   /** Modes that change nothing, beside the one that plans. */
   readOnly?: readonly string[];
+  /** Modes that change nothing without a yes of the user to that one change, or refuse it. */
+  asksFirst?: readonly string[];
   /** The mode in which nothing is asked: a permission ask that still arrives is allowed. */
   neverAsks?: string;
   /** The mode that only plans, and the one the session goes on in once its plan is approved. */
@@ -30,12 +32,13 @@ export function startMode(modes: DriverModes, word: string | null | undefined): 
 
 /**
  * The mode of a session that one of `from` starts on another provider: that
- * one's usual mode where the parent may change things, its planning mode
- * where the parent may not, or where what the parent may do is not known.
+ * one's usual mode where the parent may change things unasked, its planning
+ * mode where the parent may not, or where what the parent may do is not known.
  * Never a freer one, whatever the parent has.
  */
 export function childMode(from: DriverModes | null, parentMode: string, to: DriverModes): string {
   const mayChange = from !== null && parentMode !== from.plan?.mode && from.readOnly?.includes(parentMode) !== true &&
+    from.asksFirst?.includes(parentMode) !== true &&
     (from.list.some(({ id }) => id === parentMode) || from.notOffered?.includes(parentMode) === true);
   return mayChange ? to.default : to.plan?.mode ?? to.mostCareful;
 }
