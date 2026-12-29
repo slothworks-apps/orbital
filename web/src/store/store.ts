@@ -1730,6 +1730,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   async loadSessions(opts = {}) {
     const dirs = get().loadClaudeDirs()
     void get().loadProviders()
+    // A phone's other devices may have updated, or signed in, while it was away.
+    for (const machine of Object.keys(get().machineProviders)) void get().loadProviders({ machine })
     const [page, ended, tags, modelsPayload] = await Promise.all([
       api.listSessionPage({ ended: 'exclude' }),
       opts.endedToo ? api.listSessionPage({ ended: 'only' }) : null,

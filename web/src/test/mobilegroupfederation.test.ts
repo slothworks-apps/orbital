@@ -793,3 +793,19 @@ describe('GroupFederation: plan limits across the group', () => {
     expect(frame.limits.dirs.filter((d) => d.machine?.id === LAPTOP).map((d) => d.stale)).toEqual([false, false])
   })
 })
+
+it('asks a member that lists no providers for none, and answers for it', async () => {
+  const group = new FakeGroup()
+  const providers = [{ id: 'claude' }, { id: 'codex' }]
+  const answer = (_m: string, path: string) => (path.startsWith('/api/providers') ? { status: 200, body: { providers } } : undefined)
+  const newer = fakeChannel({ ...hello('studio'), server: '0.57.0' }, { tags: [], sessions: [] }, answer)
+  const older = fakeChannel({ ...hello('laptop'), server: '0.56.0' }, { tags: [], sessions: [] }, answer)
+  group.add(STUDIO, 'studio', newer)
+  group.add(LAPTOP, 'laptop', older)
+  const fed = new GroupFederation(group, { servesProviders: (v) => v === '0.57.0' })
+  await settle()
+  expect((await fed.request('GET', `/api/providers?refresh=1&machine=${STUDIO}`)).body).toEqual({ providers })
+  expect(newer.request).toHaveBeenCalledWith('GET', '/api/providers?refresh=1', undefined)
+  expect((await fed.request('GET', `/api/providers?machine=${LAPTOP}`)).body).toEqual({ providers: [] })
+  expect(older.request.mock.calls.some(([, path]) => String(path).startsWith('/api/providers'))).toBe(false)
+})

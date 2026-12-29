@@ -64,6 +64,7 @@ export function newGroup(
     notifications: notifications ?? null,
     servesLimits: (version) => macSupports('limitsTopic', version),
     readsLimits: (version) => macSupports('limitsRoutes', version),
+    servesProviders: (version) => macSupports('providers', version),
     onNotifications: (chosen) => {
       notifications = chosen
       if (persisting) queue.push(snapshot())
