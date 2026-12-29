@@ -1,3 +1,4 @@
+import { actionOf } from '@orbital/shared/toolActions'
 import type { ChatMessage, Subagent } from './types'
 
 /**
@@ -94,7 +95,7 @@ export function elapsedMsFor(
  * a FALLBACK ("description || subagent_type || 'subagent'"), so once a real
  * description is present — the normal case, `Agent`'s `description` input is
  * effectively always set — the type is nowhere else on the moon. The tool
- * call's raw `toolInput` is a real reading of what the SDK actually sent, so
+ * call's action is a real reading of what the SDK actually sent, so
  * this is a derivation, not a guess — matching how the header's model is
  * derived from the transcript rather than invented (see `modelFrom` below).
  *
@@ -109,8 +110,8 @@ export function subagentTypeFrom(
 ): string | undefined {
   if (!toolUseId) return undefined
   const toolUse = parentMessages.find((m) => m.role === 'tool_use' && m.toolUseId === toolUseId)
-  const input = toolUse?.toolInput as { subagent_type?: unknown } | undefined
-  return typeof input?.subagent_type === 'string' ? input.subagent_type : undefined
+  const action = toolUse && actionOf(toolUse)
+  return action?.kind === 'subagent' ? action.agentType : undefined
 }
 
 /**

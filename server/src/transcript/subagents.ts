@@ -1,3 +1,4 @@
+import { toolActionOf } from '@orbital/shared/toolActions';
 import type { TranscriptEntry } from './parser.js';
 import type { ChatMessage } from '../types.js';
 
@@ -40,14 +41,6 @@ export interface SubagentInfo {
    */
   endedAt?: number;
 }
-
-/**
- * The tool names that spawn a subagent. Claude Code 2.1.236 calls it `Agent`;
- * `Task` is what earlier versions called the same thing, and transcripts
- * written by them are still on disk. Both are accepted, because a version bump
- * renaming this silently is exactly how this detection broke the first time.
- */
-export const SUBAGENT_TOOLS = new Set(['Agent', 'Task']);
 
 /** A moon's name: the `Agent` call's description, else its subagent type. */
 export function subagentName(input: unknown): string {
@@ -192,7 +185,7 @@ export class SubagentTracker {
       const content = e.message?.content;
       if (!Array.isArray(content)) continue;
       for (const block of content) {
-        if (block.type === 'tool_use' && SUBAGENT_TOOLS.has(String(block.name))) {
+        if (block.type === 'tool_use' && toolActionOf(block.name).kind === 'subagent') {
           const name = subagentName(block.input);
           const id = String(block.id);
           // `feed()` is the after-the-fact transcript path (see the class

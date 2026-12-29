@@ -5,8 +5,9 @@
  * and anything listing media across sessions calls it per session.
  */
 import type { MediaItem } from '@orbital/shared/media';
+import { actionOf } from '@orbital/shared/toolActions';
 import type { ChatMessage, SessionRow } from '../types.js';
-import { SUBAGENT_TOOLS, subagentName } from '../transcript/subagents.js';
+import { subagentName } from '../transcript/subagents.js';
 import { StampedCache, fileStamp } from '../transcript/stampedCache.js';
 import { readSubagentFile, subagentFiles } from '../walkthrough/subagents.js';
 import type { ImageWriter } from '../transcript/parser.js';
@@ -111,7 +112,7 @@ export function sessionMedia(ctx: SessionMediaContext, sessionId: string, opts: 
   }
   const calls = new Map<string, ChatMessage>();
   for (const m of messages) {
-    if (m.role === 'tool_use' && m.toolUseId && m.toolName && SUBAGENT_TOOLS.has(m.toolName)) calls.set(m.toolUseId, m);
+    if (m.role === 'tool_use' && m.toolUseId && actionOf(m).kind === 'subagent') calls.set(m.toolUseId, m);
   }
   const lists: MediaItem[][] = [main];
   for (const [toolUseId, candidates] of subagents) {

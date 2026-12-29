@@ -8,7 +8,13 @@ import {
   splitLines,
   type DiffLine,
 } from '../lib/diff'
-import { changeCounts, describeFileChange, writeOutcome, type FileChange } from '../lib/fileEdit'
+import { toolActionOf } from '@orbital/shared/toolActions'
+import * as fileEdit from '../lib/fileEdit'
+import { changeCounts, writeOutcome, type FileChange } from '../lib/fileEdit'
+
+/** By Claude's tool name, as the calls below are written; the code reads the action. */
+const describeFileChange = (tool: string | undefined, input: unknown, result: string | undefined, isError?: boolean) =>
+  fileEdit.describeFileChange(toolActionOf(tool, input), input, result, isError)
 
 /** Every rendered row of a diff, hunks flattened, for assertions that do not
  *  care where the hunk boundaries fell. */

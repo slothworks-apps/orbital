@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions'
 import { GripDots } from '../../ui/GripDots'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
@@ -21,6 +22,7 @@ import {
   type PendingDecision,
   type SessionStateKey,
   type Subagent,
+  type RecentTool,
 } from '../../lib/types'
 import { stateColor, stateDot, stateWord, stillDot } from '../../lib/stateStyle'
 import { setupBranch, setupToolLine } from '../../lib/setup'
@@ -565,14 +567,10 @@ const TICK: Record<'edit' | 'bash' | 'read' | 'agent', CSSProperties> = {
   agent: { width: 6, height: 6, border: `1px solid ${swatch('ink-100', 0.8)}`, borderRadius: '50%' },
 }
 
-const toolKind = (name: string): keyof typeof TICK =>
-  /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)
-    ? 'edit'
-    : name === 'Bash'
-      ? 'bash'
-      : /^(Agent|Task)$/.test(name)
-        ? 'agent'
-        : 'read'
+const TICK_OF_KIND: Partial<Record<ToolActionKind, keyof typeof TICK>> = { edit: 'edit', shell: 'bash', subagent: 'agent' }
+
+/** A server or group member from before actions sends the name alone. */
+const recentToolKind = (tool: RecentTool): ToolActionKind => tool.kind ?? toolActionOf(tool.name).kind
 
 const DeskCard = memo(function DeskCard({
   planet,
@@ -783,7 +781,7 @@ const DeskCard = memo(function DeskCard({
                   key={t.at + t.name}
                   className="absolute bottom-px box-border block transition-[left,opacity] duration-1000 ease-linear"
                   style={{
-                    ...TICK[toolKind(t.name)],
+                    ...TICK[TICK_OF_KIND[recentToolKind(t)] ?? 'read'],
                     left: `${(x * 97 + 1).toFixed(2)}%`,
                     opacity: 0.25 + 0.75 * x,
                   }}

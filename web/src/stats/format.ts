@@ -1,3 +1,4 @@
+import { toolActionOf } from '@orbital/shared/toolActions'
 import { mcpServerLastWord } from '../lib/media'
 
 /**
@@ -111,16 +112,13 @@ export function formatPoints(ratioDelta: number): string {
  * wire name is `mcp__<server>__<tool>`, which is unreadable at mono 11.5 and
  * says nothing the amber MCP badge next to it does not (10a).
  *
- * A server or tool name may itself contain a single underscore, so the split
- * is on the double underscore only, and a name that does not have the two
- * separators is returned as it came.
+ * A name that does not have the two separators keeps what it has.
  */
 export function formatToolName(name: string): string {
-  if (!name.startsWith('mcp__')) return name
-  const rest = name.slice('mcp__'.length)
-  const separator = rest.indexOf('__')
-  if (separator < 0) return rest || name
-  return `${mcpServerName(rest.slice(0, separator))}.${rest.slice(separator + 2)}`
+  const action = toolActionOf(name)
+  if (action.kind !== 'mcp') return name
+  if (!action.tool) return action.server || name
+  return `${mcpServerName(action.server)}.${action.tool}`
 }
 
 const PLUGIN_SERVER_PREFIX = 'plugin_'

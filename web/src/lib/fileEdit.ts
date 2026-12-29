@@ -1,3 +1,4 @@
+import { fileEditOf, type ToolAction } from '@orbital/shared/toolActions'
 import { diffLines, splitLines, type LineDiff } from './diff'
 
 /**
@@ -30,9 +31,6 @@ export type FileChange =
 export type WriteOutcome = 'created' | 'replaced' | 'unknown'
 
 export type NotebookMode = 'replace' | 'insert' | 'delete'
-
-/** Tools whose call is a change to a file rather than a look at one. */
-export const EDITING_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 
 /** The `Write` tool's two result sentences, as the CLI writes them. */
 const WRITE_CREATED = /^File created successfully at:/
@@ -68,56 +66,35 @@ function cachedDiff(key: object, before: string, after: string): LineDiff {
   return computed
 }
 
-function stringField(input: Record<string, unknown>, field: string): string | null {
-  const value = input[field]
-  return typeof value === 'string' ? value : null
-}
-
 /**
  * The change a tool row should render, or null when the call is not an edit
  * (or its input is not the shape the tool declares — a malformed call falls
- * back to the raw INPUT JSON rather than to a half-drawn diff).
+ * back to the raw INPUT JSON rather than to a half-drawn diff). Several
+ * replacements in one call stay raw too: only old transcripts hold any
+ * (`isShownEdit`).
  */
 export function describeFileChange(
-  toolName: string | undefined,
+  action: ToolAction,
   toolInput: unknown,
   resultText: string | undefined,
   isError?: boolean,
 ): FileChange | null {
-  if (!toolName || !EDITING_TOOLS.has(toolName)) return null
-  if (!toolInput || typeof toolInput !== 'object') return null
-  const input = toolInput as Record<string, unknown>
-
-  if (toolName === 'Edit') {
-    const path = stringField(input, 'file_path')
-    const before = stringField(input, 'old_string')
-    const after = stringField(input, 'new_string')
-    if (path === null || before === null || after === null) return null
-    return {
-      kind: 'edit',
-      path,
-      diff: cachedDiff(input, before, after),
-      replaceAll: input.replace_all === true,
-    }
-  }
-
-  if (toolName === 'Write') {
-    const path = stringField(input, 'file_path')
-    const content = stringField(input, 'content')
-    if (path === null || content === null) return null
-    return { kind: 'write', path, content, outcome: writeOutcome(resultText, isError) }
-  }
-
-  const path = stringField(input, 'notebook_path')
-  if (path === null) return null
-  const mode = input.edit_mode
-  return {
-    kind: 'notebook',
-    path,
-    // `new_source` is required by the schema, but a delete has nothing to show.
-    source: stringField(input, 'new_source') ?? '',
-    mode: mode === 'insert' || mode === 'delete' ? mode : 'replace',
-    cellId: stringField(input, 'cell_id'),
+  const edit = fileEditOf(action, toolInput)
+  switch (edit?.change) {
+    case 'replace':
+      return {
+        kind: 'edit',
+        path: edit.path,
+        // The input, not `edit`: it is the object that stays the same between renders.
+        diff: cachedDiff(toolInput as object, edit.before, edit.after),
+        replaceAll: edit.replaceAll,
+      }
+    case 'write':
+      return { kind: 'write', path: edit.path, content: edit.content, outcome: writeOutcome(resultText, isError) }
+    case 'notebook':
+      return { kind: 'notebook', path: edit.path, source: edit.source, mode: edit.mode, cellId: edit.cellId }
+    default:
+      return null
   }
 }
 
