@@ -286,7 +286,7 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
       quiet: phase === 'listening' || phase === 'transcribing',
       hint: null,
       control: null,
-      line: <LevelLine editor={core.editor} phase={phase} level={core.level} />,
+      line: <LevelLine editor={core.editor} phase={phase} level={core.level} grow />,
     },
     mic,
     phase,

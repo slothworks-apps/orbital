@@ -287,6 +287,10 @@ from it:
 
 - The lit mic reads **Done**, not Stop (a working session already has Stop
   beside it); Esc also ends the recording, a second Esc is the panel's.
+- The listening line never grows the desktop field (83b-1): it takes the
+  room left under the text, and once the text fills every row it runs
+  centred behind the words, dimmed (`--dictation-behind`). Only the phone's
+  field grows by the line's height while dictating (83c-2, 83j).
 - Sending while listening or transcribing sends what is written; the
   dictated text then arrives in the empty composer.
 - After insertion the plain mic **adds** another dictation; Record again

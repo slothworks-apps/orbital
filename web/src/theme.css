@@ -1485,13 +1485,15 @@ body {
 }
 
 /* Dictation in the composer (spec 2026-12-29-voice-dictation-design;
-   artboards 83b-1, 83c-2, 83h, 83i). Three strengths differ between dark and
+   artboards 83b-1, 83c-2, 83h, 83i). Four strengths differ between dark and
    light themes, so they follow `--glow-k` (1 dark, 0 light): the inserted
-   tint (16 % dark, 21 % light) and the settled line while transcribing
-   (.4 / .55). */
+   tint (16 % dark, 21 % light), the settled line while transcribing
+   (.4 / .55) and the line behind text that fills the desktop field (the
+   canvas's `--behind`, .35 / .22). */
 :root {
   --dictation-tint: calc(21% - 5% * var(--glow-k));
   --dictation-settled: calc(0.55 - 0.15 * var(--glow-k));
+  --dictation-behind: calc(0.22 + 0.13 * var(--glow-k));
 }
 /* 83c-2: a thin, still accent mark where the text will land. A zero-width
    box, so the text around it does not move. */
