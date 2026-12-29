@@ -948,7 +948,7 @@ export async function buildServer(overrides: {
     outputDir: join(dataDir, 'codex-output'),
     images,
   });
-  const runner = new Runner({
+  const runner: Runner = new Runner({
     hub,
     issueToolServer: toolServers.issue,
     queryFn: overrides.queryFn,
@@ -994,6 +994,7 @@ export async function buildServer(overrides: {
       const row = rowOf(sessionId);
       return composeAppendix({
         claudes: isClaudes({ provider }),
+        questionTool: runner.providers.questionToolOf(provider),
         progressList: progress.instructs(sessionId, progressList),
         sessionNotes: notes.isEnabled(),
         tipsOn: settingsStore.get('session_instructions_tips') !== 'false',

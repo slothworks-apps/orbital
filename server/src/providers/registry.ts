@@ -77,6 +77,11 @@ export class ProviderRegistry {
     return providerNameOf(provider, this.drivers.get(provider)?.name);
   }
 
+  /** The tool the provider's agent asks the user with, or undefined where it has none. */
+  questionToolOf(provider: string): string | undefined {
+    return this.drivers.get(provider)?.questionTool;
+  }
+
   capabilitiesOf(provider: string): Capabilities {
     return this.drivers.get(provider)?.capabilities ?? NO_CAPABILITIES;
   }

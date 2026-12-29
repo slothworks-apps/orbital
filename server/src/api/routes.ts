@@ -3,7 +3,7 @@ import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
-import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, PROVIDER_UNAVAILABLE, type Capabilities, type Capability } from '@orbital/shared/providers';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, PROVIDER_UNAVAILABLE, type Capabilities, type Capability, type LastUsed } from '@orbital/shared/providers';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -2134,8 +2134,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const q = req.query as { cwd?: string; claudeDirId?: string };
     const cwd = q.cwd ? expandHome(q.cwd) : '';
     if (!cwd || !isAbsolute(cwd)) return reply.code(400).send({ error: 'cwd_required' });
-    const dirId = ctx.claudeDirs.resolveId(q.claudeDirId);
+    const dirId = q.claudeDirId === undefined ? claudesDefaultId() : ctx.claudeDirs.resolveId(q.claudeDirId);
     if (dirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    // The answers are Claude's to keep: under another provider's directory there is nothing to ask.
+    if (!isClaudes({ provider: providerOfDir(dirId) })) return { undecided: [] };
     return { undecided: undecidedServers(cwd, claudeDirPathOf(dirId), { fingerprints: mcpjsonFingerprints }) };
   });
 
@@ -3887,6 +3889,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         provider: sessions.provider,
         effort: sessions.effort,
         lastAt: sessions.lastAt,
+        permissionMode: sessions.permissionMode,
         progressListChoice: sessions.progressListChoice,
       })
       .from(sessions)
@@ -3900,9 +3903,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       lastModel: string | null;
       /** What the newest session here ran on. */
       last: { provider: string; model: string | null; effort: string | null };
+      /** What the newest session here of each provider ran with, by the provider's id. */
+      lastUsed: Record<string, LastUsed>;
       lastAt: number | null; lastProgressList: boolean;
     }> = [];
     const lastModels = new Map<string, string | null>();
+    const lastUsed = new Map<string, Record<string, LastUsed>>();
     // The New session dialog's progress list switch, remembered per
     // directory as the model is (spec 2026-11-09-progress-list-design §
     // Scope): what the switch said for the newest session the dialog started
@@ -3912,7 +3918,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     for (const row of rows) {
       const cwd = repoOfWorktreeDir(row.cwd);
       if (row.progressListChoice !== null && !progressLists.has(cwd)) progressLists.set(cwd, row.progressListChoice);
-      if (isClaudes(row) && !lastModels.has(cwd)) lastModels.set(cwd, row.model ?? row.resolvedModel ?? null);
+      const model = row.model ?? row.resolvedModel ?? null;
+      if (isClaudes(row) && !lastModels.has(cwd)) lastModels.set(cwd, model);
+      const used = lastUsed.get(cwd) ?? {};
+      lastUsed.set(cwd, used);
+      if (!Object.hasOwn(used, row.provider)) used[row.provider] = { model, effort: row.effort, permissionMode: row.permissionMode };
     }
     const seen = new Set<string>();
     for (const row of rows) {
@@ -3925,6 +3935,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         cwd,
         lastModel: lastModels.get(cwd) ?? null,
         last: { provider: row.provider, model: row.model ?? row.resolvedModel ?? null, effort: row.effort },
+        lastUsed: lastUsed.get(cwd) ?? {},
         lastAt: row.lastAt ?? null,
         lastProgressList: progressLists.get(cwd) ?? false,
       });

@@ -20,7 +20,12 @@ export interface SessionTip {
   text: string;
   /** About tools only Claude Code has; another agent is not told. */
   claudesOnly?: true;
+  /** About the tool that asks the user: another agent is told the name of its own, or nothing when it has none. */
+  aboutQuestions?: true;
 }
+
+/** Claude Code's tool that asks the user, as the tip names it. */
+const QUESTION_TOOL = 'AskUserQuestion';
 
 /**
  * Orbital's tips, shipped with the app rather than stored: they change
@@ -50,10 +55,10 @@ export const SESSION_TIPS: readonly SessionTip[] = [
   },
   {
     id: 'ask-user-question',
-    claudesOnly: true,
-    title: 'Choices through AskUserQuestion',
+    aboutQuestions: true,
+    title: `Choices through ${QUESTION_TOOL}`,
     text:
-      'Offer a choice between options through the AskUserQuestion tool, not as a numbered list: ' +
+      `Offer a choice between options through the ${QUESTION_TOOL} tool, not as a numbered list: ` +
       'Orbital shows the tool call as a card with buttons. Put whatever the user must read before ' +
       'answering in a text block of the same message; your thinking is not shown to them.',
   },
@@ -124,6 +129,8 @@ export function worktreeInstruction(tree: WorktreeContext): string {
 export interface AppendixInput {
   /** Whether Claude reads it; absent, it does. */
   claudes?: boolean;
+  /** The tool another agent asks the user with; absent, it has none. */
+  questionTool?: string;
   /** `session_instructions_tips` */
   tipsOn: boolean;
   /**
@@ -162,7 +169,13 @@ export function composeAppendix(input: AppendixInput): string | null {
   if (input.sessionNotes) blocks.push(SESSION_NOTES_INSTRUCTION);
   if (input.tipsOn) {
     const off = new Set(input.tipsOff ?? []);
-    for (const tip of SESSION_TIPS) if (!off.has(tip.id) && (claudes || !tip.claudesOnly)) blocks.push(tip.text);
+    for (const tip of SESSION_TIPS) {
+      if (off.has(tip.id)) continue;
+      if (claudes) blocks.push(tip.text);
+      else if (tip.aboutQuestions) {
+        if (input.questionTool) blocks.push(tip.text.replaceAll(QUESTION_TOOL, input.questionTool));
+      } else if (!tip.claudesOnly) blocks.push(tip.text);
+    }
   }
   if (input.commentary) blocks.push(NARRATE_COMMENTARY_PROMPT);
   if (input.customOn) {

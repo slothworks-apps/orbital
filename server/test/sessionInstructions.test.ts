@@ -63,6 +63,14 @@ describe('composeAppendix', () => {
     expect(out).toBe(afterRules(`${tipsText}\n\n${NARRATE_COMMENTARY_PROMPT}\n\nAnswer in Czech.`));
   });
 
+  it('names another agent its own tool for questions, and says nothing of one it has not', () => {
+    const other = { claudes: false, tipsOn: true, commentary: false, customOn: false, customText: '' };
+    const text = composeAppendix({ ...other, questionTool: 'ask_user' })!;
+    expect(text).toContain('through the ask_user tool');
+    expect(text).not.toContain('AskUserQuestion');
+    expect(composeAppendix(other)).not.toContain('Offer a choice');
+  });
+
   it('honours tipsOff for a known id and ignores an unknown one', () => {
     const [first, ...rest] = SESSION_TIPS;
     expect(composeAppendix({ ...allOff, tipsOn: true, tipsOff: [first.id, 'no-such-tip'] }))

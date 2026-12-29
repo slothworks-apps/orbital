@@ -27,7 +27,7 @@ import {
   RETENTION_KEY,
 } from '../src/retention.js';
 import {
-  harnessMessages, pendingRewinds, sessionColumns, sessions, sessionSetups, sessionStats, sessionTags, settings as settingsTable, tags,
+  claudeDirs as claudeDirsTable, harnessMessages, pendingRewinds, sessionColumns, sessions, sessionSetups, sessionStats, sessionTags, settings as settingsTable, tags,
 } from '../src/db/schema.js';
 import { HIST_BUCKET_COUNT } from '../src/stats/constants.js';
 import { MODEL_PRICING } from '../src/stats/pricing.js';
@@ -1803,8 +1803,8 @@ describe('REST routes', () => {
     db.update(sessions).set({ model: null, resolvedModel: 'claude-haiku-4-5-20251001' }).where(eq(sessions.id, 's2')).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/x', lastModel: 'opus[1m]', last: { provider: 'claude', model: 'opus[1m]', effort: null }, lastAt: 200, lastProgressList: false },
-      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', last: { provider: 'claude', model: 'claude-haiku-4-5-20251001', effort: null }, lastAt: 100, lastProgressList: false },
+      { cwd: '/w/x', lastModel: 'opus[1m]', last: { provider: 'claude', model: 'opus[1m]', effort: null }, lastUsed: { claude: { model: 'opus[1m]', effort: null, permissionMode: 'acceptEdits' } }, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', last: { provider: 'claude', model: 'claude-haiku-4-5-20251001', effort: null }, lastUsed: { claude: { model: 'claude-haiku-4-5-20251001', effort: null, permissionMode: null } }, lastAt: 100, lastProgressList: false },
     ]);
   });
 
@@ -1815,8 +1815,8 @@ describe('REST routes', () => {
     }).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/y', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 300, lastProgressList: false },
-      { cwd: '/w/x', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: null } }, lastAt: 300, lastProgressList: false },
+      { cwd: '/w/x', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: 'acceptEdits' } }, lastAt: 200, lastProgressList: false },
     ]);
   });
 
@@ -1829,7 +1829,19 @@ describe('REST routes', () => {
     }))).run();
     const projects = res200(await app.inject({ method: 'GET', url: '/api/projects' })).projects;
     expect(projects).toHaveLength(62);
-    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastAt: 1059, lastProgressList: false });
+    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: null } }, lastAt: 1059, lastProgressList: false });
+  });
+
+  it('keeps what each provider last ran with in a directory', async () => {
+    const { app, db } = makeApp();
+    db.insert(sessions).values([
+      { id: 'c1', projectDir: '', cwd: '/w/x', title: 't', lastAt: 500, source: 'web', provider: 'codex', model: 'gpt-new', effort: 'high', permissionMode: 'approve-for-me' },
+      { id: 'c2', projectDir: '', cwd: '/w/x', title: 't', lastAt: 400, source: 'web', provider: 'codex', model: 'gpt-old', effort: null, permissionMode: 'plan' },
+    ]).run();
+    const [here] = (await app.inject({ method: 'GET', url: '/api/projects' })).json().projects;
+    expect(here).toMatchObject({ cwd: '/w/x', last: { provider: 'codex', model: 'gpt-new', effort: 'high' } });
+    expect(here.lastUsed.codex).toEqual({ model: 'gpt-new', effort: 'high', permissionMode: 'approve-for-me' });
+    expect(here.lastUsed.claude).toBeDefined();
   });
 
   it('GET /api/sessions/defaults answers the three new-session settings', async () => {
@@ -1981,6 +1993,14 @@ describe('.mcp.json approval', () => {
     expect(res200(await app.inject({ method: 'GET', url }))).toEqual({
       undecided: [{ name: 'alpha', command: 'node', args: ['a.js'], source: 'file', file: 'a.js' }],
     });
+  });
+
+  it('has nothing to ask under a directory that is not Claude\'s', async () => {
+    const { app, db } = makeApp();
+    const cwd = project();
+    db.insert(claudeDirsTable).values({ id: 7, name: 'work', path: makeTmpDir('other-dir'), createdAt: 1, provider: 'codex' }).run();
+    const url = `/api/mcpjson?cwd=${encodeURIComponent(cwd)}&claudeDirId=7`;
+    expect(res200(await app.inject({ method: 'GET', url }))).toEqual({ undecided: [] });
   });
 
   it('expands ~ in the cwd, and refuses a missing or relative one and an unknown directory', async () => {

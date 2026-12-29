@@ -8,6 +8,7 @@ import { CodexReader, historyPage, rewindPlace } from './history.js';
 import { lacksLogin, readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { OutputFiles } from './outputs.js';
+import { ASK_USER_TOOL } from './questions.js';
 import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
 import { DisconnectedError, type RpcClient } from './rpc.js';
 import { CodexSession } from './session.js';
@@ -41,6 +42,7 @@ export interface CodexDriverDeps {
 export class CodexDriver implements ProviderDriver {
   readonly id = CODEX_PROVIDER;
   readonly name = 'Codex';
+  readonly questionTool = ASK_USER_TOOL;
   readonly history: DriverHistory;
   private known: DriverModes = CODEX_MODES;
   private compacts = true;

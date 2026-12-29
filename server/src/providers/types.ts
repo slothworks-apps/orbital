@@ -39,9 +39,11 @@ export interface ProviderDriver {
   readonly id: string;
   /** What the user knows it as. */
   readonly name: string;
+  /** The tool its agent asks the user with, for the tip that names it; absent, it has none. */
+  readonly questionTool?: string;
   /**
    * Why nothing may be started on it, in a sentence for the user, or null
-   * when it may. Switched off, its sessions are only read. Absent: it cannot be.
+   * when it may. Switched off, its sessions are hidden (`HiddenSessions`). Absent: it cannot be.
    */
   off?(): string | null;
   /**
