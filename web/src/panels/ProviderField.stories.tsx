@@ -1,0 +1,55 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { NO_CAPABILITIES, type ApiProvider, type ProviderStatus } from '@orbital/shared/providers'
+import { BUILT_IN_MODES } from '../lib/providers'
+import { ProviderField, type ProviderFieldProps } from './ProviderField'
+
+const provider = (id: string, name: string, status: ProviderStatus = 'ready', message: string | null = null): ApiProvider => ({
+  id, name, status, message, models: null, capabilities: NO_CAPABILITIES, modes: BUILT_IN_MODES,
+})
+
+function Field(args: ProviderFieldProps) {
+  const [value, setValue] = useState(args.value)
+  return (
+    <div className="w-[410px]">
+      <ProviderField {...args} value={value} onChange={setValue} />
+    </div>
+  )
+}
+
+/** Canvas 84c: two in a row, what cannot be chosen, four in the same height. */
+const meta = {
+  title: 'Panels/ProviderField',
+  component: ProviderField,
+  args: { providers: [], value: 'claude', lastHere: null, onChange: () => {}, onSettings: () => {} },
+  render: (args) => <Field {...args} />,
+} satisfies Meta<typeof ProviderField>
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Two: Story = {
+  args: { providers: [provider('claude', 'Claude'), provider('codex', 'Codex')], value: 'codex', lastHere: 'codex' },
+}
+
+export const NotSignedIn: Story = {
+  args: {
+    providers: [provider('claude', 'Claude'), provider('codex', 'Codex', 'not_logged_in', 'Codex isn’t signed in.')],
+    onLogIn: () => {},
+  },
+}
+
+export const TooOld: Story = {
+  args: {
+    providers: [provider('claude', 'Claude'), provider('codex', 'Codex', 'too_old', 'Codex 0.98.0 is too old; Orbital needs 0.128.0.')],
+  },
+}
+
+export const Four: Story = {
+  args: {
+    providers: [
+      provider('claude', 'Claude'), provider('codex', 'Codex'), provider('antigravity', 'Antigravity'),
+      provider('grok-build', 'Grok Build', 'not_logged_in', 'Grok Build isn’t signed in.'),
+    ],
+    value: 'codex',
+  },
+}

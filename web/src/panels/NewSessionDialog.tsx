@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { useOrbital } from '../store/store'
+import { DEFAULT_PROVIDER, providerNameOf, sessionHas, type Capability } from '@orbital/shared/providers'
+import { openSettingsSection, useOrbital } from '../store/store'
+import { useProviders } from '../store/useProviders'
+import {
+  BUILT_IN_MODES, effortFor, lastLaunchKeys, lastUsedHere, modeShapeOf, offeredProviders, openingMode, openingModel, launchProvider,
+  providerById, providerCatalog, providerModel, providerModes, type ModeShape,
+} from '../lib/providers'
+import { ProviderField } from './ProviderField'
+import { EffortLevels } from '../ui/EffortLevels'
 import { api } from '../lib/api'
 import { chordLabel, command, matches, pasteImageHint, shortcutLabel } from '../lib/keymap'
 import { reportError, reportFailure } from '../lib/errors'
@@ -21,7 +29,7 @@ import { Chip } from '../ui/Chip'
 import { ModeCards } from '../ui/ModeCards'
 import { ModelRow } from '../ui/ModelRow'
 import { modelByValue, modelByAnyId } from '../lib/models'
-import { claudeDirPrefill, nextClaudeDir } from '../lib/claudeDirs'
+import { claudeDirPrefill, dirsOfProvider, nextClaudeDir, openingClaudeDir } from '../lib/claudeDirs'
 import { useClaudeDirMonograms } from '../ui/ClaudeDirMark'
 import {
   CLAUDE_DIR_SEGMENTS_MAX,
@@ -32,7 +40,7 @@ import {
 } from './ClaudeDirChoice'
 import { useClaudeDirCatalog, useHeldCardSource } from '../lib/useClaudeDirModels'
 import { permissionMode as permissionModeDescriptor } from '../lib/permissionModes'
-import type { PermissionMode, Tag } from '../lib/types'
+import type { OrbitalModel, PermissionMode, Tag } from '../lib/types'
 import {
   answerSummary,
   decisionsOf,
@@ -70,6 +78,22 @@ import type { NewSessionPrefill } from '../lib/setup'
 import { replacedByLaunch, useNewSessionPrefill } from '../store/setupActions'
 
 const NO_RING_STEPS: string[] = []
+
+/** The MODEL field as it stands for one provider. */
+interface ModelPick {
+  model: string | null
+  overridden: boolean
+  held: boolean
+  scope: string | null
+}
+const NO_MODELS: OrbitalModel[] = []
+const NO_PICK: ModelPick = { model: null, overridden: false, held: false, scope: null }
+
+/** canvas 84c: what is said of the permissions where a sandbox decides, the reverse of Claude's. */
+const MODES_NOTE: Record<ModeShape, string | null> = {
+  dot: null,
+  square: 'its sandbox decides, not each action',
+}
 
 export interface NewSessionDialogProps {
   open: boolean
@@ -216,7 +240,16 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const pendingPrefill = useNewSessionPrefill((s) => s.prefill)
   const [prefill, setPrefill] = useState<NewSessionPrefill | null>(null)
   const [cwd, setCwd] = useState('')
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>('acceptEdits')
+  /** The mode Claude's sessions open on; another provider's is worked out from what it last ran with. */
+  const [openedMode, setOpenedMode] = useState<PermissionMode>('acceptEdits')
+  /** The provider picked by hand this time; null follows the folder (canvas 84c "Preselected"). */
+  const [providerPick, setProviderPick] = useState<string | null>(null)
+  /** Each provider's mode and effort picked by hand this time, and its model while another one is chosen. */
+  const [modePicks, setModePicks] = useState<Record<string, string>>({})
+  const [effortPicks, setEffortPicks] = useState<Record<string, string>>({})
+  const [keptModels, setKeptModels] = useState<Record<string, ModelPick>>({})
+  /** The provider `model` and the three beside it are for. */
+  const [modelsProvider, setModelsProvider] = useState<string>(DEFAULT_PROVIDER)
   const [prompt, setPrompt] = useState('')
   const [tagId, setTagId] = useState<number | null>(null)
   const [manualOverride, setManualOverride] = useState(false)
@@ -271,7 +304,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
    * 2026-10-04-multiple-claude-directories-design § 3). Only offered with two
    * or more configured; null when the server named none.
    */
-  const [claudeDirId, setClaudeDirId] = useState<number | null>(null)
+  const [pickedDirId, setClaudeDirId] = useState<number | null>(null)
   /** What prefilled the choice as the dialog opened — the hint beside its label says so (canvas 44c). */
   const [claudeDirPrefilled, setClaudeDirPrefilled] = useState<Omit<ClaudeDirOrigin, 'changed'> & { id: number | null }>(
     { id: null, from: 'default' },
@@ -303,11 +336,38 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const machine = remote ? device : undefined
   const deviceName = options.find((o) => o.id === device)?.name ?? device
   const showDevice = deviceRow || remote
-  // Another device's Claude directories are its own: ids from here mean
-  // nothing there, so the choice is offered for this device only.
-  const choosesDir = claudeDirs.length >= 2 && !remote
+  // canvas 84c: the provider comes before what depends on it. With one to
+  // choose there is no field, and nothing below differs.
+  const known = useProviders(machine, open)
+  const offered = useMemo(() => offeredProviders(known), [known])
+  const here = useMemo(() => projects.find((p) => p.cwd === cwd.trim()), [projects, cwd])
+  const picksProvider = offered.length > 1
+  const lastProvider = here?.last?.provider ?? null
+  const provider = useMemo(() => launchProvider(offered, providerPick, lastProvider), [offered, providerPick, lastProvider])
+  const chosenProvider = useMemo(() => providerById(provider, offered), [provider, offered])
+  const providerName = providerNameOf(provider, chosenProvider?.name)
+  const loadProviders = useOrbital((s) => s.loadProviders)
+  useEffect(() => {
+    if (open) void loadProviders({ machine, refresh: true })
+  }, [open, machine, loadProviders])
+  const lastKeys = lastLaunchKeys(provider)
+  const usedHere = useMemo(() => lastUsedHere(here, provider), [here, provider])
+  const modes = useMemo(() => providerModes(provider, chosenProvider) ?? BUILT_IN_MODES, [provider, chosenProvider])
+  const pickedMode = modePicks[provider]
+  const lastMode = usedHere?.permissionMode ?? settings[lastKeys.mode]
+  const permissionMode = useMemo(() => {
+    if (modes.list.some((m) => m.id === pickedMode)) return pickedMode
+    return provider === DEFAULT_PROVIDER ? openedMode : openingMode(modes, lastMode)
+  }, [modes, pickedMode, provider, openedMode, lastMode])
+  // Another device's profiles are its own: ids from here mean nothing there,
+  // so the choice is offered for this device only.
+  const dirsHere = useMemo(() => dirsOfProvider(claudeDirs, provider), [claudeDirs, provider])
+  const choosesDir = dirsHere.length >= 2 && !remote
+  const claudeDirId = dirsHere.some((d) => d.id === pickedDirId)
+    ? pickedDirId
+    : openingClaudeDir({ dirs: dirsHere, planet: localPlanet?.claudeDirId, last: lastClaudeDir, fallback: defaultClaudeDir })
   const claudeDirMonograms = useClaudeDirMonograms()
-  const claudeDirName = claudeDirs.find((d) => d.id === claudeDirId)?.name ?? null
+  const claudeDirName = dirsHere.find((d) => d.id === claudeDirId)?.name ?? null
   const claudeDirOrigin: ClaudeDirOrigin = {
     from: claudeDirPrefilled.from,
     planet: claudeDirPrefilled.planet,
@@ -318,10 +378,27 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
    * its own; another device's default one's there. Read again on every open,
    * so a model a CLI update added shows without a reload.
    */
-  const catalog = useClaudeDirCatalog(remote ? null : claudeDirId, open, machine, { refresh: true })
+  const listed = useMemo(() => providerCatalog(chosenProvider), [chosenProvider])
+  const ofProfile = provider === DEFAULT_PROVIDER
+  const profileCatalog = useClaudeDirCatalog(remote ? null : claudeDirId, open && ofProfile, machine, { refresh: true })
+  const catalog = useMemo(
+    () => (ofProfile ? profileCatalog : { models: listed ?? NO_MODELS, recent: NO_RING_STEPS, standIn: false }),
+    [ofProfile, profileCatalog, listed],
+  )
   const models = catalog.models
   /** The account the catalog is this device's directory's, or another device's. */
-  const catalogScope = `${machine ?? ''}|${remote ? '' : (claudeDirId ?? '')}`
+  const catalogScope = `${machine ?? ''}|${ofProfile ? '' : provider}|${remote ? '' : (claudeDirId ?? '')}`
+  // Each provider keeps its own model through a look at another one.
+  if (modelsProvider !== provider) {
+    const next = keptModels[provider] ?? NO_PICK
+    setKeptModels({ ...keptModels, [modelsProvider]: { model, overridden: modelOverridden, held: cardsHeld, scope: modelScope } })
+    setModelsProvider(provider)
+    setModel(next.model)
+    setModelOverridden(next.overridden)
+    setCardsHeld(next.held)
+    setModelScope(next.scope)
+    setCustomPending(false)
+  }
   const pickModel = (next: string) => {
     setModelOverridden(true)
     setCardsHeld(true)
@@ -329,7 +406,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     setModel(next)
   }
   // A prefill's model counts as taken under the account the dialog lands on with it.
-  if (modelScope === CARRIED_SCOPE) setModelScope(catalogScope)
+  if (modelScope === CARRIED_SCOPE && modelsProvider === provider) setModelScope(catalogScope)
   /**
    * A model picked under another profile or device that this catalog does not
    * list: never launched unchecked. Once the catalog of the account now
@@ -361,6 +438,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       live = false
     }
   }, [open, remote, device])
+
+  const has = (capability: Capability) => sessionHas({ capabilities: chosenProvider?.capabilities }, capability)
 
   const canBrowse = canChooseDirectory()
   /** Only the last request's projects land: switching device twice quickly must not show the first's. */
@@ -409,6 +488,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       // once the device's own catalog lands.
       setModelOverridden(false)
       setCardsHeld(false)
+      setKeptModels({})
       loadProjects(id, { fallback: id === LOCAL_DEVICE ? lastLaunch(settings).cwd : '' })
     },
     [loadProjects, settings],
@@ -443,6 +523,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     machine,
     deviceName,
     hasNote: prompt.trim().length > 0,
+    reviews: has('helperQueries'),
   })
   /** What a launch from step 2 adds to the body; step 1 never starts a checklist. */
   const harnessLaunch = step2 ? harness.launch : null
@@ -464,7 +545,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     setProjects([])
     loadProjects(on, false)
     setCwd(p.cwd)
-    setPermissionMode(p.permissionMode)
+    setProviderPick(p.provider)
+    setModelsProvider(p.provider)
+    setModePicks({ [p.provider]: p.permissionMode })
+    setEffortPicks(p.effort !== null ? { [p.provider]: p.effort } : {})
     setPrompt(p.prompt)
     if (p.tagId !== null) {
       setRememberedTag({ cwd: p.cwd, tagId: p.tagId, pickedByHand: true })
@@ -504,7 +588,11 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       carried.current = null
       setChooserOpen(false)
       setCwd(startCwd)
-      setPermissionMode(opening.permissionMode)
+      setOpenedMode(opening.permissionMode)
+      setProviderPick(null)
+      setModePicks({})
+      setEffortPicks({})
+      setKeptModels({})
       setPrompt('')
       setRememberedTag(opening.tag)
       setTagId(opening.tag?.tagId ?? null)
@@ -567,7 +655,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   // dialog in the URL) had nothing to prefill from on the open transition;
   // prefill once the list lands, unless the user already chose.
   useEffect(() => {
-    if (!open || claudeDirId !== null || claudeDirs.length === 0) return
+    if (!open || pickedDirId !== null || claudeDirs.length === 0) return
     const prefill = claudeDirPrefill({
       dirs: claudeDirs,
       planet: localPlanet?.claudeDirId,
@@ -581,14 +669,14 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       from: prefill.from,
       planet: prefill.from === 'planet' ? localPlanet?.title : undefined,
     })
-  }, [open, claudeDirId, claudeDirs, localPlanet, lastClaudeDir, defaultClaudeDir])
+  }, [open, pickedDirId, claudeDirs, localPlanet, lastClaudeDir, defaultClaudeDir])
 
   // Preselection, in the order 4b describes: this project's last model when
   // the toggle allows it, otherwise the Settings default, otherwise the first
   // row the catalog offers (the default may name a model this install does
   // not have). A manual pick wins over all of it.
   const rememberPerProject = settings.remember_model_per_project !== 'false'
-  const lastModelHere = projects.find((p) => p.cwd === cwd.trim())?.lastModel ?? null
+  const lastModelHere = (ofProfile ? here?.lastModel : usedHere?.model) ?? null
   // A terminal-launched session only ever has a `resolved_model` (`GET
   // /api/projects` returns it honestly, never the SDK `value`), so this has
   // to accept either kind of id — see `modelByAnyId`.
@@ -598,19 +686,26 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   // this Mac's setting here, a member's own defaults there, where a build
   // without the field offers none — and on when this directory's last
   // session launched from here had it, unless switched now.
-  const progressOffered = remote
+  const progressOffered = has('progressList') && (remote
     ? memberProgress?.device === device && memberProgress.offered
-    : progressListEnabled(settings)
-  const lastProgressListHere = projects.find((p) => p.cwd === cwd.trim())?.lastProgressList === true
+    : progressListEnabled(settings))
+  const lastProgressListHere = here?.lastProgressList === true
   const progressList = progressOffered && (progressPick ?? lastProgressListHere)
   //
   // An id no catalog row names — a model picked through Other that has run
   // here, or a custom Settings default — preselects Other holding that id
   // as a custom ID, already trusted: it has run or been validated before,
   // so it is not probed again.
-  const preferredModel = (rememberPerProject ? lastModelHere : null) || settings.default_model || null
+  const preferredModel = ofProfile
+    ? (rememberPerProject ? lastModelHere : null) || settings.default_model || null
+    : openingModel(chosenProvider, rememberPerProject ? lastModelHere : null, settings[lastKeys.model])
+  const defaultModel = ofProfile ? (settings.default_model ?? null) : openingModel(chosenProvider, null, null)
+  const chosenModel = providerModel(chosenProvider, model)
+  /** null for a model without levels, and for Claude, which has none here. */
+  const wantedEffort = effortPicks[provider] ?? usedHere?.effort ?? settings[lastKeys.effort]
+  const effort = useMemo(() => effortFor(chosenModel, wantedEffort), [chosenModel, wantedEffort])
   /** The model that keeps a card of its own (spec 2026-11-27-recent-model-cards-design): a planet's, else the preselection. */
-  const preselectedModel = prefill?.model ?? preferredModel
+  const preselectedModel = (prefill?.provider === provider ? prefill.model : null) ?? preferredModel
   useEffect(() => {
     if (!open || modelOverridden || models.length === 0) return
     const row = modelByAnyId(preferredModel, models)
@@ -692,6 +787,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const launchAttempt = useLaunchAttempt()
 
   /** The launch itself, with the question's answers when it was asked. */
+  const managesMcp = has('mcp')
   const worktreeLaunch = worktree.launch
   const worktreeBlocked = worktree.blocked
   const launch = useCallback(async (mcpjson?: McpjsonDecisions) => {
@@ -717,6 +813,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         permissionMode,
         tagId: tagId ?? undefined,
         model: model ?? undefined,
+        // Unnamed, it is the profile's, as from a client that knows no other.
+        ...(picksProvider ? { provider } : {}),
+        ...(effort !== null ? { effort } : {}),
         // A directory gone between Launch's check and the spawn is refused,
         // not written as a session that never runs.
         requireDirectory: true,
@@ -752,15 +851,14 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
           (rememberedTag?.pickedByHand && rememberedTag.cwd === cwd.trim() && rememberedTag.tagId === tagId))
       // The directory and its tag are this device's to remember: another
       // device's path would prefill a field that asks this one.
-      rememberLaunch(
-        remote
-          ? { new_session_last_mode: permissionMode }
-          : {
-              new_session_last_cwd: cwd.trim(),
-              new_session_last_mode: permissionMode,
-              new_session_last_tag: pickedTag ? String(tagId) : '',
-            },
-      )
+      const lastKeys = lastLaunchKeys(provider)
+      rememberLaunch({
+        [lastKeys.mode]: permissionMode,
+        // Claude's model is remembered by its folder and its default is a setting.
+        ...(!ofProfile && model ? { [lastKeys.model]: model } : {}),
+        ...(effort !== null ? { [lastKeys.effort]: effort } : {}),
+        ...(remote ? {} : { new_session_last_cwd: cwd.trim(), new_session_last_tag: pickedTag ? String(tagId) : '' }),
+      })
       if (showDevice) rememberDevice(device)
       // The server stores the directory choice itself (the phone cannot write
       // settings); the store only learns it for the next open.
@@ -784,7 +882,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     } finally {
       setPending(false)
     }
-  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, prefill])
+  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, prefill, picksProvider, provider, effort, ofProfile])
 
   /**
    * Launch: asks about the project's undecided `.mcp.json` servers first,
@@ -806,18 +904,21 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       if (dir.state === 'missing') setMissingDir(dir.path)
       return
     }
-    const servers = await undecidedBeforeLaunch(
-      cwd.trim(),
-      choosesDir && claudeDirId !== null ? claudeDirId : undefined,
-      machine,
-    )
+    // Asked for the provider that reads the answers.
+    const servers = managesMcp
+      ? await undecidedBeforeLaunch(
+          cwd.trim(),
+          choosesDir && claudeDirId !== null ? claudeDirId : undefined,
+          machine,
+        )
+      : []
     if (servers.length > 0) {
       setPending(false)
       setQuestion({ servers, answers: {} })
       return
     }
     await launch()
-  }, [cwd, pending, worktreeBlocked, modelBlocked, choosesDir, claudeDirId, launch, machine, step2, harnessLaunch])
+  }, [cwd, pending, worktreeBlocked, modelBlocked, choosesDir, claudeDirId, launch, machine, step2, harnessLaunch, managesMcp])
 
   /**
    * *Create and launch*. A directory just made has no `.mcp.json` to ask
@@ -863,12 +964,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         void (missingDir ? handleCreateAndLaunch() : question ? handleStart() : handleLaunch())
       } else if (!question && !missingDir && !step2 && choosesDir && matches(command('composer.next-claude-dir').chords[0], e)) {
         e.preventDefault()
-        setClaudeDirId((current) => nextClaudeDir(claudeDirs, current))
+        setClaudeDirId(nextClaudeDir(dirsHere, claudeDirId))
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, claudeDirs, step2])
+  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, dirsHere, claudeDirId, step2])
 
   const matchedRule = matchedRuleId != null ? rules.find((r) => r.id === matchedRuleId) : undefined
   const showAutoCaption = !manualOverride && matchedTagId != null && tagId === matchedTagId
@@ -891,6 +992,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   // mid-exit is already gone as far as the summary is concerned.
   const chipCount = attachments.items.filter((c) => c.state !== 'failed' && !c.exiting).length
 
+  const modesNote = MODES_NOTE[modeShapeOf(modes.list)]
   const projectName = cwd.trim().replace(/\/+$/, '').split('/').pop() ?? ''
 
   /** The footer summary (canvas 4b): the session's shape, as the launch would carry it. */
@@ -909,7 +1011,10 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
             newline is stripped by JSX, which would run the count straight
             into the model name. */}
         {chipCount > 0 && `${chipCount} image${chipCount === 1 ? '' : 's'} · `}
-        {modelByValue(model, models)?.shortVersion ?? model ?? 'default model'} · {permissionMode}
+        {/* 84c: the provider leads, while there is one to choose. */}
+        {picksProvider ? `${providerName} · ` : null}
+        {modelByValue(model, models)?.shortVersion ?? model ?? 'default model'} ·{effort !== null ? ` ${effort} ·` : ''}{' '}
+        {modes.list.find((m) => m.id === permissionMode)?.name ?? permissionMode}
         {/* 67f: the summary says whether the session starts with a list; one on a harness never does. */}
         {progressOffered && step2 ? ' · no progress list' : progressList ? ' · progress list' : null}
         {/* Spec § The footer summary: where the worktree comes from. */}
@@ -1070,9 +1175,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         surfaceRef={dropTargetRef}
         dropArmed={dropArmed && !question && !missingDir}
         headerAction={
-          choosesDir && claudeDirs.length > CLAUDE_DIR_SEGMENTS_MAX ? (
+          choosesDir && dirsHere.length > CLAUDE_DIR_SEGMENTS_MAX ? (
             <ClaudeDirHeaderControl
-              dirs={claudeDirs}
+              dirs={dirsHere}
               monograms={claudeDirMonograms}
               value={claudeDirId}
               defaultId={defaultClaudeDir}
@@ -1297,10 +1402,23 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
               </div>
 
               <div className="flex min-w-0 flex-col gap-[18px]">
-              {/* Canvas 63a: PROFILE heads the right column, right above the models
+              {/* Canvas 84c: PROVIDER heads the column, above everything it decides. */}
+              {picksProvider && (
+                <ProviderField
+                  // Another device's providers are its own, and so is why one cannot run.
+                  key={device}
+                  providers={offered}
+                  value={provider}
+                  lastHere={lastProvider}
+                  onChange={setProviderPick}
+                  onSettings={() => openSettingsSection('experimental', { persist: false })}
+                />
+              )}
+
+              {/* Canvas 63a: PROFILE comes right above the models
                   it decides (canvas 44c). Two or three profiles sit in the form; four
                   or more move to the header control. */}
-              {choosesDir && claudeDirs.length <= CLAUDE_DIR_SEGMENTS_MAX && (
+              {choosesDir && dirsHere.length <= CLAUDE_DIR_SEGMENTS_MAX && (
                 <div className="flex flex-col gap-2">
                   <FieldLabel>
                     <span className="shrink-0 whitespace-nowrap">PROFILE</span>
@@ -1316,7 +1434,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                       {shortcutLabel('composer.next-claude-dir')} next
                     </span>
                   </FieldLabel>
-                  <ClaudeDirSegments dirs={claudeDirs} value={claudeDirId} onChange={setClaudeDirId} />
+                  <ClaudeDirSegments dirs={dirsHere} value={claudeDirId} onChange={setClaudeDirId} />
                 </div>
               )}
               <div className="flex flex-col gap-2">
@@ -1351,19 +1469,47 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                       models={rowCatalog.models}
                       recent={rowCatalog.recent}
                       preselected={rowCatalog.preselected}
-                      defaultValue={settings.default_model ?? null}
+                      defaultValue={defaultModel}
                       value={model}
                       onChange={pickModel}
                       onPendingChange={setCustomPending}
+                      customIds={ofProfile}
+                      wholeNames={!ofProfile}
                       claudeDir={choosesDir && claudeDirId !== null ? claudeDirId : undefined}
                     />
                   </div>
                 </AutoHeight>
               </div>
 
+              {/* Canvas 84c: the chosen model's own levels; nothing for one without. */}
+              {chosenModel && effort !== null && (
+                <div className="flex flex-col gap-2">
+                  <FieldLabel>EFFORT</FieldLabel>
+                  <EffortLevels
+                    efforts={chosenModel.efforts}
+                    value={effort}
+                    onChange={(id) => setEffortPicks((all) => ({ ...all, [provider]: id }))}
+                  />
+                </div>
+              )}
+
               <div className="flex flex-col gap-2">
-                <FieldLabel>PERMISSION MODE</FieldLabel>
-                <ModeCards value={permissionMode} onChange={setPermissionMode} />
+                <FieldLabel>
+                  {modesNote === null ? (
+                    'PERMISSION MODE'
+                  ) : (
+                    <>
+                      <span className="shrink-0 whitespace-nowrap">PERMISSIONS · {providerName.toUpperCase()}</span>
+                      <span aria-hidden className="flex-1" />
+                      <span className="min-w-0 truncate tracking-[0.04em] text-ink-900/55">{modesNote}</span>
+                    </>
+                  )}
+                </FieldLabel>
+                <ModeCards
+                  modes={modes.list}
+                  value={permissionMode}
+                  onChange={(mode) => setModePicks((all) => ({ ...all, [provider]: mode }))}
+                />
               </div>
 
               {/* Canvas 63a: TAG closes the how, under the permission mode. */}
@@ -1448,6 +1594,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 enter="newline"
                 placement="below"
                 variant="dialog"
+                commandsOffered={has('commands')}
                 hint={
                   step2
                     ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness${pasteImageHint()}`

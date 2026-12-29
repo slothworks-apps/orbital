@@ -164,6 +164,8 @@ export function ranAgo(at: number, now: number): string {
 export interface PickerSession {
   id: string
   title: string
+  /** Its provider's name, while names show (`providerMarkOf`). */
+  provider?: string | null
   project: string
   tags: Array<{ name: string; hue: number }>
   lastAt: number | null

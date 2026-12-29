@@ -42,6 +42,7 @@ import { HarnessGlyph } from '../../ui/UtilityButton'
 import { refreshQuestionSetting, useMacHarnessSetting } from '../questionSetting'
 import { NewSessionHarness, useHarnessChoice } from './NewSessionHarness'
 import { LOCAL_DEVICE } from '../../lib/devices'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { replacedByLaunch, useNewSessionPrefill } from '../../store/setupActions'
 
 /** The device sheet's ages are in minutes at the finest. */
@@ -86,6 +87,8 @@ export function NewSessionScreen() {
     useNewSessionPrefill.setState({ prefill: null })
     return taken
   })
+  /** Its mode and model, while they are Claude's: another provider cannot be chosen here yet. */
+  const ofClaude = carried?.provider === DEFAULT_PROVIDER ? carried : null
   const [remembered] = useState(rememberedDevice)
   const opening = phoneOpeningDevice(options, remembered)
   const settles = openingSettles({ link, rechecking, devices }, options, remembered)
@@ -114,10 +117,10 @@ export function NewSessionScreen() {
   const [projects, setProjects] = useState<DirectoryRow[]>([])
   const [cwd, setCwd] = useState(carried?.cwd ?? '')
   /** A permission mode picked by hand: kept across a change of device, unlike its directory and model. */
-  const [pickedMode, setPickedMode] = useState<PermissionMode | null>(carried?.permissionMode ?? null)
+  const [pickedMode, setPickedMode] = useState<PermissionMode | null>((ofClaude?.permissionMode as PermissionMode | undefined) ?? null)
   const mode = pickedMode ?? (defaults ? preselectMode(defaults) : 'acceptEdits')
   /** A model picked by hand; until then the preselection follows the directory. */
-  const [pickedModel, setPickedModel] = useState<string | null>(carried?.model ?? null)
+  const [pickedModel, setPickedModel] = useState<string | null>(ofClaude?.model ?? null)
   /** A Claude directory picked by hand; until then the Mac's prefill (`prefillClaudeDir`). */
   const [pickedDir, setPickedDir] = useState<number | null>(carried?.claudeDirId ?? null)
   const [prompt, setPrompt] = useState(carried?.prompt ?? '')
@@ -641,7 +644,7 @@ export function NewSessionScreen() {
             )}
             <div className="flex flex-col gap-1.5">
               <FieldLabel>PERMISSION MODE</FieldLabel>
-              <ModeCards value={mode} onChange={setPickedMode} touch />
+              <ModeCards value={mode} onChange={(next) => setPickedMode(next as PermissionMode)} touch />
             </div>
             <NewSessionModel
               models={cardSource.models}
