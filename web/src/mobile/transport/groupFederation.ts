@@ -379,14 +379,15 @@ export class GroupFederation implements SwappableClient {
   }
 
   /**
-   * To the member that runs the session, or the one named; never the default
-   * member in their place: only the session's own Mac transcribes for it
+   * To the member that runs the session, or the one named (the default
+   * member only when none is named); never the default member in their
+   * place: only the session's own Mac transcribes for it
    * (spec 2026-12-29-voice-dictation-design § Phone).
    */
   async putDictation(wav: Uint8Array, to: DictationTarget): Promise<DictationResult> {
-    let source: Source | undefined
+    let source: Source | null | undefined
     if ('machine' in to) {
-      source = this.sourcesById.get(to.machine)
+      source = to.machine === null ? this.defaultSource() : this.sourcesById.get(to.machine)
     } else {
       const found = await this.ownerLookup(to.sessionId)
       if ('source' in found) source = found.source

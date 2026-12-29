@@ -31,8 +31,8 @@ export interface SwappableClient {
   pushToken(token: string): void
 }
 
-/** Where a recording goes: the device of a session, or a device named outright. */
-export type DictationTarget = { sessionId: string } | { machine: string }
+/** Where a recording goes: the device of a session, or a device named outright (null: the default member). */
+export type DictationTarget = { sessionId: string } | { machine: string | null }
 
 export type { DictationResult }
 

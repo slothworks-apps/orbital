@@ -17,6 +17,8 @@ import { useMobile } from '../state'
 import { useSessionAsleep, useSessionDeviceName, useSessionReady, useSessionRefusedLine } from '../useDevice'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { FolderMissingSheet } from './FolderMissingSheet'
+import { DictationLine, DictationRow, UnsentCard } from '../dictation/PhoneDictation'
+import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -85,6 +87,12 @@ function LiveComposer({ id }: { id: string }) {
   const attachments = useAttachments(id)
   const [stopOpen, setStopOpen] = useState(false)
   const composer = useRef<ComposerControl>(null)
+  // Dictation (artboards 83d, 83e): nothing at all while its Labs switch is off or the
+  // session's Mac cannot serve it. Send when done goes through this screen's own send.
+  const sendRef = useRef<() => void>(() => {})
+  const dictation = usePhoneDictation({ kind: 'session', sessionId: id, onSend: () => sendRef.current() })
+  // A focused field is a phone keyboard up: the row's parts go to their 52 px (83d).
+  const [keyboard, setKeyboard] = useState(false)
   // The phone has no toast surface: what this client's own requests raise (a
   // send, an answer, a verdict on a card) and what its photos raise is said on
   // a line under the well. The Mac's error records (`source: 'log'`) are not.
@@ -162,11 +170,27 @@ function LiveComposer({ id }: { id: string }) {
     })
   }
 
+  sendRef.current = handleSend
+
   // Left the session, or the well, while the picker was open: the photo goes nowhere.
   const stillHere = () => mounted.current && useMobile.getState().sessionId === id
 
   return (
-    <div className="border-t border-line/10 bg-space/94 px-3 pb-1 pt-2.5">
+    <div
+      className="border-t border-line/10 bg-space/94 px-3 pb-1 pt-2.5"
+      onFocus={(e) => {
+        if ((e.target as HTMLElement).closest('[data-composer-field]')) setKeyboard(true)
+      }}
+      onBlur={(e) => {
+        if ((e.target as HTMLElement).closest('[data-composer-field]')) setKeyboard(false)
+      }}
+    >
+      {dictation && (
+        <>
+          <UnsentCard d={dictation} />
+          <DictationLine d={dictation} />
+        </>
+      )}
       <Composer
         sessionKey={{ session: id }}
         value={draft}
@@ -184,6 +208,7 @@ function LiveComposer({ id }: { id: string }) {
         attachments={attachments}
         aria-label="Prompt"
         control={composer}
+        dictation={dictation?.composer}
       />
       <FolderMissingSheet sessionId={id} onSentence={setError} />
       {error && (
@@ -199,6 +224,7 @@ function LiveComposer({ id }: { id: string }) {
         onStop={status === 'working' ? () => setStopOpen(true) : undefined}
         onSend={handleSend}
         sendDisabled={!canSend}
+        dictation={dictation ? { d: dictation, keyboard } : undefined}
       />
       <StopDialog open={stopOpen} sessionId={id} onClose={() => setStopOpen(false)} />
     </div>
@@ -227,11 +253,13 @@ function Controls(
         onStop?: () => void
         onSend(): void
         sendDisabled: boolean
+        /** Dictation shows: its row takes Send's place (83d). */
+        dictation?: { d: PhoneDictation; keyboard: boolean }
       },
 ) {
   const live = props.inert ? null : props
-  return (
-    <div className={['mt-1 flex items-center gap-0.5', live ? '' : 'opacity-40'].join(' ')}>
+  const left = (
+    <>
       {live?.hint ? (
         // Canvas 10b, third phone: the hint takes the photos' place.
         <span className="min-w-0 flex-1 truncate pl-1.5 font-mono fs-10.5 text-ink-900/55">
@@ -255,6 +283,22 @@ function Controls(
           Stop
         </button>
       )}
+    </>
+  )
+  if (live?.dictation) {
+    return (
+      <DictationRow
+        d={live.dictation.d}
+        keyboard={live.dictation.keyboard}
+        canSend={!live.sendDisabled}
+        onSend={live.onSend}
+        rest={left}
+      />
+    )
+  }
+  return (
+    <div className={['mt-1 flex items-center gap-0.5', live ? '' : 'opacity-40'].join(' ')}>
+      {left}
       <button
         type="button"
         aria-label="Send"

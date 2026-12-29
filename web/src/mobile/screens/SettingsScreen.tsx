@@ -19,6 +19,7 @@ import { AppearanceSection } from './AppearanceSection'
 import { DevicesSection } from './DevicesSection'
 import { FeedbackSheet } from './FeedbackSheet'
 import { LabsSection } from './LabsSection'
+import { DictationSettings } from '../dictation/DictationSettings'
 import { isDemo } from '../../lib/demo'
 import { ArmedAlertSoundRow, useArmedAlertSetting } from '../alert/ArmedAlertSoundRow'
 
@@ -143,6 +144,9 @@ export function SettingsScreen() {
 
         {/* Canvas `Feature - Colour themes` 1k A: between the Mac and the notifications. */}
         <AppearanceSection />
+
+        {/* Canvas `Feature - Voice dictation` 83f: above NOTIFICATIONS, while Labs → Dictation is on. */}
+        <DictationSettings />
 
         <div ref={notificationsGroup} />
         <SectionLabel>NOTIFICATIONS</SectionLabel>

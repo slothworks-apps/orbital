@@ -983,7 +983,9 @@ export function Composer({
               !note &&
               !locked &&
               !actions &&
-              !dictation &&
+              // The phone's dictation draws in its own row: nothing of it here.
+              !dictation?.hint &&
+              !dictation?.control &&
               !(answering || hintBright || hintHeld ? hint : (ideHint ?? hint))) ||
             undefined
           }

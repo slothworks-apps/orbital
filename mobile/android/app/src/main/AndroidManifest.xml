@@ -53,4 +53,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Dictation: the WebView's microphone. Capacitor's BridgeWebChromeClient asks for both
+         when the page asks for audio, and grants the page only once the user allowed it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

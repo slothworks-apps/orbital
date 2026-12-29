@@ -33,3 +33,8 @@ export function encodeWav(samples: Float32Array, rate: typeof WAV_RATE): Blob {
   }
   return new Blob([out.buffer], { type: 'audio/wav' })
 }
+
+/** How long a WAV of `size` bytes, as `encodeWav` writes it, plays. */
+export function wavDurationMs(size: number): number {
+  return (Math.max(0, size - HEADER_BYTES) / BYTES_PER_SAMPLE / WAV_RATE) * 1000
+}

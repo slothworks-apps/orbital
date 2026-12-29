@@ -239,6 +239,21 @@ Mac, and gets the text back; it never runs a model.
   keyboard; record again and send are equally large. Their placement and look
   are Claude Design's.
 
+### Phone, as built
+
+- The phone's composer runs the desktop's dictation (`panels/dictation/useDictationCore`) with
+  its own transport (`putDictation` to the session's member, `?machine=` for the status and
+  warm routes), its own keeper and its own settings (`mobile/dictation`).
+- One unsent recording in all (`keptRecording`): while it waits, the mic rests in every
+  session, and a tap elsewhere says where it waits, so a second failure never replaces it.
+  New session's First prompt has no session to keep one for: its failed recording waits in
+  memory, with Try again on the line above the field.
+- A refusal that sending again cannot mend (no `sessions` grant, too large, a Mac that does
+  not transcribe) keeps nothing and says so above the field.
+- A bundle that runs ahead of its shell offers no mic: the microphone permission came in the
+  same native build as the haptics plugin, so the phone asks for that plugin.
+- The keyboard is taken to be up while the composer's field has focus.
+
 ## The Mac's microphone permission
 
 The shipped app gains `com.apple.security.device.audio-input` and
