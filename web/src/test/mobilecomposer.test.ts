@@ -166,6 +166,11 @@ describe('humanizeError', () => {
     expect(humanizeError('{"error":"session_not_running","message":"x"}', 'studio')).toBe('session not running')
   })
 
+  it('says what the server says of an operation the session\'s provider lacks', () => {
+    const body = JSON.stringify({ error: 'unsupported_by_provider', message: 'Forking the session is not available.' })
+    expect(humanizeError(body, 'studio')).toBe('Forking the session is not available.')
+  })
+
   it('names the Mac when the tunnel is down', () => {
     expect(humanizeError('tunnel lost', 'studio')).toBe('studio is unreachable — try again.')
     expect(humanizeError('tunnel offline', null)).toBe(`${UNNAMED_MAC} is unreachable — try again.`)

@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useOrbital } from './store'
 import {
   snapshotOf,
@@ -78,12 +79,15 @@ export function latestContextAnswer(messages: readonly ChatMessage[] | undefined
 
 /** Where a report for this session would come from right now; null when there is nothing to open. */
 export function reportSourceFor(
-  session: Pick<ApiSession, 'source' | 'status' | 'contextReportAt'> | undefined,
+  session: Pick<ApiSession, 'source' | 'status' | 'contextReportAt' | 'capabilities'> | undefined,
   messages: readonly ChatMessage[] | undefined,
 ): ReportSource {
   if (!session) return null
   // An older Mac sends no `contextReportAt`: it keeps nothing and has no route to ask.
-  if (session.contextReportAt === undefined) return latestContextAnswer(messages) ? 'transcript' : null
+  // One whose provider makes no reports is refused by the same route.
+  if (session.contextReportAt === undefined || !sessionHas(session, 'contextReport')) {
+    return latestContextAnswer(messages) ? 'transcript' : null
+  }
   if (isLiveOrbitalSession(session)) return 'live'
   if (session.contextReportAt !== null) return 'kept'
   // A newer Mac keeps a session's /context only once its transcript is next

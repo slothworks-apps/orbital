@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import type { ScenePlanet, SceneModel } from '../sceneModel'
 import type { CameraState } from '../camera'
 import { bodyZoomFactor } from '../camera'
@@ -571,7 +572,7 @@ export class ArchipelagoScene {
     const tool = s.recentTools?.length ? s.recentTools[s.recentTools.length - 1] : null
     const detached = input.detachedIds.includes(s.id)
     const fill = p.contextFill
-    const compactBadge = input.showCompactBadge && fill?.level === 'critical' && !pill && !p.compactingSince && !s.lastCompactionFailed
+    const compactBadge = input.showCompactBadge && sessionHas(s, 'compact') && fill?.level === 'critical' && !pill && !p.compactingSince && !s.lastCompactionFailed
     const failed = Boolean(s.lastCompactionFailed && fill)
     const decision = s.pendingDecision
     const asks = key === 'needs_input' && decision

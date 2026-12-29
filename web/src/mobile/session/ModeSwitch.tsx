@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
@@ -27,7 +28,7 @@ export function ModeSwitch({ session, offline }: SlotProps) {
       <ModeDot mode={current} size={8} />
     </span>
   )
-  if (offline || isReadOnly(session)) {
+  if (offline || isReadOnly(session) || !sessionHas(session, 'setMode')) {
     return (
       <span role="img" aria-label={`Permission mode ${label}`} className="mx-2 shrink-0">
         {box}

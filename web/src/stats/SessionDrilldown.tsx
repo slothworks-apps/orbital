@@ -374,7 +374,7 @@ function SubLine({ children, tone }: { children: ReactNode; tone?: string }) {
 }
 
 /** The four priced lines of 10b's WHERE THE MONEY WENT, plus what subagents added. */
-const COST_ROWS: Array<{ label: string; field: keyof SessionStatsDetail['cost']; color: string }> = [
+const COST_ROWS: Array<{ label: string; field: Exclude<keyof SessionStatsDetail['cost'], 'known'>; color: string }> = [
   { label: 'uncached input', field: 'uncachedInput', color: swatch('danger-soft') },
   { label: 'cache read', field: 'cacheRead', color: swatch('accent') },
   { label: 'cache write', field: 'cacheWrite', color: swatch('accent') },

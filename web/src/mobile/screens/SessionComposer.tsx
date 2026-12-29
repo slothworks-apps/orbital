@@ -1,3 +1,4 @@
+import { useSessionHas } from '../../store/useSessionHas'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { promptWithFiles } from '../../lib/attachedFiles'
@@ -85,6 +86,7 @@ function LiveComposer({ id }: { id: string }) {
   const attachments = useAttachments(id)
   const [stopOpen, setStopOpen] = useState(false)
   const composer = useRef<ComposerControl>(null)
+  const canListCommands = useSessionHas(id, 'commands')
   // The phone has no toast surface: what this client's own requests raise (a
   // send, an answer, a verdict on a card) and what its photos raise is said on
   // a line under the well. The Mac's error records (`source: 'log'`) are not.
@@ -195,7 +197,7 @@ function LiveComposer({ id }: { id: string }) {
         hint={reopenStep !== null ? reopenHint(reopenStep) : (viewWaitingHint(pending) ?? undefined)}
         toolsDisabled={!ready || locked}
         onPhoto={(source) => attachPhoto(source, attachments, stillHere, setError)}
-        onSlash={() => composer.current?.startCommand()}
+        onSlash={canListCommands ? () => composer.current?.startCommand() : undefined}
         onStop={status === 'working' ? () => setStopOpen(true) : undefined}
         onSend={handleSend}
         sendDisabled={!canSend}
@@ -222,8 +224,8 @@ function Controls(
         hint?: string
         toolsDisabled: boolean
         onPhoto(source: PhotoSource): void
-        /** Starts a slash command: the slash sits on the symbols page of a phone keyboard. */
-        onSlash(): void
+        /** Starts a slash command: the slash sits on the symbols page of a phone keyboard. Absent where the provider lists none. */
+        onSlash?(): void
         onStop?: () => void
         onSend(): void
         sendDisabled: boolean
@@ -240,7 +242,9 @@ function Controls(
       ) : (
         <>
           <PhotoButtons disabled={!live || live.toolsDisabled} onPhoto={(source) => live?.onPhoto(source)} />
-          <SlashButton disabled={!live || live.toolsDisabled} onSlash={() => live?.onSlash()} />
+          {(!live || live.onSlash) && (
+            <SlashButton disabled={!live || live.toolsDisabled} onSlash={() => live?.onSlash?.()} />
+          )}
           <span aria-hidden className="flex-1" />
         </>
       )}

@@ -88,6 +88,12 @@ describe('reportSourceFor', () => {
     expect(reportSourceFor(session({ contextReportAt: undefined }), [said('a')])).toBeNull()
     expect(reportSourceFor(undefined, undefined)).toBeNull()
   })
+
+  it('asks for none where the session\'s provider makes none', () => {
+    const lacking = session({ contextReportAt: null, capabilities: { contextReport: false } })
+    expect(reportSourceFor(lacking, [])).toBeNull()
+    expect(reportSourceFor(lacking, [contextAnswer('n1', 1)])).toBe('transcript')
+  })
 })
 
 describe('takeReport', () => {

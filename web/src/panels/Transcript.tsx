@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { recordedFailureFor, useOrbital } from '../store/store'
@@ -147,6 +148,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
     (session && (tags.find((t) => session.tagIds.includes(t.id)) ?? tags.find((t) => t.is_default === 1))?.hue) ??
     undefined
   const live = session?.source === 'web' && session.status !== 'ended'
+  const canCompact = session ? sessionHas(session, 'compact') : true
   const handleCompactAgain = useCallback(() => {
     setComposerDraft(sessionId, '/compact')
     document.querySelector<HTMLElement>('[data-composer-field]')?.focus()
@@ -157,11 +159,11 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
       terminal: session?.source === 'terminal',
       contextWindow,
       hue: hue ?? 205,
-      onCompactAgain: live ? handleCompactAgain : undefined,
+      onCompactAgain: live && canCompact ? handleCompactAgain : undefined,
       reveal,
       onRevealed: handleRevealed,
     }),
-    [session?.source, contextWindow, hue, live, handleCompactAgain, reveal, handleRevealed],
+    [session?.source, contextWindow, hue, live, canCompact, handleCompactAgain, reveal, handleRevealed],
   )
 
   // Rewind (spec 2026-09-29-rewind-design): pick mode, the pick held while

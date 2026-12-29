@@ -1,3 +1,4 @@
+import { UNSUPPORTED_BY_PROVIDER } from '@orbital/shared/providers'
 import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import { isMcpCommand } from '../lib/mcp'
@@ -133,6 +134,9 @@ export function humanizeError(message: string, macName: string | null): string {
   }
   const code = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined
   if (typeof code !== 'string' || !code) return message
+  // The Mac names the operation; the code alone does not.
+  const said = (body as { message?: unknown }).message
+  if (code === UNSUPPORTED_BY_PROVIDER && typeof said === 'string') return said
   return ERROR_WORDS[code] ?? code.replace(/_/g, ' ')
 }
 

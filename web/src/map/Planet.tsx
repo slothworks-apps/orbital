@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react'
 import { type ThreeEvent } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
@@ -1720,7 +1721,13 @@ function PlanetBody({
   // A running compaction takes the badge's place (its own pill does), and a
   // failed one has already said what the badge would.
   const compactDue =
-    showCompactBadge && contextFill?.level === 'critical' && !pillMounted && !compacting && !failedDue && !deviceOff
+    showCompactBadge &&
+    sessionHas(session, 'compact') &&
+    contextFill?.level === 'critical' &&
+    !pillMounted &&
+    !compacting &&
+    !failedDue &&
+    !deviceOff
   const compactMounted = useLingering(compactDue, STATE_TRANSITION_MS)
   const compactBadgeFade = useFadeTween(compactDue, STATE_TRANSITION_MS, STATE_TRANSITION_MS)
 

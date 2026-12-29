@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useEffect, useRef, useState } from 'react'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
@@ -73,6 +74,8 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
   // with the reason as its tooltip, rather than a popover that opens onto
   // just a kicker and a footer.
   const inertReason = disabledReason ?? (models.length === 0 ? EMPTY_CATALOG_REASON : undefined)
+  // A provider that cannot switch leaves the same chip, with nothing to say.
+  const inert = inertReason !== undefined || !sessionHas(session, 'setModel')
 
   // Registered here rather than by the panel, so the key is live exactly
   // while a switcher that can open is on screen — never for the inert badge
@@ -86,10 +89,10 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
       triggerRef.current?.focus()
       setOpen(true)
     },
-    !inertReason && onScreen && !hidden
+    !inert && onScreen && !hidden
   )
 
-  if (inertReason) {
+  if (inert) {
     return (
       <span title={inertReason} data-model-badge>
         <Badge variant="model" value={label} />

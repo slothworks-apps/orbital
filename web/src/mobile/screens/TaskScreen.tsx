@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { swatch } from '../../lib/palette'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EMPTY_OUTPUT, displayLines, kindWord, taskElapsedMs } from '../../lib/backgroundTasks'
@@ -65,7 +66,7 @@ function TaskView({ sessionId, taskId }: { sessionId: string; taskId: string }) 
   const shape = task
     ? taskView({
         task, phase: view?.phase ?? 'loading', stoppedHere, offline, asOf, now,
-        readOnly: parent ? isReadOnly(parent) : true,
+        readOnly: parent ? isReadOnly(parent) || !sessionHas(parent, 'stopTask') : true,
       })
     : null
 

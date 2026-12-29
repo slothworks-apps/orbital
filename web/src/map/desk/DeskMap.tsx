@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions'
 import { GripDots } from '../../ui/GripDots'
@@ -619,7 +620,7 @@ const DeskCard = memo(function DeskCard({
   const openSubagent = useOrbital((st) => st.openSubagent)
   const failed = Boolean(s.lastCompactionFailed && fill)
   const showCompact =
-    compactBadge && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
+    compactBadge && sessionHas(s, 'compact') && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
   const compactSec = planet.compactingSince
     ? Math.max(0, Math.floor((now - planet.compactingSince) / 1000))
     : 0

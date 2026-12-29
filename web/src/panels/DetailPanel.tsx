@@ -1,3 +1,5 @@
+import { sessionHas } from '@orbital/shared/providers'
+import { useSessionHas } from '../store/useSessionHas'
 import { swatch } from '../lib/palette'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
@@ -283,6 +285,9 @@ export function DetailPanel({
   const titleAbandoned = useRef(false)
   // Whether this session's name is being written — by the button below or
   // by the context menu's Regenerate name, which share the store's list.
+  const canRewind = useSessionHas(id, 'rewind')
+  const canMcp = useSessionHas(id, 'mcp')
+  const canRegenerateName = useSessionHas(id, 'helperQueries')
   const retitling = useSessionActions((s) => (id ? s.retitling.includes(id) : false))
   // Per session and in the store, so leaving for another session and coming
   // back does not lose a half-written message.
@@ -638,7 +643,7 @@ export function DetailPanel({
    * the draft is nothing more than the command being typed.
    */
   function handleAcceptAction(insert: string): boolean {
-    if (insert !== MCP_COMMAND || attachments.armed) return false
+    if (insert !== MCP_COMMAND || attachments.armed || !canMcp) return false
     if (!MCP_COMMAND.startsWith(prompt.trim())) return false
     handleSend(MCP_COMMAND)
     return true
@@ -654,7 +659,7 @@ export function DetailPanel({
     // `/rewind` is Orbital's, never the agent's: sent, it opens pick mode
     // (spec 2026-09-29-rewind-design § Behaviour 1). While a rewind is
     // pending it does nothing — Cancel rewind is the way back.
-    if (isRewindCommand(text) && !attachments.armed) {
+    if (isRewindCommand(text) && !attachments.armed && canRewind) {
       if (rewindPending) return
       setPrompt('')
       if (!picking) togglePick(sessionId)
@@ -664,7 +669,7 @@ export function DetailPanel({
     // the CLI has no interactive `/mcp` under the SDK, and the server refuses
     // it as a message (spec 2026-10-01-mcp-servers-in-the-session-design
     // § Where it lives).
-    if (isMcpCommand(text) && !attachments.armed) {
+    if (isMcpCommand(text) && !attachments.armed && canMcp) {
       setPrompt('')
       useMcpUi.getState().open(sessionId)
       return
@@ -1038,7 +1043,7 @@ export function DetailPanel({
               NOT gated on `source === 'web'` the way Clear is: the server
               names a session from the transcript on disk, which a terminal
               session has exactly like a web one. */}
-          {session && (
+          {session && canRegenerateName && (
             <Tooltip
               title="Regenerate name"
               description="Names this session from what it has actually been doing."
@@ -1099,7 +1104,7 @@ export function DetailPanel({
                   }
                 />
               )}
-              <ModeSwitcher session={session} disabled={isTerminalLive || lock !== null} />
+              <ModeSwitcher session={session} disabled={isTerminalLive || lock !== null || !sessionHas(session, 'setMode')} />
             </div>
 
             {/* Row 4 — status (canvas `Feature - Detail header` 9d): the state
@@ -1535,7 +1540,7 @@ export function DetailPanel({
                 {/* Canvas 27a/27c: ↶ left of Send, a 30px chip lit while
                     pick mode is on. Gone while a rewind is pending — Cancel
                     rewind is the way back. */}
-                {!rewindPending && !setupWords && (
+                {!rewindPending && !setupWords && canRewind && (
                   <span className="flex shrink-0">
                     <Tooltip
                       title="Rewind"
