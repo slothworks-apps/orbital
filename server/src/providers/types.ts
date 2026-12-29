@@ -12,6 +12,7 @@ import type { TranscriptEntry } from '../transcript/parser.js';
 import type { TaskEvent } from '../transcript/subagents.js';
 import type { ChatMessage, ContextReport, LoginKind, McpServerRow, PermissionMode } from '../types.js';
 import type { DriverModes } from './modes.js';
+import type { IssuedToolServer, ToolServerOptions } from './toolServer.js';
 import type { SessionTools } from './tools.js';
 
 /**
@@ -145,6 +146,15 @@ export interface DriverStart {
   /** Orbital's addition to the system prompt. */
   appendix: string | null;
   tools: DriverTools;
+  /**
+   * Serves these tools to the session's agent over HTTP, for an agent that
+   * takes none in-process: usually `orbitalTools(sessionId, tools)`. What it
+   * gives ends with this run of the session, whether or not the driver
+   * revokes it. Such an agent's `beforeCall`s are not asked, and asking the
+   * user, by each tool's `asks`, is the driver's to do. Absent where Orbital
+   * serves nothing. Throws once the session is over.
+   */
+  issueToolServer?: (tools: SessionTools, opts?: ToolServerOptions) => IssuedToolServer;
 }
 
 /** The tools Orbital gives a session: what backs its own, and what the features that are on add. */

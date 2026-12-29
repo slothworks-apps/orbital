@@ -16,6 +16,7 @@
     "@fastify/multipart": "^10.1.2",
     "@fastify/static": "^10.1.5",
     "@fastify/websocket": "^11.3.1",
+    "@modelcontextprotocol/sdk": "^1.32.1",
     "@noble/hashes": "^2.0.0",
     "@orbital/shared": "*",
     "better-sqlite3": "^13.0.3",

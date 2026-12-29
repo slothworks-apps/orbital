@@ -1,34 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { AlertsService } from '../src/alerts/service.js';
-import { browserSessionTools } from '../src/browser/tool.js';
-import { HarnessService } from '../src/harness/service.js';
-import { NotesService } from '../src/notes/service.js';
-import { ProgressService } from '../src/progress/service.js';
 import { queryOptions } from '../src/providers/claude/options.js';
 import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
-import { mergeSessionTools, tool } from '../src/providers/tools.js';
-import { ViewsService } from '../src/views/service.js';
+import { tool } from '../src/providers/tools.js';
+import { everyTool } from './everyTool.js';
 import { makeTmpDir } from './tmp.js';
-
-/** Every tool Orbital has, as a session gets it with all the features on. */
-function everyTool(sessionId: string) {
-  const on = { isEnabled: () => true } as any;
-  return {
-    spawn: async () => ({ sessionId: 'child', cwd: '/p' }),
-    keeper: { list: () => [], archive: async () => [] },
-    control: async () => ({ statusCode: 200, body: '{}' }),
-    extra: mergeSessionTools(
-      new HarnessService(on).tools(sessionId),
-      browserSessionTools({ enabled: () => true, capture: async () => ({ ok: false, reason: 'timeout' }) } as any),
-      new ProgressService({ ...on, frozenAt: () => null }).sessionTools(sessionId, true),
-      new ViewsService(on).sessionTools(sessionId),
-      new NotesService(on).sessionTools(sessionId),
-      new AlertsService(on).sessionTools(sessionId),
-    ),
-  };
-}
 
 /** What Claude is started with, its `orbital` server asked the way the CLI asks it. */
 async function asClaudeSeesThem() {

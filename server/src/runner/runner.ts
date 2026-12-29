@@ -27,9 +27,10 @@ import { startMode, type DriverModes } from '../providers/modes.js';
 import { ProviderRegistry } from '../providers/registry.js';
 import type { QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/tools.js';
+import type { IssuedToolServer, IssueToolServer } from '../providers/toolServer.js';
 import type {
-  CompactionStep, DecisionKind, DecisionRequest, DecisionResult, DriverDelta, DriverEvent, DriverSession, Hold,
-  McpControls, ProviderDriver, SessionCommand, SimulatedCompactionOutcome, TakenContextReport, UserTurn,
+  CompactionStep, DecisionKind, DecisionRequest, DecisionResult, DriverDelta, DriverEvent, DriverSession,
+  DriverStart, Hold, McpControls, ProviderDriver, SessionCommand, SimulatedCompactionOutcome, TakenContextReport, UserTurn,
 } from '../providers/types.js';
 import { DeltaPacer } from './deltaPacer.js';
 
@@ -298,6 +299,10 @@ interface ManagedSession {
   status: SessionStatus;
   /** The running agent, null only while it is being started. */
   agent: DriverSession | null;
+  /** What its agent reaches Orbital's tools over (`DriverStart.issueToolServer`): ended with the session. */
+  toolServers: IssuedToolServer[];
+  /** Released, or its process gone. */
+  over: boolean;
   /** The permission modes of its provider. */
   modes: DriverModes;
   /** The text streamed since its last publish. */
@@ -488,6 +493,7 @@ export class Runner {
   private getDeviceName?: (id: string) => string | null;
   /** See the `labsOn` dep. */
   private labsOn?: (key: string) => boolean;
+  private issueToolServer?: IssueToolServer;
   /** The Claude directory each session this process started runs under. */
   private claudeDirs = new Map<string, number>();
   /**
@@ -811,6 +817,8 @@ export class Runner {
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
     labsOn?: (key: string) => boolean;
+    /** Serves a session's tools over HTTP, for the drivers whose agent takes none in-process. */
+    issueToolServer?: IssueToolServer;
     /** Drivers beside Claude's. */
     drivers?: readonly ProviderDriver[];
   }) {
@@ -850,6 +858,7 @@ export class Runner {
     this.onCompaction = deps.onCompaction;
     this.getDeviceName = deps.getDeviceName;
     this.labsOn = deps.labsOn;
+    this.issueToolServer = deps.issueToolServer;
     this.readContextUsed = deps.readContextUsed;
     this.appendix = deps.appendix;
     this.mcpConfig = deps.mcpConfig;
@@ -1006,6 +1015,8 @@ export class Runner {
     // While the session is still this one's: the driver may hand on a row it
     // was holding back. A compaction itself dies with the session.
     state.agent?.close();
+    state.over = true;
+    this.revokeToolServers(state);
     state.compacting = null;
     this.clearHoldCancelTimer(state);
     state.deltas.dispose();
@@ -1013,6 +1024,20 @@ export class Runner {
     // `status()` already finds nobody holding the session.
     this.sessions.delete(sessionId);
     this.onOwnership?.(sessionId, null);
+  }
+
+  /** `issue` for one run of a session: what it gives is revoked with the run, and a run that is over gets none. */
+  private toolServerFor(sessionId: string, state: ManagedSession, issue: IssueToolServer): DriverStart['issueToolServer'] {
+    return (tools, opts) => {
+      if (state.over) throw new Error(`session ${sessionId} is over`);
+      const server = issue(sessionId, tools, opts);
+      state.toolServers.push(server);
+      return server;
+    };
+  }
+
+  private revokeToolServers(state: ManagedSession): void {
+    for (const server of state.toolServers.splice(0)) server.revoke();
   }
 
   /**
@@ -1101,7 +1126,7 @@ export class Runner {
     }
     const permissionMode = startMode(driver.modes, opts.permissionMode);
     const state: ManagedSession = {
-      status: 'working', agent: null, modes: driver.modes, sleepTimer: null,
+      status: 'working', agent: null, toolServers: [], over: false, modes: driver.modes, sleepTimer: null,
       deltas: new DeltaPacer((delta) => this.publishDelta(sessionId, delta)),
       streaming: false,
       turnEnded: false, agentBusy: false,
@@ -1145,6 +1170,7 @@ export class Runner {
         extra: this.sessionTools?.(sessionId, facts),
         getDeviceName: this.getDeviceName, labsOn: this.labsOn,
       },
+      ...(this.issueToolServer ? { issueToolServer: this.toolServerFor(sessionId, state, this.issueToolServer) } : {}),
     }, {
       emit: (event) => this.onEvent(sessionId, state, event),
       decide: (request) => this.decide(sessionId, request),
@@ -1155,6 +1181,8 @@ export class Runner {
     const exit = state.agent.exited;
     this.exits.set(sessionId, exit);
     void exit.then(() => {
+      state.over = true;
+      this.revokeToolServers(state);
       if (this.exits.get(sessionId) === exit) this.exits.delete(sessionId);
     });
 

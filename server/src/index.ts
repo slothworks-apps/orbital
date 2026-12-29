@@ -55,6 +55,7 @@ import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSE
 import { registerBrowserRoutes } from './browser/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './providers/tools.js';
+import { ToolServers } from './providers/toolServer.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';
@@ -928,8 +929,10 @@ export async function buildServer(overrides: {
 
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
   const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
+  const toolServers = new ToolServers(CONFIG.port);
   const runner = new Runner({
     hub,
+    issueToolServer: toolServers.issue,
     queryFn: overrides.queryFn,
     drivers: overrides.drivers,
     folderExists: overrides.folderExists,
@@ -1796,6 +1799,9 @@ export async function buildServer(overrides: {
     },
     (socket) => browser.handleSocket(socket),
   );
+  // Outside `/api`, so the guard above leaves it alone: it takes tokens of its
+  // own and not the API's.
+  toolServers.register(app, (origin) => isAllowedWsOrigin(origin, CONFIG.port));
   // The packaged app's window loads this server's origin, so the frontend has
   // to come from here too (spec § 1). `wildcard: false` leaves unmatched GETs
   // to the not-found handler below, which is what makes the SPA's real path
