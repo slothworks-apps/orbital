@@ -1,0 +1,149 @@
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fallbackPathDirs } from '../../env/loginPath.js';
+import { isExecutableFile } from '../../env/shell.js';
+import { versionOf } from './protocol.js';
+import { RpcClient, lineSplitter, type RpcHandlers } from './rpc.js';
+
+/** The oldest Codex the driver was tried with (`server/test/codex/recorded`). */
+export const LOWEST_CODEX_VERSION = '0.180.0';
+
+/** How long Codex may take to answer while it starts. */
+const START_TIMEOUT_MS = 30_000;
+
+/** How long after its exit the rest of its output is waited for: something it started can hold the pipe open. */
+const DRAIN_MS = 1000;
+
+/** How much of the end of stderr is kept, for the message of a failure. */
+const STDERR_KEPT = 2000;
+
+/** Codex cannot run here, said so that the user can do something about it. */
+export class CodexUnavailableError extends Error {}
+
+/**
+ * The `codex` to run: the path from the settings, or the first one on the
+ * PATH, which `applyLoginShellPath` has made the login shell's. A path that
+ * names nothing runnable is null, never another `codex` than the user asked for.
+ */
+export function findCodex({ override = '', pathVar = process.env.PATH, home = homedir(), isExecutable = isExecutableFile }: {
+  override?: string;
+  pathVar?: string;
+  home?: string;
+  isExecutable?: (path: string) => boolean;
+} = {}): string | null {
+  const given = override.trim();
+  if (given) return isExecutable(given) ? given : null;
+  return [...(pathVar ?? '').split(delimiter).filter(Boolean), ...fallbackPathDirs(home)]
+    .map((dir) => join(dir, 'codex'))
+    .find(isExecutable) ?? null;
+}
+
+/** One `codex app-server`, or a recording in its place. */
+export interface AppServer {
+  write(line: string): void;
+  /** Ends its input, at which it exits. */
+  end(): void;
+  kill(): void;
+  /** Resolves once it is gone and all it wrote was read; `why` says how it went. Never rejects. */
+  readonly exited: Promise<{ why: string }>;
+}
+
+/** Starts one and gives each line it writes to `onLine`, none before this returns. */
+export type StartAppServer = (onLine: (line: string) => void) => AppServer;
+
+/**
+ * The environment Codex and every command it runs get. Without anything of
+ * Orbital's: its variables hold paths and tokens that open Orbital's own API.
+ */
+export function codexEnv(env: NodeJS.ProcessEnv, codexHome?: string): NodeJS.ProcessEnv {
+  const kept = Object.entries(env).filter(([name]) => !name.startsWith('ORBITAL_'));
+  return { ...Object.fromEntries(kept), ...(codexHome ? { CODEX_HOME: codexHome } : {}) };
+}
+
+export function startAppServer({ path, env }: { path: string; env: NodeJS.ProcessEnv }): StartAppServer {
+  return (onLine) => {
+    // A group of its own: `codex` from npm is a script that runs the real one,
+    // and killing the script alone would leave that running.
+    const child = spawn(path, ['app-server'], { env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    child.stdout.on('data', lineSplitter(onLine));
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_KEPT); });
+    // Written to after it died: the exit says so.
+    child.stdin.on('error', () => {});
+    const exited = new Promise<{ why: string }>((resolve) => {
+      child.on('error', (error) => resolve({ why: `Codex could not be started: ${error.message}` }));
+      const done = (code: number | null, signal: string | null) => {
+        const last = stderr.trim();
+        resolve({ why: `Codex ended ${signal ? `by ${signal}` : `with code ${code}`}${last ? `: ${last}` : ''}` });
+      };
+      child.on('close', done);
+      child.on('exit', (code, signal) => { setTimeout(() => done(code, signal), DRAIN_MS).unref(); });
+    });
+    return {
+      write: (line) => { if (child.stdin.writable) child.stdin.write(`${line}\n`); },
+      end: () => { child.stdin.end(); },
+      kill: () => {
+        child.stdin.destroy();
+        if (child.pid === undefined) return;
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // The group is gone already.
+        }
+      },
+      exited,
+    };
+  };
+}
+
+function isOlder(version: string, than: string): boolean {
+  const [a, b] = [version, than].map((v) => v.split('.').map(Number));
+  const at = a.findIndex((part, i) => part !== b[i]);
+  return at >= 0 && a[at] < b[at];
+}
+
+/** `work`, or a failure once it has taken longer than a starting Codex may. */
+export async function whileStarting<T>(what: string, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CodexUnavailableError(`Codex did not answer in time (${what})`)), START_TIMEOUT_MS);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A Codex that is up, spoken to. */
+export interface Connection {
+  rpc: RpcClient;
+  server: AppServer;
+}
+
+/** Starts the process. Nothing may be asked of it before `greet`. */
+export function connect(start: StartAppServer, handlers: RpcHandlers): Connection {
+  // Both ways round: the server hands lines to the client, the client writes to the server.
+  const link: { rpc?: RpcClient } = {};
+  const server = start((line) => link.rpc?.line(line));
+  const rpc = new RpcClient((line) => server.write(line), handlers);
+  link.rpc = rpc;
+  void server.exited.then(({ why }) => rpc.disconnect(why));
+  return { rpc, server };
+}
+
+/** The handshake. Rejects for a Codex too old to be worked with, saying which one is needed. */
+export async function greet(rpc: RpcClient): Promise<void> {
+  const answer = await whileStarting('initialize', rpc.call('initialize', {
+    clientInfo: { name: 'orbital', title: 'Orbital', version: '1' },
+    // The permission profiles, the MCP approvals and the history pages are behind this.
+    capabilities: { experimentalApi: true, requestAttestation: false },
+  }));
+  const version = versionOf(answer);
+  if (version !== null && isOlder(version, LOWEST_CODEX_VERSION)) {
+    throw new CodexUnavailableError(`Codex ${version} is too old for Orbital, which needs ${LOWEST_CODEX_VERSION} or newer.`);
+  }
+  rpc.notify('initialized');
+}

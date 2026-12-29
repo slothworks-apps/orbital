@@ -238,6 +238,12 @@ export interface ChatMessage {
    * 2026-09-24-streaming-output-design).
    */
   partial?: true;
+  /**
+   * The answer or the thinking was cut off, by an interrupt or a message, and
+   * its agent keeps no half-written one: the row is gone once the
+   * conversation is read again.
+   */
+  cutOff?: true;
   /** `compaction` rows only. */
   compaction?: CompactionMark;
   /**
