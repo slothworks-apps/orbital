@@ -13,7 +13,7 @@ const session = (id: string, state: TerminalSession['state'] = 'working'): Termi
 function watched() {
   const asked: { ids?: string[]; answer: (found: TerminalSession[]) => Promise<void> }[] = [];
   let tell: (ids: string[]) => void = () => {};
-  const open = new Set<string>();
+  const open = new Map<string, 'working' | 'open'>();
   const changed = vi.fn();
   const sessions: TerminalSessions = {
     list: ({ ids } = {}) => new Promise((resolve) => {
@@ -22,7 +22,7 @@ function watched() {
         for (let i = 0; i < 10; i += 1) await Promise.resolve();
       } });
     }),
-    stillOpen: ({ ids }) => Promise.resolve(ids.filter((id) => open.has(id))),
+    stillOpen: ({ ids }) => Promise.resolve(new Map([...open].filter(([id]) => ids.includes(id)))),
     watch: (_dir, onChange) => {
       tell = onChange;
       return () => {};
@@ -58,20 +58,25 @@ describe('the sessions of another provider’s programs', () => {
     terminals.close();
   });
 
-  it('are on the clock asked about only when a program let one go', async () => {
+  it('are on the clock asked about only when one was let go or its turn is over', async () => {
     vi.useFakeTimers();
     const { asked, open, terminals } = watched();
     terminals.scan();
     await settled();
     await asked[0].answer([session('a'), session('b')]);
-    open.add('a').add('b');
+    open.set('a', 'working').set('b', 'working');
     await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS * 3);
     expect(asked).toHaveLength(1);
     open.delete('b');
     await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
     expect(asked[1].ids).toEqual(['b']);
     await asked[1].answer([session('b', 'closed')]);
-    expect(terminals.all().map(({ sessionId }) => sessionId)).toEqual(['a']);
+    expect(terminals.all().map(({ sessionId, status }) => [sessionId, status])).toEqual([['a', 'working']]);
+    open.set('a', 'open');
+    await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
+    expect(asked[2].ids).toEqual(['a']);
+    await asked[2].answer([session('a', 'open')]);
+    expect(terminals.get('a')?.status).toBe('idle');
     terminals.close();
   });
 });

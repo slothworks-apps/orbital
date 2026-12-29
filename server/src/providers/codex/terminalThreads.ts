@@ -142,7 +142,9 @@ export interface TerminalThreadsDeps {
 }
 
 export class TerminalThreads implements TerminalSessions {
-  /** Where the last turn of each thread a program has stands, by the path of its file. */
+  /** The file of each thread that was listed as open, and where its last turn stands. */
+  private readonly files = new Map<string, string>();
+  /** By the path of the file. */
   private readonly standings = new Map<string, Standing>();
   /**
    * The locks known to be held, by Codex directory, while it is watched: who
@@ -171,16 +173,17 @@ export class TerminalThreads implements TerminalSessions {
       return {
         providerSessionId: id, name, firstPrompt: preview, cwd, model, headless: source === 'exec',
         createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(),
-        state: !isHeld ? 'closed' : path !== null && await this.works(path) ? 'working' : 'open',
+        state: isHeld ? await this.standsAt(id, path ?? undefined) : 'closed',
       };
     }));
   }
 
-  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<string[]> {
+  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<Map<string, 'working' | 'open'>> {
     const home = this.deps.homeOf(claudeDirId);
     for (const id of ids) this.held.get(home)?.locks.delete(lockOf(home, id));
     const held = await this.heldIn(home, ids.map((id) => lockOf(home, id)));
-    return ids.filter((id) => held.has(lockOf(home, id)));
+    const open = ids.filter((id) => held.has(lockOf(home, id)));
+    return new Map(await Promise.all(open.map(async (id) => [id, await this.standsAt(id, this.files.get(id))] as const)));
   }
 
   private async heldIn(home: string, locks: string[]): Promise<Set<string>> {
@@ -193,15 +196,22 @@ export class TerminalThreads implements TerminalSessions {
     return new Set([...there, ...found]);
   }
 
-  private async works(path: string): Promise<boolean> {
+  private async standsAt(id: string, path: string | undefined): Promise<'working' | 'open'> {
+    if (path === undefined) return 'open';
     const standing = await turnRuns(path, this.standings.get(path));
     this.standings.delete(path);
-    if (standing) this.standings.set(path, standing);
-    for (const oldest of this.standings.keys()) {
-      if (this.standings.size <= STANDINGS_KEPT) break;
-      this.standings.delete(oldest);
+    this.files.delete(id);
+    if (standing) {
+      this.standings.set(path, standing);
+      this.files.set(id, path);
     }
-    return standing?.runs ?? false;
+    for (const kept of [this.standings, this.files]) {
+      for (const oldest of kept.keys()) {
+        if (kept.size <= STANDINGS_KEPT) break;
+        kept.delete(oldest);
+      }
+    }
+    return standing?.runs ? 'working' : 'open';
   }
 
   watch(claudeDirId: number | undefined, onChange: (providerSessionIds: string[]) => void): () => void {

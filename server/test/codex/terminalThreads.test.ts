@@ -76,10 +76,12 @@ describe('the sessions of a terminal', () => {
     expect(await state()).toBe('open');
     appendFileSync(file(THEIRS), start.slice(20));
     expect(await state()).toBe('working');
-    expect(await of.stillOpen({ ids: [THEIRS, MINE] })).toEqual([THEIRS]);
+    expect([...await of.stillOpen({ ids: [THEIRS, MINE] })]).toEqual([[THEIRS, 'working']]);
+    appendFileSync(file(THEIRS), mark('turn_aborted'));
+    expect([...await of.stillOpen({ ids: [THEIRS] })]).toEqual([[THEIRS, 'open']]);
     closeSync(held);
     expect(await state()).toBe('closed');
-    expect(await of.stillOpen({ ids: [THEIRS] })).toEqual([]);
+    expect((await of.stillOpen({ ids: [THEIRS] })).size).toBe(0);
   });
 
   it.runIf(process.platform === 'darwin')('have one that Orbital started while a terminal has it open', async () => {

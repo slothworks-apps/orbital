@@ -5,7 +5,8 @@ import type { LiveSession, Registry } from './registry.js';
 /**
  * How often the sessions that are open are looked at again. A program that was
  * killed lets go of its session without a word, and the session would stay
- * locked here.
+ * locked here. And macOS tells of what is written to a file only once it is
+ * closed, which a program does when it is done with the session.
  */
 export const RECHECK_OPEN_MS = 20_000;
 
@@ -70,7 +71,7 @@ export class ProviderTerminals extends EventEmitter implements Registry {
       // Until everything was read once, the change is one of many.
       void this.look(this.complete ? ids : undefined, this.complete);
     });
-    this.recheck = setInterval(() => { if (this.theirs.size > 0) void this.lookForClosed(); }, RECHECK_OPEN_MS);
+    this.recheck = setInterval(() => { if (this.theirs.size > 0) void this.lookAtOpen(); }, RECHECK_OPEN_MS);
     this.recheck.unref();
   }
 
@@ -97,12 +98,13 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     if (this.recheck) clearInterval(this.recheck);
   }
 
-  /** One that is still open changes with its files, and those are watched. */
-  private async lookForClosed(): Promise<void> {
-    const ids = [...this.theirs.values()];
+  /** Asks about those that stand otherwise than they are listed. */
+  private async lookAtOpen(): Promise<void> {
+    const listed = [...this.theirs];
     try {
-      const open = new Set(await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids }));
-      await this.look(ids.filter((id) => !open.has(id)));
+      const open = await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: listed.map(([, theirs]) => theirs) });
+      const statusNow = (theirs: string) => (open.has(theirs) ? statusOf(open.get(theirs)!) : undefined);
+      await this.look(listed.flatMap(([id, theirs]) => (statusNow(theirs) === this.live.get(id)?.status ? [] : [theirs])));
     } catch (err) {
       if (!this.closed) this.deps.onError(err);
     }
@@ -156,7 +158,7 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     for (const [id, theirs] of this.theirs) if (!open.has(id) && (!asked || asked.includes(theirs))) next.delete(id);
     for (const [id, { providerSessionId, cwd, name, state, createdAt, updatedAt }] of open) {
       next.set(id, {
-        sessionId: id, pid: null, cwd, name: name ?? '', status: state === 'working' ? 'working' : 'idle', kind: 'terminal',
+        sessionId: id, pid: null, cwd, name: name ?? '', status: statusOf(state), kind: 'terminal',
         startedAt: Date.parse(createdAt), updatedAt: Date.parse(updatedAt),
       });
       this.theirs.set(id, providerSessionId);
@@ -175,6 +177,8 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     if (asked && news.length > 0) this.deps.changed(news.map(([, id]) => id));
   }
 }
+
+const statusOf = (state: TerminalSession['state']) => (state === 'working' ? 'working' : 'idle');
 
 /** Alike but for when it was last written to, which a working one changes all the time. */
 const standsAs = (a: LiveSession | undefined, b: LiveSession): boolean =>
