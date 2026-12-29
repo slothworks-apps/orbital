@@ -787,7 +787,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const launchAttempt = useLaunchAttempt()
 
   /** The launch itself, with the question's answers when it was asked. */
-  const managesMcp = has('mcp')
+  const managesMcp = has('mcpConfig')
   const worktreeLaunch = worktree.launch
   const worktreeBlocked = worktree.blocked
   const launch = useCallback(async (mcpjson?: McpjsonDecisions) => {
@@ -1594,7 +1594,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 enter="newline"
                 placement="below"
                 variant="dialog"
-                commandsOffered={has('commands')}
+                // Without a profile of the chosen provider to ask for, the list would be Claude's.
+                commandsOffered={has('commands') && (ofProfile || choosesDir)}
                 hint={
                   step2
                     ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness${pasteImageHint()}`
