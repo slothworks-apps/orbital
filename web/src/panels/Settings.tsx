@@ -1,5 +1,5 @@
 import { swatch } from '../lib/palette'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -154,6 +154,7 @@ import {
   ScopeSection,
   SectionLabel,
   SharingProvider,
+  useDraftSave,
   type SettingsSharing,
 } from './settingsRows'
 import { groupSharing } from '../lib/settingsScope'
@@ -538,38 +539,6 @@ function ValueSlider({
       </div>
     </div>
   )
-}
-
-/**
- * The debounce of the free-text fields. `schedule(save)` runs `save` after
- * `DEBOUNCE_MS` and returns the effect's cleanup. A cleanup that runs because
- * the draft changed again cancels the save; one that runs because the dialog
- * closed or unmounted runs it at once, so the last keystrokes before a quick
- * close are kept. `open` is read from the render the cleanup belongs to, so
- * the order the effects are declared in does not matter.
- */
-function useDraftSave(open: boolean): (save: () => void) => () => void {
-  const openRef = useRef(open)
-  openRef.current = open
-  const unmounted = useRef(false)
-  // A layout cleanup runs before the passive ones on unmount.
-  useLayoutEffect(() => {
-    unmounted.current = false
-    return () => {
-      unmounted.current = true
-    }
-  }, [])
-  return useCallback((save: () => void) => {
-    let pending = true
-    const timer = setTimeout(() => {
-      pending = false
-      save()
-    }, DEBOUNCE_MS)
-    return () => {
-      clearTimeout(timer)
-      if (pending && (!openRef.current || unmounted.current)) save()
-    }
-  }, [])
 }
 
 /**
@@ -1667,7 +1636,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
                       {/* `Feature - Voice dictation` 83g. */}
-                      <DictationLabs settings={settings} patchAndSet={patchAndSet} />
+                      <DictationLabs open={open} settings={settings} patchAndSet={patchAndSet} />
                       </ScopeSection>
                     </>
                   )}

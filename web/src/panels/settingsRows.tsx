@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   NOT_SHARING,
   deviceOnlyLabel,
@@ -22,6 +22,38 @@ import { QuietLabel } from '../ui/PrimaryLabel'
  * (cards, segmented steps, toggles, selects) are discrete clicks and PATCH
  * immediately. */
 export const DEBOUNCE_MS = 400
+
+/**
+ * The debounce of the free-text fields. `schedule(save)` runs `save` after
+ * `DEBOUNCE_MS` and returns the effect's cleanup. A cleanup that runs because
+ * the draft changed again cancels the save; one that runs because the dialog
+ * closed or unmounted runs it at once, so the last keystrokes before a quick
+ * close are kept. `open` is read from the render the cleanup belongs to, so
+ * the order the effects are declared in does not matter.
+ */
+export function useDraftSave(open: boolean): (save: () => void) => () => void {
+  const openRef = useRef(open)
+  openRef.current = open
+  const unmounted = useRef(false)
+  // A layout cleanup runs before the passive ones on unmount.
+  useLayoutEffect(() => {
+    unmounted.current = false
+    return () => {
+      unmounted.current = true
+    }
+  }, [])
+  return useCallback((save: () => void) => {
+    let pending = true
+    const timer = setTimeout(() => {
+      pending = false
+      save()
+    }, DEBOUNCE_MS)
+    return () => {
+      clearTimeout(timer)
+      if (pending && (!openRef.current || unmounted.current)) save()
+    }
+  }, [])
+}
 
 /**
  * Who shares settings with this device (`groupSharing`), set once by the

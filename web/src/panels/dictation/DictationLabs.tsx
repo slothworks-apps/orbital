@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   DICTATION_PAUSE_MS_MAX,
   DICTATION_PAUSE_MS_MIN,
@@ -16,7 +16,8 @@ import { refreshDictationStatus, takeDictationStatus, useDictationStatus } from 
 import { Button } from '../../ui/Button'
 import { Toggle } from '../../ui/Checkbox'
 import { Segmented } from '../../ui/Segmented'
-import { DEBOUNCE_MS, Row, RowTitle, useDeviceOnlyMark } from '../settingsRows'
+import { TextArea } from '../../ui/Input'
+import { Row, RowTitle, useDeviceOnlyMark, useDraftSave } from '../settingsRows'
 import { SEND_WINDOW_MS } from './useDictation'
 import { MicGlyph } from './DictationControl'
 
@@ -59,7 +60,7 @@ function act(call: () => Promise<DictationStatus>) {
   void call().then(takeDictationStatus, () => void refreshDictationStatus())
 }
 
-export function DictationLabs({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
+export function DictationLabs({ open, settings, patchAndSet }: { open: boolean; settings: Settings; patchAndSet: PatchAndSet }) {
   const status = useDictationStatus(true)
   const s = parseDictationSettings(settings)
   useEffect(() => {
@@ -107,7 +108,7 @@ export function DictationLabs({ settings, patchAndSet }: { settings: Settings; p
       </div>
       {onMac && on && <SpeechModel status={status} />}
       {onMac && on && status.assets.state === 'present' && (
-        <DictationOptions settings={s} patchAndSet={patchAndSet} />
+        <DictationOptions open={open} settings={s} patchAndSet={patchAndSet} />
       )}
     </>
   )
@@ -174,9 +175,11 @@ function SpeechModel({ status }: { status: DictationStatus }) {
 }
 
 function DictationOptions({
+  open,
   settings: s,
   patchAndSet,
 }: {
+  open: boolean
   settings: ReturnType<typeof parseDictationSettings>
   patchAndSet: PatchAndSet
 }) {
@@ -281,36 +284,39 @@ function DictationOptions({
           </div>
         </Row>
       )}
-      <Vocabulary value={s.vocabulary} patchAndSet={patchAndSet} />
+      <Vocabulary open={open} value={s.vocabulary} patchAndSet={patchAndSet} />
     </>
   )
 }
 
-/** 83g: the words to expect, saved as typing pauses (`DEBOUNCE_MS`). */
-function Vocabulary({ value, patchAndSet }: { value: string; patchAndSet: PatchAndSet }) {
+/**
+ * 83g: the words to expect, saved as typing pauses (`useDraftSave`, like the
+ * dialog's other free-text fields): closing Settings or leaving the section
+ * saves what was typed last.
+ */
+function Vocabulary({ open, value, patchAndSet }: { open: boolean; value: string; patchAndSet: PatchAndSet }) {
   const [draft, setDraft] = useState(value)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (timer.current !== null) clearTimeout(timer.current)
-  }, [])
+  const scheduleSave = useDraftSave(open)
+  useEffect(() => {
+    if (draft === value) return
+    return scheduleSave(() => void patchAndSet({ [DICTATION_SETTING.vocabulary]: draft }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, open])
   return (
     <div className="flex flex-col gap-2 border-t border-line/8 pb-1.5 pt-3">
       <div className="fs-13 font-semibold text-ink-100">Vocabulary</div>
       <div className="fs-12 leading-[1.5] text-ink-900/75">
-        Words to expect: names, commands, English mixed into Czech. Separate them with commas.
+        Words to expect: names, commands, words in another language. Separate them with commas.
       </div>
-      <textarea
+      <TextArea
+        font="mono"
+        size="sm"
         rows={2}
         aria-label="Vocabulary"
         spellCheck={false}
         value={draft}
-        onChange={(e) => {
-          const next = e.target.value
-          setDraft(next)
-          if (timer.current !== null) clearTimeout(timer.current)
-          timer.current = setTimeout(() => void patchAndSet({ [DICTATION_SETTING.vocabulary]: next }), DEBOUNCE_MS)
-        }}
-        className="box-border w-full resize-none rounded-[9px] border border-line/18 bg-space/60 px-3 py-2.5 font-mono fs-12 leading-[1.6] text-ink-100 outline-none"
+        onChange={(e) => setDraft(e.target.value)}
+        className="resize-none"
       />
     </div>
   )
