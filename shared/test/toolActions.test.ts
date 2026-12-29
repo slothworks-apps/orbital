@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionOf, fileEditOf, toolActionOf, type ToolAction } from '../src/toolActions.js';
+import { actionOf, fileEditOf, sentMessageOf, startedSessionOf, startedSessionText, toolActionOf, type ToolAction } from '../src/toolActions.js';
 
 const FILE = '/w/a.ts';
 
@@ -102,5 +102,37 @@ describe('fileEditOf', () => {
     expect(fileEditOf({ kind: 'edit', change: 'move', path: '/w/b.ts' }, { path: '/w/b.ts', from: FILE, diff: '' }))
       .toEqual({ change: 'move', path: '/w/b.ts', diff: '', from: FILE });
     expect(fileEditOf({ kind: 'edit', change: 'delete', path: FILE }, { path: FILE })).toBeNull();
+  });
+});
+
+describe('a message to another session', () => {
+  const sending = { operation: 'send_message', params: { id: 's2', text: 'Both are done.' } };
+  const spawning = { prompt: 'Draw the hero.', cwd: '/w' };
+
+  it('is told by what the call says, with the message in its input', () => {
+    const send = toolActionOf('mcp__orbital__orbital_act', sending);
+    expect(send).toEqual({ kind: 'sessionMessage', does: 'send', target: 's2' });
+    expect(sentMessageOf(send, sending)).toBe('Both are done.');
+    const spawn = toolActionOf('mcp__orbital__spawn_session', spawning);
+    expect(spawn).toEqual({ kind: 'sessionMessage', does: 'start' });
+    expect(sentMessageOf(spawn, spawning)).toBe('Draw the hero.');
+  });
+
+  it.each([
+    ['another operation', 'mcp__orbital__orbital_act', { operation: 'end_session', params: { id: 's2', text: 'x' } }],
+    ['one without its message', 'mcp__orbital__orbital_act', { operation: 'send_message', params: { id: 's2' } }],
+    ['a read', 'mcp__orbital__orbital_read', sending],
+    ['another server', 'mcp__other__orbital_act', sending],
+    ['the name alone', 'mcp__orbital__spawn_session', undefined],
+  ])('%s is a plain call', (_what, name, input) => {
+    expect(toolActionOf(name, input).kind).toBe('mcp');
+  });
+
+  it('names the session it started once the call is answered', () => {
+    const start = toolActionOf('mcp__orbital__spawn_session', spawning);
+    expect(startedSessionOf(start, `${startedSessionText('a1b2-c3', '/w')} It runs on its own.`)).toBe('a1b2-c3');
+    expect(startedSessionOf(start, '{"ok":true,"sessionId":"a1b2-c3"}')).toBe('a1b2-c3');
+    expect(startedSessionOf(start, 'Could not start the session: no such directory')).toBeUndefined();
+    expect(startedSessionOf(toolActionOf('mcp__orbital__orbital_act', sending), startedSessionText('x', '/w'))).toBeUndefined();
   });
 });

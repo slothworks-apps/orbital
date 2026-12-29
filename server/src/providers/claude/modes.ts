@@ -8,10 +8,10 @@ import type { DriverModes } from '../modes.js';
  */
 export const CLAUDE_MODES = {
   list: [
-    { id: 'plan', name: 'plan', description: 'Read-only. Proposes a plan before acting.' },
-    { id: 'acceptEdits', name: 'acceptEdits', description: 'Edits files freely; asks before shell commands.' },
-    { id: 'auto', name: 'auto', description: 'Runs unattended; a classifier vets each command.' },
-    { id: 'bypassPermissions', name: 'bypassPermissions', description: 'Never asks. Sandboxed repos only.' },
+    { id: 'plan', name: 'plan', description: 'Read-only. Proposes a plan before acting.', asksFor: null, neverAsks: false, family: 'plan' },
+    { id: 'acceptEdits', name: 'acceptEdits', description: 'Edits files freely; asks before shell commands.', asksFor: null, neverAsks: false, family: 'action' },
+    { id: 'auto', name: 'auto', description: 'Runs unattended; a classifier vets each command.', asksFor: null, neverAsks: false, family: 'action' },
+    { id: 'bypassPermissions', name: 'bypassPermissions', description: 'Never asks. Sandboxed repos only.', asksFor: null, neverAsks: true, family: 'action' },
   ],
   default: 'acceptEdits',
   mostCareful: 'plan',

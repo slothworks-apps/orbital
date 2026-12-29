@@ -1,11 +1,12 @@
 import { CAPABILITIES, type Capabilities, type Capability } from '@orbital/shared/providers';
+import type { DriverModes } from '../src/providers/modes.js';
 import type { DriverHost, DriverSession, DriverStart, ProviderDriver } from '../src/providers/types.js';
 
 /** Its own words, and one of Claude's with a meaning of its own. */
-const FAKE_MODES = {
+const FAKE_MODES: DriverModes = {
   list: [
-    { id: 'look', name: 'Look', description: 'Changes nothing.' },
-    { id: 'auto', name: 'Auto', description: 'Asks before it leaves the folder.' },
+    { id: 'look', name: 'Look', description: 'Changes nothing.', asksFor: null, neverAsks: false, family: 'plan' },
+    { id: 'auto', name: 'Auto', description: 'Works in the folder.', asksFor: 'Asks before it leaves it.', neverAsks: false, family: 'sandbox' },
   ],
   default: 'auto',
   mostCareful: 'look',

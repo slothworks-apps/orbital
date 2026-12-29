@@ -25,6 +25,15 @@ export type ToolAction =
   /** The agent makes an image itself, at `path` when it says where. No tool of Claude's does. */
   | { kind: 'image'; path?: string }
   | { kind: 'mcp'; server: string; tool: string; screenshot?: true }
+  /**
+   * A message this session sends to another one (`send`), or a session it
+   * starts with a first message (`start`). `target` is the other session's
+   * id: a started one has none before the call is answered, and is then in
+   * the result (`startedSessionOf`). `title` is what the server that reported
+   * the call knows the target as. The message is in the input:
+   * `sentMessageOf`.
+   */
+  | { kind: 'sessionMessage'; does: 'send' | 'start'; target?: string; title?: string }
   /** Anything else, a tool this build has never heard of included. `label` is what names the call, when that is known. */
   | { kind: 'other'; label?: string };
 
@@ -99,17 +108,78 @@ export function toolActionOf(name: unknown, input?: unknown): ToolAction {
     case 'Skill':
       return { kind: 'other', ...given('label', field(input, 'skill')) };
     default:
-      return typeof name === 'string' && name.startsWith(MCP_PREFIX) ? mcpAction(name) : { kind: 'other' };
+      return typeof name === 'string' && name.startsWith(MCP_PREFIX) ? mcpAction(name, input) : { kind: 'other' };
   }
 }
 
 /** Split at the first separator: a server's or a tool's own name may hold single underscores. */
-function mcpAction(name: string): ToolAction {
+function mcpAction(name: string, input: unknown): ToolAction {
   const rest = name.slice(MCP_PREFIX.length);
   const at = rest.indexOf('__');
   const server = at < 0 ? rest : rest.slice(0, at);
-  const tool = at < 0 ? '' : rest.slice(at + 2);
+  return mcpToolAction(server, at < 0 ? '' : rest.slice(at + 2), input);
+}
+
+/** Orbital's own server, which every session it runs has. */
+const ORBITAL_SERVER = 'orbital';
+
+/** A call of an MCP tool, for an agent that names the server and the tool apart. */
+export function mcpToolAction(server: string, tool: string, input: unknown): ToolAction {
+  const message = server === ORBITAL_SERVER ? sessionMessageOf(tool, input) : null;
+  if (message) return { kind: 'sessionMessage', does: message.does, ...given('target', message.target) };
   return { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) };
+}
+
+/**
+ * What a call of Orbital's own tools says to another session. Only a call
+ * that has its input: the name alone does not tell what `orbital_act` does.
+ */
+function sessionMessageOf(tool: string, input: unknown): { does: 'send' | 'start'; target?: string; text: string } | null {
+  if (tool === 'spawn_session') {
+    const text = field(input, 'prompt');
+    return text === undefined ? null : { does: 'start', text };
+  }
+  if (tool !== 'orbital_act') return null;
+  const params = (input as { params?: unknown } | null | undefined)?.params;
+  switch (field(input, 'operation')) {
+    case 'send_message': {
+      const target = field(params, 'id');
+      const text = field(params, 'text');
+      return target === undefined || text === undefined ? null : { does: 'send', target, text };
+    }
+    case 'start_session': {
+      const text = field(params, 'prompt');
+      return text === undefined ? null : { does: 'start', text };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The message a `sessionMessage` call sends, whole, read from the call's own input. */
+export function sentMessageOf(action: ToolAction, input: unknown): string | undefined {
+  if (action.kind !== 'sessionMessage') return undefined;
+  return (sessionMessageOf('spawn_session', input) ?? sessionMessageOf('orbital_act', input))?.text;
+}
+
+/** What `spawn_session` answers once the session runs. `startedSessionOf` reads it. */
+export function startedSessionText(sessionId: string, cwd: string): string {
+  return `Started session ${sessionId} in ${cwd}.`;
+}
+
+const STARTED = /^Started session ([\w-]+) in /;
+
+/** The session a `start` call started, from the text of its result. Undefined for a call that failed. */
+export function startedSessionOf(action: ToolAction, result: string | undefined): string | undefined {
+  if (action.kind !== 'sessionMessage' || action.does !== 'start' || result === undefined) return undefined;
+  const said = STARTED.exec(result)?.[1];
+  if (said !== undefined) return said;
+  try {
+    // What the route behind `start_session` answers.
+    return field(JSON.parse(result), 'sessionId');
+  } catch {
+    return undefined;
+  }
 }
 
 /** A tool call as a server reports it. */

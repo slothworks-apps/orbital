@@ -1,5 +1,5 @@
 import {
-  linePathOf, shellCommandOf, toolActionOf, type ToolAction, type ToolActionKind,
+  linePathOf, sentMessageOf, shellCommandOf, toolActionOf, type ToolAction, type ToolActionKind,
 } from '@orbital/shared/toolActions';
 
 /**
@@ -51,6 +51,8 @@ function lineOf(action: ToolAction, toolInput: unknown): string | undefined {
       return typeof toolInput === 'object' && toolInput !== null
         ? Object.values(toolInput).find((value) => typeof value === 'string')
         : undefined;
+    case 'sessionMessage':
+      return sentMessageOf(action, toolInput)?.split('\n')[0];
     case 'other':
       return action.label;
     default:

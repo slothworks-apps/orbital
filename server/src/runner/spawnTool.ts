@@ -1,3 +1,4 @@
+import { startedSessionText } from '@orbital/shared/toolActions';
 import * as z from 'zod/v4';
 import { tool } from '../providers/tools.js';
 
@@ -120,7 +121,7 @@ export function spawnSessionTool(parentId: string, spawn: Spawner) {
         return {
           content: [{
             type: 'text' as const,
-            text: `Started session ${sessionId} in ${cwd}. It runs on its own; you will not receive its output.${note ? ` ${note}` : ''}`,
+            text: `${startedSessionText(sessionId, cwd)} It runs on its own; you will not receive its output.${note ? ` ${note}` : ''}`,
           }],
         };
       } catch (err) {

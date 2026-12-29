@@ -8,6 +8,29 @@
 /** The providers this Orbital has a driver for. */
 export type ProviderId = 'claude' | 'codex';
 
+/** What the user knows each of them as. */
+export const PROVIDER_NAMES: Readonly<Record<ProviderId, string>> = { claude: 'Claude', codex: 'Codex' };
+
+/**
+ * Whether this build of Orbital, or of the phone's app, can draw a session of
+ * the provider. One it does not know, from a newer Orbital, is shown by name
+ * and state and says to update.
+ */
+export function isKnownProvider(provider: string | undefined): boolean {
+  return provider === undefined || Object.hasOwn(PROVIDER_NAMES, provider);
+}
+
+/**
+ * What to call a provider: the name sent with the session, else the one known
+ * here, else its id as a word.
+ */
+export function providerNameOf(provider: string | undefined, sent?: string | null): string {
+  if (sent) return sent;
+  const id = provider ?? DEFAULT_PROVIDER;
+  if (Object.hasOwn(PROVIDER_NAMES, id)) return PROVIDER_NAMES[id as ProviderId];
+  return id.split(/[-_\s]+/).filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(' ') || id;
+}
+
 /**
  * The provider of everything stored or sent before providers existed. An id
  * from the database or another device is a plain `string`: a newer Orbital
@@ -17,8 +40,9 @@ export const DEFAULT_PROVIDER: ProviderId = 'claude';
 
 /**
  * Experimental: sessions on Codex (spec
- * 2026-12-29-codex-a-working-session-design). Off, none is started and
- * Codex is not looked for; the sessions there are can be read.
+ * 2026-12-29-codex-a-working-session-design). Off, none is started, Codex is
+ * not looked for and its sessions are not shown anywhere; those that run go
+ * on, and come back with the switch.
  */
 export const CODEX_ENABLED_KEY = 'codex_enabled';
 /** The `codex` this device runs; empty, the first one on the PATH. */
@@ -67,9 +91,22 @@ export interface PermissionModeInfo {
   /** What is stored and sent. It means something only together with the provider. */
   id: string;
   name: string;
-  /** One line. */
+  /** One line: what the session does in it without asking, and in general. */
   description: string;
+  /** A second line: what it asks for. Null for a mode whose `description` says it all, and for one that never asks. */
+  asksFor: string | null;
+  /** Nothing is ever asked in it. The one meaning that looks the same for every provider. */
+  neverAsks: boolean;
+  family: PermissionModeFamily;
 }
+
+/**
+ * What decides in a mode: whether each `action` is asked about, as Claude has
+ * it, or a `sandbox` that everything runs in, which is asked about only to be
+ * left. A `plan` mode changes nothing until a plan is approved. The families
+ * look different, so that one's mode is not taken for the other's.
+ */
+export type PermissionModeFamily = 'action' | 'sandbox' | 'plan';
 
 /** The modes a provider's sessions can run in. */
 export interface PermissionModes {
@@ -146,3 +183,27 @@ export const PROVIDER_UNAVAILABLE = 'provider_unavailable';
 
 /** The `error` of a refused operation; the answer's `message` names the operation. */
 export const UNSUPPORTED_BY_PROVIDER = 'unsupported_by_provider';
+
+/**
+ * Named in the hello of a device or a phone's app that knows sessions can run
+ * on a provider beside Claude. One that does not name it gets such a session
+ * by its name and state alone (`outdatedClientNotice`).
+ */
+export const PROVIDERS_CAPABILITY = 'providers';
+
+/** The `error` of a write to a session its client is too old for; the answer's `message` says what to do. */
+export const CLIENT_TOO_OLD = 'client_too_old';
+
+/** The one message such a client is given in place of the conversation. */
+export function outdatedClientNotice(providerName: string, client: 'phone' | 'device'): string {
+  return `This session runs on ${providerName}. This version of the app can’t show it. `
+    + `Update Orbital on this ${client} to read and control it. The session goes on meanwhile.`;
+}
+
+/** What a session of one provider was last started with in a folder. A null is what nobody chose. */
+export interface LastUsed {
+  model: string | null;
+  effort: string | null;
+  /** The provider's own word (`PermissionModeInfo.id`). */
+  permissionMode: string | null;
+}

@@ -4,6 +4,7 @@ import type { HarnessMessageKind } from './harness/types.js';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ContextReport } from '@orbital/shared/contextReport';
 import type { AlertLogEntry } from '@orbital/shared/alerts';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { ToolAction } from '@orbital/shared/toolActions';
 export type { ContextReport };
 
@@ -166,6 +167,11 @@ export interface ChatMessage {
    * uuid, recorded when it was delivered (spec 2026-10-02-harness-redesign-design § 3).
    */
   harnessMessage?: { kind: HarnessMessageKind; step: number };
+  /**
+   * `user` rows only: another session sent this, not the user. Orbital knows it
+   * from its own record of the delivery, never from the text.
+   */
+  fromSession?: SenderSession;
   text?: string;
   toolName?: string;
   toolInput?: unknown;
