@@ -8,7 +8,7 @@ import { modelCardSlots } from '../lib/models'
  * `drawn` re-measures once the row exists: it is drawn only while the
  * catalog has rows.
  */
-export function useCardSlots(drawn: boolean, fallbackWidth: number) {
+export function useCardSlots(drawn: boolean, fallbackWidth: number, minCard?: number) {
   const ref = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -23,5 +23,5 @@ export function useCardSlots(drawn: boolean, fallbackWidth: number) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [drawn])
-  return { ref, slots: modelCardSlots(width > 0 ? width : fallbackWidth) }
+  return { ref, slots: modelCardSlots(width > 0 ? width : fallbackWidth, minCard) }
 }

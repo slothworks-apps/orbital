@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
 import { permissionMode } from '../../lib/permissionModes'
-import { isReadOnly, type PermissionMode } from '../../lib/types'
+import { isReadOnly } from '../../lib/types'
 import { ModeCards } from '../../ui/ModeCards'
 import { ModeDot } from '../../ui/ModeDot'
 import { SHEET_LABEL } from '../menu/TagSheet'
@@ -36,7 +36,7 @@ export function ModeSwitch({ session, offline }: SlotProps) {
     )
   }
 
-  const choose = (mode: PermissionMode) => {
+  const choose = (mode: string) => {
     setOpen(false)
     if (mode === current) return
     patchSession(session.id, { permissionMode: mode })

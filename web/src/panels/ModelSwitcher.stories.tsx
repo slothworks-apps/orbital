@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { BILLING, DOCS, MODELS } from '../../../site/demo/fake/fixtures'
+import { BILLING, CODEX_PROVIDER, DOCS, MODELS, ON_CODEX } from '../../../site/demo/fake/fixtures'
+import { providerCatalog } from '../lib/providers'
 import { useOrbital } from '../store/store'
 import { ModelSwitcher } from './ModelSwitcher'
 
@@ -57,3 +58,12 @@ export const Disabled: Story = { args: { disabledReason: 'Live in a terminal —
 
 /** The model list could not be read: an inert chip. */
 export const EmptyCatalog: Story = { args: { models: [] } }
+
+/** Another provider's list, its name on the chip, and the effort levels of the model in use (canvas 84b). */
+export const WithEfforts: Story = {
+  args: {
+    session: ON_CODEX, provider: CODEX_PROVIDER, providerMark: 'Codex',
+    models: providerCatalog(CODEX_PROVIDER)!, defaultValue: 'gpt-6-sol',
+  },
+  play: openOnMount,
+}

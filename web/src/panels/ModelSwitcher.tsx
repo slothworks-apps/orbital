@@ -1,4 +1,4 @@
-import { sessionHas } from '@orbital/shared/providers'
+import { sessionHas, type ApiProvider } from '@orbital/shared/providers'
 import { useEffect, useRef, useState } from 'react'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
@@ -6,9 +6,11 @@ import { reportError } from '../lib/errors'
 import { useCommand } from '../lib/commands'
 import { command, matches, shortcutLabel } from '../lib/keymap'
 import { matchModel, modelChipLabel, modelSwitchCost, sessionModelLabel } from '../lib/models'
+import { effortFor, providerModel } from '../lib/providers'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
+import { EffortLevels } from '../ui/EffortLevels'
 import { EscapeBoundary, useEscapeLayer } from '../ui/escapeLayer'
 import type { ApiSession, OrbitalModel } from '../lib/types'
 
@@ -18,7 +20,11 @@ const EMPTY_CATALOG_REASON = 'The model list could not be read from Claude Code.
 export interface ModelSwitcherProps {
   session: ApiSession
   models: OrbitalModel[]
-  /** SDK `value` of the Settings default, marked `DEFAULT` in the list. */
+  /** The session's provider, whose models may have effort levels; absent until read. */
+  provider?: ApiProvider
+  /** Its name before the model (`useProviderMark`); null while no session needs one. */
+  providerMark?: string | null
+  /** The `value` of the default, marked `DEFAULT` in the list. */
   defaultValue: string | null
   /** When set, the badge is inert and carries this as its tooltip. */
   disabledReason?: string
@@ -35,7 +41,15 @@ export interface ModelSwitcherProps {
  * written here: `Transcript` derives it from the messages themselves, so it
  * survives a reload and also shows switches Orbital never performed.
  */
-export function ModelSwitcher({ session, models, defaultValue, disabledReason, hidden = false }: ModelSwitcherProps) {
+export function ModelSwitcher({
+  session,
+  models,
+  provider,
+  providerMark = null,
+  defaultValue,
+  disabledReason,
+  hidden = false,
+}: ModelSwitcherProps) {
   const [open, setOpen] = useState(false)
   /** The model a pick is waiting on the confirm for — see `SwitchDialog`. */
   const [pending, setPending] = useState<OrbitalModel | null>(null)
@@ -43,8 +57,15 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
   const popupRef = useRef<HTMLDivElement | null>(null)
   const current = matchModel(session, models)
   const label = sessionModelLabel(session, models)
+  const own = providerModel(provider, current?.value)
+  const effort = effortFor(own, session.effort)
 
   useEscapeLayer(open, () => setOpen(false))
+
+  // A long list scrolls: it opens on the model in use.
+  useEffect(() => {
+    if (open) popupRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
 
   // The popover cannot survive a selection change: `label` and `current`
   // above are computed from `session`, so leaving it open across a switch
@@ -73,7 +94,8 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
   // a switch to — same treatment as a terminal-live session: an inert chip
   // with the reason as its tooltip, rather than a popover that opens onto
   // just a kicker and a footer.
-  const inertReason = disabledReason ?? (models.length === 0 ? EMPTY_CATALOG_REASON : undefined)
+  const emptyReason = provider?.models ? `${provider.name} gave no list of models.` : EMPTY_CATALOG_REASON
+  const inertReason = disabledReason ?? (models.length === 0 ? emptyReason : undefined)
   // A provider that cannot switch leaves the same chip, with nothing to say.
   const inert = inertReason !== undefined || !sessionHas(session, 'setModel')
 
@@ -95,7 +117,7 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
   if (inert) {
     return (
       <span title={inertReason} data-model-badge>
-        <Badge variant="model" value={label} />
+        <Badge variant="model" provider={providerMark} value={label} />
       </span>
     )
   }
@@ -106,20 +128,18 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
     setPending(model)
   }
 
-  function apply(value: string) {
+  /** `level` only for a model that has levels. */
+  function apply(value: string, level: string | null) {
     setPending(null)
-    const previous = session.model
-    useOrbital.setState((state) => {
-      const row = state.sessions[session.id]
-      if (!row) return state
-      return { sessions: { ...state.sessions, [session.id]: { ...row, model: value } } }
-    })
-    api.setSessionModel(session.id, value).catch((err) => {
+    const patch = (row: Partial<Pick<ApiSession, 'model' | 'effort'>>) =>
       useOrbital.setState((state) => {
-        const row = state.sessions[session.id]
-        if (!row) return state
-        return { sessions: { ...state.sessions, [session.id]: { ...row, model: previous } } }
+        const held = state.sessions[session.id]
+        if (!held) return state
+        return { sessions: { ...state.sessions, [session.id]: { ...held, ...row } } }
       })
+    patch({ model: value, effort: level })
+    api.setSessionModel(session.id, value, level ?? undefined).catch((err) => {
+      patch({ model: session.model, effort: session.effort })
       reportError(err, 'Failed to switch model')
     })
   }
@@ -139,7 +159,7 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
         onClick={() => setOpen((v) => !v)}
         className="rounded-[5px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
       >
-        <Badge variant="model" interactive value={label} />
+        <Badge variant="model" interactive provider={providerMark} value={label} />
       </button>
       {open && (
         <EscapeBoundary>
@@ -152,7 +172,7 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
             <div className="px-3 pb-1.5 pt-2.5 font-mono fs-9.5 tracking-[0.18em] text-ink-900/60">
               MODEL · APPLIES FROM NEXT TURN
             </div>
-            <div role="listbox" aria-label="Model" className="flex flex-col px-1.5 pb-1.5">
+            <div role="listbox" aria-label="Model" className="flex max-h-[50vh] flex-col overflow-y-auto overscroll-contain px-1.5 pb-1.5">
               {models.map((model) => {
                 const selected = model.value === current?.value
                 return (
@@ -164,7 +184,7 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
                     aria-label={model.shortVersion}
                     onClick={() => choose(model)}
                     className={[
-                      'grid grid-cols-[1fr_auto] items-center gap-2 rounded-[7px] border px-2 py-[9px] text-left',
+                      'grid shrink-0 grid-cols-[1fr_auto] items-center gap-2 rounded-[7px] border px-2 py-[9px] text-left',
                       selected ? 'border-accent/35 bg-accent/10' : 'border-transparent hover:bg-ink-50/5',
                     ].join(' ')}
                   >
@@ -181,6 +201,19 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
                 )
               })}
             </div>
+            {own && effort !== null && (
+              // No prompt cache is lost with it, so it applies without the confirm a model asks for.
+              <div className="flex flex-col gap-1.5 border-t border-line/10 px-3 pb-3 pt-2.5">
+                <span className="font-mono fs-9.5 tracking-[0.18em] text-ink-900/60">EFFORT</span>
+                <EffortLevels
+                  efforts={own.efforts}
+                  value={effort}
+                  onChange={(level) => {
+                    if (level !== effort) apply(own.id, level)
+                  }}
+                />
+              </div>
+            )}
             <div className="border-t border-line/10 px-3 pb-2.5 pt-2 font-mono fs-10 leading-[1.6] text-ink-900/60 [text-wrap:pretty]">
               Context is kept. A divider marks the switch in the transcript.
             </div>
@@ -191,7 +224,9 @@ export function ModelSwitcher({ session, models, defaultValue, disabledReason, h
         to={pending}
         contextTokens={session.contextUsedTokens ?? null}
         onCancel={() => setPending(null)}
-        onConfirm={() => pending && apply(pending.value)}
+        onConfirm={() =>
+          pending && apply(pending.value, effortFor(providerModel(provider, pending.value), session.effort))
+        }
       />
     </span>
   )
