@@ -82,8 +82,9 @@ download in the row's description. The download can be cancelled, and
 the model deleted again from the same row; turning dictation off does not
 delete the model (it says so), deleting is its own action.
 
-While the model is not there, the mic is not shown. A failed download says
-why and offers to try again.
+While the model is not there, the mic is shown inert, and the hint line
+says there is no speech model on this Mac, with a link to Labs (83c). A
+failed download says why and offers to try again.
 
 ### Recording
 
@@ -109,8 +110,8 @@ why and offers to try again.
 A recording has a maximum length (`MAX_RECORDING_MS`); reaching it ends the
 recording as a tap would.
 
-The mic is in the composer of the detail panel and of a session window. It is
-not in the New Session dialog in this version.
+The mic is in the composer of the detail panel and of a session window, and
+in the New Session dialog's First prompt (83j).
 
 ### Errors
 
