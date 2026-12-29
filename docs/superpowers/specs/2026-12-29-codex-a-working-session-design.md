@@ -8,6 +8,8 @@ related:
   - 2026-12-29-more-than-one-ai-provider-design
   - a-provider-is-a-driver-under-one-runner
   - ai-provider-compatibility
+  - codex-is-asked-for-its-own-history
+  - record-codex-sessions-for-the-tests
 tags:
   - sessions
   - server
@@ -51,6 +53,20 @@ own judgement runs without an account.
 | another process reading a running thread | can, but calls the running turn `interrupted` |
 | closing stdin | the process ends at once |
 
+Building the driver showed more. All but the last two rows are in the recordings:
+
+| found | so |
+|---|---|
+| a command's approval offers no "for this session"; a file change and an MCP call take it | the card offers it by the ask (`offersSession`) |
+| several approvals arrive at once | the driver puts them to the user one after another |
+| an MCP call is approved through an elicitation that names no item | it is matched to the running call by server, tool and arguments |
+| a new or deleted file comes as its whole content, a moved one with a note under its diff | the driver makes a proper diff of both |
+| a message into a turn cuts the answer being written, and it is not kept either | marked as cut off, like after an interrupt |
+| a refused command lets the turn go on only with `decline`, which Codex does not list; `cancel` ends it | a user's no is `decline` |
+| a command running when its turn is interrupted is not in the history | its row goes when the conversation is read again |
+| a thread that never ran a turn cannot be resumed | the driver starts a new one and tells its new id |
+| a stdio server named `orbital` in the user's own configuration stops the thread from starting | the session says so; not solved |
+
 Not tried, for want of an account: login, real limits, a generated image, how the
 models behave.
 
@@ -60,9 +76,10 @@ models behave.
 (chosen): stopping, killing and a crash concern one session. One shared process
 would start faster, but a crash or an update would take every session with it.
 
-**The history.** Asked of Codex through `thread/read` (chosen). Reading its files
-would copy a second undocumented format, which has already changed to a database
-beside the files. A copy of our own would drift from what Codex remembers.
+**The history.** Asked of Codex through `thread/turns/list` (chosen;
+[[codex-is-asked-for-its-own-history]]). Reading its files would copy a second
+undocumented format, which has already changed to a database beside the files. A
+copy of our own would drift from what Codex remembers.
 
 **Orbital's tools.** An MCP server (chosen). Codex can also call tools back over
 stdio (`dynamicTools`), without a port or a token, but takes them only when a
@@ -148,7 +165,7 @@ tokens against the window Codex reports. Until 3c the cost is unknown.
   the made-up model and recorded. Nothing in them is private, so they can be
   published. CI replays them without having Codex.
 - A script runs them against an installed `codex`, to see what a new version
-  breaks before users do.
+  breaks before users do ([[record-codex-sessions-for-the-tests]]).
 - Translation of items, a diff into an edit, the token's reach, refusal of an
   unknown request, a process that dies in a turn.
 - Before release: one evening of real use with an account.

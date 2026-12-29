@@ -49,3 +49,7 @@ report, and the tool names stored with the stats.
 A provider whose edits do not look like Claude's has to give `fileEditOf`
 something it can read: its driver writes the input in a known shape, or
 `fileEditOf` learns another one.
+
+Codex took the second way: it sends each edit as a ready diff, for every file it
+makes, changes, deletes or moves. `fileEditOf` reads that beside before-and-after
+texts. Rebuilding the texts from the diff would have lost the line numbers.
