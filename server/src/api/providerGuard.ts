@@ -1,11 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { isCompactCommand } from '@orbital/shared/compaction';
 import type { Capability } from '@orbital/shared/providers';
 import type { OrbitalDb } from '../db/database.js';
 import { sessions } from '../db/schema.js';
 import { handoffSummaryOf } from '../fork/routes.js';
-import type { ProviderAbilities, ProviderRefusal } from '../providers/registry.js';
+import type { ProviderAbilities, ProviderRefusal, ProviderRegistry } from '../providers/registry.js';
 
 /** What a request asks of a session's provider. */
 export interface Need {
@@ -35,6 +35,7 @@ const MOVE: Need = { operation: 'Moving the session to another folder' };
  */
 export const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
   'POST /api/sessions/:id/messages': ({ text }) => turnNeed(text),
+  'POST /api/sessions/:id/decision/:decisionId': { operation: 'Answering the session' },
   'POST /api/sessions/:id/interrupt': { operation: 'Interrupting the turn' },
   'POST /api/sessions/:id/model': { operation: 'Changing the model', capability: 'setModel' },
   'POST /api/sessions/:id/permission-mode': { operation: 'Changing the permission mode', capability: 'setMode' },
@@ -101,6 +102,33 @@ export function sessionRefusal(db: OrbitalDb, providers: ProviderAbilities, sess
 }
 
 /**
+ * Refuses what would be asked of an agent this Orbital does not know, on a
+ * session another device of the group runs. That device may know it, but
+ * what this one's window sent would be a guess. Registered before the
+ * federation's hook, which hands the rest on.
+ */
+export function registerUnknownProviderGuard(
+  app: FastifyInstance, deps: { providerOf: (sessionId: string) => string | null; providers: Pick<ProviderRegistry, 'refusal' | 'has'> },
+): void {
+  app.addHook('preHandler', async (req, reply) => {
+    const need = sessionNeed(req);
+    if (!need) return;
+    const provider = deps.providerOf(need.sessionId);
+    if (provider === null || deps.providers.has(provider)) return;
+    const refusal = deps.providers.refusal(provider, need.operation);
+    if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+  });
+}
+
+/** What a request asks of the agent of the session it is about, or null when it asks nothing of one. */
+function sessionNeed(req: FastifyRequest): (Need & { sessionId: string }) | null {
+  const route = req.routeOptions.url;
+  if (!route?.startsWith('/api/sessions/:id/')) return null;
+  const need = needOf(req.method, route, req.body);
+  return need && { ...need, sessionId: (req.params as { id: string }).id };
+}
+
+/**
  * Refuses what a session's provider lacks, for every way into the routes: the
  * browser's request, a phone's, a group member's and a session's own tools all
  * arrive here (adr operations-a-provider-lacks-are-refused-in-one-hook).
@@ -110,12 +138,9 @@ export function sessionRefusal(db: OrbitalDb, providers: ProviderAbilities, sess
  */
 export function registerProviderGuard(app: FastifyInstance, deps: { db: OrbitalDb; providers: () => ProviderAbilities }): void {
   app.addHook('preHandler', async (req, reply) => {
-    const route = req.routeOptions.url;
-    if (!route?.startsWith('/api/sessions/:id/')) return;
-    const need = needOf(req.method, route, req.body);
+    const need = sessionNeed(req);
     if (!need) return;
-    const { id } = req.params as { id: string };
-    const refusal = sessionRefusal(deps.db, deps.providers(), id, need);
+    const refusal = sessionRefusal(deps.db, deps.providers(), need.sessionId, need);
     if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
   });
 }

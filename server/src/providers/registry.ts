@@ -1,5 +1,5 @@
 import {
-  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, type Capabilities, type Capability,
+  NO_CAPABILITIES, UNSUPPORTED_BY_PROVIDER, providerNameOf, type Capabilities, type Capability,
 } from '@orbital/shared/providers';
 import type { DriverModes } from './modes.js';
 import type { DriverHistory, ProviderDriver } from './types.js';
@@ -47,6 +47,11 @@ export class ProviderRegistry {
     return this.drivers.get(provider)!;
   }
 
+  /** Whether there is a driver for the provider, switched off or not. */
+  has(provider: string): boolean {
+    return this.drivers.has(provider);
+  }
+
   /** Every driver there is, switched off or not: for what only looks. */
   list(): ProviderDriver[] {
     return [...this.drivers.values()];
@@ -65,6 +70,11 @@ export class ProviderRegistry {
   /** Whether a value names one of the provider's permission modes. */
   hasMode(provider: string, mode: unknown): mode is string {
     return this.modesOf(provider)?.list.some(({ id }) => id === mode) === true;
+  }
+
+  /** What to call the provider, one there is no driver for too. */
+  nameOf(provider: string): string {
+    return providerNameOf(provider, this.drivers.get(provider)?.name);
   }
 
   capabilitiesOf(provider: string): Capabilities {

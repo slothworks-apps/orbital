@@ -162,7 +162,7 @@ describe('between two devices', () => {
     const { sessionId: child } = await onA.starts[0].tools.spawn!(parent, { prompt: 'Draw the hero', cwd: work, machine: idB });
     await until(() => a.federation.linkOf(child) !== null);
     expect((await sendVia(onA, 0, child, 'Two sizes, please.')).statusCode).toBe(200);
-    const from = { id: parent, title: 'Build the page', provider: 'other', providerName: 'Other', machine: { id: idA, name: 'studio' } };
+    const from = { id: parent, title: 'Build the page', provider: 'other', machine: { id: idA, name: 'studio' } };
     // Read on B, and on A through B.
     for (const device of [b, a]) {
       expect((await device.api('GET', `/api/sessions/${child}/messages`)).json().queued).toMatchObject([{ text: 'Two sizes, please.', fromSession: from }]);

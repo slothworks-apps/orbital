@@ -356,6 +356,8 @@ export interface ApiSession {
   claudeDirId: number;
   /** The provider whose agent runs the session. Nothing on screen goes by it: `capabilities` is what a control asks. */
   provider: string;
+  /** What to call it, for a client that does not know the provider. */
+  providerName: string;
   /** How hard the model was asked to think, in the provider's own word; null when nobody chose. */
   effort: string | null;
   /**
@@ -532,6 +534,7 @@ export function toApiSession(
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,
     provider: row.provider, effort: row.effort,
+    providerName: ctx.runner.providers.nameOf(row.provider),
     capabilities: ctx.runner.providers.capabilitiesOf(row.provider),
     ...setupOf(ctx, row.id),
   };

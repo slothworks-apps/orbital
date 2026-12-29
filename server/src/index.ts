@@ -110,6 +110,7 @@ import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import { MemberSnapshotStore } from './federation/store.js';
 import { MessageSenders } from './messages/senders.js';
+import { registerUnknownProviderGuard } from './api/providerGuard.js';
 import { HiddenSessions } from './providers/hidden.js';
 import { callerSession, remoteInjectOptions } from './remote/inject.js';
 import { registerServerUpdateRoutes } from './api/serverUpdate.js';
@@ -176,6 +177,7 @@ function rowlessSession(ctx: PublishContext, live: LiveSession) {
     claudeDirId: live.claudeDirId ?? FIRST_CLAUDE_DIR_ID,
     // The live registry is Claude Code's own.
     provider: DEFAULT_PROVIDER,
+    providerName: ctx.runner.providers.nameOf(DEFAULT_PROVIDER),
     capabilities: ctx.runner.providers.capabilitiesOf(DEFAULT_PROVIDER),
   };
 }
@@ -1240,7 +1242,7 @@ export async function buildServer(overrides: {
 
   // Before `federation` is built, no other device's session is known.
   let memberProviderOf: (sessionId: string) => string | null = () => null;
-  const hidden = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
+  const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
   hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
 
   /**
@@ -1905,7 +1907,7 @@ export async function buildServer(overrides: {
   const presence = new Presence({ publish: (topic, payload) => hub.publish(topic, payload) });
   // `federation` is built right below; a channel, the only caller, cannot exist before `remote.start()`.
   const foreign = (id: string): boolean => federation.linkOf(id) !== null;
-  const remote = new RemoteService({
+  const remote: RemoteService = new RemoteService({
     db, hub, dataDir, images, imagesDir, transcriptPath, trees, presence,
     serverVersion: version ?? 'dev',
     osVersion,
@@ -1918,6 +1920,10 @@ export async function buildServer(overrides: {
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
+    providerOf: (id) => {
+      const provider = rowOf(id)?.provider;
+      return provider === undefined || hidden.hides(provider) ? null : { provider, providerName: runner.providers.nameOf(provider) };
+    },
   });
   // A connected phone rings from the `sessions` event itself; one that is
   // not connected is woken by the relay, with the armed-alert flag.
@@ -1989,6 +1995,7 @@ export async function buildServer(overrides: {
     memberName: (id) => federation.memberName(id),
   });
   hidden.guard(app);
+  registerUnknownProviderGuard(app, { providerOf: (id) => memberProviderOf(id), providers: runner.providers });
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
     const caller = callerSession(req.headers, controlKey);
     return caller === null ? null : senders.describe(caller);

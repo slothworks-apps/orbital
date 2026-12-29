@@ -725,11 +725,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   };
   /** The sessions of a provider that is not switched off. */
   const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
-  /** The sessions that are shown: those of a configured directory, and those that have none. */
-  const isShown = () => {
-    const own = ctx.runner.providers.list().filter(({ history }) => history).map(({ id }) => id);
-    return and(ofShownProvider(), or(inArray(sessions.claudeDirId, configuredDirIds()), and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), inArray(sessions.provider, own))));
-  };
+  /**
+   * The sessions that are shown: those of a configured directory, and those
+   * that belong to none, which is every one of a provider that keeps its
+   * conversations itself, one this Orbital does not know included.
+   */
+  const isShown = () =>
+    and(ofShownProvider(), or(inArray(sessions.claudeDirId, configuredDirIds()), and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), ne(sessions.provider, DEFAULT_PROVIDER))));
   /**
    * Whether a session can be started on `provider` with this model and
    * effort, or the refusal. Asked before anything is written or made.

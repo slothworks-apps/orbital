@@ -46,8 +46,6 @@ const ASKS_NOTHING: string[] = [
   'POST /api/sessions',
   // Starts a Claude session, from the Claude transcript a member sent.
   'POST /api/sessions/fork-in',
-  // Answers an agent that is already waiting: a session without a driver has none.
-  'POST /api/sessions/:id/decision/:decisionId',
 
   // Reads: Orbital's rows, the transcript on disk, git, the connected editor.
   'GET /api/sessions',
