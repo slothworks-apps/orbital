@@ -4,7 +4,7 @@ import type { SenderSession } from '@orbital/shared/sessionMessages'
 import { openSession } from '../lib/openSession'
 import { isPhone } from '../lib/platform'
 import { useOrbital } from '../store/store'
-import { SessionTagDot } from './SessionLink'
+import { TagDot } from '../ui/TagDot'
 
 /**
  * A user turn another session sent (canvas 84d FROM ANOTHER SESSION): the
@@ -47,7 +47,7 @@ export function FromSessionBlock({
         ].join(' ')}
       >
         <span className="flex-none">from</span>
-        <SessionTagDot hue={sender.tag?.hue ?? null} />
+        <TagDot hue={sender.tag?.hue ?? null} />
         <span className="min-w-0 truncate text-ink-100">{title}</span>
         <span className="flex-none">{providerNameOf(sender.provider, sender.providerName)}</span>
         {device && <span className="min-w-0 truncate">on {device}</span>}

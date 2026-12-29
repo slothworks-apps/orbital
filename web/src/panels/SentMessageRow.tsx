@@ -3,7 +3,8 @@ import { primaryTag } from '../lib/primaryTag'
 import type { ChatMessage } from '../lib/types'
 import { useOrbital } from '../store/store'
 import { QuietRow } from './QuietRow'
-import { OpenSessionLink, SessionTagDot } from './SessionLink'
+import { TagDot } from '../ui/TagDot'
+import { OpenSessionLink } from './SessionLink'
 
 export type SessionMessageAction = Extract<ToolAction, { kind: 'sessionMessage' }>
 
@@ -38,7 +39,7 @@ export function SentMessageRow({
       body={sentMessageOf(action, toolUse.toolInput)}
       action={target && <OpenSessionLink id={target} title={name} />}
     >
-      <SessionTagDot hue={hue} />
+      <TagDot hue={hue} />
       <span className="min-w-0 truncate">{name}</span>
     </QuietRow>
   )

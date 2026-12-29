@@ -16,6 +16,7 @@ import { useProviderMark } from '../../store/useProviders'
 import { useOrbital } from '../../store/store'
 import { KindGlyph } from '../../ui/KindGlyph'
 import { LimitsGlyph } from '../../ui/LimitsGlyph'
+import { TagDot } from '../../ui/TagDot'
 import { devicesOn, namesShown, showDeviceRow, toggleDevice } from '../../lib/devices'
 import { asleepCards, onDevices, phoneChips, useDeviceFilter, type AsleepCard, type PhoneChip } from '../deviceList'
 import { recheckMac } from '../connect'
@@ -402,7 +403,7 @@ function Chip({
             : 'border-line/14 text-ink-500/75',
       ].join(' ')}
     >
-      {hue !== undefined && <span aria-hidden className="block h-1.5 w-1.5 rounded-full" style={{ background: tagColor(hue) }} />}
+      {hue !== undefined && <TagDot hue={hue} />}
       <span>{label}</span>
       {count !== undefined && <span className="font-mono fs-10.5 font-normal text-ink-900/60">{count}</span>}
     </button>
@@ -625,7 +626,7 @@ function SessionRow({
               same x on every row. */}
           {!known && (
             <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap font-mono fs-11 text-ink-900/70">
-              <TagDot color={moonColor} />
+              <TagDot hue={tag?.hue} />
               <NeedsNewerApp session={session} />
             </span>
           )}
@@ -771,11 +772,6 @@ function SessionRow({
   )
 }
 
-/** The dot that opens a row's second line: its tag's colour. */
-function TagDot({ color, dim = false }: { color: string; dim?: boolean }) {
-  return <span aria-hidden className={`block h-1.5 w-1.5 shrink-0 rounded-full ${dim ? 'opacity-70' : ''}`} style={{ background: color }} />
-}
-
 /** The second line of a session on a provider this app does not know (canvas 84g): what to do, and nothing guessed. */
 function NeedsNewerApp({ session }: { session: ApiSession }) {
   return <ProviderLine name={sessionProviderName(session)}>needs a newer app</ProviderLine>
@@ -849,7 +845,7 @@ function EndedRow({
           {pinned && <PinMark ink={PIN_INK_ENDED} />}
         </span>
         <span className="flex items-center gap-1.5 font-mono fs-10.5 text-ink-900/55">
-          <TagDot color={tag ? tagColor(tag.hue) : 'var(--state-neutral)'} dim />
+          <TagDot hue={tag?.hue} dim />
           {isKnownProvider(session.provider) ? (
             <ProviderLine name={provider}>
               {device && `${device} · `}
