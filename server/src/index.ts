@@ -1876,7 +1876,6 @@ export async function buildServer(overrides: {
     ? () => updateBackend.setChannel(parseUpdateChannel(settingsStore.get(UPDATE_CHANNEL_KEY)))
     : undefined;
   updateChannelChanged?.();
-  // The settings the group shares (spec 2026-10-24-group-shared-settings-design).
   // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Before
   // the shared settings, whose changes it follows. Its settings are read
   // from the rows themselves: a vocabulary never written is the default
@@ -1900,6 +1899,7 @@ export async function buildServer(overrides: {
     process.off('exit', killTranscriberOnExit);
     done();
   });
+  // The settings the group shares (spec 2026-10-24-group-shared-settings-design).
   const sharedSettings = new SharedSettingsSync({
     store: new SharedSettingsStore(db, () => remote.selfId()),
     tags: new SharedTagsStore(db, () => remote.selfId()),
