@@ -1,7 +1,7 @@
 import type { ImageWriter } from '../../images/store.js';
 import type { ChatMessage } from '../../types.js';
-import type { HistoryPage } from '../types.js';
-import { failureRow, rowsOf } from './items.js';
+import type { HistoryPage, RewindPlace } from '../types.js';
+import { failureRow, rowsOf, uuidOf } from './items.js';
 import { lastPlanOf, planResultRow, startsWithApproval, type PlanFate } from './plan.js';
 import { connect, greet, type AppServer, type StartAppServer } from './process.js';
 import { turnsPage, type Turn } from './protocol.js';
@@ -11,6 +11,8 @@ import { RpcError, type RpcClient } from './rpc.js';
 export interface PageRequest {
   before?: string;
   turns: number;
+  /** Only what comes before this place (`RewindPlace.at`). */
+  until?: string;
 }
 
 /** What Codex says of a thread it has nothing written about: one that never ran a turn, or one it deleted. */
@@ -63,30 +65,85 @@ const askedFor = (row: ChatMessage): ChatMessage =>
 /** Before Codex's cursor of a page, where the page after it begins with the approval of a plan this one may end with. */
 const APPROVES = 'approves:';
 
-/** One page of a thread, asked of a Codex that is up. */
-export async function historyPage(
-  rpc: RpcClient, threadId: string, { before, turns }: PageRequest, images?: ImageWriter, live?: LiveRows,
-): Promise<HistoryPage> {
-  let approved = before?.startsWith(APPROVES) === true;
-  const cursor = approved ? before!.slice(APPROVES.length) : before;
+/** One page of turns, newest first; null for a thread Codex has nothing of. */
+async function turnsBefore(rpc: RpcClient, threadId: string, limit: number, cursor?: string) {
   let answer: unknown;
   try {
     answer = await rpc.call('thread/turns/list', {
-      threadId, limit: turns, sortDirection: 'desc', itemsView: 'full', ...(cursor !== undefined ? { cursor } : {}),
+      threadId, limit, sortDirection: 'desc', itemsView: 'full', ...(cursor !== undefined ? { cursor } : {}),
     });
   } catch (error) {
-    if (error instanceof RpcError && NOT_THERE.test(error.message)) return { rows: [], before: null };
+    if (error instanceof RpcError && NOT_THERE.test(error.message)) return null;
     throw error;
   }
   const page = turnsPage(answer);
   if (!page) throw new Error('Codex answered with no history');
+  return page;
+}
+
+/**
+ * The newest page before the turn `until`. Codex cannot be asked for one, so
+ * the turns after it are gone through. A turn that is not there cuts nothing.
+ */
+async function turnsUntil(rpc: RpcClient, threadId: string, limit: number, until: string) {
+  const newest = await turnsBefore(rpc, threadId, limit);
+  for (let page = newest; page; page = page.next === null ? null : await turnsBefore(rpc, threadId, limit, page.next)) {
+    const at = page.turns.findIndex(({ id }) => id === until);
+    if (at < 0) continue;
+    const { next } = page;
+    const turns = page.turns.slice(at + 1);
+    return turns.length > 0 || next === null ? { turns, next } : turnsBefore(rpc, threadId, limit, next);
+  }
+  return newest;
+}
+
+/** The message a turn began with, where a person wrote it; one written into a running turn begins none. */
+function openingOf(turn: Turn) {
+  const [first] = turn.items;
+  return first?.type === 'userMessage' && !startsWithApproval(turn) ? first : null;
+}
+
+/** One page of a thread, asked of a Codex that is up. */
+export async function historyPage(
+  rpc: RpcClient, threadId: string, { before, turns, until }: PageRequest, images?: ImageWriter, live?: LiveRows,
+): Promise<HistoryPage> {
+  let approved = before?.startsWith(APPROVES) === true;
+  const page = before === undefined && until !== undefined
+    ? await turnsUntil(rpc, threadId, turns, until)
+    : await turnsBefore(rpc, threadId, turns, approved ? before!.slice(APPROVES.length) : before);
+  if (!page) return { rows: [], before: null };
+  const { next } = page;
   // Newest first, as Codex answers: each turn is read knowing the one after it.
-  const rows = page.turns.map((turn) => {
-    const its = rowsOfTurn(turn, approved, images, live);
+  const rows = page.turns.map((turn, i, all) => {
+    const opening = next !== null || i < all.length - 1 ? openingOf(turn) : null;
+    const its = rowsOfTurn(turn, approved, images, live)
+      .map((row) => (opening && row.id === opening.id ? { ...row, rewindable: true as const } : row));
     approved = startsWithApproval(turn);
     return its;
   });
-  return { rows: rows.reverse().flat(), before: page.next === null ? null : `${approved ? APPROVES : ''}${page.next}` };
+  return { rows: rows.reverse().flat(), before: next === null ? null : `${approved ? APPROVES : ''}${next}` };
+}
+
+const TURNS_LOOKED_THROUGH = 50;
+
+/** Where the conversation is taken back to by the user message `uuid`; null for one no turn began with, and for the first. */
+export async function rewindPlace(rpc: RpcClient, threadId: string, uuid: string): Promise<RewindPlace | null> {
+  let newest = true;
+  let cursor: string | undefined;
+  do {
+    const page = await turnsBefore(rpc, threadId, TURNS_LOOKED_THROUGH, cursor);
+    if (!page) return null;
+    for (const [i, turn] of page.turns.entries()) {
+      const opening = openingOf(turn);
+      if (opening && uuidOf(opening) === uuid) {
+        const isFirst = page.next === null && i === page.turns.length - 1;
+        return isFirst ? null : { at: turn.id, newest, text: opening.text };
+      }
+      newest = false;
+    }
+    cursor = page.next ?? undefined;
+  } while (cursor !== undefined);
+  return null;
 }
 
 /** How long the reader stays up after the last page it was asked for. */

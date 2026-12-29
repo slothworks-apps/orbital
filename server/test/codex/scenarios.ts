@@ -506,4 +506,45 @@ export const SCENARIOS: Scenario[] = [
     model: by({}),
     run: (s) => s.offers(),
   },
+  {
+    name: 'rewind-and-fork',
+    model: by({}),
+    async run(s) {
+      await s.start('first');
+      await s.turnEnd();
+      for (const text of ['second', 'third', 'fourth']) {
+        await s.send(text);
+        await s.turnEnd();
+      }
+      await s.stop();
+      if (await s.place('first') !== null) throw new Error('the first message can be picked');
+      const [second, fourth] = [(await s.place('second'))!, (await s.place('fourth'))!];
+      if (!fourth.newest || second.newest) throw new Error('which message is the newest came out wrong');
+      // What the user sees until the message is sent.
+      await s.history(1, fourth.at);
+      await s.goOnFrom(fourth, 'fourth, in other words', { dropsTurn: fourth.at });
+      await s.turnEnd();
+      await s.history();
+      // The session holds the conversation while it is copied.
+      await s.goOnFrom(second, 'second, in the copy', { copy: true });
+      await s.turnEnd();
+      await s.history();
+    },
+  },
+  {
+    name: 'rewind-refused',
+    model: by({}),
+    async run(s) {
+      await s.start('first');
+      await s.turnEnd();
+      await s.send('second');
+      await s.turnEnd();
+      const second = (await s.place('second'))!;
+      await s.send('third');
+      await s.turnEnd();
+      await s.goOnFrom(second, 'too late', { dropsTurn: second.at });
+      await s.over();
+      await s.history();
+    },
+  },
 ];

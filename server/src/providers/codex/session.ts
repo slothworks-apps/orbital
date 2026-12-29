@@ -19,7 +19,7 @@ import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
 import { CodexUnavailableError, connect, greet, whileStarting, type Connection, type StartAppServer } from './process.js';
 import {
-  PLAN_COLLABORATION, ask, listPage, notification, openThread, terminal, turn as readTurn, record,
+  PLAN_COLLABORATION, ask, listPage, notification, openThread, terminal, turn as readTurn, turnsPage, record,
   type Ask, type AskedQuestion, type Notification, type ThreadItem, type Turn, type UserInput,
 } from './protocol.js';
 import {
@@ -41,6 +41,9 @@ const SOON_MS = 2_000;
 
 /** A thread that never ran a turn was never written down, so there is nothing to go on from. */
 const NEVER_WRITTEN = /no rollout found/i;
+
+/** Codex did not take the conversation back to where the session was to go on from. */
+class RewindRefused extends Error {}
 
 /** Something the driver sends the agent as the user's words. */
 interface Outgoing extends UserTurn {
@@ -314,8 +317,14 @@ export class CodexSession implements DriverSession {
     this.cutStreams();
     this.parking.drop();
     const error = this.failure ?? new Error(why);
-    this.emit({ type: 'notice', row: noticeRow(this.newId(), error.message, now()) });
-    this.emit({ type: 'exited', failure: { error } });
+    if (error instanceof RewindRefused) {
+      // Not a session that failed: the refusal is told to whoever holds the rewind.
+      this.emit({ type: 'rewindRefused', message: error.message });
+      this.emit({ type: 'exited', failure: null });
+    } else {
+      this.emit({ type: 'notice', row: noticeRow(this.newId(), error.message, now()) });
+      this.emit({ type: 'exited', failure: { error } });
+    }
     // An ask that is only now let go must not make the session look alive again.
     this.closed = true;
   }
@@ -339,8 +348,7 @@ export class CodexSession implements DriverSession {
   }
 
   private async openThread() {
-    const { rpc } = this.connection!;
-    const { cwd, model, appendix, resume, providerSessionId } = this.start;
+    const { cwd, model, appendix, fork, rewind } = this.start;
     this.threadMode = this.mode;
     const options = {
       cwd, ...threadSettings(this.mode),
@@ -348,18 +356,47 @@ export class CodexSession implements DriverSession {
       ...(appendix !== null ? { developerInstructions: namedForCodex(appendix) } : {}),
       ...(this.toolServer ? { config: toolServerConfig(this.toolServer) } : {}),
     };
-    let answer: unknown;
-    if (resume !== undefined && providerSessionId !== undefined) {
-      try {
-        answer = await rpc.call('thread/resume', { ...options, threadId: providerSessionId, excludeTurns: true });
-      } catch (error) {
-        if (!(error instanceof RpcError) || !NEVER_WRITTEN.test(error.message)) throw error;
-      }
-    }
-    answer ??= await rpc.call('thread/start', options);
+    // Codex leaves out the turn that is named and everything after it, in the copy as in the original.
+    const answer = await this.goOnFrom(fork ? 'thread/fork' : 'thread/resume', {
+      ...options, ...(fork && rewind ? { beforeTurnId: rewind.at } : {}),
+    }) ?? await this.connection!.rpc.call('thread/start', options);
     const thread = openThread(answer);
     if (!thread) throw new Error('Codex answered with no conversation');
+    if (rewind && !fork) await this.revert(thread.id, rewind);
     return thread;
+  }
+
+  /** The conversation the session starts with, taken on or copied; null when there is none. */
+  private async goOnFrom(method: 'thread/resume' | 'thread/fork', options: object): Promise<unknown> {
+    const { resume, providerSessionId, rewind } = this.start;
+    if (resume === undefined || providerSessionId === undefined) return null;
+    try {
+      return await this.connection!.rpc.call(method, { ...options, threadId: providerSessionId, excludeTurns: true });
+    } catch (error) {
+      if (!(error instanceof RpcError)) throw error;
+      // With a place to go back to there was a conversation, so none is started in its stead.
+      if (rewind) throw new RewindRefused(error.message);
+      if (NEVER_WRITTEN.test(error.message)) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Takes the conversation back to before a turn, for good. `dropsTurn` says
+   * that the turn is meant to be the last one: a conversation that went on
+   * since, in a terminal say, is left as it is.
+   */
+  private async revert(threadId: string, { at, dropsTurn }: NonNullable<DriverStart['rewind']>): Promise<void> {
+    const { rpc } = this.connection!;
+    try {
+      if (dropsTurn !== undefined) {
+        const last = turnsPage(await rpc.call('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc' }));
+        if (last?.turns[0]?.id !== at) throw new RewindRefused('The conversation has gone on since.');
+      }
+      await rpc.call('thread/revert', { threadId, beforeTurnId: at });
+    } catch (error) {
+      throw error instanceof RpcError ? new RewindRefused(error.message) : error;
+    }
   }
 
   /**

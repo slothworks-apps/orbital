@@ -74,11 +74,31 @@ export type ProviderCheck =
 
 export interface DriverHistory {
   /**
-   * One page of a conversation, the newest without `before`. Its rows wear the
-   * ids they had live, so a page replaces what was streamed. A conversation
-   * the provider does not have is an empty page.
+   * One page of a conversation, the newest without `before`, or with `until`
+   * the newest before that place. Its rows wear the ids they had live, so a
+   * page replaces what was streamed. A conversation the provider does not
+   * have is an empty page.
    */
-  page(of: { sessionId: string; providerSessionId: string }, opts: { before?: string; turns: number }): Promise<HistoryPage>;
+  page(of: ConversationRef, opts: { before?: string; turns: number; until?: string }): Promise<HistoryPage>;
+  /** Where a rewind to the user message `uuid` cuts, or null for one that cannot be picked: a page marks those that can `rewindable`. */
+  rewindPlace?(of: ConversationRef, uuid: string): Promise<RewindPlace | null>;
+}
+
+/** A conversation the provider keeps, under both its names. */
+export interface ConversationRef {
+  sessionId: string;
+  providerSessionId: string;
+  /** The profile (`claude_dirs.id`) it is in; absent, the provider's default. */
+  claudeDirId?: number;
+}
+
+export interface RewindPlace {
+  /** `DriverStart.rewind.at`, and `until` of a page that shows the conversation as the rewind leaves it. */
+  at: string;
+  /** The message began the last turn, which the rewind may then name as all it drops (`dropsTurn`). */
+  newest: boolean;
+  /** What the composer gets back. */
+  text: string;
 }
 
 export interface HistoryPage {

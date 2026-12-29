@@ -674,7 +674,8 @@
           "role": "user",
           "text": "start one and leave it",
           "timestamp": "2026-01-01T00:00:00.346Z",
-          "uuid": "00000000-0000-4000-8000-000000000008"
+          "uuid": "00000000-0000-4000-8000-000000000008",
+          "rewindable": true
         },
         {
           "id": "call_6_0",

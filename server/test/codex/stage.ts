@@ -6,6 +6,7 @@ import type { ImageStore } from '../../src/images/store.js';
 import { CodexDriver } from '../../src/providers/codex/driver.js';
 import type { StartAppServer } from '../../src/providers/codex/process.js';
 import type { IssueToolServer } from '../../src/providers/toolServer.js';
+import type { RewindPlace } from '../../src/providers/types.js';
 import { Runner, type PendingDecision } from '../../src/runner/runner.js';
 import { readOutputTail } from '../../src/files/taskOutput.js';
 import { BackgroundTaskStore } from '../../src/transcript/backgroundTasks.js';
@@ -46,6 +47,7 @@ export interface Scenario {
 
 /** Of the form the cleaner gives ids, and higher than any it hands out. */
 const SESSION_ID = '00000000-0000-4000-8000-000000999999';
+const COPY_ID = '00000000-0000-4000-8000-000000999998';
 
 const PICTURE = { ref: 'picture.png', w: 1, h: 1, bytes: 70 };
 
@@ -60,7 +62,7 @@ type Callbacks = Required<Pick<RunnerDeps, Extract<keyof RunnerDeps, `on${string
 export class Stage {
   readonly runner: Runner;
   readonly driver: CodexDriver;
-  readonly id = SESSION_ID;
+  id = SESSION_ID;
   private readonly outputDir = mkdtempSync(join(tmpdir(), 'codex-outputs-'));
   /** What the server keeps of both, which says whether the session still works. */
   private readonly agents = new SubagentStore();
@@ -92,7 +94,7 @@ export class Stage {
     };
     this.driver = new CodexDriver({ startAppServer: () => codex.startAppServer(), images, outputDir: this.outputDir });
     this.runner = new Runner({
-      ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => SESSION_ID, cwdOf: () => cwd,
+      ...callbacks, hub, images, drivers: [this.driver], newSessionId: () => this.id, cwdOf: () => cwd,
       hasLiveBackgroundWork: (id) => this.agents.running(id).length > 0 || this.tasks.awaited(id).length > 0,
       keepsAwake: (id) => this.tasks.kept(id).length > 0,
       folderExists: () => true, issueToolServer: codex.issueToolServer, appendix: () => 'Orbital shows this session.',
@@ -183,14 +185,11 @@ export class Stage {
 
   async crash(): Promise<void> {
     await this.act('take the process down', () => this.codex.crash());
-    await this.until({
-      what: 'the session to be let go',
-      find: () => (!this.runner.active().includes(this.id) ? { value: undefined, take: () => {} } : undefined),
-    });
+    await this.over();
   }
 
-  stop(): Promise<void> {
-    return this.act('stop the session', () => this.runner.stopAndWait(this.id));
+  stop(id = this.id): Promise<void> {
+    return this.act('stop the session', () => this.runner.stopAndWait(id));
   }
 
   async resume(prompt: string): Promise<void> {
@@ -199,12 +198,59 @@ export class Stage {
     }));
   }
 
+  private get conversation() {
+    return { sessionId: this.id, providerSessionId: this.threadId! };
+  }
+
+  /** Where the user message with this text is, as a rewind or a fork from it needs it; null where it cannot be picked. */
+  place(text: string): Promise<RewindPlace | null> {
+    return this.act(`find "${text}"`, async () => {
+      let before: string | undefined;
+      do {
+        const page = await this.driver.history.page(this.conversation, { turns: 50, before });
+        const row = page.rows.find((it) => it.role === 'user' && it.text === text);
+        if (row) {
+          const place = await this.driver.history.rewindPlace!(this.conversation, row.uuid!);
+          if ((place !== null) !== (row.rewindable === true)) throw new Error(`"${text}" is marked as what it is not`);
+          return place;
+        }
+        before = page.before ?? undefined;
+      } while (before !== undefined);
+      throw new Error(`no message "${text}"`);
+    });
+  }
+
+  /** Goes on from before a place, in the session or in a copy of it, as the routes do. */
+  async goOnFrom(place: RewindPlace | null, prompt: string, { copy = false, dropsTurn }: { copy?: boolean; dropsTurn?: string } = {}): Promise<void> {
+    await this.act(`${copy ? 'copy it' : 'go back'} and say "${prompt}"`, async () => {
+      const [from, providerSessionId] = [this.id, this.threadId];
+      if (copy) this.id = COPY_ID;
+      else await this.runner.stopAndWait(this.id);
+      await this.runner.start({
+        provider: 'codex', cwd: this.cwd, prompt, permissionMode: this.mode, resume: from, forkSession: copy, providerSessionId,
+        ...(place ? { resumeSessionAt: place.at, resumeDropsTurn: dropsTurn } : {}),
+        rewind: {
+          started: () => { this.log.push({ callback: 'rewindStarted', args: [] }); },
+          refused: (message) => { this.log.push({ callback: 'rewindRefused', args: [message] }); },
+        },
+      });
+    });
+  }
+
+  /** The session is over, whether it failed or was refused. */
+  over(): Promise<unknown> {
+    return this.until({
+      what: 'the session to be let go',
+      find: () => (!this.runner.active().includes(this.id) ? { value: undefined, take: () => {} } : undefined),
+    });
+  }
+
   /** Reads the conversation in pages and logs them, from whichever process has to be asked. */
-  async history(turns = 50): Promise<void> {
+  async history(turns = 50, until?: string): Promise<void> {
     await this.act('read the history', async () => {
       let before: string | undefined;
       do {
-        const page = await this.driver.history.page({ sessionId: this.id, providerSessionId: this.threadId! }, { turns, before });
+        const page = await this.driver.history.page(this.conversation, { turns, before, ...(before === undefined ? { until } : {}) });
         // The cursor is Codex's own affair, down to its spelling.
         this.log.push({ callback: 'history', args: [page.rows, page.before === null ? 'start' : 'more'] });
         before = page.before ?? undefined;
@@ -287,7 +333,7 @@ export async function play(scenario: Scenario, codex: CodexSide, log: OutputLog,
   const stage = new Stage(codex, log, cwd);
   try {
     await scenario.run(stage);
-    if (stage.runner.active().includes(stage.id)) await stage.stop();
+    for (const id of stage.runner.active()) await stage.stop(id);
   } finally {
     stage.dispose();
     stage.driver.dispose();

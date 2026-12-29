@@ -1,13 +1,15 @@
 import { NO_CAPABILITIES, type Capabilities, type ProviderId } from '@orbital/shared/providers';
 import type { ImageWriter } from '../../images/store.js';
 import type { DriverModes } from '../modes.js';
-import type { DriverHistory, DriverHost, DriverSession, DriverStart, ProviderCheck, ProviderDriver } from '../types.js';
-import { CodexReader, historyPage } from './history.js';
+import type {
+  ConversationRef, DriverHistory, DriverHost, DriverSession, DriverStart, ProviderCheck, ProviderDriver,
+} from '../types.js';
+import { CodexReader, historyPage, rewindPlace } from './history.js';
 import { lacksLogin, readModels } from './models.js';
 import { CODEX_MODES, hasMethod, readModes } from './modes.js';
 import { OutputFiles } from './outputs.js';
 import { CodexUnavailableError, codexEnv, findCodex, startAppServer, type StartAppServer } from './process.js';
-import { DisconnectedError } from './rpc.js';
+import { DisconnectedError, type RpcClient } from './rpc.js';
 import { CodexSession } from './session.js';
 
 /** What `sessions.provider` says of a session on Codex. */
@@ -21,8 +23,8 @@ export interface CodexDriverDeps {
   isOn?: () => boolean;
   /** The path to `codex` from the settings; empty or absent, the one on the PATH. */
   codexPath?: () => string;
-  /** The Codex directory (`CODEX_HOME`); absent, Codex's own default. */
-  codexHome?: () => string | undefined;
+  /** The Codex directory (`CODEX_HOME`) of a profile, or of the default one; undefined, Codex's own. */
+  codexHome?: (claudeDirId?: number) => string | undefined;
   /** Where the images in a conversation read from Codex are kept. */
   images?: ImageWriter;
   /**
@@ -51,8 +53,8 @@ export class CodexDriver implements ProviderDriver {
   constructor(private readonly deps: CodexDriverDeps = {}) {
     this.outputs = deps.outputDir !== undefined ? new OutputFiles(deps.outputDir) : null;
     this.history = {
-      page: async ({ providerSessionId }, request) => {
-        const running = [...this.sessions].find((session) => session.holds(providerSessionId));
+      page: async (of, request) => {
+        const running = [...this.sessions].find((session) => session.holds(of.providerSessionId));
         if (running) {
           try {
             return await running.history(request);
@@ -61,14 +63,15 @@ export class CodexDriver implements ProviderDriver {
             if (!(error instanceof DisconnectedError)) throw error;
           }
         }
-        return this.reader().ask((rpc) => historyPage(rpc, providerSessionId, request, deps.images));
+        return this.about(of, (rpc) => historyPage(rpc, of.providerSessionId, request, deps.images));
       },
+      rewindPlace: (of, uuid) => this.about(of, (rpc) => rewindPlace(rpc, of.providerSessionId, uuid)),
     };
   }
 
   /** What the driver has (spec 2026-12-29-codex-control-design § Capabilities), as far as the installed Codex does (`check`). */
   get capabilities(): Capabilities {
-    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts };
+    return { ...NO_CAPABILITIES, setModel: true, setMode: true, stopTask: true, compact: this.compacts, rewind: true, fork: true };
   }
 
   /** The last modes Codex told of (`check`), or the ones every Codex has. */
@@ -77,7 +80,7 @@ export class CodexDriver implements ProviderDriver {
   }
 
   start(start: DriverStart, host: DriverHost): DriverSession {
-    const session = new CodexSession(start, host, () => this.appServer(), () => this.modes, this.outputs);
+    const session = new CodexSession(start, host, () => this.appServer(this.homeOf(start.claudeDirId)), () => this.modes, this.outputs);
     this.sessions.add(session);
     void session.exited.then(() => this.sessions.delete(session));
     return session;
@@ -114,8 +117,17 @@ export class CodexDriver implements ProviderDriver {
     this.readers.clear();
   }
 
-  private reader(): CodexReader {
-    const home = this.deps.codexHome?.() ?? '';
+  /** Asks about a conversation, in the profile it is in. */
+  private about<T>({ claudeDirId }: ConversationRef, question: (rpc: RpcClient) => Promise<T>): Promise<T> {
+    return this.reader(claudeDirId).ask(question);
+  }
+
+  private homeOf(claudeDirId?: number): string {
+    return this.deps.codexHome?.(claudeDirId) ?? '';
+  }
+
+  private reader(claudeDirId?: number): CodexReader {
+    const home = this.homeOf(claudeDirId);
     let reader = this.readers.get(home);
     if (!reader) {
       reader = new CodexReader(() => this.appServer(home));
@@ -124,7 +136,7 @@ export class CodexDriver implements ProviderDriver {
     return reader;
   }
 
-  private appServer(home = this.deps.codexHome?.()): StartAppServer {
+  private appServer(home: string): StartAppServer {
     if (this.deps.startAppServer) return this.deps.startAppServer();
     const override = this.deps.codexPath?.() ?? '';
     const path = findCodex({ override });
