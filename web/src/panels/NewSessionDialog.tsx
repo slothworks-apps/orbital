@@ -439,7 +439,15 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const resetAttachments = attachments.reset
   // Dictating the first prompt (canvas 83j): the composer's states, and it never
   // launches, whatever Send when done says. Closing the dialog stops it.
-  const dictation = useDictation({ scope: open ? 'open' : 'closed', mount: 'dialog' })
+  // Labs ↗ opens Settings in this dialog's place: what was typed is kept for the next open.
+  const keptPrompt = useRef<string | null>(null)
+  const dictation = useDictation({
+    scope: open ? 'open' : 'closed',
+    mount: 'dialog',
+    onLeave: () => {
+      keptPrompt.current = prompt.trim() ? prompt : null
+    },
+  })
 
   const harness = useLaunchHarness({
     active: open && step2,
@@ -553,7 +561,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     // The prefill is for one open: cancelling leaves both sessions as they were.
     if (!open && wasOpenRef.current) {
       setPrefill(null)
-      useNewSessionPrefill.setState({ prefill: null, prompt: null })
+      // A prompt left for Labs ↗ is the next open's, the way a tip's is.
+      useNewSessionPrefill.setState({ prefill: null, prompt: keptPrompt.current })
+      keptPrompt.current = null
     }
     // Closing drops the chips and aborts whatever was still uploading — a
     // dialog that was dismissed is not a turn that will be sent. The chips a

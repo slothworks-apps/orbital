@@ -7,7 +7,7 @@ import type { DictationPhase } from '../../lib/dictation/control'
 import { useDictationStatus } from '../../lib/dictation/status'
 import { canOpenMicrophoneSettings, openMicrophoneSettings } from '../../lib/desktop'
 import { chordLabel, shortcutLabel } from '../../lib/keymap'
-import { useOrbital } from '../../store/store'
+import { openSettingsSection, useOrbital } from '../../store/store'
 import { useEscapeLayer } from '../../ui/escapeLayer'
 import { DictationControl } from './DictationControl'
 import { LevelLine } from './LevelLine'
@@ -45,19 +45,21 @@ export type DictationMount = {
   onSend?: () => void
   /** The session works and its Stop shares the row: Record again keeps only its glyph, "listening" goes (83a). */
   crowded?: boolean
+  /** Called before a link takes the user away from the mount (Labs ↗), so the mount can keep what was typed. */
+  onLeave?: () => void
 }
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-/** Settings → Labs, from the no-model refusal's link. */
-function openLabs() {
-  useOrbital.setState((state) => ({ settings: { ...state.settings, settings_last_section: 'labs' } }))
-  useOrbital.getState().setDialog('settings')
+/** Settings → Labs, from the no-model refusal's link; `onLeave` first, since Settings replaces the mount's dialog. */
+function openLabs(onLeave?: () => void) {
+  onLeave?.()
+  openSettingsSection('labs')
 }
 
 const SETTING_KEYS = Object.values(DICTATION_SETTING)
 
-export function useDictation({ scope, mount, onSend, crowded = false }: DictationMount): ComposerDictation | undefined {
+export function useDictation({ scope, mount, onSend, crowded = false, onLeave }: DictationMount): ComposerDictation | undefined {
   const raw = useOrbital(useShallow((s) => SETTING_KEYS.map((key) => s.settings[key])))
   // Re-read only when one of dictation's own settings changed, not on every settings write.
   const rawKey = JSON.stringify(raw)
@@ -91,7 +93,7 @@ export function useDictation({ scope, mount, onSend, crowded = false }: Dictatio
   return {
     attach,
     quiet: marked,
-    hint: dictationHint(phase, seconds, mount, crowded, () => dispatch({ type: 'retry' })),
+    hint: dictationHint(phase, seconds, mount, crowded, () => dispatch({ type: 'retry' }), onLeave),
     control: (
       <DictationControl
         phase={phase}
@@ -119,6 +121,7 @@ function dictationHint(
   mount: 'panel' | 'dialog',
   crowded: boolean,
   retry: () => void,
+  onLeave: (() => void) | undefined,
 ): ReactNode {
   const words = (text: string, link?: { label: string; onClick: () => void }) => (
     // 83c: the hint in the words' own ink, cross-fading over 160ms (83h); a link in sky.
@@ -160,6 +163,6 @@ function dictationHint(
         ? words('microphone not allowed ·', { label: 'System Settings ↗', onClick: openMicrophoneSettings })
         : words('microphone not allowed')
     case 'nomodel':
-      return words('no speech model on this Mac ·', { label: 'Labs ↗', onClick: openLabs })
+      return words('no speech model on this Mac ·', { label: 'Labs ↗', onClick: () => openLabs(onLeave) })
   }
 }
