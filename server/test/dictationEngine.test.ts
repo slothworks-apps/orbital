@@ -244,13 +244,36 @@ describe('DictationEngine', () => {
     expect(spawned[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
   });
 
+  it('resolves stop only once a process that ignores SIGTERM has been killed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { engine, spawned } = setup({ ignoresTerm: true });
+    await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
+    let stopped = false;
+    const stopping = engine.stop().then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    vi.advanceTimersByTime(KILL_GRACE_MS - 1);
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    vi.advanceTimersByTime(1);
+    await stopping;
+    expect(spawned[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+    // A second stop has nothing left to wait for.
+    await engine.stop();
+  });
+
+  it('resolves stop at once when there is no process', async () => {
+    const { engine } = setup();
+    await expect(engine.stop()).resolves.toBeUndefined();
+  });
+
   it('sends no SIGKILL to a process that exited on SIGTERM', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { engine, spawned } = setup();
     await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
-    engine.stop();
-    await Promise.resolve();
-    vi.advanceTimersByTime(KILL_GRACE_MS);
+    await engine.stop();
+    vi.advanceTimersByTime(2 * KILL_GRACE_MS);
     expect(spawned[0].signals).toEqual(['SIGTERM']);
   });
 
@@ -268,6 +291,28 @@ describe('DictationEngine', () => {
     expect(await engine.transcribe('large-v3-turbo-q5_0', wav, opts)).toBe('Ahoj.');
     expect(spawned).toHaveLength(2);
     engine.stop();
+  });
+
+  it("treats Node's own headers timeout as a timeout: the run is stopped and the next call starts fresh", async () => {
+    let calls = 0;
+    const { engine, spawned } = setup({
+      inference: async () => {
+        calls += 1;
+        if (calls === 1) {
+          const cause = Object.assign(new Error('Headers Timeout Error'), {
+            name: 'HeadersTimeoutError',
+            code: 'UND_ERR_HEADERS_TIMEOUT',
+          });
+          throw new TypeError('fetch failed', { cause });
+        }
+        return okAnswer();
+      },
+    });
+    await expect(engine.transcribe('large-v3-turbo-q5_0', wav, opts)).rejects.toMatchObject({ code: 'timeout' });
+    expect(spawned[0].signals).toEqual(['SIGTERM']);
+    expect(await engine.transcribe('large-v3-turbo-q5_0', wav, opts)).toBe('Ahoj.');
+    expect(spawned).toHaveLength(2);
+    await engine.stop();
   });
 
   it('tells a crash during the request from a refusal', async () => {

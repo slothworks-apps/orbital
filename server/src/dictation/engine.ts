@@ -18,7 +18,7 @@
  */
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { createServer } from 'node:net';
-import { IDLE_STOP_MS, MAX_RECORDING_MS, type DictationModel } from '@orbital/shared/dictation';
+import { DICTATION_REQUEST_TIMEOUT_MS, IDLE_STOP_MS, MAX_RECORDING_MS, type DictationModel } from '@orbital/shared/dictation';
 import { MODELS, TRANSCRIBER, VAD_MODEL } from './assets.js';
 import type { AssetStore } from './download.js';
 import { dropHallucinations } from './hallucinations.js';
@@ -30,11 +30,12 @@ const HEALTH_POLL_MS = 150;
 /** How long one look at `/health` may take. */
 const HEALTH_REQUEST_TIMEOUT_MS = 2_000;
 /**
- * How long one transcription may take: `MAX_RECORDING_MS` of speech on the
- * full model, with room for a slow Mac. Past it the process is stopped and
- * the next call starts a fresh one.
+ * How long one transcription may take: as long as the phone waits for its
+ * text (`DICTATION_REQUEST_TIMEOUT_MS`), which gives up then anyway. On Metal
+ * even `MAX_RECORDING_MS` of speech on the full model transcribes well inside
+ * it. Past it the process is stopped and the next call starts a fresh one.
  */
-const INFERENCE_TIMEOUT_MS = 2 * MAX_RECORDING_MS;
+const INFERENCE_TIMEOUT_MS = DICTATION_REQUEST_TIMEOUT_MS;
 /** whisper-server finishes the work under way on SIGTERM; past this it gets SIGKILL. */
 export const KILL_GRACE_MS = 3_000;
 /** How long a failed request waits for the process's exit, to tell a crash from a refusal. */
@@ -85,6 +86,8 @@ type Run = {
   stderr: string;
   /** Settles once the model is loaded. */
   ready: Promise<void>;
+  /** Set by `stopRun` once it has signalled the process; resolves when it is gone. */
+  released: Promise<void> | null;
 };
 
 /** A port on 127.0.0.1 nobody listens on right now. */
@@ -102,7 +105,17 @@ function freePort(): Promise<number> {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const isTimeout = (err: unknown) => err instanceof Error && err.name === 'TimeoutError';
+/**
+ * Whether a request gave up waiting: our own signal (`TimeoutError`), or
+ * Node's fetch giving up on the answer's headers first (its own limit,
+ * reported as `fetch failed` caused by `HeadersTimeoutError`).
+ */
+function isTimeout(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err.name === 'TimeoutError') return true;
+  const cause = err.cause as { name?: string; code?: string } | undefined;
+  return cause?.name === 'HeadersTimeoutError' || cause?.code === 'UND_ERR_HEADERS_TIMEOUT';
+}
 
 export class DictationEngine {
   private run: Run | null = null;
@@ -133,11 +146,15 @@ export class DictationEngine {
     return this.run?.proc != null;
   }
 
-  /** Stops the process, if any; calls waiting for it are rejected. */
-  stop(): void {
+  /**
+   * Stops the process, if any; calls waiting for it are rejected. Resolves
+   * once the process has exited, at once when there is none; it never
+   * rejects, so a caller may leave it unawaited.
+   */
+  stop(): Promise<void> {
     this.epoch += 1;
     this.phase = null;
-    if (this.run) this.stopRun(this.run);
+    return this.run ? this.stopRun(this.run) : Promise.resolve();
   }
 
   /** Runs `task` on `model`'s process once it is that model's turn. */
@@ -201,7 +218,7 @@ export class DictationEngine {
   /** What a request that threw means: a stuck process (stopped), a crash, or a refusal. */
   private async requestFailure(run: Run, err: unknown): Promise<TranscriberError> {
     if (isTimeout(err)) {
-      this.stopRun(run);
+      void this.stopRun(run);
       return new TranscriberError('timeout');
     }
     await Promise.race([run.exit, sleep(EXIT_SETTLE_MS)]);
@@ -213,30 +230,44 @@ export class DictationEngine {
   /** The run for `model`, started if it is not the current one; the current one is stopped then. */
   private switchTo(model: DictationModel): Run {
     if (this.run?.model !== model) {
-      if (this.run) this.stopRun(this.run);
+      if (this.run) void this.stopRun(this.run);
       this.run = this.start(model);
     }
     this.touch();
     return this.run;
   }
 
-  /** Lets go of `run` and ends its process: SIGTERM, then SIGKILL after `KILL_GRACE_MS`. */
-  private stopRun(run: Run): void {
+  /**
+   * Lets go of `run` and ends its process: SIGTERM, then SIGKILL after
+   * `KILL_GRACE_MS`. Resolves when the process has exited, or one more
+   * `KILL_GRACE_MS` after the SIGKILL if no exit is ever reported, so a
+   * closing server is never held up for good.
+   */
+  private stopRun(run: Run): Promise<void> {
     if (this.run === run) {
       if (this.idle) clearTimeout(this.idle);
       this.idle = null;
       this.run = null;
     }
-    if (run.over) return;
+    if (run.released) return run.released;
+    if (run.over) return Promise.resolve();
     run.over = true;
     run.stopped = true;
     const proc = run.proc;
-    if (!proc || run.exited) return;
-    proc.kill('SIGTERM');
-    const escalate = setTimeout(() => {
-      if (!run.exited) proc.kill('SIGKILL');
-    }, KILL_GRACE_MS);
-    void run.exit.then(() => clearTimeout(escalate));
+    if (!proc || run.exited) return Promise.resolve();
+    run.released = new Promise<void>((resolve) => {
+      let timer: NodeJS.Timeout | null = null;
+      void run.exit.then(() => {
+        if (timer) clearTimeout(timer);
+        resolve();
+      });
+      proc.kill('SIGTERM');
+      timer = setTimeout(() => {
+        proc.kill('SIGKILL');
+        timer = setTimeout(resolve, KILL_GRACE_MS);
+      }, KILL_GRACE_MS);
+    });
+    return run.released;
   }
 
   private start(model: DictationModel): Run {
@@ -251,6 +282,7 @@ export class DictationEngine {
       exit: new Promise<void>((resolve) => (exited = resolve)),
       stderr: '',
       ready: Promise.resolve(),
+      released: null,
     };
     run.ready = (async () => {
       const port = await freePort();
@@ -278,7 +310,7 @@ export class DictationEngine {
           }
           // Over before `stopRun`, so it only lets go: the process ended on its own, or was already being stopped.
           run.over = true;
-          if (this.run === run) this.stopRun(run);
+          if (this.run === run) void this.stopRun(run);
           if (run.stopped) reject(new TranscriberError('stopped'));
           else reject(new TranscriberError('exited', [detail, run.stderr].filter(Boolean).join('\n')));
         };
@@ -292,7 +324,7 @@ export class DictationEngine {
       await Promise.race([ended, this.waitHealthy(run)]);
     })();
     // A failed start is let go: its process, if any, is ended and the next call starts afresh.
-    run.ready.catch(() => this.stopRun(run));
+    run.ready.catch(() => void this.stopRun(run));
     return run;
   }
 
@@ -318,7 +350,7 @@ export class DictationEngine {
   private touch(): void {
     if (this.idle) clearTimeout(this.idle);
     this.idle = setTimeout(() => {
-      if (this.run) this.stopRun(this.run);
+      if (this.run) void this.stopRun(this.run);
     }, IDLE_STOP_MS);
     this.idle.unref();
   }
