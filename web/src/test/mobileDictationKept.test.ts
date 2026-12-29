@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@capacitor/filesystem', () => ({ Directory: { Data: 'DATA' }, Filesystem: {} }))
 vi.mock('@capacitor/preferences', () => ({ Preferences: {} }))
 
-import { createKeptRecording, listIsWhole, type KeptIO } from '../mobile/dictation/keptRecording'
+import { createKeptRecording, pruneAfterResync, type KeptIO } from '../mobile/dictation/keptRecording'
 
 /** The phone's storage as two maps that outlive any one `createKeptRecording`: what a restart keeps. */
 function disk() {
@@ -97,18 +97,40 @@ describe('a kept recording whose session is gone', () => {
     expect(kept.current()).toBeNull()
   })
 
-  it('survives a list a ready Mac did not answer, or one read while a Mac was still coming up', async () => {
+  it('survives a resync a ready Mac did not answer, or one read while a Mac was still coming up', async () => {
     const { io, files } = disk()
     const kept = createKeptRecording(io)
     await kept.keep('on-the-silent-mac', wav(100))
-    const listed = new Set(['other'])
-    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, true], unanswered: ['mac-b'] }))
+    const listed = (unanswered: string[]) => ({ sessions: { other: {} }, listUnanswered: unanswered })
+    const resync = (read: { endedToo?: boolean; endedSummary?: unknown; readyBefore?: boolean[]; unanswered?: string[] }) =>
+      pruneAfterResync(kept, {
+        endedToo: read.endedToo ?? false,
+        endedSummary: 'endedSummary' in read ? read.endedSummary : null,
+        readyBefore: read.readyBefore ?? [true, true],
+        listed: listed(read.unanswered ?? []),
+      })
+    await resync({ unanswered: ['mac-b'] })
     expect(files.size).toBe(1)
-    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, false], unanswered: [] }))
+    await resync({ readyBefore: [true, false] })
     expect(files.size).toBe(1)
-    await kept.prune(listed, listIsWhole({ endedRead: false, readyBefore: [true, true], unanswered: [] }))
+    // A summary of ENDED not read: the session may be in the fold.
+    await resync({ endedSummary: { count: 3 } })
     expect(files.size).toBe(1)
-    await kept.prune(listed, listIsWhole({ endedRead: true, readyBefore: [true, true], unanswered: [] }))
+    // Every Mac answered, every session sent: the session is gone.
+    await resync({})
+    expect(files.size).toBe(0)
+  })
+
+  it('is dropped by a resync that read the ENDED fold, when every Mac answered', async () => {
+    const { io, files } = disk()
+    const kept = createKeptRecording(io)
+    await kept.keep('gone', wav(100))
+    await pruneAfterResync(kept, {
+      endedToo: true,
+      endedSummary: { count: 3 },
+      readyBefore: [true],
+      listed: { sessions: { other: {} }, listUnanswered: [] },
+    })
     expect(files.size).toBe(0)
   })
 })

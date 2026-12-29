@@ -144,6 +144,30 @@ export function listIsWhole(list: {
 }
 
 /**
+ * After a resync's list read: drops the kept recording if its session is gone
+ * from a list that is whole (`listIsWhole`). `endedToo` is whether the ENDED
+ * fold was read with it, `endedSummary` the list's summary of ENDED (null when
+ * a Mac sent every session), `readyBefore` each device's readiness from before
+ * the read, and `listed` the store as the read left it.
+ */
+export function pruneAfterResync(
+  kept: Pick<KeptRecording, 'prune'>,
+  read: {
+    endedToo: boolean
+    endedSummary: unknown
+    readyBefore: readonly boolean[]
+    listed: { sessions: Record<string, unknown>; listUnanswered: readonly string[] }
+  },
+): Promise<void> {
+  const complete = listIsWhole({
+    endedRead: read.endedToo || read.endedSummary === null,
+    readyBefore: read.readyBefore,
+    unanswered: read.listed.listUnanswered,
+  })
+  return kept.prune(new Set(Object.keys(read.listed.sessions)), complete)
+}
+
+/**
  * The composer's keeper (`useDictationCore`) over `kept`, for the session
  * `sessionId()` names: a failed recording is kept for it; only a
  * transcription that worked lets it go (and Discard, which the card calls
