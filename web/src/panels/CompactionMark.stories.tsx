@@ -36,6 +36,7 @@ const meta = {
   args: {
     message: markMessage(SUCCESS),
     sessionId: BILLING.id,
+    providerName: 'Claude',
     terminal: false,
     contextWindow: 200_000,
     hue: TAGS[0].hue,
@@ -83,8 +84,8 @@ export const FailedNoReason: Story = {
 export const Compacting: Story = {
   render: () => (
     <div className="flex w-[450px] flex-col gap-4 bg-panel p-4">
-      <CompactingBlock startedAt={Date.now() - 47_000} trigger="auto" preTokens={186_000} contextWindow={200_000} />
-      <CompactingBlock startedAt={Date.now() - 8_000} trigger="manual" preTokens={null} contextWindow={null} />
+      <CompactingBlock providerName="Claude" startedAt={Date.now() - 47_000} trigger="auto" preTokens={186_000} contextWindow={200_000} />
+      <CompactingBlock providerName="Claude" startedAt={Date.now() - 8_000} trigger="manual" preTokens={null} contextWindow={null} />
     </div>
   ),
 }

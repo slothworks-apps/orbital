@@ -39,6 +39,7 @@ import { PhoneToolRowContext } from '../../panels/ToolRow'
 import { QuestionCardPhoneContext } from '../../panels/QuestionCard'
 import { LoginNoticeContext } from '../../panels/LoginNotice'
 import { TranscriptView } from '../../panels/TranscriptView'
+import { withUnreadableHistory } from '../../lib/unreadableHistory'
 import type { ViewMaximise } from '../../panels/ViewRow'
 import { viewMediaId } from '@orbital/shared/media'
 import { useMedia } from '../../store/media'
@@ -153,7 +154,9 @@ function SessionView({ id }: { id: string }) {
     return added.length
   }, [loadOlder, id])
 
-  const shown = useProgressRows(session, useHarnessRows(session, messages, exhausted, ready))
+  const rows = useProgressRows(session, useHarnessRows(session, messages, exhausted, ready))
+  const unreadable = useOrbital((s) => s.historyUnavailable?.[id])
+  const shown = useMemo(() => withUnreadableHistory(rows, unreadable), [rows, unreadable])
 
   // A transcript chip opens its subagent or task over this session (canvas
   // 10g); a moon without a `toolUseId` has no transcript to open.

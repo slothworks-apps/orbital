@@ -21,7 +21,9 @@ import { useCompactionUi } from '../store/compaction'
 import { useMedia } from '../store/media'
 import { ReplyMediaSession } from './ReplyMedia'
 import { pickRewindTarget, useRewindUi } from '../store/rewind'
+import { sessionProviderName } from '../lib/providers'
 import { rewindTargetIds } from '../lib/rewind'
+import { withUnreadableHistory } from '../lib/unreadableHistory'
 import { setupTranscript } from '../lib/setup'
 import { SetupBlock, SetupPending, SetupQueue } from './SetupBlock'
 
@@ -215,10 +217,11 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // took over.
   const progress = useProgressFold(sessionId)
   const { frozenAt } = useProgressFrozen(sessionId)
+  const unreadable = useOrbital((s) => s.historyUnavailable?.[sessionId])
   const shown = useMemo(() => {
     const harnesses = [harness, removedHarness].filter((h): h is SessionHarness => h != null)
-    return withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt)
-  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt])
+    return withUnreadableHistory(withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt), unreadable)
+  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt, unreadable])
   const openProgress = useCallback(() => {
     // Beside, not toggled: a second press leaves it open.
     if (useOrbital.getState().progressPanel?.sessionId !== sessionId) useOrbital.getState().openProgress(sessionId)
@@ -339,6 +342,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
               trigger={compacting.trigger}
               preTokens={session?.contextUsedTokens ?? null}
               contextWindow={contextWindow}
+              providerName={sessionProviderName(session ?? {})}
             />
           )}
           {(recorded || hasError) && (
