@@ -11,8 +11,10 @@ import { WebSocket } from 'ws';
 import { API_TOKEN_FILE } from '../../src/auth/token.js';
 import { openDb } from '../../src/db/database.js';
 import { settings } from '../../src/db/schema.js';
-import { codexEnv, findCodex } from '../../src/providers/codex/process.js';
+import { codexEnv, connect, findCodex, startAppServer } from '../../src/providers/codex/process.js';
 import type { ChatMessage } from '../../src/types.js';
+import { accountEnv, startAccount, type AccountServer } from './account.js';
+import { NO_NETWORK } from './live.js';
 import { configFor, startModel, type Model, type Part } from './model.js';
 
 /**
@@ -210,10 +212,25 @@ class Session {
   }
 }
 
+/** A program of the user's own that works in the same Codex directory, as an editor does. */
+async function anotherProgram(path: string, env: NodeJS.ProcessEnv, cwd: string) {
+  const { rpc, server } = connect(startAppServer({ path, env }), { notification: () => {}, request: () => null });
+  const ask = async (method: string, params: object) => await rpc.call(method, params) as Event;
+  await ask('initialize', { clientInfo: { name: 'an-editor', title: 'An editor', version: '1' }, capabilities: { experimentalApi: true, requestAttestation: false } });
+  rpc.notify('initialized');
+  const threadId = (await ask('thread/start', { cwd })).thread.id as string;
+  return {
+    threadId,
+    say: async (text: string) => (await ask('turn/start', { threadId, input: [{ type: 'text', text, text_elements: [] }] })).turn.id as string,
+    interrupt: (turnId: string) => ask('turn/interrupt', { threadId, turnId }),
+    close: async () => { server.end(); await server.exited; },
+  };
+}
+
 const idsOf = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
 const textOf = (rows: readonly ChatMessage[]) => rows.map((row) => row.text ?? '').join('\n');
 
-async function walk(orbital: Orbital, folder: { work: string; codex: string; claudeCalls: string }): Promise<void> {
+async function walk(orbital: Orbital, folder: { work: string; codex: string; claudeCalls: string; codexHome: string; second: string; env: NodeJS.ProcessEnv }, account: AccountServer): Promise<void> {
   const providers = async (refresh = false) => (await orbital.ok('GET', `/api/providers${refresh ? '?refresh=1' : ''}`)).providers as ApiProvider[];
   const codex = async () => (await providers()).find(({ id }) => id === 'codex')!;
   const launch = (body: object) => orbital.call('POST', '/api/sessions', { cwd: folder.work, provider: 'codex', ...body });
@@ -428,6 +445,61 @@ async function walk(orbital: Orbital, folder: { work: string; codex: string; cla
   const there = await harnessed.pages(100);
   check('and goes on there in the same conversation', textOf(there).includes('Ticked.') && textOf(there).includes(elsewhere), there);
 
+  console.log('A session of another program');
+  const editor = await anotherProgram(folder.codex, codexEnv(folder.env, folder.codexHome), folder.work);
+  const theirTurn = await editor.say('a long answer');
+  const listedAs = async () => ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as Record<string, any>[]).find(({ id }) => id === editor.threadId);
+  const outside = await until('it to be seen at work', async () => { const row = await listedAs(); return row?.status === 'working' && row; });
+  check('it is on the map, as one of a terminal', outside.source === 'terminal' && outside.provider === 'codex' && outside.title === 'a long answer' && outside.cwd === folder.work, outside);
+  const theirs = new Session(orbital, editor.threadId);
+  check('nothing can be sent to it', (await theirs.refused('POST', '/messages', { text: 'mine' })).status === 409);
+  await editor.interrupt(theirTurn);
+  await until('it to be idle', async () => (await theirs.shape()).status === 'idle');
+  check('it can be read', textOf(await theirs.pages(100)).includes('a long answer'), await theirs.pages(100));
+  const early = await theirs.refused('POST', '/take-over');
+  check('it is not taken while it is open there', early.status === 409 && early.body.error === 'still_open', early);
+  await editor.close();
+  const taken = await theirs.refused('POST', '/take-over');
+  check('closed there, it is taken over', taken.status === 200 && (await theirs.shape()).source === 'web', taken);
+  await theirs.send('and now here');
+  await theirs.settled();
+  const goneOn = textOf(await theirs.pages(100));
+  check('and goes on in the same conversation', goneOn.includes('a long answer') && goneOn.includes('You said: and now here'), goneOn);
+  check('it is there once', ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as Record<string, any>[]).filter(({ title }) => title === 'a long answer').length === 1);
+
+  console.log('A second profile, and its account');
+  const profiles = async () => ((await orbital.ok('GET', '/api/claude-dirs')).claudeDirs as Record<string, any>[]).filter(({ provider }) => provider === 'codex');
+  const [own, ...others] = await profiles();
+  check('there is one from the start, and the sessions are in it', own.isDefault && own.path === folder.codexHome && others.length === 0
+    && (await session.shape()).claudeDirId === own.id, own);
+  const { claudeDir: profile } = await orbital.ok('POST', '/api/claude-dirs', { name: 'Work', path: folder.second, provider: 'codex' });
+  const login = () => orbital.ok('GET', `/api/claude-dirs/${profile.id}/login`);
+  const nobody = await until('its account to be read', async () => { const state = await login(); return state.account.read && state; });
+  check('nobody is logged in there', !nobody.account.loggedIn && nobody.account.needed, nobody);
+  const running = async (body: object) => {
+    await orbital.ok('POST', `/api/claude-dirs/${profile.id}/login`, { kind: 'claude', ...body });
+    return until('the page to log in at', async () => { const { claude } = (await login()).runs; return (claude?.url || claude?.userCode) && claude; });
+  };
+  const loggedIn = (email: string) => until(`${email} to be logged in`, async () => { const state = await login(); return state.account.email === email && state; });
+  await account.browse((await running({})).url);
+  const somebody = await loggedIn('someone@example.com');
+  check('it is logged in to in the browser', somebody.account.loggedIn && somebody.account.plan !== null, somebody);
+  const limits = await until('its limits', async () => {
+    const found = ((await orbital.ok('GET', '/api/limits')).dirs as Record<string, any>[]).find(({ id }) => id === profile.id);
+    return found?.windows?.length > 0 && found;
+  });
+  check('it has the limits of its plan', limits.provider === 'codex' && limits.windows.some((it: { kind: string; percent: number }) => it.kind === 'five_hour' && it.percent === 42), limits);
+  const working = new Session(orbital, (await launch({ prompt: 'which model is this?', claudeDirId: profile.id })).body.sessionId);
+  await working.settled();
+  check('a session starts in it and runs on its account', (await working.shape()).claudeDirId === profile.id && textOf(await working.pages(100)).includes('This is '), await working.pages(100));
+  account.as('another@example.com');
+  const byCode = await running({ elsewhere: true });
+  check('on another device it is a code', byCode.userCode === 'ABCD-1234', byCode);
+  await loggedIn('another@example.com');
+  check('which switches the account', true);
+  await orbital.ok('POST', `/api/claude-dirs/${profile.id}/logout`);
+  check('and it is logged out of', !(await login()).account.loggedIn, await login());
+
   console.log('Switched off again');
   await orbital.ok('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
   const shownNow = async () => ((await orbital.ok('GET', '/api/sessions?limit=200')).sessions as { id: string }[]).map(({ id }) => id);
@@ -452,7 +524,10 @@ async function main(): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'codex-end-to-end-')));
   const dir = (name: string) => { const path = join(root, name); mkdirSync(path, { mode: 0o700 }); return path; };
   const [home, dataDir, claudeDir, codexHome, work] = ['home', 'data', 'claude', 'codex', 'work'].map(dir);
+  const second = dir('codex-second');
   const made = await startModel(model);
+  const account = await startAccount();
+  writeFileSync(join(second, 'config.toml'), configFor(made.port, account.origin));
   // A server of the user's own under the name Orbital's has everywhere else, and nothing Codex would fetch.
   writeFileSync(join(codexHome, 'config.toml'), `${configFor(made.port).replace('plugins = false\n', 'plugins = false\nremote_plugin = false\napps = false\n')}\n[mcp_servers.orbital]\nurl = "http://127.0.0.1:${made.port}/mcp"\n`);
   // A repository, for a worktree to be made of.
@@ -467,15 +542,17 @@ async function main(): Promise<void> {
   db.insert(settings).values({ key: 'claude_executable_path', value: claude }).onConflictDoUpdate({ target: settings.key, set: { value: claude } }).run();
   db.$client.close();
   const env = {
-    ...codexEnv(process.env, codexHome), HOME: home, MADE_UP_KEY: 'none',
+    ...codexEnv(process.env, codexHome), HOME: home, MADE_UP_KEY: 'none', ...NO_NETWORK, ...accountEnv(account.origin),
     ORBITAL_DATA_DIR: dataDir, ORBITAL_CLAUDE_DIR: claudeDir,
+    // Claude's own limits are not asked for then: whatever calls it would be something of Codex's.
+    ORBITAL_USE_API_KEY: '1', ANTHROPIC_API_KEY: 'made-up',
     // The server goes with this process, however it ends.
     ORBITAL_PARENT_PID: String(process.pid),
   };
   const orbital = new Orbital(await freePort(), env, dataDir);
   try {
     await orbital.start();
-    await walk(orbital, { work, codex, claudeCalls });
+    await walk(orbital, { work, codex, claudeCalls, codexHome, second, env }, account);
     console.log('All of it holds.');
   } catch (error) {
     console.error(`--- what the server wrote\n${orbital.output}\n---`);
@@ -483,6 +560,7 @@ async function main(): Promise<void> {
   } finally {
     await orbital.stop();
     made.close();
+    account.close();
     if (values.keep) console.log(`kept ${root}`);
     else rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }

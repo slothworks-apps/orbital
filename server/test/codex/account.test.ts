@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Accounts, LOGIN_TIMEOUT_MS, planName } from '../../src/providers/codex/account.js';
 import { limitWindows, usedUp } from '../../src/providers/codex/limits.js';
 import type { AppServer } from '../../src/providers/codex/process.js';
+import type { RpcClient } from '../../src/providers/codex/rpc.js';
 import type { LoginOutcome } from '../../src/providers/types.js';
 
 const window = (usedPercent: number, windowDurationMins: number | null, resetsAt: number | null = null) => ({ usedPercent, windowDurationMins, resetsAt });
@@ -113,4 +114,26 @@ describe('a login', () => {
     await settled();
     expect(servers[0].ended).toBe(true);
   });
+});
+
+it('asks for the limits again when the account was logged out meanwhile, and only then', async () => {
+  let loggedIn = true;
+  let refuse = (_: Error) => {};
+  const answers: Record<string, () => unknown> = {
+    'account/read': () => ({ account: loggedIn ? { type: 'chatgpt', planType: 'plus' } : null, requiresOpenaiAuth: true }),
+    'account/rateLimits/read': () => new Promise((_, reject) => { refuse = reject; }),
+    'account/logout': () => { loggedIn = false; return {}; },
+  };
+  const rpc = { call: async (method: string) => answers[method]() } as unknown as RpcClient;
+  const accounts = new Accounts({ ask: (_id, question) => question(rpc), appServer: () => { throw new Error('not started here'); }, homeOf: () => '/home', changed: () => {} });
+  const failing = accounts.limits();
+  const asked = () => new Promise((resolve) => { setImmediate(resolve); });
+  await asked();
+  refuse(new Error('no network'));
+  await expect(failing).rejects.toThrow('no network');
+  const during = accounts.limits();
+  await asked();
+  await accounts.logout();
+  refuse(new Error('revoked'));
+  expect(await during).toMatchObject({ tracked: false, windows: [] });
 });

@@ -61,7 +61,20 @@ export class Accounts implements DriverAccount {
   /** The login that runs in each Codex directory. */
   private readonly running = new Map<string, AccountLogin>();
 
+  /** How many times the account of each Codex directory began or ended to be another. */
+  private readonly switches = new Map<string, number>();
+
   constructor(private readonly deps: AccountsDeps) {}
+
+  private switching(claudeDirId?: number): void {
+    const home = this.deps.homeOf(claudeDirId);
+    this.switches.set(home, (this.switches.get(home) ?? 0) + 1);
+  }
+
+  private changed(claudeDirId?: number): void {
+    this.switching(claudeDirId);
+    this.deps.changed(claudeDirId);
+  }
 
   read(claudeDirId?: number): Promise<AccountState> {
     return this.deps.ask(claudeDirId, async (rpc) => stateOf(await readAccount(rpc)));
@@ -96,7 +109,7 @@ export class Accounts implements DriverAccount {
       clearTimeout(late);
       server.end();
       if (this.running.get(home) === login) this.running.delete(home);
-      if (outcome.ok) this.deps.changed(claudeDirId);
+      if (outcome.ok) this.changed(claudeDirId);
     });
     const login: AccountLogin = { url: '', code: null, done, cancel: () => settle({ ok: false, error: CANCELLED }) };
     this.running.set(home, login);
@@ -119,17 +132,26 @@ export class Accounts implements DriverAccount {
   }
 
   async logout(claudeDirId?: number): Promise<void> {
+    this.switching(claudeDirId);
     await this.deps.ask(claudeDirId, (rpc) => rpc.call('account/logout', undefined));
-    this.deps.changed(claudeDirId);
+    this.changed(claudeDirId);
   }
 
-  limits(claudeDirId?: number): Promise<AccountLimits> {
-    return this.deps.ask(claudeDirId, async (rpc) => {
-      const { limited, plan } = await readAccount(rpc);
-      return limited
-        ? { tracked: true, plan, windows: limitWindows(await rpc.call('account/rateLimits/read', {})) }
-        : { tracked: false, plan, windows: [] };
-    });
+  async limits(claudeDirId?: number): Promise<AccountLimits> {
+    const home = this.deps.homeOf(claudeDirId);
+    const before = this.switches.get(home);
+    try {
+      return await this.deps.ask(claudeDirId, async (rpc) => {
+        const { limited, plan } = await readAccount(rpc);
+        return limited
+          ? { tracked: true, plan, windows: limitWindows(await rpc.call('account/rateLimits/read', {})) }
+          : { tracked: false, plan, windows: [] };
+      });
+    } catch (error) {
+      // Asked of an account that was logged out meanwhile, Codex fails. The one there is now has the answer.
+      if (this.switches.get(home) === before) throw error;
+      return this.limits(claudeDirId);
+    }
   }
 
   /** The server closes: no login outlives it. */
