@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { LEVEL_RELEASE_MS } from '../../lib/dictation/level'
+import { formatElapsed } from '../../lib/format'
 import { TRAVEL_PER_S, levelWave } from '../../panels/dictation/LevelLine'
 import { discardKept, keptRecording } from './keptRecording'
 import type { PhoneDictation } from './usePhoneDictation'
@@ -11,8 +12,6 @@ import type { PhoneDictation } from './usePhoneDictation'
  * as large beside it; the grey mic that explains itself; the card of a
  * recording that was not sent. Tap and tap, never hold.
  */
-
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 const EASE = 'cubic-bezier(.2,.8,.2,1)'
 /** 83h: idle → listening, the mic's fill, border and ink. */
@@ -121,7 +120,7 @@ function State({ d, fixed, mono = 13 }: { d: PhoneDictation; fixed?: boolean; mo
   return (
     <div className={`flex flex-col justify-center gap-[3px] pl-1 ${fixed ? 'w-28 flex-none' : 'min-w-0 flex-1'}`}>
       <span className="fs-14.5 font-semibold">{d.phase === 'listening' ? 'listening' : 'transcribing…'}</span>
-      {d.phase === 'listening' && <span className={`font-mono text-ink-500/80 ${mono === 13 ? 'fs-13' : 'fs-12'}`}>{mmss(d.seconds)}</span>}
+      {d.phase === 'listening' && <span className={`font-mono text-ink-500/80 ${mono === 13 ? 'fs-13' : 'fs-12'}`}>{formatElapsed(d.seconds * 1000)}</span>}
     </div>
   )
 }
@@ -265,7 +264,7 @@ export function UnsentCard({ d }: { d: PhoneDictation }) {
           <MicGlyph size="card" />
         </span>
         <span className="flex-1 fs-14 font-semibold">Recording, not sent</span>
-        <span className="font-mono fs-11.5 text-ink-900/60">{mmss(kept.seconds)}</span>
+        <span className="font-mono fs-11.5 text-ink-900/60">{formatElapsed(kept.seconds * 1000)}</span>
       </div>
       <div className="fs-12.5 leading-[1.5] text-ink-600/80">
         {kept.why === 'failed' ? 'Couldn’t transcribe it.' : `${d.machineName} couldn’t be reached.`} It stays on this
@@ -290,7 +289,7 @@ export function FirstPromptState({ d }: { d: PhoneDictation }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
       <span className="fs-14 font-semibold text-ink-100">{d.phase === 'listening' ? 'listening' : 'transcribing…'}</span>
-      {d.phase === 'listening' && <span className="font-mono fs-12.5 text-ink-500/80">{mmss(d.seconds)}</span>}
+      {d.phase === 'listening' && <span className="font-mono fs-12.5 text-ink-500/80">{formatElapsed(d.seconds * 1000)}</span>}
     </span>
   )
 }
@@ -416,7 +415,7 @@ export function PhoneStage({
             style={{ opacity: up ? 1 : 0, transition: `opacity 160ms ease ${up ? 140 : 0}ms` }}
           >
             <span className="fs-14.5 font-semibold">{d.phase === 'listening' ? 'listening' : 'transcribing…'}</span>
-            {d.phase === 'listening' && <span className="font-mono fs-13 text-ink-500/80">{mmss(d.seconds)}</span>}
+            {d.phase === 'listening' && <span className="font-mono fs-13 text-ink-500/80">{formatElapsed(d.seconds * 1000)}</span>}
           </div>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end">
             <div className="absolute bottom-0 left-0 right-[74px] flex justify-end">

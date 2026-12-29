@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { useShallow } from 'zustand/react/shallow'
 import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation'
 import { dictationApi } from '../../lib/dictation/api'
+import { formatElapsed } from '../../lib/format'
 import type { DictationPhase } from '../../lib/dictation/control'
 import { useDictationStatus } from '../../lib/dictation/status'
 import { canOpenMicrophoneSettings, openMicrophoneSettings } from '../../lib/desktop'
@@ -13,7 +14,7 @@ import { DictationControl } from './DictationControl'
 import { LevelLine } from './LevelLine'
 import { useDictationCore, type DictationBackend } from './useDictationCore'
 
-export { NOTE_MS, SEND_WINDOW_MS } from './useDictationCore'
+export { SEND_WINDOW_MS } from './useDictationCore'
 
 /**
  * Dictation in one of the desktop's composers (spec
@@ -48,8 +49,6 @@ export type DictationMount = {
   /** Called before a link takes the user away from the mount (Labs ↗), so the mount can keep what was typed. */
   onLeave?: () => void
 }
-
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /** Settings → Labs, from the no-model refusal's link; `onLeave` first, since Settings replaces the mount's dialog. */
 function openLabs(onLeave?: () => void) {
@@ -145,7 +144,7 @@ function dictationHint(
     case 'idle':
       return null
     case 'listening':
-      return words(crowded ? mmss(seconds) : `listening ${mmss(seconds)}`)
+      return words(crowded ? formatElapsed(seconds * 1000) : `listening ${formatElapsed(seconds * 1000)}`)
     case 'transcribing':
       return words('transcribing…')
     case 'inserted':
