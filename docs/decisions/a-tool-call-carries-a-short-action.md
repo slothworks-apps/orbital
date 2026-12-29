@@ -25,16 +25,19 @@ search pattern, a URL, an MCP server and its tool. The texts that can be long, a
 shell command and what an edit writes, stay in the raw input. `shellCommandOf`
 and `fileEditOf` read them from there.
 
-`shared/src/toolActions.ts` is the one place that knows Claude's names. It also
-holds the one fallback: `actionOf` derives the action of a call that came
-without one, from an older Mac or an older member of a group.
+`shared/src/toolActions.ts` is the one place that turns Claude's names into
+actions. It also holds the one fallback: `actionOf` derives the action of a call
+that came without one, from an older Mac or an older member of a group.
+
+What is Claude's own mechanics still goes by its names: background tasks, the
+harness's approval of its own commands, the shell intent hook, the context
+report, and the tool names stored with the stats.
 
 ## Ruled out
 
 - **The whole edit and command inside the action.** Readers would never touch
-  the input, but each text would go out twice, through the relay as well.
-  Measured over long local transcripts, commands are about a tenth of what a
-  session sends and edit texts about a fifteenth.
+  the input, but each text would go out twice, through the relay as well,
+  and in a long session they are a good part of what is sent.
 - **Removing from the input what the action holds.** Nothing would be sent
   twice, but an older phone reads the input, and so does the raw view of a call.
 - **Deriving the action in each client only.** Nothing extra would be sent, but
