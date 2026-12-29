@@ -291,7 +291,7 @@ export async function startRecording(options: RecordingOptions): Promise<Recordi
       const recorded = chunks
       chunks = []
       if (!speech.heard()) return null
-      return encodeWav(await resample(concat(recorded, frames), rate), WAV_RATE)
+      return encodeWav(await resample(concat(recorded, frames), rate))
     },
   }
 }

@@ -12,7 +12,7 @@ function text(v: DataView, at: number, length: number): string {
 describe('encodeWav', () => {
   it('writes a 16 kHz mono 16-bit PCM header', async () => {
     const samples = new Float32Array(10)
-    const blob = encodeWav(samples, 16000)
+    const blob = encodeWav(samples)
     const v = await view(blob)
     expect(blob.type).toBe('audio/wav')
     expect(v.byteLength).toBe(44 + samples.length * 2)
@@ -32,7 +32,7 @@ describe('encodeWav', () => {
   })
 
   it('writes samples little-endian and clips beyond full scale', async () => {
-    const v = await view(encodeWav(new Float32Array([0, 1, -1, 1.2, -1.2, 0.5]), 16000))
+    const v = await view(encodeWav(new Float32Array([0, 1, -1, 1.2, -1.2, 0.5])))
     const at = (i: number) => v.getInt16(44 + i * 2, true)
     expect(at(0)).toBe(0)
     expect(at(1)).toBe(32767)
@@ -43,7 +43,7 @@ describe('encodeWav', () => {
   })
 
   it('writes an empty recording as a header alone', async () => {
-    const v = await view(encodeWav(new Float32Array(0), 16000))
+    const v = await view(encodeWav(new Float32Array(0)))
     expect(v.byteLength).toBe(44)
     expect(v.getUint32(40, true)).toBe(0)
   })

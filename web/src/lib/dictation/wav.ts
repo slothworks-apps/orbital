@@ -8,7 +8,7 @@ const BYTES_PER_SAMPLE = 2
  * Samples in −1..1 as a mono 16-bit PCM WAV at `WAV_RATE`, what the Mac's
  * transcriber reads. Anything beyond full scale is clipped, not wrapped.
  */
-export function encodeWav(samples: Float32Array, rate: typeof WAV_RATE): Blob {
+export function encodeWav(samples: Float32Array): Blob {
   const dataBytes = samples.length * BYTES_PER_SAMPLE
   const out = new DataView(new ArrayBuffer(HEADER_BYTES + dataBytes))
   const ascii = (at: number, s: string) => {
@@ -21,8 +21,8 @@ export function encodeWav(samples: Float32Array, rate: typeof WAV_RATE): Blob {
   out.setUint32(16, 16, true) // the fmt chunk's size
   out.setUint16(20, 1, true) // PCM
   out.setUint16(22, 1, true) // mono
-  out.setUint32(24, rate, true)
-  out.setUint32(28, rate * BYTES_PER_SAMPLE, true)
+  out.setUint32(24, WAV_RATE, true)
+  out.setUint32(28, WAV_RATE * BYTES_PER_SAMPLE, true)
   out.setUint16(32, BYTES_PER_SAMPLE, true)
   out.setUint16(34, BYTES_PER_SAMPLE * 8, true)
   ascii(36, 'data')
