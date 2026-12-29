@@ -1,4 +1,4 @@
-import { sessionHas } from '@orbital/shared/providers'
+import { DEFAULT_PROVIDER, sessionHas } from '@orbital/shared/providers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOrbital } from '../store/store'
 import { api, errorSentence } from '../lib/api'
@@ -6,6 +6,7 @@ import { reportError } from '../lib/errors'
 import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../lib/fork'
 import { command, matches } from '../lib/keymap'
 import { LOCAL_DEVICE, deviceOf, deviceOptions, type DeviceOption } from '../lib/devices'
+import { cannotRunOn, sessionProvider } from '../lib/providers'
 import type { ApiSession, GroupMember } from '../lib/types'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
@@ -27,13 +28,16 @@ export interface ForkTarget extends DeviceOption {
  * 2026-11-29-fork-and-handoff-design § On another device): the devices New
  * session offers. A session of another member asks that member, which may
  * only start it there or back here; a fork needs a member that takes a
- * transcript (`forkIn`).
+ * transcript (`forkIn`), and either one where the session's provider can run
+ * (`cannotRunOn`).
  */
 export function forkTargets(
   mode: ForkMode,
   session: Pick<ApiSession, 'machine'>,
   members: GroupMember[] | undefined,
   now: number,
+  /** Why the session's provider cannot run on a device; null where it can. */
+  cannotRun: (deviceId: string) => string | null = () => null,
 ): ForkTarget[] {
   const selfId = members?.find((m) => m.self)?.id ?? null
   const home = deviceOf(session)
@@ -42,10 +46,11 @@ export function forkTargets(
     .map((o) => {
       const member = members?.find((m) => m.id === o.id)
       const cannotFork = mode === 'fork' && o.id !== LOCAL_DEVICE && o.id !== home && member?.forkIn !== true
+      const why = o.inert || o.id === home ? null : cannotFork ? 'Update Orbital there to fork to it' : cannotRun(o.id)
       return {
         ...o,
-        inert: o.inert || cannotFork,
-        sub: cannotFork && !o.inert ? 'Update Orbital there to fork to it' : o.sub,
+        inert: o.inert || why !== null,
+        sub: why ?? o.sub,
         to: o.id === LOCAL_DEVICE ? selfId : o.id,
       }
     })
@@ -84,8 +89,23 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
   // summary is written by the session's own provider.
   const handsOff = session === undefined || (session.source !== 'terminal' && sessionHas(session, 'helperQueries'))
   const effectiveMode: ForkMode = !handsOff ? 'fork' : canFork ? mode : 'handoff'
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const targets = useMemo(() => (session ? forkTargets(effectiveMode, session, members, Date.now()) : []), [effectiveMode, session?.machine, members, open])
+  const providers = useOrbital((s) => s.providers)
+  const machineProviders = useOrbital((s) => s.machineProviders)
+  const loadProviders = useOrbital((s) => s.loadProviders)
+  const others = open && session !== undefined && sessionProvider(session) !== DEFAULT_PROVIDER
+  useEffect(() => {
+    if (!others) return
+    for (const m of members ?? []) if (!m.self && m.kind !== 'phone' && m.state === 'online') void loadProviders({ machine: m.id })
+    // Asked once for each opening; a member that comes back is asked again by the store.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [others])
+  const targets = useMemo(
+    () => (session
+      ? forkTargets(effectiveMode, session, members, Date.now(), (id) => cannotRunOn(session, id === LOCAL_DEVICE ? providers : machineProviders[id]))
+      : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [effectiveMode, session?.machine, session?.provider, members, open, providers, machineProviders],
+  )
   const home = session ? deviceOf(session) : LOCAL_DEVICE
   const [device, setDevice] = useState(home)
   const [cwd, setCwd] = useState('')

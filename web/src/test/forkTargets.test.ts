@@ -24,4 +24,11 @@ describe('forkTargets', () => {
     const session = { machine: { id: 'box', name: 'box', kind: 'headless', os: 'linux', online: true, asOf: null } }
     expect(ids(forkTargets('fork', session, members, 0))).toEqual([['self', 'me', false], ['box', 'box', false]])
   })
+
+  it('never goes where the session\'s provider cannot run, and says why; its own device answers for itself', () => {
+    const why = (id: string) => (id === 'studio' ? 'Codex: not signed in' : null)
+    const [, studio, box] = forkTargets('handoff', {}, members, 0, why)
+    expect([studio.inert, studio.sub, box.inert]).toEqual([true, 'Codex: not signed in', false])
+    expect(forkTargets('handoff', {}, members, 0, () => 'no')[0].inert).toBe(false)
+  })
 })

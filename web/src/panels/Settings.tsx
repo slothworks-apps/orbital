@@ -1,3 +1,4 @@
+import { othersOn } from '../lib/providers'
 import { swatch } from '../lib/palette'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -590,6 +591,7 @@ export function Settings({ open, onClose }: SettingsProps) {
   const models = useOrbital(useShallow((s) => s.models))
   const claudeDirCount = useOrbital((s) => dirsOfProvider(s.claudeDirs, DEFAULT_PROVIDER).length)
   const providers = useOrbital((s) => s.providers)
+  const transcriptsStay = othersOn(providers) ? 'where each provider keeps them' : 'in the Claude directory'
   const hasUpdates = useAppUpdate((s) => s.source !== null)
   const members = useOrbital((s) => s.remote?.group.members)
   const [projectDirDraft, setProjectDirDraft] = useState(settings.default_project_dir ?? '')
@@ -1383,7 +1385,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                         <>
                           <Row
                             title="Database"
-                            desc="Orbital's own index of your sessions. Your transcripts are not in here — they stay in the Claude directory, which Orbital only ever reads."
+                            desc={`Orbital's own index of your sessions. Your transcripts are not in here — they stay ${transcriptsStay}, which Orbital only ever reads.`}
                           >
                             <span className="break-all font-mono fs-11 leading-[1.6] text-ink-500/80">
                               {health.paths.dbPath}
@@ -1415,7 +1417,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Delete sessions older than"
                         setting="delete_sessions_older_than_days"
-                        desc="Removes them from Orbital's index. Your transcripts stay in the Claude directory — Orbital only ever reads it — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted."
+                        desc={`Removes them from Orbital's index. Your transcripts stay ${transcriptsStay} — Orbital only ever reads them — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted.`}
                       >
                         <Select
                           id="settings-delete-older-than"
