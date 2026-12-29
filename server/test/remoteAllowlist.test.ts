@@ -289,6 +289,15 @@ describe('remote allowlist', () => {
       }
     }
   });
+  it("allows the Mac's dictation status and warming its transcriber, nothing that downloads, deletes or transcribes", () => {
+    expect(allowedPath('GET', '/api/dictation')?.group).toBe('sessions');
+    expect(allowedPath('POST', '/api/dictation/warm')?.group).toBe('sessions');
+    for (const [m, p] of [
+      ['POST', '/api/dictation/download'], ['DELETE', '/api/dictation/download'],
+      ['DELETE', '/api/dictation/model'], ['POST', '/api/dictation/transcribe'],
+      ['POST', '/api/dictation'], ['GET', '/api/dictation/warm'],
+    ]) expect(isAllowed(m, p), `${m} ${p}`).toBe(false);
+  });
   it('a member cannot make this device join another', () => {
     expect(isAllowed('POST', '/api/remote/join')).toBe(false);
   });

@@ -6,7 +6,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
@@ -50,6 +50,11 @@ import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type Rout
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
 import { registerBrowserRoutes } from './browser/routes.js';
+import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation';
+import { transcriberOverride } from './dictation/assets.js';
+import { AssetStore } from './dictation/download.js';
+import { DictationEngine } from './dictation/engine.js';
+import { createDictation, dictationAvailable, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
@@ -1903,6 +1908,23 @@ export async function buildServer(overrides: {
   });
   registerServerUpdateRoutes(app, updates, remote);
   registerBrowserRoutes(app, browser);
+  // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Its
+  // settings are read from the rows themselves: a vocabulary never written
+  // is the default list, one cleared by the user stays empty.
+  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, { transcriber: transcriberOverride(process.env) });
+  const dictation = createDictation({
+    available: dictationAvailable(process.platform, process.arch, release()),
+    settings: () => parseDictationSettings(Object.fromEntries(
+      db.select().from(settingsTable).where(inArray(settingsTable.key, Object.values(DICTATION_SETTING))).all()
+        .map((row) => [row.key, row.value]),
+    )),
+    store: dictationStore,
+    engine: new DictationEngine(dictationStore),
+  });
+  registerDictationRoutes(app, dictation);
+  // Awaited, so a transcriber that ignores SIGTERM is killed before an
+  // `exitWithParent` exit right after `app.close()`.
+  app.addHook('onClose', () => dictation.close());
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,

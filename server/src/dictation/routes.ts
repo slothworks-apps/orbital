@@ -1,0 +1,164 @@
+/**
+ * Dictation's routes (spec 2026-12-29-voice-dictation-design → Server API),
+ * all behind the API token like every route.
+ *
+ * Every route acts on this Mac's own model choice (`DICTATION_SETTING.model`
+ * is per device), and the transcription reads the language and the
+ * vocabulary from the settings, never from the request. A route that acts
+ * answers 409 `unavailable` off the Mac (`dictationAvailable`), 409 `off`
+ * while the Labs switch is off, and — warming and transcribing — 409
+ * `not_ready` until everything the model needs is downloaded. Off the Mac
+ * nothing is spawned and nothing downloaded.
+ *
+ * The phone reaches the status and the warm-up through the allowlist; its
+ * recordings arrive as a blob and go through `transcribeForMember`, which
+ * decides exactly as the HTTP route does.
+ */
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { DICTATION_PUT_MAX_BYTES, type DictationSettings, type DictationStatus } from '@orbital/shared/dictation';
+import type { AssetStore } from './download.js';
+import type { DictationEngine } from './engine.js';
+
+/**
+ * whisper-server's deployment target, macOS 13.3, as the Darwin kernel
+ * release it comes with (`os.release()`): major, minor.
+ */
+const MIN_DARWIN_RELEASE = [22, 4] as const;
+
+/** Whether this machine can transcribe: a Mac on Apple silicon, at least whisper-server's deployment target. */
+export function dictationAvailable(platform: NodeJS.Platform, arch: string, kernelRelease: string): boolean {
+  if (platform !== 'darwin' || arch !== 'arm64') return false;
+  const match = /^(\d+)\.(\d+)/.exec(kernelRelease);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  const [minMajor, minMinor] = MIN_DARWIN_RELEASE;
+  return major > minMajor || (major === minMajor && minor >= minMinor);
+}
+
+export type DictationDeps = {
+  /** `dictationAvailable` for this host. */
+  available: boolean;
+  /** The settings as stored on this Mac, read per call so a change applies at once. */
+  settings: () => DictationSettings;
+  store: Pick<AssetStore, 'state' | 'start' | 'cancel' | 'remove'>;
+  engine: Pick<DictationEngine, 'warm' | 'transcribe' | 'running' | 'stop'>;
+};
+
+/** Why a call did not get to act. */
+type Refusal = 'unavailable' | 'off' | 'not_ready';
+
+export type MemberTranscription = { text: string } | { error: Refusal | 'failed' };
+
+export type Dictation = {
+  status(): DictationStatus;
+  /** The refusal for a route that acts, if any; `needsAssets` for warming and transcribing. */
+  refusal(needsAssets: boolean): Refusal | null;
+  settings(): DictationSettings;
+  deps: DictationDeps;
+  /** A recording from a member of the group, transcribed as the HTTP route would. */
+  transcribeForMember(wav: Buffer): Promise<MemberTranscription>;
+  /** Cancels a download and resolves once the transcriber's process is gone. */
+  close(): Promise<void>;
+};
+
+export function createDictation(deps: DictationDeps): Dictation {
+  const { store, engine } = deps;
+
+  function status(): DictationStatus {
+    const settings = deps.settings();
+    const assets = store.state(settings.model);
+    return {
+      available: deps.available,
+      enabled: settings.enabled,
+      ready: deps.available && settings.enabled && assets.state === 'present',
+      model: settings.model,
+      assets,
+      running: engine.running(),
+    };
+  }
+
+  function refusal(needsAssets: boolean): Refusal | null {
+    if (!deps.available) return 'unavailable';
+    const settings = deps.settings();
+    if (!settings.enabled) return 'off';
+    if (needsAssets && store.state(settings.model).state !== 'present') return 'not_ready';
+    return null;
+  }
+
+  return {
+    status,
+    refusal,
+    settings: deps.settings,
+    deps,
+    async transcribeForMember(wav) {
+      const refused = refusal(true);
+      if (refused) return { error: refused };
+      const { model, language, vocabulary } = deps.settings();
+      try {
+        return { text: await engine.transcribe(model, wav, { language, prompt: vocabulary }) };
+      } catch (err) {
+        console.warn(`[dictation] transcription failed: ${err instanceof Error ? err.message : String(err)}`);
+        return { error: 'failed' };
+      }
+    },
+    async close() {
+      store.cancel();
+      await engine.stop();
+    },
+  };
+}
+
+export function registerDictationRoutes(app: FastifyInstance, dictation: Dictation): void {
+  const { store, engine } = dictation.deps;
+
+  /** Sends the refusal and says so; false when the route may act. */
+  function refused(reply: FastifyReply, needsAssets: boolean): boolean {
+    const error = dictation.refusal(needsAssets);
+    if (!error) return false;
+    void reply.code(409).send({ error });
+    return true;
+  }
+
+  app.get('/api/dictation', () => dictation.status());
+
+  // Turning dictation on, or "Download the model" on another Mac of the group.
+  app.post('/api/dictation/download', (_req, reply) => {
+    if (refused(reply, false)) return reply;
+    store.start(dictation.settings().model);
+    return reply.code(202).send(dictation.status());
+  });
+
+  app.delete('/api/dictation/download', (_req, reply) => {
+    if (refused(reply, false)) return reply;
+    store.cancel();
+    return dictation.status();
+  });
+
+  app.delete('/api/dictation/model', (_req, reply) => {
+    if (refused(reply, false)) return reply;
+    store.remove(dictation.settings().model);
+    return dictation.status();
+  });
+
+  // The mic press: the model loads while the user speaks.
+  app.post('/api/dictation/warm', (_req, reply) => {
+    if (refused(reply, true)) return reply;
+    engine.warm(dictation.settings().model);
+    return reply.code(204).send();
+  });
+
+  app.post('/api/dictation/transcribe', async (req, reply) => {
+    if (refused(reply, true)) return reply;
+    // One byte past the cap tells a recording over it from one exactly at it.
+    const part = await req.file({ limits: { fileSize: DICTATION_PUT_MAX_BYTES + 1 }, throwFileSizeLimit: false });
+    if (!part) return reply.code(400).send({ error: 'missing_file' });
+    const wav = await part.toBuffer();
+    if (part.file.truncated || wav.length > DICTATION_PUT_MAX_BYTES) {
+      return reply.code(413).send({ error: 'too_large', size: wav.length, ...(part.file.truncated ? { truncated: true } : {}) });
+    }
+    if (wav.length === 0) return reply.code(400).send({ error: 'empty_file' });
+    const result = await dictation.transcribeForMember(wav);
+    if ('text' in result) return result;
+    return reply.code(result.error === 'failed' ? 502 : 409).send({ error: result.error });
+  });
+}
