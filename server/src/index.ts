@@ -2127,11 +2127,14 @@ function exitWithParent(app: FastifyInstance, parentPid: number): void {
 }
 
 /**
- * How long a signalled server gets to close before it just exits: the
- * transcriber's whole stop (`KILL_GRACE_MS` for SIGTERM, as long again after
- * SIGKILL) and a little for everything else `onClose` does.
+ * How long a signalled server gets to close before it just exits. Below the
+ * desktop's `CHILD_EXIT_TIMEOUT_MS` (desktop/src/main.ts), after which it
+ * SIGKILLs this process and no exit path of ours runs: exiting first lets the
+ * `exit` backstop (`killOnExit`) take whisper-server along. Above the
+ * transcriber's `KILL_GRACE_MS`, so a whisper-server that ignores SIGTERM is
+ * SIGKILLed by its own stop, with a little left for the rest of `onClose`.
  */
-const SIGNAL_CLOSE_TIMEOUT_MS = 2 * KILL_GRACE_MS + 1_000;
+const SIGNAL_CLOSE_TIMEOUT_MS = KILL_GRACE_MS + 1_500;
 
 /** Set once a shutdown has begun, by a signal or by the parent's loss; a second one never starts. */
 let shuttingDown = false;
