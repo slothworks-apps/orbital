@@ -79,8 +79,9 @@ Settings → Labs → **Dictation**, off by default. Turning it on starts the
 download and shows its progress in the row: the model, the VAD model and the
 transcriber as one size and one progress bar, the size stated before the
 download in the row's description. The download can be cancelled, and
-the model deleted again from the same row; turning dictation off does not
-delete the model (it says so), deleting is its own action.
+the model deleted again from the same row; turning dictation off, on any
+device of the group, cancels a download under way but does not delete the
+model (it says so), deleting is its own action.
 
 While the model is not there, the mic is shown inert, and the hint line
 says there is no speech model on this Mac, with a link to Labs (83c). A

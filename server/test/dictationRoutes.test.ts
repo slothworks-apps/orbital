@@ -325,13 +325,15 @@ describe('closing', () => {
 });
 
 describe('settingsChanged', () => {
-  it('stops the transcriber when the switch is off, and leaves it running when on', () => {
+  it('cancels a download and stops the transcriber when the switch is off, and leaves both alone when on', () => {
     const on = fakes();
     createDictation(on.deps).settingsChanged();
     expect(on.engine.stop).not.toHaveBeenCalled();
+    expect(on.store.cancel).not.toHaveBeenCalled();
     const off = fakes({ settings: { [DICTATION_SETTING.enabled]: 'false' } });
     createDictation(off.deps).settingsChanged();
     expect(off.engine.stop).toHaveBeenCalled();
+    expect(off.store.cancel).toHaveBeenCalled();
   });
 
   it('follows a PATCH of the switch through the settings route', async () => {

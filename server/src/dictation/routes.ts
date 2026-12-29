@@ -78,7 +78,7 @@ export type Dictation = {
    * rest of the server closes never spawns a process nobody would stop.
    */
   close(): Promise<void>;
-  /** Some settings changed: with the switch turned off, the transcriber stops. */
+  /** Some settings changed: with the switch turned off, a download is cancelled and the transcriber stops. */
   settingsChanged(): void;
 };
 
@@ -144,7 +144,10 @@ export function createDictation(deps: DictationDeps): Dictation {
       await engine.stop();
     },
     settingsChanged() {
-      if (!deps.settings().enabled) void engine.stop();
+      if (deps.settings().enabled) return;
+      // Off on any device of the group: nothing more is fetched; what is on disk stays (83g TURNING IT OFF).
+      store.cancel();
+      void engine.stop();
     },
   };
 }
