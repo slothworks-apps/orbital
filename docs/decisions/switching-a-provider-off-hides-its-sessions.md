@@ -36,5 +36,6 @@ short, though all the user wanted was the screen as it was before.
 
 - A hidden session that waits for an answer waits until the switch is on again. When
   it comes back and still waits, that is told once, as any other.
-- An alert armed on a hidden session is used up without a sound.
+- An alert armed on a hidden session waits: a moment that came meanwhile rings once the
+  switch is on again, since a ring nobody could hear would have used it up.
 - An update of the server still counts hidden sessions among those it would cut off.

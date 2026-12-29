@@ -1320,7 +1320,10 @@ export async function buildServer(overrides: {
       for (const row of back) if (claudeDirs.shows(provider, row.claude_dir_id)) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
       federation.providerShown(provider, true);
     }
-    if (changed.shown.length > 0) void keptStats.fill();
+    if (changed.shown.length > 0) {
+      void keptStats.fill();
+      alerts.shownAgain((sessionId) => changed.shown.includes(rowOf(sessionId)?.provider ?? ''));
+    }
   };
 
   /** Whether a provider keeps its sessions' conversations itself: there is no transcript file to read. */
@@ -1387,6 +1390,7 @@ export async function buildServer(overrides: {
   const alerts = new AlertsService({
     db,
     isEnabled: () => settingsStore.get(ARMED_ALERTS_ENABLED_KEY) === 'true',
+    isHidden: (sessionId) => hidden.has(sessionId),
     session: (sessionId) => {
       const row = rowOf(sessionId);
       if (!row) return null;

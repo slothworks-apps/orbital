@@ -35,7 +35,7 @@ function makeAlerts() {
     { id: 't1', projectDir: 'p', cwd: '/w/t', title: 'terminal', lastAt: 1, source: 'terminal' },
   ]).run();
   const state = {
-    enabled: true, now: 1000,
+    enabled: true, hidden: false, now: 1000,
     facts: new Map<string, AlertSessionFacts>([
       ['s1', { name: 'Button from Figma', source: 'web', status: 'working', lastAt: 1 }],
       ['t1', { name: 'terminal', source: 'terminal', status: 'working', lastAt: 1 }],
@@ -54,6 +54,7 @@ function makeAlerts() {
   alerts = new AlertsService({
     db,
     isEnabled: () => state.enabled,
+    isHidden: () => state.hidden,
     session: (id) => state.facts.get(id) ?? null,
     harness,
     onChange: (id) => state.changes.push(id),
@@ -329,6 +330,37 @@ describe('the armed set', () => {
     t.alerts.recover();
     expect(t.state.fired.map((a) => a.reason.kind).sort()).toEqual(['step', 'stop']);
     expect(t.alerts.armed('s1').map((a) => a.moment)).toEqual([step('ship')]);
+  });
+
+  it('waits on a session that is hidden, and rings for what came once it is shown again', async () => {
+    const t = makeAlerts();
+    t.harness.attach('s1', t.templateId, {});
+    t.status('working');
+    t.arm(STOP, step('build'), step('ship'));
+    t.state.hidden = true;
+    await t.harness.completeStep('s1', 'build', rec);
+    t.state.facts.get('s1')!.lastAt = t.state.now + 10;
+    t.status('needs_input');
+    t.settle();
+    t.alerts.recover();
+    expect(t.state.fired).toEqual([]);
+    expect(t.alerts.armed('s1')).toHaveLength(3);
+    t.state.hidden = false;
+    t.alerts.shownAgain(() => false);
+    expect(t.state.fired).toEqual([]);
+    t.alerts.shownAgain(() => true);
+    expect(t.state.fired.map((a) => a.reason.kind).sort()).toEqual(['step', 'stop']);
+    expect(t.alerts.armed('s1').map((a) => a.moment)).toEqual([step('ship')]);
+  });
+
+  it('a hidden session that ends keeps what is armed until it is shown', () => {
+    const t = makeAlerts();
+    t.status('needs_input');
+    t.settle();
+    t.arm(STOP);
+    t.state.hidden = true;
+    t.status('ended');
+    expect(t.alerts.armed('s1')).toHaveLength(1);
   });
 
   it('a deleted session takes its alerts with it', () => {
