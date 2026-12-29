@@ -1,0 +1,1131 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "start": {
+      "cwd": "/work/project",
+      "permissionMode": "acceptEdits",
+      "model": "haiku",
+      "allowedTools": [
+        "mcp__orbital__list_sessions"
+      ],
+      "disallowedTools": [
+        "WebFetch",
+        "WebSearch"
+      ],
+      "hooks": [
+        "PreToolUse:Bash"
+      ],
+      "mcpServers": [
+        "orbital"
+      ]
+    }
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      false
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "claude-haiku-4-5"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "delta",
+      "id": "00000000-0000-4000-8000-000000000001:1:0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "I will look ",
+      "model": "claude-haiku-4-5"
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "I will look around."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 10,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 5
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000009",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "delta",
+      "id": "00000000-0000-4000-8000-000000000001:1:0",
+      "role": "assistant",
+      "offset": 12,
+      "text": "around.",
+      "model": "claude-haiku-4-5"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:1:0",
+        "role": "assistant",
+        "text": "I will look around.",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:01.210Z",
+        "uuid": "00000000-0000-4000-8000-000000000009",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_1",
+                "name": "Bash",
+                "input": {
+                  "command": "rm -r build",
+                  "description": "Remove the build folder"
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 10,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 5
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000011",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "Bash",
+      {
+        "command": "rm -r build",
+        "description": "Remove the build folder"
+      },
+      1767225601300
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:5:0",
+        "role": "tool_use",
+        "toolName": "Bash",
+        "toolInput": {
+          "command": "rm -r build",
+          "description": "Remove the build folder"
+        },
+        "toolUseId": "toolu_1",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:01.300Z",
+        "uuid": "00000000-0000-4000-8000-000000000011",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "reply": "PreToolUse hook 0.0",
+    "result": {}
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "decision_pending",
+      "decision": {
+        "id": "toolu_1",
+        "kind": "permission",
+        "input": {
+          "command": "rm -r build",
+          "description": "Remove the build folder"
+        },
+        "createdAt": 1767225601320,
+        "toolName": "Bash",
+        "title": "Claude wants to run rm -r build",
+        "displayName": "Run a command",
+        "description": "Remove the build folder"
+      }
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onPermissionWait",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "toolUseId": "toolu_1",
+        "agentToolUseId": null,
+        "toolName": "Bash",
+        "shownAt": 1767225601320,
+        "answeredAt": 1767225603320,
+        "outcome": "denied"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "decision_resolved",
+      "decisionId": "toolu_1"
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "reply": "canUseTool Bash",
+    "result": {
+      "behavior": "deny",
+      "message": "Not this one.",
+      "decisionClassification": "user_reject"
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "user",
+          "parent_tool_use_id": null,
+          "timestamp": "2026-01-01T00:00:03.330Z",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": "Not this one.",
+                "is_error": true
+              }
+            ]
+          },
+          "uuid": "00000000-0000-4000-8000-000000000013",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:7:0",
+        "role": "tool_result",
+        "toolUseId": "toolu_1",
+        "text": "Not this one.",
+        "isError": true,
+        "timestamp": "2026-01-01T00:00:03.330Z",
+        "uuid": "00000000-0000-4000-8000-000000000013",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_2",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_2",
+                "name": "Bash",
+                "input": {
+                  "command": "node build.js",
+                  "description": "[wait] build",
+                  "run_in_background": true
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 10,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 5
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000014",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "Bash",
+      {
+        "command": "node build.js",
+        "description": "[wait] build",
+        "run_in_background": true
+      },
+      1767225604000
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:9:0",
+        "role": "tool_use",
+        "toolName": "Bash",
+        "toolInput": {
+          "command": "node build.js",
+          "description": "[wait] build",
+          "run_in_background": true
+        },
+        "toolUseId": "toolu_2",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:04.000Z",
+        "uuid": "00000000-0000-4000-8000-000000000014",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "reply": "PreToolUse hook 0.0",
+    "result": {
+      "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "updatedInput": {
+          "command": "node build.js",
+          "description": "[wait] build",
+          "run_in_background": true,
+          "timeout": 600000
+        }
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "decision_pending",
+      "decision": {
+        "id": "toolu_2",
+        "kind": "permission",
+        "input": {
+          "command": "node build.js",
+          "description": "[wait] build",
+          "run_in_background": true,
+          "timeout": 600000
+        },
+        "createdAt": 1767225604020,
+        "toolName": "Bash",
+        "title": "Claude wants to run node build.js",
+        "displayName": "Run a command",
+        "description": "build"
+      }
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onPermissionWait",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "toolUseId": "toolu_2",
+        "agentToolUseId": null,
+        "toolName": "Bash",
+        "shownAt": 1767225604020,
+        "answeredAt": 1767225605020,
+        "outcome": "allowed"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "decision_resolved",
+      "decisionId": "toolu_2"
+    }
+  },
+  {
+    "callback": "onDecision",
+    "args": [
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "reply": "canUseTool Bash",
+    "result": {
+      "behavior": "allow",
+      "decisionClassification": "user_temporary"
+    }
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "b1",
+        "tool_use_id": "toolu_2",
+        "description": "[wait] build",
+        "task_type": "local_bash",
+        "is_backgrounded": true,
+        "uuid": "00000000-0000-4000-8000-000000000015",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "callback": "onTaskOutputPath",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "toolu_2",
+      "/work/tmp/tasks/b1.output"
+    ]
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "user",
+          "parent_tool_use_id": null,
+          "timestamp": "2026-01-01T00:00:05.110Z",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_2",
+                "content": "Command running in background with ID: b1. Output is being written to: /work/tmp/tasks/b1.output. You will be notified when it completes."
+              }
+            ]
+          },
+          "uuid": "00000000-0000-4000-8000-000000000016",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:11:0",
+        "role": "tool_result",
+        "toolUseId": "toolu_2",
+        "text": "Command running in background with ID: b1. Output is being written to: /work/tmp/tasks/b1.output. You will be notified when it completes.",
+        "timestamp": "2026-01-01T00:00:05.110Z",
+        "uuid": "00000000-0000-4000-8000-000000000016",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_3",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_3",
+                "name": "Agent",
+                "input": {
+                  "description": "Read the notes",
+                  "subagent_type": "general-purpose",
+                  "prompt": "Read notes.txt."
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 10,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 5
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000017",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "Agent",
+      {
+        "description": "Read the notes",
+        "subagent_type": "general-purpose",
+        "prompt": "Read notes.txt."
+      },
+      1767225605500
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:13:0",
+        "role": "tool_use",
+        "toolName": "Agent",
+        "toolInput": {
+          "description": "Read the notes",
+          "subagent_type": "general-purpose",
+          "prompt": "Read notes.txt."
+        },
+        "toolUseId": "toolu_3",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:05.500Z",
+        "uuid": "00000000-0000-4000-8000-000000000017",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "a1",
+        "tool_use_id": "toolu_3",
+        "description": "Read the notes",
+        "subagent_type": "general-purpose",
+        "task_type": "local_agent",
+        "is_backgrounded": false,
+        "spawn_depth": 1,
+        "uuid": "00000000-0000-4000-8000-000000000018",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "hub": "subagent:00000000-0000-4000-8000-000000000001:toolu_3",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:15:0",
+        "role": "tool_use",
+        "toolName": "Read",
+        "toolInput": {
+          "file_path": "/work/project/notes.txt"
+        },
+        "toolUseId": "toolu_4",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:06.000Z",
+        "uuid": "00000000-0000-4000-8000-000000000019",
+        "cwd": "/work/project"
+      },
+      "droppedCount": 0
+    }
+  },
+  {
+    "hub": "subagent:00000000-0000-4000-8000-000000000001:toolu_3",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:17:0",
+        "role": "tool_result",
+        "toolUseId": "toolu_4",
+        "text": "1\tnothing to see",
+        "timestamp": "2026-01-01T00:00:06.010Z",
+        "uuid": "00000000-0000-4000-8000-000000000020",
+        "cwd": "/work/project"
+      },
+      "droppedCount": 0
+    }
+  },
+  {
+    "hub": "subagent:00000000-0000-4000-8000-000000000001:toolu_3",
+    "payload": {
+      "event": "delta",
+      "id": "00000000-0000-4000-8000-000000000001:18:0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "Nothing there.",
+      "model": "claude-haiku-4-5",
+      "droppedCount": 0
+    }
+  },
+  {
+    "hub": "subagent:00000000-0000-4000-8000-000000000001:toolu_3",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:18:0",
+        "role": "assistant",
+        "text": "Nothing there.",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:06.520Z",
+        "uuid": "00000000-0000-4000-8000-000000000025",
+        "cwd": "/work/project"
+      },
+      "droppedCount": 0
+    }
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "a1",
+        "tool_use_id": "toolu_3",
+        "status": "completed",
+        "output_file": "",
+        "summary": "Read the notes",
+        "uuid": "00000000-0000-4000-8000-000000000028",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "user",
+          "parent_tool_use_id": null,
+          "timestamp": "2026-01-01T00:00:06.610Z",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "type": "tool_result",
+                "tool_use_id": "toolu_3",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Nothing there."
+                  }
+                ]
+              }
+            ]
+          },
+          "uuid": "00000000-0000-4000-8000-000000000029",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:22:0",
+        "role": "tool_result",
+        "toolUseId": "toolu_3",
+        "text": "Nothing there.",
+        "timestamp": "2026-01-01T00:00:06.610Z",
+        "uuid": "00000000-0000-4000-8000-000000000029",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_6",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "The build is still running."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 50,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 8
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000030",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:24:0",
+        "role": "assistant",
+        "text": "The build is still running.",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:07.000Z",
+        "uuid": "00000000-0000-4000-8000-000000000030",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "turn_result",
+      "usage": {
+        "input_tokens": 60,
+        "cache_read_input_tokens": 100,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 20
+      }
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "claude-haiku-4-5": {
+          "inputTokens": 60,
+          "outputTokens": 20,
+          "contextWindow": 200000
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      12000
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      true
+    ]
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "task_updated",
+        "task_id": "b1",
+        "patch": {
+          "status": "completed",
+          "end_time": 1
+        },
+        "uuid": "00000000-0000-4000-8000-000000000033",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "b1",
+        "tool_use_id": "toolu_2",
+        "status": "completed",
+        "output_file": "/work/tmp/tasks/b1.output",
+        "summary": "build completed",
+        "uuid": "00000000-0000-4000-8000-000000000034",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "callback": "onTaskEvent",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "type": "system",
+        "subtype": "background_tasks_changed",
+        "tasks": [],
+        "uuid": "00000000-0000-4000-8000-000000000035",
+        "session_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      false
+    ]
+  },
+  {
+    "callback": "onEntries",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      [
+        {
+          "type": "assistant",
+          "parent_tool_use_id": null,
+          "message": {
+            "id": "msg_7",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-4-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "The build is done."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 70,
+              "cache_read_input_tokens": 100,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 6
+            }
+          },
+          "uuid": "00000000-0000-4000-8000-000000000040",
+          "session_id": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "delta",
+      "id": "00000000-0000-4000-8000-000000000001:25:0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "The build is done.",
+      "model": "claude-haiku-4-5"
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000001:25:0",
+        "role": "assistant",
+        "text": "The build is done.",
+        "model": "claude-haiku-4-5",
+        "timestamp": "2026-01-01T00:00:09.520Z",
+        "uuid": "00000000-0000-4000-8000-000000000040",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "turn_result",
+      "usage": {
+        "input_tokens": 60,
+        "cache_read_input_tokens": 100,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 20
+      }
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "claude-haiku-4-5": {
+          "inputTokens": 60,
+          "outputTokens": 20,
+          "contextWindow": 200000
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      12100
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000000001",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000000001",
+      null
+    ]
+  }
+]
