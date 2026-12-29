@@ -10,6 +10,7 @@ import { Button } from '../ui/Button'
 import { openToolUse } from './Transcript'
 import { actionOf } from '@orbital/shared/toolActions'
 import { salientInput } from './ToolRow'
+import { toolWordOf } from '../lib/toolWords'
 
 /**
  * The stop dialog a pick opens when something is still running (spec
@@ -32,7 +33,7 @@ export function RewindDialog({ sessionId }: { sessionId: string }) {
   const openTool = open ? openToolUse(messages) : undefined
   const turn = openTool
     ? {
-        label: [openTool.toolName, salientInput(actionOf(openTool), openTool.toolInput)].filter(Boolean).join(': '),
+        label: [toolWordOf(openTool), salientInput(actionOf(openTool), openTool.toolInput)].filter(Boolean).join(': '),
         startedAt: openTool.timestamp ? Date.parse(openTool.timestamp) : undefined,
       }
     : null

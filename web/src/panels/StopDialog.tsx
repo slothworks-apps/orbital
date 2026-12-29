@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { openToolUse } from './Transcript'
 import { actionOf } from '@orbital/shared/toolActions'
 import { salientInput } from './ToolRow'
+import { toolWordOf } from '../lib/toolWords'
 
 export interface StopDialogProps {
   open: boolean
@@ -116,7 +117,7 @@ export function StopDialog({ open, sessionId, onClose }: StopDialogProps) {
               ⚙
             </span>
             <span className="min-w-0 truncate">
-              {openTool.toolName}
+              {toolWordOf(openTool)}
               {toolTarget ? ': ' : ''}
               {toolTarget && <span className="text-ink-100">{toolTarget}</span>}
             </span>

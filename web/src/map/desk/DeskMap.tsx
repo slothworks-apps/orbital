@@ -51,6 +51,7 @@ import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from './order'
 const DRAG_THRESHOLD_PX = 3
 /** Canvas `Feature - Desk theme` 41a: mats are 336 px wide, 14 px apart. */
 const MAT_WIDTH_PX = 336
+import { toolWord } from '../../lib/toolWords'
 const MAT_GAP_PX = 14
 const STRIP_WINDOW_MS = 120_000
 /** The card column's gap (`gap-2.5`), which a folded card gives back. */
@@ -766,7 +767,7 @@ const DeskCard = memo(function DeskCard({
                 key={last.at}
                 className="desk-activity absolute inset-0 flex gap-[7px] overflow-hidden whitespace-nowrap"
               >
-                <span className="font-medium text-ink-100">{last.name}</span>
+                <span className="font-medium text-ink-100">{toolWord(last.name, last.kind && { kind: last.kind })}</span>
                 <span className="min-w-0 truncate text-ink-900/70">{last.summary}</span>
               </span>
             ) : (

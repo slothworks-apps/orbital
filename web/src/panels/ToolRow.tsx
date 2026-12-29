@@ -11,6 +11,7 @@ import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import { DIFF_ADDED_INK_CLASS, DIFF_REMOVED_INK_CLASS } from '../lib/diff'
 import { ChangeView, changeSectionLabel } from './DiffView'
 import { formatBytes, formatToolDuration } from '../lib/format'
+import { toolWordOf } from '../lib/toolWords'
 import { ImageThumb } from './ImageThumb'
 import { PathButton, PlainPath } from './PathButton'
 import { FileCwdContext, FileMessageContext, fileOpenHandlers, messageImages, useLongPress } from '../lib/fileOpen'
@@ -241,6 +242,7 @@ export function ToolRow({
   const running = !toolResult
   const action = actionOf(toolUse)
   const label = salientInput(action, toolUse.toolInput)
+  const word = toolWordOf(toolUse)
   // The collapsed label's path span becomes a PathButton only when the
   // salient input IS the path — for the path-bearing tools that is always
   // the case, and anything else keeps today's plain bright span.
@@ -362,7 +364,7 @@ export function ToolRow({
           {...rowLongPress}
           onClick={() => setOverride(!expanded)}
           aria-expanded={expanded}
-          aria-label={`${toolUse.toolName ?? 'Tool'}${label ? `: ${label}` : ''}`}
+          aria-label={`${word}${label ? `: ${label}` : ''}`}
           className="absolute inset-0 h-full w-full"
         />
         <div className="pointer-events-none relative flex w-full items-center gap-2 px-2.5 py-[7px] text-left font-mono fs-11.5 text-ink-500/80">
@@ -389,7 +391,7 @@ export function ToolRow({
             </>
           ) : (
           <span className="min-w-0 flex-1 truncate">
-            {toolUse.toolName}
+            {word}
             {label ? ': ' : ''}
             {pressablePath ? (
               <span className="pointer-events-auto">
@@ -483,7 +485,7 @@ export function ToolRow({
         <FileMessageContext.Provider value={{ messageId: toolResult.id, images: messageImages(toolResult) }}>
           <div className="flex flex-col gap-2 px-2.5 pb-2.5">
             {wideImages.map((image) => (
-              <ImageThumb key={image.ref} image={image} messageId={toolResult.id} variant="tool-wide" source={toolUse.toolName ?? 'tool result'} />
+              <ImageThumb key={image.ref} image={image} messageId={toolResult.id} variant="tool-wide" source={word} />
             ))}
           </div>
         </FileMessageContext.Provider>
@@ -528,7 +530,7 @@ export function ToolRow({
                         image={image}
                         messageId={toolResult.id}
                         variant="tool"
-                        source={toolUse.toolName ?? 'tool result'}
+                        source={word}
                       />
                       <div className="min-w-0 font-mono fs-10.5 leading-[1.7] text-ink-900/60">
                         {image.w && image.h ? (

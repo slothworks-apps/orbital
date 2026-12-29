@@ -4,6 +4,7 @@ import { writtenImagePaths } from '@orbital/shared/paths'
 import { actionOf, takesScreenshot, toolActionOf } from '@orbital/shared/toolActions'
 import { stampTime } from './format'
 import { VIEW_TOOL } from '@orbital/shared/views'
+import { inWords } from './toolWords'
 
 /**
  * The pure half of a session's media (spec 2026-10-09-session-media-design;
@@ -303,7 +304,7 @@ export function mediaToolLabel(tool: string): string {
   // Browser bridge` 64d-6).
   if (tool === 'mcp__orbital__browser_screenshot') return 'Browser: screenshot'
   const action = toolActionOf(tool)
-  if (action.kind !== 'mcp' || !action.server || !action.tool) return tool
+  if (action.kind !== 'mcp' || !action.server || !action.tool) return inWords(tool)
   const server = mcpServerLastWord(action.server)
   return `${server.charAt(0).toUpperCase()}${server.slice(1)} · ${action.tool.replace(/_/g, ' ')}`
 }
