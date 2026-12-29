@@ -11,7 +11,7 @@ type DesktopBridge = {
   notifySettingsChanged?: () => void
   requestNotificationPermission?: () => Promise<unknown>
   openNotificationSettings?: () => void
-  /** Absent in a shell older than dictation, and off the Mac. */
+  /** Only where the system has a microphone settings page (the Mac); absent too in a shell older than dictation. */
   openMicrophoneSettings?: () => void
   showInFolder?: (path: string) => void
   installedEditors?: () => Promise<unknown>
