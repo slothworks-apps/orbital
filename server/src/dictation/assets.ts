@@ -39,10 +39,18 @@ export const TRANSCRIBER: DictationAsset = {
   executable: true,
 };
 
+/**
+ * The Hugging Face commits the models are fetched at: a URL on `main` follows
+ * whatever the repository pushes next, and a file replaced there would fail
+ * its hash on every Mac until Orbital is updated.
+ */
+const WHISPER_VAD_REVISION = '9ffd54a1e1ee413ddf265af9913beaf518d1639b';
+const WHISPER_CPP_MODELS_REVISION = '5359861c739e955e79d9a303bcbc70fb988958b1';
+
 /** Silero VAD, which cuts silence before transcription. */
 export const VAD_MODEL: DictationAsset = {
   name: 'ggml-silero-v5.1.2.bin',
-  url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin',
+  url: `https://huggingface.co/ggml-org/whisper-vad/resolve/${WHISPER_VAD_REVISION}/ggml-silero-v5.1.2.bin`,
   sha256: '29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf',
   bytes: 885098,
 };
@@ -50,13 +58,13 @@ export const VAD_MODEL: DictationAsset = {
 export const MODELS: Record<DictationModel, DictationAsset> = {
   'large-v3-turbo-q5_0': {
     name: 'ggml-large-v3-turbo-q5_0.bin',
-    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
+    url: `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_CPP_MODELS_REVISION}/ggml-large-v3-turbo-q5_0.bin`,
     sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
     bytes: 574041195,
   },
   'large-v3-turbo': {
     name: 'ggml-large-v3-turbo.bin',
-    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin',
+    url: `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_CPP_MODELS_REVISION}/ggml-large-v3-turbo.bin`,
     sha256: '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
     bytes: 1624555275,
   },
