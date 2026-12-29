@@ -20,11 +20,10 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  ALERT_REASON_MAX, PROPOSE_ALERT_TOOL, PROPOSE_ALERT_TOOL_NAME, alertTexts, droppedRowText, momentKey,
+  ALERT_REASON_MAX, PROPOSE_ALERT_TOOL_NAME, alertTexts, droppedRowText, momentKey,
   parseMomentKey, proposalResultText, sortMoments, stepNumbersOf,
   type AlertDropCause, type AlertLogEntry, type AlertMoment, type AlertProposal, type AlertReason,
   type AlertStopKind, type ArmedMoment, type FiredAlert, type SessionAlert, type StepNumbers,
@@ -33,7 +32,7 @@ import { SessionNotifier, type SessionNotification } from '@orbital/shared/notif
 import type { OrbitalDb } from '../db/database.js';
 import { alertLog, alertProposals, armedAlerts } from '../db/schema.js';
 import type { SessionHarness } from '../harness/types.js';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { mergeAtTime } from '../transcript/compaction.js';
 import type { ChatMessage, SessionSource, SessionStatus } from '../types.js';
@@ -457,11 +456,9 @@ export class AlertsService {
               : { ok: false, text: 'A `step` moment needs `step_id`. Nothing was shown.' };
             return Promise.resolve(textAnswer(answer));
           },
-          { alwaysLoad: true },
+          { asks: false, alwaysLoad: true, beforeCall: refuseSubagents(SUBAGENT_REFUSAL) },
         ),
       ],
-      allowedTools: [PROPOSE_ALERT_TOOL],
-      preToolUse: [{ matcher: PROPOSE_ALERT_TOOL, hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
     };
   }
 

@@ -26,7 +26,7 @@ import { ClaudeDriver } from '../providers/claude/driver.js';
 import { startMode, type DriverModes } from '../providers/modes.js';
 import { ProviderRegistry } from '../providers/registry.js';
 import type { QueryFn } from '../providers/claude/sdk.js';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
+import type { SessionTools } from '../providers/tools.js';
 import type {
   CompactionStep, DecisionKind, DecisionRequest, DecisionResult, DriverDelta, DriverEvent, DriverSession, Hold,
   McpControls, ProviderDriver, SessionCommand, SimulatedCompactionOutcome, TakenContextReport, UserTurn,
@@ -202,6 +202,8 @@ export interface PendingDecision {
    * stray keystroke on the asks the CLI flagged as dangerous.
    */
   defaultToNo?: boolean;
+  /** The agent takes a yes for the rest of the session too (`DecisionVerdict.forSession`). */
+  offersSession?: boolean;
 }
 
 /**
@@ -210,10 +212,13 @@ export interface PendingDecision {
  *
  * `message` is what the model reads back when `approved` is false: the
  * composer's "no, do this instead" text, or nothing at all for a bare refusal.
+ * `forSession` widens a yes to the rest of the session, where the ask offered
+ * it (`PendingDecision.offersSession`); on any other it is a plain yes.
  */
 export interface DecisionVerdict {
   approved: boolean;
   message?: string;
+  forSession?: boolean;
 }
 
 /**
@@ -464,6 +469,7 @@ export class Runner {
   private isLimitWaiting?: (sessionId: string) => boolean;
   private onTurnEnd?: (sessionId: string, info: TurnEndInfo) => void;
   private accountEmailOf?: (claudeDirId: number) => string | null;
+  private onProviderSession?: (sessionId: string, providerSessionId: string) => void;
   private onPermissionMode?: (sessionId: string, mode: PermissionMode) => void;
   private onPermissionWait?: (sessionId: string, wait: PermissionWait) => void;
   private onError?: (sessionId: string, err: unknown, attempt?: SessionAttempt) => void;
@@ -694,6 +700,12 @@ export class Runner {
     /** The e-mail of a profile's account, for the `login_lost` notice. */
     accountEmailOf?: (claudeDirId: number) => string | null;
     /**
+     * The provider gave the session's conversation an id of its own, or a new
+     * one. Stored, it is what a resume names it by (`start`'s
+     * `providerSessionId`). Never called for Claude, which takes Orbital's id.
+     */
+    onProviderSession?: (sessionId: string, providerSessionId: string) => void;
+    /**
      * The session's permission mode is not the one it was given: an approved
      * plan left plan mode
      * (spec 2026-09-23-permission-and-plan-decisions-design), or the provider
@@ -828,6 +840,7 @@ export class Runner {
     this.isLimitWaiting = deps.isLimitWaiting;
     this.onTurnEnd = deps.onTurnEnd;
     this.accountEmailOf = deps.accountEmailOf;
+    this.onProviderSession = deps.onProviderSession;
     this.onPermissionMode = deps.onPermissionMode;
     this.onPermissionWait = deps.onPermissionWait;
     this.onError = deps.onError;
@@ -1035,6 +1048,10 @@ export class Runner {
     /** An id the caller has already committed to. Must be a v4 UUID — the only shape the CLI accepts. */
     sessionId?: string;
     model?: string;
+    /** How hard the model thinks, in the provider's own word. */
+    effort?: string;
+    /** With `resume`: the provider's own id of the conversation, as `onProviderSession` told it. */
+    providerSessionId?: string;
     /** Image store refs to send alongside the first prompt — the New Session
      * dialog's attachments, and a revived session's. */
     attachments?: string[];
@@ -1116,6 +1133,8 @@ export class Runner {
     state.agent = driver.start({
       sessionId, cwd: opts.cwd, permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
+      ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
+      ...(opts.resume && opts.providerSessionId ? { providerSessionId: opts.providerSessionId } : {}),
       ...(opts.resume && opts.resumeSessionAt
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
         : {}),
@@ -1186,6 +1205,9 @@ export class Runner {
       case 'rewindRefused':
         this.refuseRewind(state, event.message);
         return;
+      case 'providerSession':
+        this.onProviderSession?.(sessionId, event.id);
+        return;
       case 'exited':
         this.onExited(sessionId, state, event.failure);
         return;
@@ -1198,6 +1220,9 @@ export class Runner {
         // to take as its end.
         state.messageBehindHeldTurn = null;
         this.handOverPastHold(state);
+        return;
+      case 'messageTaken':
+        state.sentTurns.delete(event.uuid);
         return;
       case 'busy':
         state.agentBusy = event.busy;
@@ -1612,6 +1637,7 @@ export class Runner {
             ...(request.displayName !== undefined ? { displayName: request.displayName } : {}),
             ...(request.description !== undefined ? { description: request.description } : {}),
             ...(request.defaultToNo ? { defaultToNo: true } : {}),
+            ...(request.offersSession ? { offersSession: true } : {}),
           }),
     };
     return new Promise<DecisionResult>((resolve) => {
@@ -1717,6 +1743,7 @@ export class Runner {
         allowed: false,
         message: verdict.message || DENIED_MESSAGE,
         byUser: true,
+        ...(verdict.message ? { reason: verdict.message } : {}),
       });
     } else {
       this.settleDecision(sessionId, {
@@ -1944,10 +1971,12 @@ export class Runner {
 
     if (!isDecisionVerdict(answer)) return false;
     if (!answer.approved) {
+      const reason = answer.message?.trim();
       this.settleDecision(sessionId, {
         allowed: false,
-        message: answer.message?.trim() || DENIED_MESSAGE,
+        message: reason || DENIED_MESSAGE,
         byUser: true,
+        ...(reason ? { reason } : {}),
       });
       // A refused tool does not end the turn: the model reads the refusal as
       // this tool's result and carries on with whatever it does instead.
@@ -1963,6 +1992,7 @@ export class Runner {
     this.settleDecision(sessionId, {
       allowed: true,
       byUser: true,
+      ...(answer.forSession === true && parked.pending.offersSession ? { forSession: true } : {}),
     });
     this.resumeAfterAnswer(sessionId);
     return true;
@@ -2064,6 +2094,7 @@ export class Runner {
           allowed: false,
           message: text,
           byUser: true,
+          reason: text,
         });
       }
       // The settle resumes the turn the ask paused — same mark as the send
@@ -2256,10 +2287,10 @@ export class Runner {
    * conversation — only what serves it changes — which is why the UI can
    * promise "context is kept".
    */
-  async setModel(sessionId: string, model: string): Promise<void> {
+  async setModel(sessionId: string, model: string, effort?: string): Promise<void> {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error(`session ${sessionId} is not active`);
-    await s.agent?.setModel?.(model);
+    await s.agent?.setModel?.(model, effort);
   }
 
   /**

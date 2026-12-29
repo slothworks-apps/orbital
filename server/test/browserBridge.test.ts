@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import { BrowserBridge, OUTCOME_TIMEOUT_MS, SCREENSHOT_OUTCOME_MAX_MS, type BridgeSocket } from '../src/browser/bridge.js';
 import {
   BROWSER_PAIRINGS_FILE,
@@ -446,7 +447,7 @@ describe('fitScreenshot', () => {
 describe('browser_screenshot', () => {
   it('is there only while the switch is on, and never skips the permission card', () => {
     const { bridge, enabled } = makeBridge();
-    expect(browserSessionTools(bridge)).toMatchObject({ allowedTools: [] });
+    expect(claudeSessionTools(browserSessionTools(bridge)!)).toMatchObject({ allowedTools: [] });
     expect(browserSessionTools(bridge)!.tools.map((t) => t.name)).toEqual(['browser_screenshot']);
     enabled.on = false;
     expect(browserSessionTools(bridge)).toBeUndefined();

@@ -1,16 +1,11 @@
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
-
-// The server these tools are put on is the SDK's, so the Claude driver builds it.
-export { ORBITAL_TOOL_TIMEOUT_MS, orbitalMcpServer } from '../providers/claude/toolServer.js';
+import { tool } from '../providers/tools.js';
 
 /**
- * The in-process MCP server every Orbital session gets, holding the one tool
- * that lets it start another Orbital session (spec
- * 2026-09-30-a-session-spawns-sessions-design). The CLI sees the tool as
- * `mcp__orbital__spawn_session`, so a call goes through the same permission
- * path as any other tool.
+ * The MCP server every Orbital session gets, with the tools of
+ * `orbitalTools`. An agent sees them under its name
+ * (`mcp__orbital__spawn_session`), so a call goes through the same
+ * permission path as any other tool.
  */
 export const ORBITAL_MCP_SERVER = 'orbital';
 
@@ -113,6 +108,7 @@ export function spawnSessionTool(parentId: string, spawn: Spawner) {
         };
       }
     },
+    { asks: true },
   );
 }
 
@@ -128,22 +124,3 @@ export const MENTIONS_INSTRUCTIONS = [
   '- `#device:<name> (<device id>)`: a device of the group; its id is spawn_session\'s `machine`. `#device:<name> (this device)` means here: pass no `machine`.',
   '- `#tag:<name>`, `#profile:<name>`, `#model:<value>`: the values of spawn_session\'s `tags`, `profile` and `model`; a tag or profile name with whitespace is in double quotes.',
 ].join('\n');
-
-/**
- * Several features' extra tools as one: each part comes from a feature that
- * is on, and none at all leaves the server without extras.
- */
-export function mergeSessionTools(...parts: (SessionTools | undefined)[]): SessionTools | undefined {
-  const on = parts.filter((p): p is SessionTools => p !== undefined);
-  if (on.length === 0) return undefined;
-  const instructions = on.flatMap((p) => (p.instructions ? [p.instructions] : [])).join('\n');
-  const disallowedTools = on.flatMap((p) => p.disallowedTools ?? []);
-  const preToolUse = on.flatMap((p) => p.preToolUse ?? []);
-  return {
-    tools: on.flatMap((p) => p.tools),
-    allowedTools: on.flatMap((p) => p.allowedTools),
-    ...(instructions ? { instructions } : {}),
-    ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
-    ...(preToolUse.length > 0 ? { preToolUse } : {}),
-  };
-}

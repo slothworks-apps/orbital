@@ -10,16 +10,15 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  NOTES_ADD_TOOL_NAME, NOTES_LIST_TOOL_NAME, NOTES_PER_SESSION_MAX, NOTES_REMOVE_TOOL_NAME, NOTES_TOOLS,
+  NOTES_ADD_TOOL_NAME, NOTES_LIST_TOOL_NAME, NOTES_PER_SESSION_MAX, NOTES_REMOVE_TOOL_NAME,
   NOTES_UPDATE_TOOL_NAME, NOTE_BODY_MAX, NOTE_TITLE_MAX, noteResultText, type SessionNote,
 } from '@orbital/shared/notes';
 import type { OrbitalDb } from '../db/database.js';
 import { sessionNotes } from '../db/schema.js';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 
 /** The appendix's paragraph for a session with the note tools (spec § Who writes notes). */
@@ -301,11 +300,7 @@ export class NotesService {
    */
   sessionTools(sessionId: string): SessionTools | undefined {
     if (!this.deps.isEnabled()) return undefined;
-    return {
-      tools: this.tools(sessionId),
-      allowedTools: [...NOTES_TOOLS],
-      preToolUse: [{ matcher: NOTES_TOOLS.join('|'), hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
-    };
+    return { tools: this.tools(sessionId) };
   }
 
   /** A handler's answer as the MCP result, refused while the switch is off. */
@@ -315,7 +310,7 @@ export class NotesService {
 
   private tools(sessionId: string) {
     // Deferred behind ToolSearch, the agent would have to go looking for them first.
-    const always = { alwaysLoad: true };
+    const traits = { asks: false, alwaysLoad: true, beforeCall: refuseSubagents(SUBAGENT_REFUSAL) };
     return [
       tool(
         NOTES_ADD_TOOL_NAME,
@@ -329,7 +324,7 @@ export class NotesService {
           asked: z.boolean().describe('True when the user asked for this note; false when you save it on your own. The user sees which.'),
         },
         (args) => this.answer(() => this.add(sessionId, args)),
-        always,
+        traits,
       ),
       tool(
         NOTES_UPDATE_TOOL_NAME,
@@ -341,7 +336,7 @@ export class NotesService {
           body: z.string().optional().describe(`Markdown, at most ${NOTE_BODY_MAX} characters; replaces the whole body.`),
         },
         ({ id, ...input }) => this.answer(() => this.update(sessionId, id, input)),
-        always,
+        traits,
       ),
       tool(
         NOTES_REMOVE_TOOL_NAME,
@@ -353,7 +348,7 @@ export class NotesService {
             ? { ok: true, text: noteResultText('removed', removed) }
             : { ok: false, text: `No note with id ${id} in this session (${NOTES_LIST_TOOL_NAME} lists them).` };
         }),
-        always,
+        traits,
       ),
       tool(
         NOTES_LIST_TOOL_NAME,
@@ -361,7 +356,7 @@ export class NotesService {
           'since you saved them.',
         {},
         () => this.answer(() => ({ ok: true, text: listText(this.list(sessionId)) })),
-        always,
+        traits,
       ),
     ];
   }

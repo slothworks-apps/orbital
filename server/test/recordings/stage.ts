@@ -110,6 +110,7 @@ export class Stage {
       onRateLimit: logged('onRateLimit'),
       onLimitHit: logged('onLimitHit'),
       onTurnEnd: logged('onTurnEnd'),
+      onProviderSession: logged('onProviderSession'),
       onPermissionMode: logged('onPermissionMode'),
       onPermissionWait: logged('onPermissionWait'),
       onError: logged('onError'),
@@ -130,7 +131,7 @@ export class Stage {
       claudeDirPath: () => place.configDir,
       appendix: () => SHELL_INTENT_INSTRUCTION,
       // Off the web, so that a recording depends on nothing outside its folder.
-      sessionTools: () => ({ tools: [], allowedTools: [], disallowedTools: ['WebFetch', 'WebSearch'] }),
+      sessionTools: () => ({ tools: [], disallowedTools: ['WebFetch', 'WebSearch'] }),
     });
     // Enough for the `orbital` MCP server to be there, as in every session.
     this.runner.sessionKeeper = { list: () => [], archive: () => Promise.resolve([]) };

@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import { registerHarnessRoutes } from '../src/api/harness.js';
 import {
   approve, decideTurnEnd, fillInputs, snapshotSteps, gateOf, goBack, initialState, tick, userReopen,
@@ -310,7 +311,7 @@ describe('HarnessService', () => {
 
   it('exposes its tools pre-approved', () => {
     const { service } = makeService();
-    expect(service.tools('s1')?.allowedTools).toEqual([
+    expect(claudeSessionTools(service.tools('s1')!).allowedTools).toEqual([
       'mcp__orbital__harness_status', 'mcp__orbital__harness_complete_step', 'mcp__orbital__harness_save_template',
     ]);
   });

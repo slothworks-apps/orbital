@@ -6,6 +6,7 @@ import {
   ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY, PROPOSE_ALERT_TOOL, readProposalResult,
   type AlertMoment, type FiredAlert,
 } from '@orbital/shared/alerts';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import { alertLog, armedAlerts, sessions } from '../src/db/schema.js';
 import { AlertsService, alertRowMessage, mergeAlertRows, type AlertSessionFacts } from '../src/alerts/service.js';
 import { registerAlertRoutes } from '../src/alerts/routes.js';
@@ -388,7 +389,7 @@ describe('proposals', () => {
 
   it('the tool exists only while Labs is on, and only for the main session', () => {
     const t = makeAlerts();
-    const tools = t.alerts.sessionTools('s1')!;
+    const tools = claudeSessionTools(t.alerts.sessionTools('s1')!);
     expect(tools.allowedTools).toEqual([PROPOSE_ALERT_TOOL]);
     expect(tools.preToolUse?.[0].matcher).toBe(PROPOSE_ALERT_TOOL);
     t.state.enabled = false;

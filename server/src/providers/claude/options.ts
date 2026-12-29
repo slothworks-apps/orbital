@@ -1,10 +1,10 @@
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { undecidedServers, type McpjsonFingerprints } from '../../mcp/mcpjson.js';
-import { CONTROL_READ_TOOLS } from '../../runner/controlTools.js';
-import { LIST_SESSIONS_TOOL } from '../../runner/sessionsTools.js';
+import { orbitalTools } from '../../runner/orbitalTools.js';
 import { sessionEnv, shellIntentHooks } from '../../runner/shellIntentHook.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { DriverStart } from '../types.js';
+import { claudeSessionTools } from './sessionTools.js';
 import { orbitalMcpServer } from './toolServer.js';
 
 /**
@@ -89,30 +89,13 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
   // wants and what the packaged app cannot have (spec § 2).
   if (ctx.executablePath) options.pathToClaudeCodeExecutable = ctx.executablePath;
   // Beside the servers the CLI loads from settings, not instead of them:
-  // `strictMcpConfig` stays off. One `orbital` server holds every tool
-  // Orbital gives a session: `spawn_session`, `list_sessions` and
-  // `archive_session`, the control tools over Orbital's own routes, and the
-  // tools of the features that are on — the harness's checklist, a progress
-  // list's `progress_write`. Listing and reading need no permission card.
-  const { spawn, keeper, control, extra, getDeviceName, labsOn } = start.tools;
-  if (spawn || keeper || control || extra) {
-    options.mcpServers = {
-      [ORBITAL_MCP_SERVER]: orbitalMcpServer(start.sessionId, { spawn, keeper, control }, {
-        ...(extra ?? {}),
-        getDeviceName,
-        ...(labsOn ? { labsOn } : {}),
-      }),
-    };
-  }
-  const allowedTools = [
-    ...(extra?.allowedTools ?? []),
-    ...(keeper ? [LIST_SESSIONS_TOOL] : []),
-    ...(control ? CONTROL_READ_TOOLS : []),
-  ];
-  if (allowedTools.length > 0) {
-    options.allowedTools = allowedTools;
-  }
-  if (extra?.disallowedTools?.length) options.disallowedTools = extra.disallowedTools;
+  // `strictMcpConfig` stays off. The one `orbital` server holds every tool
+  // Orbital gives a session. Listing and reading need no permission card.
+  const { spawn, keeper, control, extra } = start.tools;
+  const given = claudeSessionTools(orbitalTools(start.sessionId, start.tools));
+  if (spawn || keeper || control || extra) options.mcpServers = { [ORBITAL_MCP_SERVER]: orbitalMcpServer(given) };
+  if (given.allowedTools.length > 0) options.allowedTools = given.allowedTools;
+  if (given.disallowedTools?.length) options.disallowedTools = given.disallowedTools;
   // A background shell without its `[wait]`/`[keep]` marker is refused
   // before `canUseTool` is asked; everything else passes the hook with no
   // decision of its own (spec 2026-10-08-kept-shells-design § 2). A
@@ -122,7 +105,7 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
   // while Orbital owns `BASH_MAX_TIMEOUT_MS` (spec
   // 2026-12-03-kept-shells-run-until-stopped).
   const hooks = shellIntentHooks({ ownsTimeoutCap: session.ownsTimeoutCap });
-  if (extra?.preToolUse?.length) hooks.PreToolUse = [...(hooks.PreToolUse ?? []), ...extra.preToolUse];
+  if (given.preToolUse) hooks.PreToolUse = [...(hooks.PreToolUse ?? []), ...given.preToolUse];
   options.hooks = hooks;
   // The SDK starts every `.mcp.json` server nobody turned down, where the
   // CLI would ask first. Every start path comes through here, so the ones

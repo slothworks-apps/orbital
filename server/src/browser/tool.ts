@@ -1,13 +1,11 @@
-import { tool } from '@anthropic-ai/claude-agent-sdk';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import type { BrowserBridge, CaptureResult } from './bridge.js';
 import { fitScreenshot } from './image.js';
 
 /**
  * The agent's `browser_screenshot` (spec 2026-11-05-browser-bridge-design
- * § `browser_screenshot`, the agent's tool). Not among the tools that skip the
- * permission card: it goes through `canUseTool` like any other Orbital tool,
- * so the session's permission mode decides whether the user is asked.
+ * § `browser_screenshot`, the agent's tool). It asks, as most tools do, so the
+ * session's permission mode decides whether the user gets a card.
  */
 export const BROWSER_SCREENSHOT_TOOL = 'browser_screenshot';
 
@@ -68,11 +66,11 @@ export function browserScreenshotTool(bridge: Pick<BrowserBridge, 'capture'>) {
         { type: 'text' as const, text: `The active tab: ${result.title || '(untitled)'} — ${result.url || '(no URL)'}` },
       ],
     };
-  }, { alwaysLoad: true });
+  }, { asks: true, alwaysLoad: true });
 }
 
 /** The tool for a session's `orbital` server, while the switch is on. */
 export function browserSessionTools(bridge: BrowserBridge): SessionTools | undefined {
   if (!bridge.enabled()) return undefined;
-  return { tools: [browserScreenshotTool(bridge)], allowedTools: [] };
+  return { tools: [browserScreenshotTool(bridge)] };
 }

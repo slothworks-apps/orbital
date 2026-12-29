@@ -54,7 +54,7 @@ import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
 import { registerBrowserRoutes } from './browser/routes.js';
 import { browserSessionTools } from './browser/tool.js';
-import { mergeSessionTools } from './runner/spawnTool.js';
+import { mergeSessionTools } from './providers/tools.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';

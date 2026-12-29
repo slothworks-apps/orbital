@@ -13,7 +13,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import { tool, type HookInput, type HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 import { transform } from 'sucrase';
 import { TOKENS } from '@orbital/shared/colourTokens';
 import { viewMediaId, type MediaItem } from '@orbital/shared/media';
@@ -22,8 +21,8 @@ import {
   normaliseLiveDomain, readShowView, readViewResult, showViewRefusal, showViewShape, viewDataFormat, viewIdOf,
   viewResultText, type ShowViewCheck, type ShowViewInput, type ViewCall, type ViewPayload, type ViewResult,
 } from '@orbital/shared/views';
-import type { PendingDecision, Runner, SessionTools } from '../runner/runner.js';
-import { subagentDenial } from '../runner/mainSessionTools.js';
+import { tool, type SessionTools, type ToolAttempt, type ToolCall } from '../providers/tools.js';
+import type { PendingDecision, Runner } from '../runner/runner.js';
 import { expandHome } from '../paths.js';
 import type { ChatMessage } from '../types.js';
 
@@ -36,9 +35,6 @@ export const VIEWS_DIR = 'views';
  * views directory.
  */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
-/** The key the CLI puts a tool call's tool_use id under in the MCP request's `_meta`. */
-const TOOL_USE_ID_META = 'claudecode/toolUseId';
 
 /**
  * What a payload carries beside its page, its inline data and its result —
@@ -342,35 +338,29 @@ export class ViewsService {
 
   /**
    * What a starting session gets while the Labs switch is on: the tool, its
-   * card skipped, and the hook that refuses it to subagents. Nothing while
+   * card skipped, and the check that refuses it to subagents. Nothing while
    * it is off: the tool is given at start, and the handler refuses a call
    * made after the switch was turned off since.
    */
   sessionTools(sessionId: string): SessionTools | undefined {
     if (!this.deps.isEnabled()) return undefined;
-    return {
-      tools: [this.showTool(sessionId)],
-      allowedTools: [VIEW_TOOL],
-      preToolUse: [{ matcher: VIEW_TOOL, hooks: [(input: HookInput) => this.preToolUse(sessionId, input)] }],
-    };
+    return { tools: [this.showTool(sessionId)] };
   }
 
   /**
    * Refuses a subagent's call, and notes the main session's tool_use id
-   * against its input, for a CLI that does not send the id with the call.
+   * against its input, for an agent that does not send the id with the call.
    */
-  private preToolUse(sessionId: string, input: HookInput): Promise<HookJSONOutput> {
-    if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
-    const denial = subagentDenial(input, SUBAGENT_REFUSAL);
-    if (denial) return Promise.resolve(denial);
+  private announced(sessionId: string, { id, input, subagent }: ToolAttempt): string | null {
+    if (subagent) return SUBAGENT_REFUSAL;
     const list = this.freshNotes(sessionId);
-    list.push({ key: canonicalInput(input.tool_input), toolUseId: input.tool_use_id, at: Date.now() });
+    list.push({ key: canonicalInput(input), toolUseId: id, at: Date.now() });
     if (list.length > MEMORY_CALLS) list.shift();
     this.seen.set(sessionId, list);
-    return Promise.resolve({});
+    return null;
   }
 
-  /** The hook's notes of this session still standing (`SEEN_NOTE_MS`), older ones dropped. */
+  /** The notes `announced` took of this session still standing (`SEEN_NOTE_MS`), older ones dropped. */
   private freshNotes(sessionId: string): Array<{ key: string; toolUseId: string; at: number }> {
     const since = Date.now() - SEEN_NOTE_MS;
     const list = (this.seen.get(sessionId) ?? []).filter((n) => n.at >= since);
@@ -380,18 +370,16 @@ export class ViewsService {
   }
 
   /**
-   * The call's tool_use id: from the request's `_meta`, else the hook's one
+   * The call's tool_use id: the one it came with, else the one
    * standing note of the same input. Two notes of the same input are two
    * calls nothing tells apart: `AMBIGUOUS`, never a guess.
    */
-  private toolUseIdOf(sessionId: string, args: unknown, extra: unknown): string | typeof AMBIGUOUS | null {
-    const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta;
-    const fromMeta = meta?.[TOOL_USE_ID_META];
+  private toolUseIdOf(sessionId: string, args: unknown, id: string | undefined): string | typeof AMBIGUOUS | null {
     const list = this.freshNotes(sessionId);
-    if (typeof fromMeta === 'string' && fromMeta !== '') {
-      const at = list.findIndex((s) => s.toolUseId === fromMeta);
+    if (id !== undefined) {
+      const at = list.findIndex((s) => s.toolUseId === id);
       if (at >= 0) list.splice(at, 1);
-      return fromMeta;
+      return id;
     }
     const key = canonicalInput(args);
     const matches = list.filter((s) => s.key === key);
@@ -406,9 +394,9 @@ export class ViewsService {
       VIEW_TOOL_NAME,
       DESCRIPTION,
       showViewShape,
-      (args, extra) => this.show(sessionId, args, extra),
+      (args, call) => this.show(sessionId, args, call),
       // Deferred behind ToolSearch, the agent would have to go looking for it first.
-      { alwaysLoad: true },
+      { asks: false, alwaysLoad: true, beforeCall: (attempt) => this.announced(sessionId, attempt) },
     );
   }
 
@@ -461,9 +449,9 @@ export class ViewsService {
   }
 
   /** One call, from refusal to result. */
-  async show(sessionId: string, args: unknown, extra: unknown): Promise<CallToolResult> {
+  async show(sessionId: string, args: unknown, { id, signal }: ToolCall = {}): Promise<CallToolResult> {
     const refuse = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
-    const toolUseId = this.toolUseIdOf(sessionId, args, extra);
+    const toolUseId = this.toolUseIdOf(sessionId, args, id);
     if (!this.deps.isEnabled()) return refuse(VIEWS_OFF_REFUSAL);
     if (toolUseId === AMBIGUOUS) {
       return refuse(`Two calls with the same input arrived at once, and Orbital could not tell which is which. Call ${VIEW_TOOL_NAME} once at a time. ${RETRY}`);
@@ -566,7 +554,6 @@ export class ViewsService {
       call.result = { viewId, outcome: 'shown' };
       return { content: [{ type: 'text', text: viewResultText(call.result) }] };
     }
-    const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
     call.result = await this.deps.runner().parkView(sessionId, toolUseId, { viewId, title: input.title.trim() }, signal);
     return { content: [{ type: 'text', text: viewResultText(call.result) }] };
   }

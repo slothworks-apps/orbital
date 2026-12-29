@@ -10,7 +10,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { verifyShell } from '../env/shell.js';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { and, desc, eq, gte, isNull, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeliveryOutcome } from '../api/delivery.js';
@@ -18,8 +17,7 @@ import type { OrbitalDb } from '../db/database.js';
 import {
   harnessEvents, harnessInterviews, harnessMessages, harnessTemplates, sessionHarnesses, sessions,
 } from '../db/schema.js';
-import type { SessionTools } from '../providers/claude/sessionTools.js';
-import { ORBITAL_MCP_SERVER as HARNESS_MCP_SERVER } from '../runner/spawnTool.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { derivedTitle } from '../transcript/parser.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
 import {
@@ -1123,7 +1121,7 @@ export class HarnessService {
         tool(TOOL_STATUS, 'The Orbital harness checklist of this session and the active step\'s instructions.', {}, () => {
           const h = this.get(sessionId);
           return Promise.resolve({ content: [{ type: 'text' as const, text: h ? statusText(h) : 'This session has no harness.' }] });
-        }, { alwaysLoad: true }),
+        }, { asks: false, alwaysLoad: true }),
         tool(
           TOOL_COMPLETE,
           'Tick the active step of this session\'s Orbital harness checklist once its done-criteria hold. Runs the step\'s verify command first when it has one.',
@@ -1146,7 +1144,7 @@ export class HarnessService {
             }],
           }),
           // Deferred behind ToolSearch, the agent had to go looking for it first.
-          { alwaysLoad: true },
+          { asks: false, alwaysLoad: true },
         ),
         // Left deferred: only a session asked to write a template needs it,
         // and the interview prompt names it.
@@ -1177,9 +1175,9 @@ export class HarnessService {
               : `Not saved: ${result.error}. Fix it and call ${TOOL_SAVE_TEMPLATE} again.`;
             return Promise.resolve({ content: [{ type: 'text' as const, text }] });
           },
+          { asks: false },
         ),
       ],
-      allowedTools: [TOOL_STATUS, TOOL_COMPLETE, TOOL_SAVE_TEMPLATE].map((name) => `mcp__${HARNESS_MCP_SERVER}__${name}`),
     };
   }
 

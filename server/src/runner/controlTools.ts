@@ -1,7 +1,7 @@
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
 import { CONTROL_OPERATIONS, type ControlOperation } from '../control/catalog.js';
 import { memberRefusal } from '../remote/grants.js';
+import { tool } from '../providers/tools.js';
 import { textAnswer } from './mainSessionTools.js';
 
 /**
@@ -18,9 +18,6 @@ import { textAnswer } from './mainSessionTools.js';
 /** One request into Orbital's own routes; answered with what the route answered. */
 export type ControlCall = (req: { method: string; url: string; payload?: unknown }) =>
   Promise<{ statusCode: number; body: string }>;
-
-/** `orbital_operations` and `orbital_read` only read, so they need no permission card. */
-export const CONTROL_READ_TOOLS = ['mcp__orbital__orbital_operations', 'mcp__orbital__orbital_read'];
 
 export type ControlRequest =
   | { ok: true; method: string; url: string; payload?: unknown }
@@ -141,6 +138,7 @@ export function operationsTool(labsOn?: LabsOn) {
         .filter((o) => !word || o.name.includes(word) || o.does.toLowerCase().includes(word));
       return Promise.resolve(textAnswer({ ok: true, text: JSON.stringify(ops.map(listed), null, 2) }));
     },
+    { asks: false },
   );
 }
 
@@ -182,6 +180,7 @@ function runTool(
         return textAnswer({ ok: false, text: `Failed: ${(err as Error).message}` });
       }
     },
+    { asks: kind === 'act' },
   );
 }
 

@@ -12,9 +12,7 @@ import type { TranscriptEntry } from '../transcript/parser.js';
 import type { TaskEvent } from '../transcript/subagents.js';
 import type { ChatMessage, ContextReport, LoginKind, McpServerRow, PermissionMode } from '../types.js';
 import type { DriverModes } from './modes.js';
-// The one SDK type that crosses, until the tools get a plain definition (spec
-// 2026-12-29-more-than-one-ai-provider-design § 2a, Tools given to sessions).
-import type { SessionTools } from './claude/sessionTools.js';
+import type { SessionTools } from './tools.js';
 
 /**
  * What a provider of agents is to the Runner (adr
@@ -45,14 +43,32 @@ export interface ProviderDriver {
   readonly capabilities: Capabilities;
   /** The permission modes its sessions run in. */
   readonly modes: DriverModes;
+  /** The conversations of its sessions, where the provider keeps them itself. Absent: Orbital reads the transcript file. */
+  readonly history?: DriverHistory;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
 }
 
+export interface DriverHistory {
+  /**
+   * One page of a conversation, the newest without `before`. Its rows wear the
+   * ids they had live, so a page replaces what was streamed. A conversation
+   * the provider does not have is an empty page.
+   */
+  page(of: { sessionId: string; providerSessionId: string }, opts: { before?: string; turns: number }): Promise<HistoryPage>;
+}
+
+export interface HistoryPage {
+  /** Oldest first. */
+  rows: ChatMessage[];
+  /** What the page before this one is asked with, or null at the start of the conversation. */
+  before: string | null;
+}
+
 /** What a session can be asked beside its turns: a provider has each of these or lacks it. */
 export interface SessionControls {
-  /** Changes the model from the next turn on. */
-  setModel(model: string): Promise<void>;
+  /** Changes the model from the next turn on, and how hard it thinks where the provider has levels of it. */
+  setModel(model: string, effort?: string): Promise<void>;
   /** Changes the permission mode at once, mid-turn included. The request leaves before this returns. */
   setMode(mode: PermissionMode): Promise<void>;
   /** The slash commands the agent honours, or null when it cannot say. */
@@ -112,9 +128,16 @@ export interface DriverStart {
   /** One of the driver's own `modes`. */
   permissionMode: PermissionMode;
   model?: string;
+  /** How hard the model thinks, in the provider's own word; absent, the model's default. */
+  effort?: string;
   /** The conversation to continue: `sessionId` itself, or with `fork` another one, copied. */
   resume?: string;
   fork: boolean;
+  /**
+   * With `resume`: the provider's own id of the conversation, as
+   * `providerSession` told it. Absent when none was ever told.
+   */
+  providerSessionId?: string;
   /** With `resume`: go on from the entry `at`, dropping what follows; `dropsTurn` is the turn that must be all of it. */
   rewind?: { at: string; dropsTurn?: string };
   /** The Claude directory the session runs under; absent, the agent's own default. */
@@ -175,17 +198,22 @@ export interface DecisionRequest {
   description?: string;
   /** The ask must open on its decline option. */
   defaultToNo?: boolean;
+  /** The agent takes a yes for the rest of the session too. */
+  offersSession?: boolean;
   /** Aborted when the agent no longer waits for the answer. */
   signal: AbortSignal;
 }
 
 /**
  * `byUser`: a person answered this very ask, rather than a rule, an
- * interrupt or the session's end.
+ * interrupt or the session's end. `forSession` goes with an ask that
+ * `offersSession`. `message` is the refusal in words whoever refused;
+ * `reason` is there only when the user typed one, for an agent that takes no
+ * words with a no.
  */
 export type DecisionResult =
-  | { allowed: true; input?: Record<string, unknown>; byUser?: true }
-  | { allowed: false; message: string; byUser?: true };
+  | { allowed: true; input?: Record<string, unknown>; byUser?: true; forSession?: true }
+  | { allowed: false; message: string; byUser?: true; reason?: string };
 
 /**
  * Everything a driver tells the Runner. Unless an event names an `agent`, it
@@ -196,6 +224,8 @@ export type DecisionResult =
 export type DriverEvent =
   /** The agent is up, and took the rewind it was started with, if any. */
   | { type: 'ready'; model: string | null }
+  /** The provider's own id of the conversation, where it is not Orbital's: what `DriverStart.providerSessionId` resumes. */
+  | { type: 'providerSession'; id: string }
   /** It refused the rewind it was started with, in its own words. `exited` follows. */
   | { type: 'rewindRefused'; message: string }
   /** Its process is gone; `failure` when that was not on its own terms. */
@@ -204,6 +234,8 @@ export type DriverEvent =
   | { type: 'turnRunning' }
   /** The model answers: what held the turn before is behind it, and a message that waited is what runs now. */
   | { type: 'answering' }
+  /** The running turn took a message sent during it, so none of its own follows. `uuid` is the message's. */
+  | { type: 'messageTaken'; uuid: string }
   /** The agent's own word on whether it is busy, background agents it waits for included. */
   | { type: 'busy'; busy: boolean }
   /** What runs beside the answer changed; null when nothing does any more. */
