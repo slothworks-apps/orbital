@@ -276,7 +276,7 @@ app). Nothing else.
 | Contacts | Not collected | |
 | Emails or Text Messages | Not collected | Messages to a session go only to the user's Mac, encrypted |
 | Photos or Videos | Not collected | Photos go only to the user's Mac, encrypted (`web/src/mobile/photo.ts`) |
-| Audio Data | Not collected | Dictation (Labs) records only while the user holds a session's mic; the recording goes only to the user's Mac, end-to-end encrypted, which transcribes it on the Mac and keeps no copy. A recording that could not be sent waits on the phone until Try again or Discard |
+| Audio Data | Not collected | Dictation (Labs) records only after the user taps the mic in a session or in New session, until they stop it or the take ends; the recording goes only to the user's Mac, end-to-end encrypted, which transcribes it on the Mac and keeps no copy. A recording that could not be sent waits on the phone until Try again or Discard |
 | Gameplay Content | Not collected | |
 | Customer Support | Not collected | Feedback opens GitHub's form in Safari; nothing is sent from the app |
 | Other User Content | Not collected | |
