@@ -1,0 +1,203 @@
+/**
+ * What a tool call does, in Orbital's words rather than its agent's (spec
+ * 2026-12-29-more-than-one-ai-provider-design § 2b). The server puts an
+ * action on every tool call it reports, beside the raw name and input, and
+ * whatever has to know what a call does reads the action.
+ *
+ * An action is short: it names the kind and what identifies the call, and
+ * leaves the texts that can be long, a command and what an edit writes, in the
+ * raw input that travels beside it. `shellCommandOf` and `fileEditOf` read
+ * them from there (adr a-tool-call-carries-a-short-action).
+ */
+export type ToolAction =
+  /** The command is in the input: `shellCommandOf`. */
+  | { kind: 'shell' }
+  /** What it writes is in the input: `fileEditOf`. */
+  | { kind: 'edit'; change: EditChange; path?: string }
+  | { kind: 'read'; path?: string }
+  /** A look through the session's files. A web search is `web`. */
+  | { kind: 'search'; pattern?: string }
+  /** `target` is the query or the URL. */
+  | { kind: 'web'; does: 'search' | 'fetch'; target?: string }
+  | { kind: 'subagent'; description?: string; agentType?: string }
+  | { kind: 'question' }
+  | { kind: 'plan' }
+  /** The agent makes an image itself, at `path` when it says where. No tool of Claude's does. */
+  | { kind: 'image'; path?: string }
+  | { kind: 'mcp'; server: string; tool: string; screenshot?: true }
+  /** Anything else, a tool this build has never heard of included. `label` is what names the call, when that is known. */
+  | { kind: 'other'; label?: string };
+
+export type ToolActionKind = ToolAction['kind'];
+
+/** `multi` is several replacements in one call. */
+export type EditChange = 'replace' | 'multi' | 'write' | 'notebook';
+
+export type EditAction = Extract<ToolAction, { kind: 'edit' }>;
+
+/** An MCP tool that takes screenshots, by its name on its server. */
+const SCREENSHOT = /screenshot/i;
+
+/** The prefix the CLI gives every MCP tool: `mcp__<server>__<tool>`. */
+const MCP_PREFIX = 'mcp__';
+
+function field(input: unknown, key: string): string | undefined {
+  if (typeof input !== 'object' || input === null) return undefined;
+  const value = (input as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** `{ [key]: value }`, or nothing without a value: an absent field, not an undefined one, so live and reloaded rows compare equal. */
+function given<K extends string>(key: K, value: string | undefined): { [P in K]?: string } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in K]?: string });
+}
+
+/**
+ * Claude's tool names and inputs as actions, the only place that knows them.
+ * `name` and `input` are whatever the CLI or the model wrote, so nothing is
+ * assumed of either. `Task` is what older versions of the CLI called `Agent`,
+ * and their transcripts are still on disk.
+ */
+export function toolActionOf(name: unknown, input?: unknown): ToolAction {
+  switch (name) {
+    case 'Bash':
+      return { kind: 'shell' };
+    case 'Edit':
+      return { kind: 'edit', change: 'replace', ...given('path', field(input, 'file_path')) };
+    case 'MultiEdit':
+      return { kind: 'edit', change: 'multi', ...given('path', field(input, 'file_path')) };
+    case 'Write':
+      return { kind: 'edit', change: 'write', ...given('path', field(input, 'file_path')) };
+    case 'NotebookEdit':
+      return { kind: 'edit', change: 'notebook', ...given('path', field(input, 'notebook_path')) };
+    case 'Read':
+      return { kind: 'read', ...given('path', field(input, 'file_path')) };
+    case 'Grep':
+    case 'Glob':
+      return { kind: 'search', ...given('pattern', field(input, 'pattern')) };
+    case 'WebSearch':
+      return { kind: 'web', does: 'search', ...given('target', field(input, 'query')) };
+    case 'WebFetch':
+      return { kind: 'web', does: 'fetch', ...given('target', field(input, 'url')) };
+    case 'Agent':
+    case 'Task':
+      return {
+        kind: 'subagent',
+        ...given('description', field(input, 'description')),
+        ...given('agentType', field(input, 'subagent_type')),
+      };
+    case 'AskUserQuestion':
+      return { kind: 'question' };
+    case 'ExitPlanMode':
+      return { kind: 'plan' };
+    case 'Skill':
+      return { kind: 'other', ...given('label', field(input, 'skill')) };
+    default:
+      return typeof name === 'string' && name.startsWith(MCP_PREFIX) ? mcpAction(name) : { kind: 'other' };
+  }
+}
+
+/** Split at the first separator: a server's or a tool's own name may hold single underscores. */
+function mcpAction(name: string): ToolAction {
+  const rest = name.slice(MCP_PREFIX.length);
+  const at = rest.indexOf('__');
+  const server = at < 0 ? rest : rest.slice(0, at);
+  const tool = at < 0 ? '' : rest.slice(at + 2);
+  return { kind: 'mcp', server, tool, ...(SCREENSHOT.test(tool) ? { screenshot: true } : {}) };
+}
+
+/**
+ * The action of a reported call. A server from before actions, an older Mac or
+ * a member of the group, sends none, and it is derived from the raw name here
+ * and nowhere else.
+ */
+export function actionOf(call: { action?: ToolAction; toolName?: string; toolInput?: unknown }): ToolAction {
+  return call.action ?? toolActionOf(call.toolName, call.toolInput);
+}
+
+/** The command a `shell` call runs, or undefined when its input names none. */
+export function shellCommandOf(input: unknown): string | undefined {
+  return field(input, 'command');
+}
+
+/**
+ * Whether Orbital shows the call as a change to its file. Not `multi`: the CLI
+ * no longer has that tool, and the calls in old transcripts are plain rows.
+ */
+export function isShownEdit(action: ToolAction): action is EditAction {
+  return action.kind === 'edit' && action.change !== 'multi';
+}
+
+/**
+ * The file that stands for the call in one line. A notebook's line is not its
+ * path but whatever its input opens with, so it has none here.
+ */
+export function linePathOf(action: ToolAction): string | undefined {
+  if (action.kind === 'read') return action.path;
+  return isShownEdit(action) && action.change !== 'notebook' ? action.path : undefined;
+}
+
+export interface Replacement {
+  before: string;
+  after: string;
+  /** Every occurrence, not the only one. */
+  replaceAll: boolean;
+}
+
+/** What an edit does to its file, whole. */
+export type FileEdit =
+  | ({ change: 'replace'; path: string } & Replacement)
+  | { change: 'multi'; path: string; edits: Replacement[] }
+  | { change: 'write'; path: string; content: string }
+  | { change: 'notebook'; path: string; source: string; mode: 'replace' | 'insert' | 'delete'; cellId: string | null };
+
+function replacementOf(input: unknown): Replacement | null {
+  const before = field(input, 'old_string');
+  const after = field(input, 'new_string');
+  if (before === undefined || after === undefined) return null;
+  return { before, after, replaceAll: (input as Record<string, unknown>).replace_all === true };
+}
+
+/**
+ * The change an edit makes, read from the call's own input. Null for a call
+ * that is no edit, and for one whose input is not what the tool declares.
+ */
+export function fileEditOf(action: ToolAction, input: unknown): FileEdit | null {
+  if (action.kind !== 'edit' || action.path === undefined || typeof input !== 'object' || input === null) return null;
+  const { path } = action;
+  const args = input as Record<string, unknown>;
+  switch (action.change) {
+    case 'replace': {
+      const replacement = replacementOf(args);
+      return replacement && { change: 'replace', path, ...replacement };
+    }
+    case 'multi': {
+      if (!Array.isArray(args.edits) || args.edits.length === 0) return null;
+      const edits: Replacement[] = [];
+      for (const entry of args.edits) {
+        const replacement = replacementOf(entry);
+        if (!replacement) return null;
+        edits.push(replacement);
+      }
+      return { change: 'multi', path, edits };
+    }
+    case 'write': {
+      const content = field(args, 'content');
+      return content === undefined ? null : { change: 'write', path, content };
+    }
+    case 'notebook': {
+      const mode = args.edit_mode;
+      return {
+        change: 'notebook',
+        path,
+        // The tool's schema requires `new_source`, but a delete has nothing to show.
+        source: field(args, 'new_source') ?? '',
+        mode: mode === 'insert' || mode === 'delete' ? mode : 'replace',
+        cellId: field(args, 'cell_id') ?? null,
+      };
+    }
+    default:
+      // A change a newer Mac names and this phone does not know.
+      return null;
+  }
+}
