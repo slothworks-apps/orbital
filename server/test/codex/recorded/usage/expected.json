@@ -45,7 +45,7 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.284Z",
+        "timestamp": "2026-01-01T00:00:00.633Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
@@ -61,7 +61,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000003",
-          "at": "2026-01-01T00:00:00.287Z",
+          "at": "2026-01-01T00:00:00.640Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -178,7 +178,7 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "It was long.",
-        "timestamp": "2026-01-01T00:00:00.331Z",
+        "timestamp": "2026-01-01T00:00:00.738Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
@@ -194,7 +194,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000007",
-          "at": "2026-01-01T00:00:00.333Z",
+          "at": "2026-01-01T00:00:00.748Z",
           "tokens": {
             "input": 296500,
             "cachedInput": 3000,
@@ -325,13 +325,13 @@
       "message": {
         "id": "00000000-0000-4000-8000-000000000012",
         "role": "compaction",
-        "timestamp": "2026-01-01T00:00:00.366Z",
+        "timestamp": "2026-01-01T00:00:00.825Z",
         "compaction": {
           "outcome": "success",
           "trigger": "auto",
           "preTokens": 300200,
           "postTokens": 11027,
-          "durationMs": 19
+          "durationMs": 45
         }
       }
     }
@@ -344,7 +344,7 @@
       {
         "description": "reader"
       },
-      1767225600382,
+      1767225600925,
       {
         "kind": "subagent",
         "description": "reader",
@@ -369,7 +369,7 @@
           "agentId": "00000000-0000-4000-8000-000000000014"
         },
         "toolUseId": "call_4_0",
-        "timestamp": "2026-01-01T00:00:00.382Z",
+        "timestamp": "2026-01-01T00:00:00.923Z",
         "cwd": "/work/project"
       }
     }
@@ -399,7 +399,7 @@
         "role": "tool_result",
         "toolUseId": "call_4_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.382Z",
+        "timestamp": "2026-01-01T00:00:00.924Z",
         "cwd": "/work/project"
       }
     }
@@ -410,7 +410,7 @@
       "00000000-0000-4000-8000-000000999999",
       "wait_agent",
       {},
-      1767225600396,
+      1767225600967,
       {
         "kind": "other",
         "waitsFor": "subagent"
@@ -431,7 +431,7 @@
           "waitsFor": "subagent"
         },
         "toolUseId": "call_5_0",
-        "timestamp": "2026-01-01T00:00:00.396Z",
+        "timestamp": "2026-01-01T00:00:00.967Z",
         "cwd": "/work/project"
       }
     }
@@ -455,7 +455,7 @@
         "id": "msg_6_0",
         "role": "assistant",
         "text": "I looked.",
-        "timestamp": "2026-01-01T00:00:00.414Z",
+        "timestamp": "2026-01-01T00:00:00.994Z",
         "cwd": "/work/project"
       },
       "droppedCount": 0
@@ -471,7 +471,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.360Z",
+          "at": "2026-01-01T00:00:00.800Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -489,7 +489,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.378Z",
+          "at": "2026-01-01T00:00:00.893Z",
           "tokens": {
             "input": 4000,
             "cachedInput": 0,
@@ -507,7 +507,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.394Z",
+          "at": "2026-01-01T00:00:00.960Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -524,8 +524,9 @@
           "id": "00000000-0000-4000-8000-000000000014:resp_6",
           "by": "subagent",
           "model": "gpt-6-luna",
+          "agent": "00000000-0000-4000-8000-000000000014",
           "turn": "00000000-0000-4000-8000-000000000015",
-          "at": "2026-01-01T00:00:00.416Z",
+          "at": "2026-01-01T00:00:00.999Z",
           "tokens": {
             "input": 100,
             "cachedInput": 3000,
@@ -565,7 +566,7 @@
         "role": "tool_result",
         "toolUseId": "call_5_0",
         "text": "",
-        "timestamp": "2026-01-01T00:00:00.420Z",
+        "timestamp": "2026-01-01T00:00:01.015Z",
         "cwd": "/work/project"
       }
     }
@@ -588,7 +589,7 @@
         "id": "msg_7_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.451Z",
+        "timestamp": "2026-01-01T00:00:01.072Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
@@ -604,7 +605,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.453Z",
+          "at": "2026-01-01T00:00:01.082Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -712,7 +713,7 @@
         "command": "echo fine",
         "cwd": "/work/project"
       },
-      1767225600480,
+      1767225601180,
       {
         "kind": "shell"
       }
@@ -734,7 +735,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_8_0",
-        "timestamp": "2026-01-01T00:00:00.480Z",
+        "timestamp": "2026-01-01T00:00:01.179Z",
         "cwd": "/work/project"
       }
     }
@@ -748,7 +749,7 @@
         "role": "tool_result",
         "toolUseId": "call_8_0",
         "text": "fine\n",
-        "timestamp": "2026-01-01T00:00:00.521Z",
+        "timestamp": "2026-01-01T00:00:01.299Z",
         "cwd": "/work/project"
       }
     }
@@ -771,7 +772,7 @@
         "id": "msg_10_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.550Z",
+        "timestamp": "2026-01-01T00:00:01.332Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
@@ -787,7 +788,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000018",
-          "at": "2026-01-01T00:00:00.473Z",
+          "at": "2026-01-01T00:00:01.167Z",
           "tokens": {
             "input": 8000,
             "cachedInput": 0,
@@ -804,8 +805,9 @@
           "id": "00000000-0000-4000-8000-000000000023:resp_9",
           "by": "reviewer",
           "model": "gpt-6-luna",
+          "agent": "00000000-0000-4000-8000-000000000023",
           "turn": "00000000-0000-4000-8000-000000000024",
-          "at": "2026-01-01T00:00:00.504Z",
+          "at": "2026-01-01T00:00:01.251Z",
           "tokens": {
             "input": 9000,
             "cachedInput": 0,
@@ -823,7 +825,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000018",
-          "at": "2026-01-01T00:00:00.552Z",
+          "at": "2026-01-01T00:00:01.339Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -930,7 +932,7 @@
         "id": "00000000-0000-4000-8000-000000999999:1:0",
         "role": "notice",
         "text": "Model metadata for `no-such-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
-        "timestamp": "2026-01-01T00:00:00.559Z",
+        "timestamp": "2026-01-01T00:00:01.371Z",
         "notice": {
           "level": "warning"
         }
@@ -962,7 +964,7 @@
         "id": "msg_11_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.590Z",
+        "timestamp": "2026-01-01T00:00:01.441Z",
         "model": "no-such-model",
         "cwd": "/work/project"
       }
@@ -978,7 +980,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000025",
-          "at": "2026-01-01T00:00:00.592Z",
+          "at": "2026-01-01T00:00:01.454Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1106,13 +1108,13 @@
       "message": {
         "id": "00000000-0000-4000-8000-000000000029",
         "role": "compaction",
-        "timestamp": "2026-01-01T00:00:00.624Z",
+        "timestamp": "2026-01-01T00:00:01.542Z",
         "compaction": {
           "outcome": "success",
           "trigger": "manual",
           "preTokens": 4200,
           "postTokens": 6857,
-          "durationMs": 23
+          "durationMs": 63
         }
       }
     }
@@ -1127,7 +1129,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000028",
-          "at": "2026-01-01T00:00:00.619Z",
+          "at": "2026-01-01T00:00:01.505Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -1235,7 +1237,7 @@
         "id": "00000000-0000-4000-8000-000000999999:2:0",
         "role": "notice",
         "text": "Model metadata for `no-such-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
-        "timestamp": "2026-01-01T00:00:01.001Z",
+        "timestamp": "2026-01-01T00:00:02.313Z",
         "notice": {
           "level": "warning"
         }
@@ -1260,7 +1262,7 @@
         "id": "msg_13_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:01.037Z",
+        "timestamp": "2026-01-01T00:00:02.421Z",
         "model": "no-such-model",
         "cwd": "/work/project"
       }
@@ -1276,7 +1278,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000031",
-          "at": "2026-01-01T00:00:01.039Z",
+          "at": "2026-01-01T00:00:02.429Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1360,7 +1362,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000003",
-          "at": "2026-01-01T00:00:00.287Z",
+          "at": "2026-01-01T00:00:00.640Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1378,7 +1380,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000007",
-          "at": "2026-01-01T00:00:00.333Z",
+          "at": "2026-01-01T00:00:00.748Z",
           "tokens": {
             "input": 296500,
             "cachedInput": 3000,
@@ -1396,7 +1398,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.360Z",
+          "at": "2026-01-01T00:00:00.800Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -1414,7 +1416,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.378Z",
+          "at": "2026-01-01T00:00:00.893Z",
           "tokens": {
             "input": 4000,
             "cachedInput": 0,
@@ -1432,7 +1434,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.394Z",
+          "at": "2026-01-01T00:00:00.960Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -1449,8 +1451,9 @@
           "id": "00000000-0000-4000-8000-000000000014:resp_6",
           "by": "subagent",
           "model": "gpt-6-luna",
+          "agent": "00000000-0000-4000-8000-000000000014",
           "turn": "00000000-0000-4000-8000-000000000015",
-          "at": "2026-01-01T00:00:00.416Z",
+          "at": "2026-01-01T00:00:00.999Z",
           "tokens": {
             "input": 100,
             "cachedInput": 3000,
@@ -1468,7 +1471,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000011",
-          "at": "2026-01-01T00:00:00.453Z",
+          "at": "2026-01-01T00:00:01.082Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1486,7 +1489,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000018",
-          "at": "2026-01-01T00:00:00.473Z",
+          "at": "2026-01-01T00:00:01.167Z",
           "tokens": {
             "input": 8000,
             "cachedInput": 0,
@@ -1503,8 +1506,9 @@
           "id": "00000000-0000-4000-8000-000000000023:resp_9",
           "by": "reviewer",
           "model": "gpt-6-luna",
+          "agent": "00000000-0000-4000-8000-000000000023",
           "turn": "00000000-0000-4000-8000-000000000024",
-          "at": "2026-01-01T00:00:00.504Z",
+          "at": "2026-01-01T00:00:01.251Z",
           "tokens": {
             "input": 9000,
             "cachedInput": 0,
@@ -1522,7 +1526,7 @@
           "by": "session",
           "model": "gpt-6-luna",
           "turn": "00000000-0000-4000-8000-000000000018",
-          "at": "2026-01-01T00:00:00.552Z",
+          "at": "2026-01-01T00:00:01.339Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1540,7 +1544,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000025",
-          "at": "2026-01-01T00:00:00.592Z",
+          "at": "2026-01-01T00:00:01.454Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,
@@ -1555,7 +1559,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000028",
-          "at": "2026-01-01T00:00:00.619Z",
+          "at": "2026-01-01T00:00:01.505Z",
           "tokens": {
             "input": 5000,
             "cachedInput": 0,
@@ -1570,7 +1574,7 @@
           "by": "session",
           "model": "no-such-model",
           "turn": "00000000-0000-4000-8000-000000000031",
-          "at": "2026-01-01T00:00:01.039Z",
+          "at": "2026-01-01T00:00:02.429Z",
           "tokens": {
             "input": 500,
             "cachedInput": 3000,

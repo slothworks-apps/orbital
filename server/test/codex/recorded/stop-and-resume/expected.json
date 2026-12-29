@@ -45,11 +45,37 @@
         "id": "msg_1_0",
         "role": "assistant",
         "text": "You said: first",
-        "timestamp": "2026-01-01T00:00:00.235Z",
+        "timestamp": "2026-01-01T00:00:00.570Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_1",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000003",
+          "at": "2026-01-01T00:00:00.578Z",
+          "tokens": {
+            "input": 1000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000105,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -128,14 +154,15 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.209Z",
+          "timestamp": "2026-01-01T00:00:00.537Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.235Z"
+          "timestamp": "2026-01-01T00:00:00.570Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"
@@ -187,11 +214,37 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "You said: second",
-        "timestamp": "2026-01-01T00:00:00.598Z",
+        "timestamp": "2026-01-01T00:00:01.289Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_2",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000009",
+          "at": "2026-01-01T00:00:01.293Z",
+          "tokens": {
+            "input": 2000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000205,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -294,11 +347,37 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: third",
-        "timestamp": "2026-01-01T00:00:00.634Z",
+        "timestamp": "2026-01-01T00:00:01.356Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_3",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000006",
+          "at": "2026-01-01T00:00:01.362Z",
+          "tokens": {
+            "input": 3000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000305,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -370,7 +449,7 @@
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "second",
-          "timestamp": "2026-01-01T00:00:00.572Z",
+          "timestamp": "2026-01-01T00:00:01.252Z",
           "uuid": "00000000-0000-4000-8000-000000000011",
           "rewindable": true
         },
@@ -378,14 +457,14 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: second",
-          "timestamp": "2026-01-01T00:00:00.598Z",
+          "timestamp": "2026-01-01T00:00:01.289Z",
           "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "third",
-          "timestamp": "2026-01-01T00:00:00.610Z",
+          "timestamp": "2026-01-01T00:00:01.328Z",
           "uuid": "00000000-0000-4000-8000-000000000008",
           "rewindable": true
         },
@@ -393,7 +472,7 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: third",
-          "timestamp": "2026-01-01T00:00:00.634Z",
+          "timestamp": "2026-01-01T00:00:01.356Z",
           "model": "gpt-6-luna"
         }
       ],
@@ -408,14 +487,15 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.209Z",
+          "timestamp": "2026-01-01T00:00:00.537Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.235Z"
+          "timestamp": "2026-01-01T00:00:00.570Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"
@@ -436,7 +516,7 @@
           "id": "00000000-0000-4000-8000-000000000007",
           "role": "user",
           "text": "third",
-          "timestamp": "2026-01-01T00:00:00.610Z",
+          "timestamp": "2026-01-01T00:00:01.328Z",
           "uuid": "00000000-0000-4000-8000-000000000008",
           "rewindable": true
         },
@@ -444,7 +524,8 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: third",
-          "timestamp": "2026-01-01T00:00:00.634Z"
+          "timestamp": "2026-01-01T00:00:01.356Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -458,7 +539,7 @@
           "id": "00000000-0000-4000-8000-000000000010",
           "role": "user",
           "text": "second",
-          "timestamp": "2026-01-01T00:00:00.572Z",
+          "timestamp": "2026-01-01T00:00:01.252Z",
           "uuid": "00000000-0000-4000-8000-000000000011",
           "rewindable": true
         },
@@ -466,7 +547,8 @@
           "id": "msg_2_0",
           "role": "assistant",
           "text": "You said: second",
-          "timestamp": "2026-01-01T00:00:00.598Z"
+          "timestamp": "2026-01-01T00:00:01.289Z",
+          "model": "gpt-6-luna"
         }
       ],
       "more"
@@ -480,14 +562,15 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "first",
-          "timestamp": "2026-01-01T00:00:00.209Z",
+          "timestamp": "2026-01-01T00:00:00.537Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_1_0",
           "role": "assistant",
           "text": "You said: first",
-          "timestamp": "2026-01-01T00:00:00.235Z"
+          "timestamp": "2026-01-01T00:00:00.570Z",
+          "model": "gpt-6-luna"
         }
       ],
       "start"

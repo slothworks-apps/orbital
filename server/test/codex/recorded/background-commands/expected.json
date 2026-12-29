@@ -36,7 +36,7 @@
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "cwd": "/work/project"
       },
-      1767225600382,
+      1767225600558,
       {
         "kind": "shell"
       }
@@ -58,7 +58,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_1_0",
-        "timestamp": "2026-01-01T00:00:00.381Z",
+        "timestamp": "2026-01-01T00:00:00.557Z",
         "cwd": "/work/project"
       }
     }
@@ -81,11 +81,55 @@
         "id": "msg_2_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:00.709Z",
+        "timestamp": "2026-01-01T00:00:00.912Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_1",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000003",
+          "at": "2026-01-01T00:00:00.394Z",
+          "tokens": {
+            "input": 1000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000105,
+            "estimated": true
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_2",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000003",
+          "at": "2026-01-01T00:00:00.933Z",
+          "tokens": {
+            "input": 2000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000205,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "callback": "onTaskEvent",
@@ -173,7 +217,7 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "running",
-        "startedAt": 1767225600716,
+        "startedAt": 1767225600961,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
@@ -190,7 +234,7 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "serve it",
-          "timestamp": "2026-01-01T00:00:00.213Z",
+          "timestamp": "2026-01-01T00:00:00.378Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
@@ -205,13 +249,13 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.381Z"
+          "timestamp": "2026-01-01T00:00:00.557Z"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.709Z",
+          "timestamp": "2026-01-01T00:00:00.912Z",
           "model": "gpt-6-luna"
         }
       ],
@@ -257,11 +301,37 @@
         "id": "msg_3_0",
         "role": "assistant",
         "text": "You said: meanwhile",
-        "timestamp": "2026-01-01T00:00:00.747Z",
+        "timestamp": "2026-01-01T00:00:01.037Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_3",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000007",
+          "at": "2026-01-01T00:00:01.041Z",
+          "tokens": {
+            "input": 3000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000305,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "hub": "session:00000000-0000-4000-8000-000000999999",
@@ -334,7 +404,7 @@
         "role": "tool_result",
         "toolUseId": "call_1_0",
         "text": "Exit code 3\nready\nbye\n",
-        "timestamp": "2026-01-01T00:00:04.276Z",
+        "timestamp": "2026-01-01T00:00:04.475Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -363,13 +433,13 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "ended",
-        "startedAt": 1767225600716,
+        "startedAt": 1767225600961,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
         "status": "failed",
         "exitCode": 3,
-        "endedAt": 1767225604277,
+        "endedAt": 1767225604491,
         "toolUseId": "call_1_0",
         "output": "ready\nbye\n[exited with code 3]\n"
       }
@@ -405,7 +475,7 @@
         "command": "echo up; sleep 300",
         "cwd": "/work/project"
       },
-      1767225604450,
+      1767225604690,
       {
         "kind": "shell"
       }
@@ -427,7 +497,7 @@
           "kind": "shell"
         },
         "toolUseId": "call_4_0",
-        "timestamp": "2026-01-01T00:00:04.450Z",
+        "timestamp": "2026-01-01T00:00:04.688Z",
         "cwd": "/work/project"
       }
     }
@@ -450,11 +520,55 @@
         "id": "msg_5_0",
         "role": "assistant",
         "text": "That is done.",
-        "timestamp": "2026-01-01T00:00:04.778Z",
+        "timestamp": "2026-01-01T00:00:05.038Z",
         "model": "gpt-6-luna",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_4",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000011",
+          "at": "2026-01-01T00:00:04.528Z",
+          "tokens": {
+            "input": 4000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000405,
+            "estimated": true
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_5",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000011",
+          "at": "2026-01-01T00:00:05.041Z",
+          "tokens": {
+            "input": 5000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000505,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "callback": "onTaskEvent",
@@ -543,7 +657,7 @@
         "role": "tool_result",
         "toolUseId": "call_4_0",
         "text": "Stopped before it ended.\nup\n",
-        "timestamp": "2026-01-01T00:00:04.784Z",
+        "timestamp": "2026-01-01T00:00:05.067Z",
         "isError": true,
         "cwd": "/work/project"
       }
@@ -594,7 +708,7 @@
         "command": "echo busy; sleep 300",
         "cwd": "/work/project"
       },
-      1767225604957,
+      1767225605261,
       {
         "kind": "shell"
       }
@@ -616,10 +730,36 @@
           "kind": "shell"
         },
         "toolUseId": "call_6_0",
-        "timestamp": "2026-01-01T00:00:04.956Z",
+        "timestamp": "2026-01-01T00:00:05.261Z",
         "cwd": "/work/project"
       }
     }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000001:resp_6",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000015",
+          "at": "2026-01-01T00:00:05.103Z",
+          "tokens": {
+            "input": 6000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000605,
+            "estimated": true
+          }
+        }
+      ]
+    ]
   },
   {
     "callback": "onTaskEvent",
@@ -724,13 +864,13 @@
         "kind": "shell",
         "label": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "state": "ended",
-        "startedAt": 1767225600716,
+        "startedAt": 1767225600961,
         "hasOutput": true,
         "command": "sleep 1; echo ready; sleep 3; echo bye; exit 3",
         "intent": "keep",
         "status": "failed",
         "exitCode": 3,
-        "endedAt": 1767225604277,
+        "endedAt": 1767225604491,
         "toolUseId": "call_1_0",
         "output": "ready\nbye\n[exited with code 3]\n"
       },
@@ -739,12 +879,12 @@
         "kind": "shell",
         "label": "echo up; sleep 300",
         "state": "ended",
-        "startedAt": 1767225604784,
+        "startedAt": 1767225605066,
         "hasOutput": true,
         "command": "echo up; sleep 300",
         "intent": "keep",
         "status": "stopped",
-        "endedAt": 1767225604785,
+        "endedAt": 1767225605072,
         "toolUseId": "call_4_0",
         "output": "up\n"
       },
@@ -753,7 +893,7 @@
         "kind": "shell",
         "label": "echo busy; sleep 300",
         "state": "running",
-        "startedAt": 1767225604962,
+        "startedAt": 1767225605288,
         "hasOutput": true,
         "command": "echo busy; sleep 300",
         "intent": "keep",
@@ -777,14 +917,15 @@
           "id": "00000000-0000-4000-8000-000000000004",
           "role": "user",
           "text": "serve it",
-          "timestamp": "2026-01-01T00:00:00.213Z",
+          "timestamp": "2026-01-01T00:00:00.378Z",
           "uuid": "00000000-0000-4000-8000-000000000002"
         },
         {
           "id": "msg_2_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:00.709Z"
+          "timestamp": "2026-01-01T00:00:00.912Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "call_1_0",
@@ -798,21 +939,21 @@
             "kind": "shell"
           },
           "toolUseId": "call_1_0",
-          "timestamp": "2026-01-01T00:00:00.381Z"
+          "timestamp": "2026-01-01T00:00:00.557Z"
         },
         {
           "id": "call_1_0:result",
           "role": "tool_result",
           "toolUseId": "call_1_0",
           "text": "Exit code 3\nready\nbye\n",
-          "timestamp": "2026-01-01T00:00:04.276Z",
+          "timestamp": "2026-01-01T00:00:04.475Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000008",
           "role": "user",
           "text": "meanwhile",
-          "timestamp": "2026-01-01T00:00:00.724Z",
+          "timestamp": "2026-01-01T00:00:00.995Z",
           "uuid": "00000000-0000-4000-8000-000000000006",
           "rewindable": true
         },
@@ -820,13 +961,14 @@
           "id": "msg_3_0",
           "role": "assistant",
           "text": "You said: meanwhile",
-          "timestamp": "2026-01-01T00:00:00.747Z"
+          "timestamp": "2026-01-01T00:00:01.037Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "00000000-0000-4000-8000-000000000012",
           "role": "user",
           "text": "run it forever",
-          "timestamp": "2026-01-01T00:00:04.286Z",
+          "timestamp": "2026-01-01T00:00:04.514Z",
           "uuid": "00000000-0000-4000-8000-000000000010",
           "rewindable": true
         },
@@ -834,7 +976,8 @@
           "id": "msg_5_0",
           "role": "assistant",
           "text": "That is done.",
-          "timestamp": "2026-01-01T00:00:04.778Z"
+          "timestamp": "2026-01-01T00:00:05.038Z",
+          "model": "gpt-6-luna"
         },
         {
           "id": "call_4_0",
@@ -848,21 +991,21 @@
             "kind": "shell"
           },
           "toolUseId": "call_4_0",
-          "timestamp": "2026-01-01T00:00:04.450Z"
+          "timestamp": "2026-01-01T00:00:04.688Z"
         },
         {
           "id": "call_4_0:result",
           "role": "tool_result",
           "toolUseId": "call_4_0",
           "text": "Stopped before it ended.\nup\n",
-          "timestamp": "2026-01-01T00:00:04.784Z",
+          "timestamp": "2026-01-01T00:00:05.067Z",
           "isError": true
         },
         {
           "id": "00000000-0000-4000-8000-000000000016",
           "role": "user",
           "text": "in the foreground",
-          "timestamp": "2026-01-01T00:00:04.794Z",
+          "timestamp": "2026-01-01T00:00:05.090Z",
           "uuid": "00000000-0000-4000-8000-000000000014",
           "rewindable": true
         },
@@ -878,14 +1021,14 @@
             "kind": "shell"
           },
           "toolUseId": "call_6_0",
-          "timestamp": "2026-01-01T00:00:04.956Z"
+          "timestamp": "2026-01-01T00:00:05.261Z"
         },
         {
           "id": "call_6_0:result",
           "role": "tool_result",
           "toolUseId": "call_6_0",
           "text": "Stopped before it ended.\nbusy\n",
-          "timestamp": "2026-01-01T00:00:04.964Z",
+          "timestamp": "2026-01-01T00:00:05.290Z",
           "isError": true
         }
       ],
