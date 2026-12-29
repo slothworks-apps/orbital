@@ -132,8 +132,9 @@ describe('the row of a session without a transcript file', () => {
       onRows: (_id, rows) => heard.push(...rows.map(({ id }) => id)),
     });
     const say = (topic: string, message: Partial<ChatMessage>) => hub.publish(topic, { event: 'message', message });
-    say('session:s', { id: '1', role: 'user', text: 'Fix the login' });
-    say('session:s', { id: `${SENT_TURN_PREFIX}u`, role: 'user', text: 'And the logout' });
+    // Told by the route and by the Runner.
+    say('session:s', { id: `${SENT_TURN_PREFIX}1`, role: 'user', text: 'Fix the login' });
+    say('session:s', { id: `${SENT_TURN_PREFIX}1`, role: 'user', text: 'Fix the login' });
     say('session:s', { id: '2', role: 'tool_use' });
     say('session:s', { id: '3', role: 'assistant', text: 'Done' });
     say('session:claude', { id: '4', role: 'user', text: 'Hello' });
@@ -142,6 +143,6 @@ describe('the row of a session without a transcript file', () => {
     expect(row('s')).toMatchObject({ title: 'Fix the login', messageCount: 2 });
     expect(row('s').lastAt).toBeGreaterThan(1);
     expect(row('claude')).toMatchObject({ title: '', messageCount: 0, lastAt: 1 });
-    expect(heard).toEqual(['1', '2', '3']);
+    expect(heard).toEqual([`${SENT_TURN_PREFIX}1`, '2', '3']);
   });
 });

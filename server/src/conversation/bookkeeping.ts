@@ -16,6 +16,9 @@ import type { ChatMessage } from '../types.js';
 /** How often a session that keeps talking has its row written. */
 const WRITE_EVERY_MS = 1_000;
 
+/** How many of the messages just sent are known by their ids: one is published again within the moment. */
+const SENT_KEPT = 200;
+
 export interface BookkeepingDeps {
   db: OrbitalDb;
   hub: Hub;
@@ -39,6 +42,7 @@ interface Unwritten {
 export function keepBooks(deps: BookkeepingDeps): () => void {
   const { db, hub } = deps;
   const unwritten = new Map<string, Unwritten>();
+  const sent = new Set<string>();
 
   const write = (sessionId: string): void => {
     const due = unwritten.get(sessionId);
@@ -64,8 +68,13 @@ export function keepBooks(deps: BookkeepingDeps): () => void {
     deps.onChange(sessionId);
     if (payload.event === 'turn_result') return write(sessionId);
     const message = payload.message as ChatMessage;
-    // Shown while it waits; it comes again as the row it becomes.
-    if (message.id.startsWith(SENT_TURN_PREFIX)) return;
+    // The user's own words are published as they are sent, and by more than
+    // one who had a part in it; the agent does not say them again.
+    if (message.id.startsWith(SENT_TURN_PREFIX)) {
+      if (sent.has(message.id)) return;
+      sent.add(message.id);
+      if (sent.size > SENT_KEPT) sent.delete(sent.values().next().value as string);
+    }
     deps.onRows(sessionId, [message]);
     if (message.role === 'user' && message.text) nameFrom(sessionId, message.text);
     const counted = message.role === 'user' || message.role === 'assistant' ? 1 : 0;

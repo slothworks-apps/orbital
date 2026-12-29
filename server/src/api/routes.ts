@@ -968,7 +968,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (row) ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
     },
   });
-  app.addHook('onClose', (_instance, done) => { keptBooks(); done(); });
+  // Before the database closes, which is in `onClose`.
+  app.addHook('preClose', (done) => { keptBooks(); done(); });
 
   /** A provider that did not hand over a conversation: not an empty one. */
   const historyUnavailable = (err: unknown) => ({
@@ -2405,9 +2406,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * the first message names the session, as the indexer has it for a file, or
    * the harness that writes it.
    */
-  function bornWith(provider: string, prompt: string, id: string): { firstAt?: number; title?: string } {
+  function bornWith(provider: string, prompt: string, id: string): { firstAt?: number; title?: string; messageCount?: number } {
     if (!keepsHistory(provider)) return {};
-    return { firstAt: Date.now(), title: derivedTitle(prompt) || ctx.harness.get(id)?.name || '' };
+    const harness = ctx.harness.get(id);
+    return {
+      firstAt: Date.now(), title: derivedTitle(prompt) || harness?.name || '',
+      // The first message is the launch's own; those after it are counted as they are sent.
+      messageCount: prompt || harness ? 1 : 0,
+    };
   }
 
   /**
