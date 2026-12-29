@@ -5,13 +5,16 @@ import { LEVEL_RELEASE_MS } from '../../lib/dictation/level'
 
 /**
  * The open microphone as a line across the field (artboard 83b-1): flat in
- * silence, moved only by the voice, in the free part of the field under the
- * text — or, with no free line left, across the whole field behind the text,
- * dimmed. It draws in from the mic's side as listening starts, settles and
+ * silence, moved only by the voice, in the free room between the last line
+ * of text and the hint row, centred in it; in an empty field, across its
+ * middle. When that room is shorter than the line's box, the field grows by
+ * exactly the box's height while dictating and shrinks back after (83j: "the
+ * field grows by the line's height only"), so the line never crosses the
+ * words. It draws in from the mic's side as listening starts, settles and
  * dims while transcribing, and fades as the text appears (83h).
  *
- * Drawn every frame while it shows: the path and the box are written to the
- * DOM directly, never through React state.
+ * Drawn every frame while it shows: the path, the box and the room are
+ * written to the DOM directly, never through React state.
  */
 
 /** 83b-1: the wave's own 400 × 100 box, stretched over the free part of the field. */
@@ -21,8 +24,6 @@ const VIEW_H = 100
 const SWING = 0.46
 /** The box's height when the free part is taller: 83b-1's box over its three-line field. */
 const BOX_MAX_PX = 42
-/** Less free room than one line of text, and the line goes behind the text (83b-1 THE FIELD IS FULL). */
-const MIN_FREE_PX = 22
 /** 83h: how fast the wave travels; the voice sets only how far it swings. */
 const TRAVEL_PER_S = 2.2
 const EASE = 'cubic-bezier(.2,.8,.2,1)'
@@ -51,6 +52,8 @@ function reducedMotion(): boolean {
 
 export function LevelLine({ editor, phase, level }: { editor: Editor | null; phase: DictationPhase; level: () => number }) {
   const svgRef = useRef<SVGSVGElement | null>(null)
+  /** The room the field grows by under the text, when it has none of its own. */
+  const roomRef = useRef<HTMLDivElement | null>(null)
   const pathRef = useRef<SVGPathElement | null>(null)
   const listening = phase === 'listening'
   const settled = phase === 'transcribing'
@@ -59,7 +62,13 @@ export function LevelLine({ editor, phase, level }: { editor: Editor | null; pha
   useEffect(() => {
     const svg = svgRef.current
     const path = pathRef.current
-    if (!shown || !svg || !path || !editor) return
+    const room = roomRef.current
+    if (!shown) {
+      // Dictation ended: the field shrinks back as the line fades.
+      if (room) room.style.height = '0px'
+      return
+    }
+    if (!svg || !path || !room || !editor) return
     let frame = 0
     let last = performance.now()
     let travel = 0
@@ -71,7 +80,7 @@ export function LevelLine({ editor, phase, level }: { editor: Editor | null; pha
       // The recorder smooths the level; on Done it falls with the release (83h).
       drawn = reducedMotion() ? 0 : listening ? level() : drawn * Math.exp(-dt / LEVEL_RELEASE_MS)
       path.setAttribute('d', wave(drawn, travel))
-      place(svg, editor)
+      place(svg, room, editor)
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
@@ -79,6 +88,17 @@ export function LevelLine({ editor, phase, level }: { editor: Editor | null; pha
   }, [shown, listening, editor, level])
 
   return (
+    <>
+    {/* In the field's flow, under the editor: 0 tall until the text leaves no room for the line. */}
+    <div
+      ref={roomRef}
+      aria-hidden
+      className="pointer-events-none flex-none motion-reduce:!transition-none"
+      style={{
+        height: 0,
+        transition: shown ? `height ${DRAW_IN_MS}ms ${EASE}` : `height ${FADE_MS}ms ease`,
+      }}
+    />
     <svg
       ref={svgRef}
       aria-hidden
@@ -112,28 +132,36 @@ export function LevelLine({ editor, phase, level }: { editor: Editor | null; pha
         />
       </g>
     </svg>
+    </>
   )
 }
 
 /**
- * The box over the free part of the field: under the text, centred in what
- * is left and at most `BOX_MAX_PX` tall; with less than `MIN_FREE_PX` left,
- * over the whole field and dimmed behind the text.
+ * The box between the last line of text and the field's bottom, its centre
+ * midway in that room; in an empty field, the field's middle. Where the room
+ * is shorter than `BOX_MAX_PX` the field grows by `BOX_MAX_PX` through `room`.
  */
-function place(svg: SVGSVGElement, editor: Editor) {
+function place(svg: SVGSVGElement, room: HTMLDivElement, editor: Editor) {
   const field = svg.parentElement
-  const dom = editor.view.dom
   if (!field) return
-  const fieldBox = field.getBoundingClientRect()
-  const height = fieldBox.height
-  const lastBlock = editor.isEmpty ? null : (dom.lastElementChild as HTMLElement | null)
-  const textBottom = lastBlock ? Math.max(0, lastBlock.getBoundingClientRect().bottom - fieldBox.top) : 0
-  const free = height - textBottom
-  const behind = free < MIN_FREE_PX
-  const top = behind ? 0 : textBottom
-  const room = behind ? height : free
-  const box = Math.min(BOX_MAX_PX, room)
-  svg.style.top = `${top + (room - box) / 2}px`
-  svg.style.height = `${box}px`
-  svg.style.opacity = behind ? 'var(--dictation-behind)' : '1'
+  const dom = editor.view.dom
+  const fieldTop = field.getBoundingClientRect().top
+  const domBox = dom.getBoundingClientRect()
+  const domTop = domBox.top - fieldTop
+  const lastBlock = editor.isEmpty ? null : dom.lastElementChild
+  if (!lastBlock) {
+    room.style.height = '0px'
+    const box = Math.min(BOX_MAX_PX, domBox.height)
+    svg.style.top = `${domTop + (domBox.height - box) / 2}px`
+    svg.style.height = `${box}px`
+    return
+  }
+  // A field scrolled past its ceiling has its last line at its bottom edge.
+  const textBottom = Math.min(domBox.height, Math.max(0, lastBlock.getBoundingClientRect().bottom - domBox.top))
+  const free = domBox.height - textBottom
+  const grow = free < BOX_MAX_PX ? BOX_MAX_PX : 0
+  room.style.height = `${grow}px`
+  const roomPx = free + grow
+  svg.style.top = `${domTop + textBottom + (roomPx - BOX_MAX_PX) / 2}px`
+  svg.style.height = `${BOX_MAX_PX}px`
 }
