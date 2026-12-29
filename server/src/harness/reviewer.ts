@@ -6,6 +6,7 @@
  * unless the harness names one, with no transcript on disk.
  */
 
+import { shellCommandOf, toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import type { TitleQueryFn } from '../titler/titler.js';
 import type { HarnessStep, StepReview, StepState } from './types.js';
 
@@ -91,7 +92,10 @@ export function parseReviewReply(raw: string): ParsedReview {
   };
 }
 
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS', 'TodoWrite', 'ToolSearch']);
+/** What a reviewer may do unasked: look at files, never at the web. */
+const READING: ReadonlySet<ToolActionKind> = new Set(['read', 'search']);
+/** Claude's own helpers that change nothing and that no action describes. */
+const HELPER_TOOLS = new Set(['LS', 'TodoWrite', 'ToolSearch']);
 
 /**
  * Commands a reviewer may run: looking at git, at files, and running the
@@ -127,8 +131,9 @@ export async function askReviewer(
     settingSources: [],
     persistSession: false,
     canUseTool: (toolName: string, input: Record<string, unknown>) => {
-      if (READ_TOOLS.has(toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
-      if (toolName === 'Bash' && typeof input.command === 'string' && reviewerMayRun(input.command)) {
+      const { kind } = toolActionOf(toolName, input);
+      const command = kind === 'shell' ? shellCommandOf(input) : undefined;
+      if (READING.has(kind) || HELPER_TOOLS.has(toolName) || (command !== undefined && reviewerMayRun(command))) {
         return Promise.resolve({ behavior: 'allow', updatedInput: input });
       }
       return Promise.resolve({ behavior: 'deny', message: 'The reviewer is read-only: read files, look at git, run the checks.' });
