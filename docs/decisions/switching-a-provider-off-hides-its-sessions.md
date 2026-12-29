@@ -1,0 +1,40 @@
+---
+id: switching-a-provider-off-hides-its-sessions
+title: Switching a provider off hides its sessions and does not end them
+type: adr
+status: in-force
+domain: sessions
+related:
+  - 2026-12-29-codex-a-working-session-design
+  - a-conversation-without-a-file-is-asked-of-its-provider
+tags:
+  - sessions
+  - server
+  - providers
+---
+# Switching a provider off hides its sessions and does not end them
+
+At first, switching Codex off in Settings › Experimental stopped its running
+sessions and left them on the map to be read. The switch then cost work: a turn cut
+short, though all the user wanted was the screen as it was before.
+
+## Decision
+
+- Off, a provider's sessions are nowhere: not in a list, the map, the history,
+  search, stats, projects, nor in anything published. Their processes run on.
+- One place decides it, `HiddenSessions`. The lists leave the providers out in their
+  query; the hub gives no socket a frame about such a session, which covers
+  notifications and the phone's wake as well; a request about one is answered 404,
+  or 422 with the name of the switch when it would change something.
+- The server's own books go on, since they listen before the hub's sockets do. On
+  again, the sessions come back as they stand by then.
+- The switch belongs to the group, so sessions that other devices run on that
+  provider are hidden too.
+- Settings do not mention the sessions that run on.
+
+## Consequence
+
+- A hidden session that waits for an answer waits until the switch is on again. When
+  it comes back and still waits, that is told once, as any other.
+- An alert armed on a hidden session is used up without a sound.
+- An update of the server still counts hidden sessions among those it would cut off.

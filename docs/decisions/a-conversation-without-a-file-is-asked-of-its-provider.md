@@ -8,6 +8,7 @@ related:
   - 2026-12-29-codex-a-working-session-design
   - codex-is-asked-for-its-own-history
   - operations-a-provider-lacks-are-refused-in-one-hook
+  - switching-a-provider-off-hides-its-sessions
 tags:
   - sessions
   - server
@@ -53,5 +54,5 @@ such file: it is asked, a page at a time, and the answer takes a while.
 
 - What a session did outside Orbital, in the provider's own app, is in its
   conversation when it is opened, but not in the row's count and last activity.
-- While its provider is switched off, reading an existing conversation is the one
-  thing that still starts the agent, and it never starts a turn.
+- While its provider is switched off, its conversations are not read either
+  ([[switching-a-provider-off-hides-its-sessions]]).

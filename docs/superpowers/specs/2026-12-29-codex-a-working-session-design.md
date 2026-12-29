@@ -11,6 +11,9 @@ related:
   - codex-is-asked-for-its-own-history
   - a-conversation-without-a-file-is-asked-of-its-provider
   - a-member-is-asked-for-its-providers-before-a-launch
+  - a-message-from-another-session-is-known-by-orbitals-own-record
+  - switching-a-provider-off-hides-its-sessions
+  - an-older-client-gets-the-name-and-the-state
   - record-codex-sessions-for-the-tests
 tags:
   - sessions
@@ -189,7 +192,8 @@ add), `neverAsks` and `family` (`action`, `sandbox`, `plan`).
 
 Settings: `codex_enabled` (`'true'` is on; shared by the group) and
 `codex_executable_path` (this device's; empty takes the one on the `PATH`).
-Switching off stops the running Codex sessions.
+Switching off hides Codex sessions everywhere and leaves them running; on again,
+each comes back as an `upsert` ([[switching-a-provider-off-hides-its-sessions]]).
 
 ### `POST /api/sessions`
 
@@ -206,7 +210,7 @@ Beside what it takes today: `provider` (absent: Claude), `effort`, and
 
 ### A session
 
-`provider`, `capabilities` and `effort` (null where nobody chose one, and for
+`provider`, `providerName`, `capabilities` and `effort` (null where nobody chose one, and for
 Claude). `claudeDirId` is 0 for a session without a profile: show none. The cost in
 stats is unknown.
 
@@ -226,7 +230,33 @@ stats is unknown.
 
 `GET /api/projects` has `last` beside `lastModel`: `{ provider, model, effort }` of the
 newest session there. `lastModel` stays the last one of Claude's, for clients that
-know no other.
+know no other. `lastUsed` has the last `{ model, effort, permissionMode }` of each
+provider by its id, for New session to preselect; a provider without a session there
+is missing.
+
+### Messages between sessions
+
+A user message another session wrote has `fromSession`
+(`shared/src/sessionMessages.ts`): `id`, `title`, `provider`, `providerName`, `tag`
+(`{ name, hue }` or null) and `machine` (`{ id, name }`) when the sender runs on
+another device than the conversation. It is there on a row that comes live, on a
+queued one, and in the history, for every provider
+([[a-message-from-another-session-is-known-by-orbitals-own-record]]).
+
+The call that sends one has the action `sessionMessage`: `does` (`send` or `start`),
+`target` (the session's id, for `send`) and `title` (the target's, where it is known).
+The text is `sentMessageOf(action, input)`; the id of a started session is
+`startedSessionOf(action, resultText)`.
+
+### Who does not know the provider
+
+- **A phone or device from before providers** gets the name, the state and one message
+  to update; a write is refused with 422 `client_too_old`
+  ([[an-older-client-gets-the-name-and-the-state]]).
+- **This Orbital**, for a session from a newer device or left by a downgrade: the
+  session is listed with its `providerName` and nothing in `capabilities`. What would
+  ask something of its agent is refused with 422 `unsupported_by_provider`.
+  `isKnownProvider(provider)` tells a client whether it can draw the conversation.
 
 ### `spawn_session`
 
@@ -247,7 +277,9 @@ one provider with the name of another is refused.
 - A progress list is a capability. Codex has a plan of its own, and its rows are not
   Claude's transcript, which the list is read from.
 - A session is told of Orbital in words for its own agent: the tips about background
-  shells and `AskUserQuestion` are Claude's alone.
+  shells are Claude's alone, and the one about questions names Codex's `ask_user`.
+- What is undecided in a project's `.mcp.json` is Claude's question. Under a directory
+  of another provider there is nothing to ask.
 - A subagent's call of a tool that is only the main session's is refused by the
   server. Codex may ask the user about it first, so a card can come before the no.
 - Editing a proposed change in the IDE before allowing it is not offered: Codex takes
@@ -269,16 +301,18 @@ one provider with the name of another is refused.
 ## Scope
 
 - **Who for:** people who run Codex beside Claude Code.
-- **Where it lives:** Experimental, off. Turned off again, the sessions stay
-  readable and nothing starts on them.
-- **After updating:** nothing changes until it is turned on.
+- **Where it lives:** Experimental, off. Turned off again, the sessions leave every
+  screen, run on, and come back with the switch.
+- **After updating:** nothing changes until it is turned on, but for one thing that is
+  for Claude's sessions too: a message another session wrote says who wrote it.
 - **Can be set:** the switch, the path to `codex`.
 
 ## Phone
 
 Built for the phone too: following, writing, approving and starting a session. The
 phone learns the providers and their modes from the Mac; an older Mac sends none,
-and only Claude is offered (`MAC_FEATURES`, `providers`). `GET /api/providers` is
+and only Claude is offered (`MAC_FEATURES`, `providers`). A phone older than this
+gets the name and state of a Codex session, and one message to update. `GET /api/providers` is
 open to whoever may start sessions; the switch and the path are not the phone's.
 
 ## Design

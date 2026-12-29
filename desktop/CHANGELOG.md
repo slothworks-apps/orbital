@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- A message that another session sent says which session it is from, instead of looking like your own. It works between your devices too, once each has this version.
 ### Changed
 - Orbital is getting ready for coding agents other than Claude Code. Nothing changes for your Claude sessions.
 
