@@ -221,7 +221,12 @@ and keeps its own readings of the usage windows on disk, to estimate when
 a limit runs out; a reading is deleted once its window resets. The Android app opts out of Android's cloud backup. The phone asks
 for the camera or your photos only when you choose to scan a code, take a
 photo or pick one; a large photo is downscaled on the phone, and photos are
-sent, encrypted, only to the device the session runs on.
+sent, encrypted, only to the device the session runs on. The phone and the
+Mac ask for the microphone only when you turn Dictation on in Labs and tap
+the mic. A recording is turned into text on the Mac, by a speech model
+downloaded once to the Mac; it is not sent to any speech service, and the
+Mac keeps no copy. On the phone, a recording that could not be sent stays
+on the phone until you send it again or discard it.
 
 ## Updates for the phone app
 
