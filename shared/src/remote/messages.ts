@@ -187,6 +187,8 @@ export const AnswerMessage = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('blob_put_done'), id: z.number().int(),
     entry: z.union([ImageRefEntry, TranscriptRefEntry]).optional(), error: z.string().optional(),
+    /** A recording (`DICTATION_MEDIA_TYPE`) only: what was heard. */
+    text: z.string().optional(),
   }),
   z.object({ t: z.literal('notifications'), settings: NotificationSettingsSchema }),
 ]);
