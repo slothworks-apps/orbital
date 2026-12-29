@@ -117,7 +117,7 @@ export async function historyPage(
   const page = before === undefined && until !== undefined
     ? await turnsUntil(rpc, threadId, turns, until)
     : await turnsBefore(rpc, threadId, turns, approved ? before!.slice(APPROVES.length) : before);
-  if (!page) return { rows: [], before: null };
+  if (!page) return { rows: [], before: null, gone: true };
   const { next } = page;
   // Newest first, as Codex answers: each turn is read knowing the one after it.
   const rows = page.turns.map((turn, i, all) => {

@@ -210,7 +210,7 @@ export interface DriverHistory {
    * One page of a conversation, the newest without `before`, or with `until`
    * the newest before that place. Its rows wear the ids they had live, so a
    * page replaces what was streamed. A conversation the provider does not
-   * have is an empty page.
+   * have is an empty page that says so (`gone`).
    */
   page(of: ConversationRef, opts: { before?: string; turns: number; until?: string }): Promise<HistoryPage>;
   /** Where a rewind to the user message `uuid` cuts, or null for one that cannot be picked: a page marks those that can `rewindable`. */
@@ -219,7 +219,8 @@ export interface DriverHistory {
    * What every answer took, oldest first: what the `usage` events told, and
    * all that ran where Orbital did not see it. What a rewind or a fork left
    * behind was paid for and is in it; what a fork came with is the
-   * original's. Null where the provider did not write it down.
+   * original's. Null where the provider did not write it down, or has
+   * nothing of the conversation.
    */
   usage?(of: ConversationRef): Promise<ResponseUsage[] | null>;
 }
@@ -270,6 +271,11 @@ export interface HistoryPage {
   turns?: string[];
   /** What the page before this one is asked with, or null at the start of the conversation. */
   before: string | null;
+  /**
+   * The provider has nothing of the conversation: it was deleted, or never
+   * had a turn. Then `rows` is empty, and says nothing of what was in it.
+   */
+  gone?: true;
 }
 
 /** What a session can be asked beside its turns: a provider has each of these or lacks it. */

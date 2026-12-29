@@ -164,7 +164,7 @@ export interface UsageSource {
   /**
    * Every answer of the thread, of its subagents and of the reviewers of
    * both, oldest first. Null when there were answers and what they took is
-   * not written down, as before Codex kept it.
+   * not written down, as before Codex kept it, and for a thread with no file.
    */
   of(home: string, thread: string): Promise<ResponseUsage[] | null>;
   /** The model each turn of the thread was last answered by, or was started on where no answer of it is written down. */
@@ -178,6 +178,7 @@ export class UsageFiles implements UsageSource {
   async of(home: string, thread: string): Promise<ResponseUsage[] | null> {
     const since = startOf(thread);
     const files = await filesSince(home, Number.isNaN(since) ? 0 : since);
+    if (!files.some((file) => file.thread === thread)) return null;
     const origins = new Map(await Promise.all(files.map(async (file) => [file, await this.originOf(file)] as const)));
     // Whoever a thread of the session started belongs to it, however deep.
     const ofIt = new Set([thread]);

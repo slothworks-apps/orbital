@@ -60,10 +60,10 @@ describe('what Codex wrote down of what its answers took', () => {
     expect([...await new UsageFiles().modelsOf(home, MAIN)]).toEqual([['a', 'gpt-6-luna'], ['b', 'gpt-6-sol'], ['cut', 'gpt-6-sol']]);
   });
 
-  it('is not known for a conversation whose Codex did not write it', async () => {
+  it('is not known for a conversation whose Codex did not write it, or that is gone', async () => {
     writeFileSync(join(day, `rollout-2026-12-29T11-00-00-${MAIN}.jsonl`), `${meta({})}{"type":"response_item","payload":{"role":"assistant"}}\n`);
     expect(await new UsageFiles().of(home, MAIN)).toBeNull();
-    expect(await new UsageFiles().of(home, CHILD)).toEqual([]);
+    expect(await new UsageFiles().of(home, CHILD)).toBeNull();
   });
 });
 
