@@ -1,4 +1,5 @@
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
+import type { Capabilities } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import type { ImageWriter } from '../images/store.js';
 import type { EventUsage, RejectedLimit } from '../limits/logic.js';
@@ -32,10 +33,14 @@ import type { SessionTools } from './claude/sessionTools.js';
  * until it has.
  */
 
-export type ProviderId = 'claude';
-
 export interface ProviderDriver {
-  readonly id: ProviderId;
+  /** What `sessions.provider` names. */
+  readonly id: string;
+  /**
+   * What its sessions have, for the clients and the routes to go by. One named
+   * after a member of `SessionControls` is true exactly when its sessions
+   * have that member.
+   */
   readonly capabilities: Capabilities;
   /** Starts the agent and returns at once: nothing is waited for, and no event comes before this returns. */
   start(start: DriverStart, host: DriverHost): DriverSession;
@@ -55,13 +60,6 @@ export interface SessionControls {
   stopTask(taskId: string): Promise<boolean>;
   mcp: McpControls;
 }
-
-/**
- * Which of the controls a provider's sessions have. The UI is to go by this,
- * never by the provider's name (spec § 2c, which sends it to the clients);
- * until then nothing reads it.
- */
-export type Capabilities = Readonly<Record<keyof SessionControls, boolean>>;
 
 /** A session's MCP servers. Every call rejects, never silently does nothing, where the agent cannot do it. */
 export interface McpControls {

@@ -1,0 +1,95 @@
+import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
+import type { Capability } from '@orbital/shared/providers';
+import type { OrbitalDb } from '../db/database.js';
+import { sessions } from '../db/schema.js';
+import type { ProviderAbilities, ProviderRefusal } from '../providers/registry.js';
+
+/** What a request asks of a session's provider. */
+interface Need {
+  /** How the refusal names it, at the start of its sentence. */
+  operation: string;
+  /** Absent: any provider with a driver can. */
+  capability?: Capability;
+}
+
+type Body = Record<string, unknown>;
+
+/** A `/compact`, alone or with instructions, typed or sent by the map's badge. */
+const COMPACT_RE = /^\/compact(\s|$)/;
+
+const HARNESS: Need = { operation: 'Following a harness' };
+const MOVE: Need = { operation: 'Moving the session to another folder' };
+
+/**
+ * What each route on a session needs of its provider, by method and route
+ * template. A route that is not here needs nothing: it reads, or it changes
+ * only what is Orbital's own (a title, a tag, a pin, the End stamp).
+ */
+const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
+  'POST /api/sessions/:id/messages': ({ text }) =>
+    typeof text === 'string' && COMPACT_RE.test(text.trim())
+      ? { operation: 'Compacting the context', capability: 'compact' }
+      : { operation: 'Sending a message' },
+  'POST /api/sessions/:id/interrupt': { operation: 'Interrupting the turn' },
+  'POST /api/sessions/:id/model': { operation: 'Changing the model', capability: 'setModel' },
+  'POST /api/sessions/:id/permission-mode': { operation: 'Changing the permission mode', capability: 'setMode' },
+  'GET /api/sessions/:id/context-report': { operation: 'The context report', capability: 'contextReport' },
+  'POST /api/sessions/:id/tasks/:taskId/stop': { operation: 'Stopping a background task', capability: 'stopTask' },
+  'POST /api/sessions/:id/rewind': { operation: 'Rewinding the conversation', capability: 'rewind' },
+  // Without a summary of its own, a handoff asks the provider to write one.
+  'POST /api/sessions/:id/fork': ({ mode, summary }) =>
+    mode === 'handoff'
+      ? { operation: 'Handing the session off', ...(typeof summary === 'string' ? {} : { capability: 'helperQueries' as const }) }
+      : { operation: 'Forking the session', capability: 'fork' },
+  'POST /api/sessions/:id/retitle': { operation: 'Naming the session from its contents', capability: 'helperQueries' },
+  'POST /api/sessions/:id/walkthrough/narrate': { operation: 'Narrating the walkthrough', capability: 'helperQueries' },
+  // A Clear that starts nothing only ends the session.
+  'POST /api/sessions/:id/clear': ({ startNew }) => (startNew ? { operation: 'Starting over in a new session' } : null),
+  'POST /api/sessions/:id/take-over': { operation: 'Taking the session over' },
+  'POST /api/sessions/:id/setup/retry': { operation: 'Starting the session' },
+  'POST /api/sessions/:id/relocate': MOVE,
+  'POST /api/sessions/:id/move': MOVE,
+  'POST /api/sessions/:id/harness': HARNESS,
+  'POST /api/sessions/:id/harness/steps/:index/approve': HARNESS,
+  'POST /api/sessions/:id/harness/steps/:index/reopen': HARNESS,
+  'POST /api/sessions/:id/harness/steps/:index/go-back': HARNESS,
+  'POST /api/sessions/:id/harness/carry': HARNESS,
+};
+
+/** Every route about a session's MCP servers, whatever it does with them. */
+const MCP_ROUTE = '/api/sessions/:id/mcp';
+const MCP: Need = { operation: 'Managing MCP servers', capability: 'mcp' };
+
+function needOf(method: string, route: string, body: unknown): Need | null {
+  if (route === MCP_ROUTE || route.startsWith(`${MCP_ROUTE}/`)) return MCP;
+  const need = NEEDS[`${method} ${route}`] ?? null;
+  return typeof need === 'function' ? need(typeof body === 'object' && body !== null ? (body as Body) : {}) : need;
+}
+
+/** The wire shape of a refusal, for the hook and for a route that asks on its own. */
+export function refusalBody(refusal: ProviderRefusal): { error: string; message: string } {
+  return { error: refusal.code, message: refusal.message };
+}
+
+/**
+ * Refuses what a session's provider lacks, for every way into the routes: the
+ * browser's request, a phone's, a group member's and a session's own tools all
+ * arrive here (adr operations-a-provider-lacks-are-refused-in-one-hook).
+ *
+ * Registered after the federation's hook, which answers for a member's session
+ * before this runs: the member that has the session refuses it itself.
+ */
+export function registerProviderGuard(app: FastifyInstance, deps: { db: OrbitalDb; providers: () => ProviderAbilities }): void {
+  app.addHook('preHandler', async (req, reply) => {
+    const route = req.routeOptions.url;
+    if (!route?.startsWith('/api/sessions/:id/')) return;
+    const need = needOf(req.method, route, req.body);
+    if (!need) return;
+    const { id } = req.params as { id: string };
+    const row = deps.db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get();
+    // No row: the route says what is wrong, or the session is a terminal's not indexed yet.
+    const refusal = row ? deps.providers().refusal(row.provider, need.operation, need.capability) : null;
+    if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+  });
+}

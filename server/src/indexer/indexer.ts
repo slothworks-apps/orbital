@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -326,6 +327,8 @@ function writePass(
             indexedSize: stat.size,
             // Only on insert: the update below never names it.
             claudeDirId: owner.id,
+            // The transcripts read here are Claude Code's own.
+            provider: DEFAULT_PROVIDER,
           })
           .onConflictDoUpdate({
             target: sessions.id,

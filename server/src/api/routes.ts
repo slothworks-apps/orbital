@@ -3,6 +3,7 @@ import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
+import { DEFAULT_PROVIDER, type Capabilities, type Capability } from '@orbital/shared/providers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -126,6 +127,7 @@ import { BROWSER_BRIDGE_SETTING } from '../browser/protocol.js';
 import {
   NOTIFICATION_SETTING_KEYS, NOTIFICATIONS_TIP_ENDED, NOTIFICATIONS_TIP_KEY,
 } from '@orbital/shared/notifications';
+import { refusalBody, registerProviderGuard } from './providerGuard.js';
 import {
   DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
@@ -458,10 +460,13 @@ function rememberedBuiltIns(settings: SettingsStore): CatalogCommand[] {
 /** The commands Orbital answers itself. */
 const ORBITAL_COMMANDS = [REWIND_COMMAND, MCP_COMMAND];
 
-/** A session's command list with Orbital's own commands in it, Orbital's descriptions winning. */
-function withOrbitalCommands<T extends { name: string }>(commands: T[]): Array<T | CatalogCommand> {
+/** What a session needs for each of Orbital's own commands to be listed. */
+const ORBITAL_COMMAND_NEEDS: Record<string, Capability> = { [REWIND_COMMAND.name]: 'rewind', [MCP_COMMAND.name]: 'mcp' };
+
+/** A session's command list with Orbital's own commands it can take, Orbital's descriptions winning. */
+function withOrbitalCommands<T extends { name: string }>(commands: T[], capabilities: Capabilities): Array<T | CatalogCommand> {
   const own = new Set(ORBITAL_COMMANDS.map((c) => c.name));
-  return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS]
+  return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS.filter((c) => capabilities[ORBITAL_COMMAND_NEEDS[c.name]])]
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -629,6 +634,7 @@ class RewindStopError extends Error {}
 
 export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db } = ctx;
+  registerProviderGuard(app, { db, providers: () => ctx.runner.providers });
   const mcpjsonFingerprints = dbFingerprints(db);
   if (ctx.devTools) registerDevRoutes(app, ctx);
   registerRemoteRoutes(app, ctx.remote, ctx.presence, ctx.settings, (id) => ctx.sharedSettings?.grantsChanged(id));
@@ -683,6 +689,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.get(ctx.claudeDirs.defaultId()))?.path ?? '';
   /** A session's own directory while it is configured, else the default — what a launch runs under. */
   const launchDirOf = (id: number): number => (ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.defaultId());
+  /** The provider of a session with a row. */
+  const providerOf = (id: string | undefined): string | undefined =>
+    id === undefined ? undefined : db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get()?.provider;
+  /** The provider a new session under this directory runs on. */
+  const providerOfDir = (id: number): string => ctx.claudeDirs.get(id)?.provider ?? DEFAULT_PROVIDER;
   /** Tags by their exact names, or the first name no tag has. */
   const tagsByName = (names: string[]):
     { ok: true; ids: number[]; names: string[] } | { ok: false; unknown: string } => {
@@ -1434,6 +1445,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (where === 'not_found') return reply.code(404).send({ error: 'not_found' });
     if (where === 'missing_params' || where === 'unknown_claude_dir') return reply.code(400).send({ error: where });
     const { cwd, sessionId, claudeDir } = where;
+    const capabilities = ctx.runner.providers.capabilitiesOf(providerOf(sessionId ?? undefined) ?? DEFAULT_PROVIDER);
+    // The files scanned below are Claude Code's, so they stand in for nobody else's list.
+    if (sessionId && !capabilities.commands) return { commands: withOrbitalCommands([], capabilities) };
 
     const scanned = collectCommands({ claudeDir, cwd });
     const live = sessionId ? await ctx.runner.commands(sessionId) : null;
@@ -1441,7 +1455,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const known = new Set(scanned.map((c) => c.name));
       const merged = [...scanned, ...rememberedBuiltIns(ctx.settings).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { commands: sessionId ? withOrbitalCommands(merged) : merged };
+      return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
     }
     const byName = new Map(scanned.map((c) => [c.name, c]));
     const commands = live
@@ -1462,7 +1476,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     rememberBuiltIns(ctx.settings, commands);
-    return { commands: withOrbitalCommands(commands) };
+    return { commands: withOrbitalCommands(commands, capabilities) };
   });
 
   /**
@@ -1789,13 +1803,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A resume runs under the session's own directory, whatever was sent: its
     // transcript and its login are there (spec § 3).
     const resumed = body.resume
-      ? db.select({ claudeDirId: sessions.claudeDirId }).from(sessions).where(eq(sessions.id, body.resume)).get()
+      ? db.select({ claudeDirId: sessions.claudeDirId, provider: sessions.provider }).from(sessions).where(eq(sessions.id, body.resume)).get()
       : undefined;
     const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile);
     const claudeDirId = resumed
       ? launchDirOf(resumed.claudeDirId)
       : profile ? profile.id ?? ctx.claudeDirs.defaultId() : ctx.claudeDirs.resolveId(body.claudeDirId);
     if (claudeDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    // Asked before anything is written or made for the launch.
+    const provider = resumed?.provider ?? providerOfDir(claudeDirId);
+    const refusal = ctx.runner.providers.refusal(provider, 'Starting a session');
+    if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
     // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
     const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];
     // What the caller asked by name, confirmed: an older Orbital answers without it.
@@ -1887,10 +1905,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The setup keeps the user's own words, which name the branch and
           // prefill Without a worktree; the harness's first turn goes with it.
           ? beginWorktreeLaunch(check, {
-            ...launch, cwd, sessionId: launchId!, claudeDirId, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
+            ...launch, cwd, sessionId: launchId!, claudeDirId, provider, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
             ...(harness ? { harness: { ...harness.plan, text: harness.text } } : {}),
           })
-          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, progressList, progressListChoice, harness, tagIds });
+          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, tagIds });
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
@@ -2072,6 +2090,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
       claudeDirId: profile?.id ?? launchDirOf(parent.claude_dir_id),
+      provider: profile?.id === undefined ? parent.provider : providerOfDir(profile.id),
     });
     return { sessionId, cwd };
   };
@@ -2153,7 +2172,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string;
-    sessionId: string; attachments?: string[]; claudeDirId: number; mcpjson: McpjsonDecisions | null;
+    sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null;
     progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
   }): string {
     const { sessionId: id, tagIds = [] } = opts;
@@ -2173,7 +2192,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     db.transaction((tx) => {
       tx.insert(sessions)
         .values({
-          id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId,
+          id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId, provider: opts.provider,
           permissionMode: opts.permissionMode, model: opts.model ?? null, lastAt: now,
         })
         .run();
@@ -2232,6 +2251,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     harness?: { plan: LaunchHarnessPlan; text: string };
     /** Absent: `default_claude_dir`. */
     claudeDirId?: number;
+    /** Absent: the one of the session it resumes or was launched as, else its directory's. */
+    provider?: string;
     /** A name already made for the session — the worktree's naming call's —, which takes the place of naming it from its first message. */
     title?: string;
     /** Start with a progress list. A resume keeps its row's, whatever this says. */
@@ -2245,6 +2266,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   }): Promise<string> {
     const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, ...start } = opts;
     const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
+    const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(claudeDirId);
     // The uuid the kickoff's entry is written under, which the harness records it by.
     const promptUuid = harness ? randomUUID() : undefined;
     if (harness) {
@@ -2265,7 +2287,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (before) db.update(sessions).set({ cwd }).where(eq(sessions.id, opts.sessionId!)).run();
     let sessionId: string;
     try {
-      sessionId = await ctx.runner.start({ ...start, cwd, claudeDirId, progressList });
+      sessionId = await ctx.runner.start({ ...start, cwd, claudeDirId, provider, progressList });
     } catch (err) {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
@@ -2280,7 +2302,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .run();
     } else db.insert(sessions)
       .values({
-        id: sessionId, projectDir: '', cwd, source: 'web', claudeDirId,
+        id: sessionId, projectDir: '', cwd, source: 'web', claudeDirId, provider,
         permissionMode: opts.permissionMode, model: opts.model ?? null,
         spawnedBy: spawnedBy ?? null,
         purpose: purpose ?? null,
@@ -2490,6 +2512,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         cwd: row.cwd, prompt: text, permissionMode, resume: id,
         // Its own directory, never a choice: the transcript and the login are there.
         claudeDirId: launchDirOf(row.claude_dir_id),
+        provider: row.provider,
         // Without this, reviving silently moved the session onto the CLI's
         // default model.
         model: row.model ?? undefined,
@@ -3259,12 +3282,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // handoff's do (spec 2026-12-12-session-notes-design § Lifecycle).
     const newId = await withNotesOf(id, (sessionId) => ctx.runner.start({
       cwd: row.cwd, prompt: '', sessionId,
-      permissionMode, model, claudeDirId, progressList,
+      permissionMode, model, claudeDirId, progressList, provider: row.provider,
     }));
     db.insert(sessions)
       .values({
         id: newId, projectDir: '', cwd: row.cwd, source: 'web', claudeDirId,
-        permissionMode, model: model ?? null, progressList, lastAt: Date.now(),
+        permissionMode, model: model ?? null, progressList, provider: row.provider, lastAt: Date.now(),
       })
       .onConflictDoNothing()
       .run();
@@ -3310,14 +3333,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       launch: async ({ from, ...opts }) => {
         // A fork or a handoff on this device takes the notes along, there
         // before its first turn runs (spec 2026-12-12-session-notes-design § Lifecycle).
-        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned }));
+        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned, provider: providerOf(from) }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
         publishSession(sessionId);
         return sessionId;
       },
       launchImported: async ({ sessionId, ...opts }) => {
-        const started = await launchSession({ ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId() });
+        // What a member stages is a Claude Code transcript.
+        const started = await launchSession({
+          ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId(), provider: DEFAULT_PROVIDER,
+        });
         claimRow(started, opts);
         publishSession(started);
         return started;

@@ -1,7 +1,8 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import { DEFAULT_PROVIDER, type Capabilities } from '@orbital/shared/providers';
 import { CLAUDE_CONFIG_DIR, cliDefaultDir } from '../../claudeDirs/paths.js';
 import type { McpjsonFingerprints } from '../../mcp/mcpjson.js';
-import type { Capabilities, DriverHost, DriverSession, DriverStart, ProviderDriver } from '../types.js';
+import type { DriverHost, DriverSession, DriverStart, ProviderDriver } from '../types.js';
 import type { QueryFn } from './sdk.js';
 import { ClaudeSession } from './session.js';
 
@@ -18,9 +19,10 @@ export interface ClaudeDriverDeps {
 
 /** Runs sessions on the Claude Code CLI, through the Claude Agent SDK. */
 export class ClaudeDriver implements ProviderDriver {
-  readonly id = 'claude';
+  readonly id = DEFAULT_PROVIDER;
   readonly capabilities: Capabilities = {
     setModel: true, setMode: true, commands: true, contextReport: true, stopTask: true, mcp: true,
+    rewind: true, fork: true, compact: true, helperQueries: true,
   };
 
   constructor(private deps: ClaudeDriverDeps) {}

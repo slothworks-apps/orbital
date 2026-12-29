@@ -17,11 +17,13 @@ import type { IdeApprovals, IdeReviewVerdict } from '../ide/approvals.js';
 import { ORBITAL_MCP_SERVER, type Spawner } from './spawnTool.js';
 import type { SessionKeeper } from './sessionsTools.js';
 import type { ControlCall } from './controlTools.js';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import type { ToolAction } from '@orbital/shared/toolActions';
 import { VIEW_TOOL, echoViewResult, type ViewResult } from '@orbital/shared/views';
 import { FolderMissingError } from '../relocation/relocation.js';
 import { isExistingDirectory } from '../paths.js';
 import { ClaudeDriver } from '../providers/claude/driver.js';
+import { ProviderRegistry } from '../providers/registry.js';
 import type { QueryFn } from '../providers/claude/sdk.js';
 import type { SessionTools } from '../providers/claude/sessionTools.js';
 import type {
@@ -445,7 +447,8 @@ export class Runner {
   private seq = 0;
   private hub: Hub;
   /** What runs the sessions. One provider so far. */
-  private driver: ProviderDriver;
+  /** The drivers, by the provider a session names. */
+  readonly providers: ProviderRegistry;
   /** See the `folderExists` dep; the routes ask it before a revive. */
   readonly folderExists: (path: string) => boolean;
   private newSessionId: () => string;
@@ -804,9 +807,11 @@ export class Runner {
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
     labsOn?: (key: string) => boolean;
+    /** Drivers beside Claude's. */
+    drivers?: readonly ProviderDriver[];
   }) {
     this.hub = deps.hub;
-    this.driver = new ClaudeDriver(deps);
+    this.providers = new ProviderRegistry([new ClaudeDriver(deps), ...(deps.drivers ?? [])]);
     this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
@@ -1066,7 +1071,13 @@ export class Runner {
      * is the caller's pinned one, or a fresh one.
      */
     forkSession?: boolean;
+    /**
+     * The provider the session belongs to. A session with a row passes its
+     * row's: one there is no driver for is refused, never started on Claude.
+     */
+    provider?: string;
   }): Promise<string> {
+    const driver = this.providers.driver(opts.provider ?? DEFAULT_PROVIDER, 'Starting an agent');
     // A resume keeps the transcript's own id, a fork takes a new one;
     // otherwise the caller's pinned id if it brought one, and a freshly
     // minted one if it did not.
@@ -1107,7 +1118,7 @@ export class Runner {
     this.onOwnership?.(sessionId, state.status);
 
     const facts: StartFacts = { progressList: opts.progressList === true };
-    state.agent = this.driver.start({
+    state.agent = driver.start({
       sessionId, cwd: opts.cwd, permissionMode: opts.permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
       ...(opts.resume && opts.resumeSessionAt

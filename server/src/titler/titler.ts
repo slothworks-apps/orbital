@@ -239,6 +239,8 @@ export interface SessionTitlerDeps {
    * helper-queries-run-under-the-sessions-account). Absent, the SDK's default.
    */
   envFor?: (sessionId: string) => Record<string, string> | undefined;
+  /** Whether the session's provider answers such calls at all; one that does not keeps its derived title. Absent, every one does. */
+  mayAsk?: (sessionId: string) => boolean;
   /** The user's own rules for names (`NAME_RULES_KEY`), read at every call. */
   userRules?: () => string;
   /** Where a failed first-message name goes: nobody waits on it, so the error log. */
@@ -325,6 +327,7 @@ export class SessionTitler {
     isFirst: (session: { title: string; titleSource: TitleSource }) => boolean,
   ): Promise<boolean> {
     if (this.naming.has(sessionId) || this.closing.signal.aborted) return false;
+    if (this.deps.mayAsk?.(sessionId) === false) return false;
     this.naming.add(sessionId);
     try {
       const session = this.deps.readSession(sessionId);

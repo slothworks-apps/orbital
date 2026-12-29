@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { DEFAULT_MIGRATIONS_FOLDER, openDb } from '../src/db/database.js';
-import { tags, settings, sessionStats } from '../src/db/schema.js';
+import { claudeDirs, tags, sessionColumns, sessions, settings, sessionStats } from '../src/db/schema.js';
 import { WHATS_NEW_BEFORE, WHATS_NEW_SEEN_KEY } from '@orbital/shared/changelog';
 import { effectiveTagIds, regenerateRuleTags } from '../src/tags/rules.js';
 import { makeTmpDir, openTmpDb } from './tmp.js';
@@ -584,6 +584,27 @@ describe('stats findings migration', () => {
     expect(columns).not.toContain('findings');
     const row = db.select().from(sessionStats).where(eq(sessionStats.sessionId, 's1')).get();
     expect(row).toMatchObject({ apiMs: 1234, inputTokens: 99, statsVersion: 3, toolBreakdown: { Bash: { calls: 1 } } });
+    db.$client.close();
+  });
+});
+
+// Spec 2026-12-29-more-than-one-ai-provider-design § 2c.
+describe('session provider migration', () => {
+  it('opens a database from before providers with its rows intact, all of them Claude\'s', () => {
+    const dir = makeTmpDir('db-provider');
+    const dbPath = join(dir, 'index.db');
+    const old = openDb(dbPath, migrationsBefore(dir, '_session_provider'));
+    old.$client.exec(`
+      INSERT INTO claude_dirs (id, name, path, created_at) VALUES (7, 'Work', '/w/.claude', 1);
+      INSERT INTO sessions (id, project_dir, title, claude_dir_id) VALUES ('s1', 'p', 'kept', 7);
+    `);
+    old.$client.close();
+
+    const db = openDb(dbPath);
+    expect(db.select(sessionColumns).from(sessions).all())
+      .toMatchObject([{ id: 's1', title: 'kept', claude_dir_id: 7, provider: 'claude', provider_session_id: null }]);
+    expect(db.select().from(claudeDirs).all())
+      .toEqual([{ id: 7, name: 'Work', path: '/w/.claude', createdAt: 1, provider: 'claude' }]);
     db.$client.close();
   });
 });

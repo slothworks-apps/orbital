@@ -3,6 +3,9 @@ import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { openDb } from '../src/db/database.js';
+import { sessions } from '../src/db/schema.js';
 import { AS_OF_HEADER } from '../src/federation/routes.js';
 import { DEVICE_HEADER } from '../src/remote/inject.js';
 import { RETENTION_KEY, RETENTION_NEVER } from '../src/retention.js';
@@ -191,6 +194,17 @@ describe('federation: linked servers', () => {
     // Asked over a channel, A does not forward it: its own route answers.
     const notForwarded = await a.app.inject({ method: 'GET', url: `/api/sessions/${SESSION_ID}`, headers: { [DEVICE_HEADER]: idC } });
     expect(notForwarded.statusCode).toBe(404);
+
+    // What a session's provider lacks is refused by the member that has the session, in its own words.
+    const setProvider = (provider: string) => {
+      const db = openDb(join(b.dir, 'index.db'));
+      db.update(sessions).set({ provider }).where(eq(sessions.id, SESSION_ID)).run();
+      db.$client.close();
+    };
+    setProvider('later');
+    const lacking = await a.api('POST', `/api/sessions/${SESSION_ID}/messages`, { text: 'go on' });
+    expect([lacking.statusCode, lacking.json()]).toEqual([409, { error: 'unsupported_by_provider', message: expect.stringContaining('later') }]);
+    setProvider('claude');
 
     // A spawn naming C starts on C, under C's own tag of the same name.
     await a.api('POST', '/api/tags', { name: 'green', hue: 0 });

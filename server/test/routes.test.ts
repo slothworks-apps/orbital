@@ -56,6 +56,10 @@ import { createFileStore } from '../src/files/store.js';
 import { ErrorLog } from '../src/errors/log.js';
 import { Narrator, type NarrateQueryFn } from '../src/walkthrough/narrator.js';
 import { SESSION_CONTEXT, SESSION_RULES, SESSION_TIPS, composeAppendix } from '../src/runner/sessionInstructions.js';
+import { ClaudeDriver } from '../src/providers/claude/driver.js';
+import { ProviderRegistry } from '../src/providers/registry.js';
+import type { ProviderDriver } from '../src/providers/types.js';
+import { fakeDriver } from './fakeDriver.js';
 import { makeTmpDir, openTmpDb, makeHomeDir } from './tmp.js';
 import { TranscriptStaging } from '../src/fork/transcript.js';
 import { NotesService } from '../src/notes/service.js';
@@ -208,6 +212,7 @@ function makeApp(opts: {
   const startCalls: any[] = [];
   const sendCalls: any[] = [];
   const runner = {
+    providers: new ProviderRegistry([new ClaudeDriver({})]),
     // Idle by default; the walkthrough tests reassign it to a mid-turn status.
     status: (_id: string): SessionStatus | undefined => undefined, active: () => [],
     // Nothing is out working for any of these by default — see
@@ -1870,7 +1875,7 @@ describe('Claude directories', () => {
     const id = await addDir(app, 'Work', work);
     expect(res200(await app.inject({ method: 'GET', url: '/api/claude-dirs' })).claudeDirs).toEqual([
       expect.objectContaining({ id: 1, name: 'Personal', path: claudeDir, isDefault: true, exists: true, overriddenByEnv: true }),
-      { id, name: 'Work', path: work, isDefault: false, exists: true, overriddenByEnv: false, account: 'me@work.example' },
+      { id, name: 'Work', path: work, isDefault: false, exists: true, overriddenByEnv: false, provider: 'claude', account: 'me@work.example' },
     ]);
   });
 
@@ -2182,7 +2187,9 @@ describe('POST /api/sessions with a browser-minted session id', () => {
   // 400 case is that no CLI was spawned, and a fake whose `active()` is a
   // hardcoded `[]` could never show that.
   /** `seed` writes rows before the routes load what is stored. */
-  function makeLaunchApp(seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember']) {
+  function makeLaunchApp(
+    seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember'], drivers?: ProviderDriver[],
+  ) {
     const db = openTmpDb('mint');
     seed?.(db);
     const hub = new Hub();
@@ -2196,6 +2203,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         return idleSdk(args);
       }) as any,
       envFor: (id) => claudeDirs.envFor(id),
+      drivers,
     });
     const app = Fastify();
     registerRoutes(app, {
@@ -2336,6 +2344,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         cwd, source: 'web', permission_mode: 'bypassPermissions', model: 'opus', spawned_by: CLIENT_ID,
       });
       expect(rowOf(db, CLIENT_ID)?.spawned_by).toBeNull();
+      close();
+    });
+
+    // Spec 2026-12-29-more-than-one-ai-provider-design § 2c.
+    it('starts the child on the parent\'s provider', async () => {
+      const acme = fakeDriver('acme');
+      const { db, runner, envs, close } = makeLaunchApp(undefined, undefined, [acme]);
+      db.insert(sessions).values({ id: CLIENT_ID, projectDir: 'p', cwd: makeTmpDir('spawn'), lastAt: 1, source: 'web', provider: 'acme' }).run();
+      await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'plan', sessionId: CLIENT_ID, provider: 'acme' });
+      await runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(acme.starts).toMatchObject([{ sessionId: CLIENT_ID }, { sessionId: SERVER_MINTED }]);
+      expect(rowOf(db, SERVER_MINTED)?.provider).toBe('acme');
+      expect(envs).toEqual([]);
       close();
     });
 
