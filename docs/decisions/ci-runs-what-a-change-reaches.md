@@ -33,6 +33,10 @@ changed:
 - `build (desktop)` packages `Orbital.app` on a macOS runner the way the
   release does, ad-hoc signed and not notarized, so it needs no secrets and
   runs for a fork's pull request too.
+- `test (desktop, windows-latest)` runs the desktop's tests on Windows;
+  `check (desktop)` runs the same ones on Linux. Not on macOS: no test is
+  only for it, and its runners are often not given out at all, which holds
+  up the pull request. `build (desktop)` still needs one.
 - `build (relay)` builds the relay's Docker image without pushing it.
 - `test (scripts)` runs the root `scripts/` tests (`node --test`), which
   cover `release-plan.mjs`, the script that decides what `release.yml`

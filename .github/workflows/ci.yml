@@ -205,11 +205,13 @@ jobs:
       - run: npm run ${{ matrix.script }} -w desktop
 
   desktop-platforms:
-    # The desktop's tests on the other systems it ships for (spec
+    # The desktop's tests on Windows (spec
     # 2026-12-12-windows-and-linux-desktop-design → Release): its path and
     # argv functions must pass on the system they are for. Linux runs them
-    # in `check (desktop)`. No install scripts: vitest needs none, and the
-    # tests never start Electron or load the server's native modules.
+    # in `check (desktop)`. macOS is left out: no test is only for it, and
+    # its runners are often not given out at all, which holds up the pull
+    # request. No install scripts: vitest needs none, and the tests never
+    # start Electron or load the server's native modules.
     name: test (desktop, ${{ matrix.os }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.filters), 'desktop')
@@ -217,7 +219,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
@@ -501,8 +503,8 @@ jobs:
 
   passed:
     # The one check the ruleset on main requires. A job skipped because its
-    # paths did not change counts as passed; a failed or cancelled one does
-    # not.
+    # paths did not change counts as passed; anything else, a job that
+    # never got a runner included, does not.
     name: ci passed
     if: always()
     needs: [changes, check, desktop-app, desktop-app-other, desktop-platforms, relay-image, deb, mobile-bundle, site, versions, scripts, docs, secrets, dependencies]
@@ -512,6 +514,11 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*) exit 1 ;;
-          esac
+          # Named by what passes: GitHub has more words for a job that did not
+          # run than `cancelled`, `abandoned` for one no runner took among them.
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
