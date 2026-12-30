@@ -74,6 +74,10 @@ const STATES: { name: string; props: ChipProps }[] = [
     props: { label: 'Pixel 9', glyph: <KindGlyph kind="phone" untitled />, note: 'update', onClick: noop },
   },
   {
+    name: 'dimmed · note',
+    props: { label: 'MacBook Air', glyph: <KindGlyph kind="desktop" untitled />, note: '2 hidden', dimmed: true, active: true, onClick: noop },
+  },
+  {
     name: 'dimmed',
     props: { label: 'Mac Studio', glyph: <KindGlyph kind="desktop" untitled />, dimmed: true, onClick: noop },
   },

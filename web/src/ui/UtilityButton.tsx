@@ -177,6 +177,19 @@ export function EndGlyph() {
 }
 
 /**
+ * Hide: an eye with a stroke through it. A stand-in until Claude Design draws
+ * one (spec 2026-12-30-hide-offline-sessions-design).
+ */
+export function HideGlyph() {
+  return (
+    <svg aria-hidden viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round">
+      <path d="M1 6c1.3-2.1 3-3.2 5-3.2S9.7 3.9 11 6c-1.3 2.1-3 3.2-5 3.2S2.3 8.1 1 6Z" />
+      <path d="M2.2 10.2 9.8 1.8" />
+    </svg>
+  )
+}
+
+/**
  * Collapse: two chevrons pointing off-canvas — the sidebar rail's `»` redrawn
  * in the strip's stroke (canvas 23b), so the header says "slide the panel
  * away" rather than "close something". The sidebar's own toggles draw it too,

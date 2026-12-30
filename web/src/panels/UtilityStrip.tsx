@@ -18,6 +18,7 @@ import {
   CollapseGlyph,
   DetachGlyph,
   EndGlyph,
+  HideGlyph,
   HarnessGlyph,
   MoreGlyph,
   StatsGlyph,
@@ -296,6 +297,8 @@ export interface UtilityStripProps {
   onTogglePin: () => void
   onClear: () => void
   onEnd: () => void
+  /** Hide until its offline device is back, in the place of Clear and End; absent while not on offer (`offersHide`). */
+  onHide?: () => void
   onCollapse: () => void
   walkthroughEntry: WalkthroughSummary | null
   /** What the path line budgets against before its cell has been measured. */
@@ -323,6 +326,7 @@ export function UtilityStrip({
   onTogglePin,
   onClear,
   onEnd,
+  onHide,
   onCollapse,
   walkthroughEntry,
   pathBudgetPx,
@@ -353,8 +357,10 @@ export function UtilityStrip({
     harness: known && harness === null && !setup,
     pin: Boolean(session),
     // Clear and End are Orbital's own: it does not own a terminal's process.
-    clear: known && session?.source === 'web' && !setup,
-    end: known && session?.source === 'web' && session.status !== 'ended',
+    // On an offline device neither can be done, and Hide takes their place.
+    clear: known && session?.source === 'web' && !setup && !onHide,
+    end: known && session?.source === 'web' && session.status !== 'ended' && !onHide,
+    hide: onHide !== undefined,
     // Desktop only — a browser cannot focus or close the window it would open.
     detach: Boolean(session) && !standalone && hasDesktopBridge(),
     // A detached window has neither (22c): the red light and ⌘W close it.
@@ -620,6 +626,22 @@ export function UtilityStrip({
                 </UtilityButton>
               </Tooltip>
             ),
+          )}
+        {/* Hide, on a session whose device is offline (spec
+            2026-12-30-hide-offline-sessions-design): where End would be. */}
+        {onHide &&
+          seat(
+            'hide',
+            <Tooltip
+              title="Hide"
+              description={`Off the map and the list until ${session?.machine?.name ?? 'its device'} is back online.`}
+              align="right"
+              delayMs={PIN_TOOLTIP_DELAY_MS}
+            >
+              <UtilityButton aria-label="Hide" onClick={onHide}>
+                <HideGlyph />
+              </UtilityButton>
+            </Tooltip>,
           )}
         {/* The ⋯ (23c form 4), mounted whenever the strip can fold so that
             folding has a seat to grow. No tooltip: the menu under it names

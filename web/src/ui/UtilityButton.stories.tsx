@@ -14,6 +14,7 @@ import {
   EndGlyph,
   FolderGlyph,
   HarnessGlyph,
+  HideGlyph,
   ImageGlyph,
   MentionGlyph,
   MoreGlyph,
@@ -115,6 +116,7 @@ export const HeaderStrip: Story = {
 const GLYPHS: { name: string; glyph: ReactNode }[] = [
   { name: 'ClearGlyph', glyph: <ClearGlyph /> },
   { name: 'EndGlyph', glyph: <EndGlyph /> },
+  { name: 'HideGlyph', glyph: <HideGlyph /> },
   { name: 'CloseGlyph panel', glyph: <CloseGlyph /> },
   { name: 'CloseGlyph row', glyph: <CloseGlyph size="row" /> },
   { name: 'CloseGlyph sheet', glyph: <CloseGlyph size="sheet" /> },

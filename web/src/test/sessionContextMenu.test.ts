@@ -56,6 +56,11 @@ describe('contextMenuGroups', () => {
     }
   })
 
+  it('puts Hide, pressable, in the place of Clear and End', () => {
+    const groups = contextMenuGroups(session(), { ...online, offline: true, hides: true })
+    expect(groups[2]).toEqual([{ action: 'hide', disabled: false }])
+  })
+
   it('leaves Open in new window out where it is not on offer', () => {
     expect(actions(contextMenuGroups(session(), { offline: false, detachable: false }))[0]).toEqual(['open'])
   })
