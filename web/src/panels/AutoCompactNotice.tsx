@@ -18,13 +18,16 @@ import { MapNotice, MapNoticeText } from '../ui/MapNotice'
 
 const NOTICE_ID = 'auto-compact'
 
+function isDue(s: { settings: Record<string, string> }): boolean {
+  return (
+    s.settings[AUTO_COMPACT_NOTICE_KEY] === AUTO_COMPACT_NOTICE_PENDING &&
+    parseAutoCompact(s.settings[AUTO_COMPACT_KEY]) === AUTO_COMPACT_FULL
+  )
+}
+
 /** Queues the message while it is pending and the window is still the default. Mounted by `App`. */
 export function useAutoCompactNotice(): void {
-  const due = useOrbital(
-    (s) =>
-      s.settings[AUTO_COMPACT_NOTICE_KEY] === AUTO_COMPACT_NOTICE_PENDING &&
-      parseAutoCompact(s.settings[AUTO_COMPACT_KEY]) === AUTO_COMPACT_FULL,
-  )
+  const due = useOrbital(isDue)
   useEffect(() => {
     const notices = useMapNotices.getState()
     if (due) notices.push({ id: NOTICE_ID, kind: 'changelog', Body: AutoCompactNotice })
@@ -40,6 +43,12 @@ async function save(patch: Record<string, string>): Promise<void> {
 const END = { [AUTO_COMPACT_NOTICE_KEY]: AUTO_COMPACT_NOTICE_ENDED }
 
 function AutoCompactNotice({ close }: { close: () => void }) {
+  const due = useOrbital(isDue)
+  // Answered meanwhile, in Settings or another window: nothing left to ask.
+  useEffect(() => {
+    if (!due) close()
+  }, [due, close])
+
   // A failed write only costs a second showing: logged, no toast over the map.
   const keep = () => {
     save(END).catch((err) => recordError(err, 'Could not keep the compaction message closed'))

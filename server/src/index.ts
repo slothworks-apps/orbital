@@ -16,7 +16,7 @@ import {
   AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_ENDED, AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_PENDING,
 } from '@orbital/shared/autoCompact';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
-import { hasOwnAutoCompactWindow } from './providers/claude/autoCompact.js';
+import { decidesOwnCompaction } from './providers/claude/autoCompact.js';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
@@ -1107,16 +1107,12 @@ export async function buildServer(overrides: {
     // An update that lands before `POST /api/sessions` has inserted the row is
     // a no-op, and `republish` finds nothing to send; the next turn's result
     // writes the number anyway.
-    onContextUsed: (sessionId, usedTokens) => {
+    onContextUsed: (sessionId, usedTokens, compactWindow) => {
       db.update(sessions)
-        .set({ contextUsedTokens: usedTokens })
+        .set({ contextUsedTokens: usedTokens, ...(compactWindow !== undefined ? { compactWindow } : {}) })
         .where(eq(sessions.id, sessionId))
         .run();
       republish(sessionId);
-    },
-    // Only written: the turn's `onContextUsed` follows at once and republishes.
-    onCompactWindow: (sessionId, tokens) => {
-      db.update(sessions).set({ compactWindow: tokens }).where(eq(sessions.id, sessionId)).run();
     },
     // Records the model the CLI actually started on, then republishes so every
     // surface shows it. Reuses `republish` rather than building the REST shape
@@ -2233,11 +2229,11 @@ export async function buildServer(overrides: {
       hub.publish(TAGS_TOPIC, { event: 'changed' } satisfies TagsChangedFrame);
     },
   });
-  // Someone who set a window in Claude Code itself keeps it, so the message
-  // that Orbital holds the full one would be wrong for them.
+  // Someone who decided about compaction in Claude Code itself keeps that, so
+  // the message that Orbital holds the full window would be wrong for them.
   if (
     settingsStore.get(AUTO_COMPACT_NOTICE_KEY) === AUTO_COMPACT_NOTICE_PENDING
-    && claudeDirs.list().some((dir) => isClaudes(dir) && hasOwnAutoCompactWindow(dir.path))
+    && claudeDirs.list().some((dir) => isClaudes(dir) && decidesOwnCompaction(dir.path))
   ) {
     settingsStore.set(AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_ENDED);
   }

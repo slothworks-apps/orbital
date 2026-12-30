@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { AUTO_COMPACT_CLAUDE, AUTO_COMPACT_FULL, FULL_WINDOW_TOKENS, parseAutoCompact } from '@orbital/shared/autoCompact';
-import { localSettingsPath, readObject } from '../../mcp/mcpjson.js';
+import { claudeJsonPathFor } from '../../claudeDirs/paths.js';
+import { readObject } from '../../mcp/mcpjson.js';
+import { settingsSources } from '../../runner/hookCommand.js';
 
 /** Whether a settings file names a window, for every model or for one (where `/autocompact` saves it). */
 function namesWindow(settings: Record<string, unknown> | null): boolean {
@@ -11,12 +13,22 @@ function namesWindow(settings: Record<string, unknown> | null): boolean {
   return Object.values(perModel).some((m) => m && typeof m === 'object' && (m as Record<string, unknown>).autoCompactWindow !== undefined);
 }
 
-/** Whether the user set a window in Claude Code itself: in their settings, or in the project's when `cwd` is given. */
-export function hasOwnAutoCompactWindow(claudeDir: string, cwd?: string): boolean {
-  return [
-    join(claudeDir, 'settings.json'),
-    ...(cwd === undefined ? [] : [join(cwd, '.claude', 'settings.json'), localSettingsPath(cwd)]),
-  ].some((path) => namesWindow(readObject(path)));
+/** The CLI's variables that set the window or switch compacting off, whatever the settings say. */
+const COMPACTION_VARIABLES = ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT'];
+
+/**
+ * Whether the user has decided about compaction in Claude Code itself: a
+ * window of their own, compacting by itself switched off, or one of the
+ * CLI's variables. Orbital's default changes nothing for them.
+ */
+export function decidesOwnCompaction(claudeDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const settings = readObject(join(claudeDir, 'settings.json'));
+  const settingsEnv = (settings?.env ?? {}) as Record<string, unknown>;
+  return namesWindow(settings)
+    || settings?.autoCompactEnabled === false
+    // Where the CLI's own `/config` kept the switch before it was a setting.
+    || readObject(claudeJsonPathFor(claudeDir))?.autoCompactEnabled === false
+    || COMPACTION_VARIABLES.some((name) => Boolean(env[name] || settingsEnv[name]));
 }
 
 /**
@@ -29,5 +41,5 @@ export function autoCompactWindowFor(setting: string | null | undefined, claudeD
   const choice = parseAutoCompact(setting);
   if (choice === AUTO_COMPACT_CLAUDE) return null;
   if (choice !== AUTO_COMPACT_FULL) return choice;
-  return hasOwnAutoCompactWindow(claudeDir, cwd) ? null : FULL_WINDOW_TOKENS;
+  return settingsSources(cwd, claudeDir).some(namesWindow) ? null : FULL_WINDOW_TOKENS;
 }

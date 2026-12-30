@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FULL_WINDOW_TOKENS, parseAutoCompact } from '@orbital/shared/autoCompact';
-import { autoCompactWindowFor } from '../src/providers/claude/autoCompact.js';
+import { autoCompactWindowFor, decidesOwnCompaction } from '../src/providers/claude/autoCompact.js';
 import { measureContextUsed } from '../src/providers/claude/contextUsage.js';
 import { queryOptions } from '../src/providers/claude/options.js';
 import { everyTool } from './everyTool.js';
@@ -50,6 +50,24 @@ describe('the auto-compact window a session starts with', () => {
       { claudeDir, dirEnv: {}, canUseTool: (() => {}) as any, autoCompactSetting: () => 'full' },
     );
     expect(options.settings).toEqual({ disabledMcpjsonServers: ['db'], autoCompactWindow: FULL_WINDOW_TOKENS });
+  });
+});
+
+describe('whether the user decided about compaction in Claude Code', () => {
+  it('is not so on a plain install', () => {
+    expect(decidesOwnCompaction(dirs().claudeDir, {})).toBe(false);
+  });
+
+  it.each([
+    ['a window in the settings', 'settings.json', { autoCompactWindow: 300_000 }, {}],
+    ['compacting switched off', 'settings.json', { autoCompactEnabled: false }, {}],
+    ['compacting switched off where the CLI kept it before', '.claude.json', { autoCompactEnabled: false }, {}],
+    ['a variable in the settings', 'settings.json', { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' } }, {}],
+    ['a variable of the server', 'settings.json', {}, { DISABLE_AUTO_COMPACT: '1' }],
+  ])('is so with %s', (_name, file, content, env) => {
+    const { claudeDir } = dirs();
+    writeFileSync(join(claudeDir, file), JSON.stringify(content));
+    expect(decidesOwnCompaction(claudeDir, env)).toBe(true);
   });
 });
 

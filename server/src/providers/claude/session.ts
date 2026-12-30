@@ -539,8 +539,7 @@ export class ClaudeSession implements DriverSession {
     const { lastCall } = this;
     this.lastCall = null;
     const { tokens, compactWindow } = await measureContextUsed(this.query, lastCall);
-    if (compactWindow !== null) this.emit({ type: 'compactWindow', tokens: compactWindow });
-    if (tokens !== null) this.emit({ type: 'contextUsed', tokens });
+    if (tokens !== null) this.emit({ type: 'contextUsed', tokens, ...(compactWindow !== null ? { compactWindow } : {}) });
     const error = this.turnError;
     this.turnError = null;
     this.designCalls.clear();

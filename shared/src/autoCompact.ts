@@ -25,6 +25,14 @@ export function parseAutoCompact(raw: string | null | undefined): typeof AUTO_CO
   return Number.isInteger(tokens) && tokens >= MIN_WINDOW_TOKENS ? Math.min(tokens, FULL_WINDOW_TOKENS) : AUTO_COMPACT_FULL;
 }
 
+/** The CLI's own command for it, by name. Orbital neither lists nor sends it: the setting takes its place. */
+export const AUTO_COMPACT_COMMAND = 'autocompact';
+
+/** Whether a message is that command, alone or with a size after it. */
+export function isAutoCompactCommand(text: string): boolean {
+  return new RegExp(`^/${AUTO_COMPACT_COMMAND}(\\s|$)`).test(text.trim());
+}
+
 /**
  * The one-time message that Claude Code now compacts sooner: `pending` on an
  * install from before Orbital kept the window, `ended` once answered and on

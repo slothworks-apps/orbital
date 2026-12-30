@@ -8,6 +8,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ### Changed
 - Claude Code started compacting most 1M-token models at about 400k tokens. Orbital goes back to using the full window, as it did before, unless you set a size in Claude Code yourself; a message on the map says so once and lets you choose otherwise.
 - The context gauge measures against the size at which the session really compacts, so a session about to compact shows as nearly full.
+- `/autocompact` is no longer offered in Orbital, where it would change nothing in the running session. Typed anyway, it is not sent and points you to the new setting.
 
 ## [0.57.0] — 2026-12-30
 ### Added

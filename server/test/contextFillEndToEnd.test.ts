@@ -127,6 +127,35 @@ describe('context used tokens, end to end', () => {
       await app.close();
     }
   });
+  it('carries the window it compacts against, until its model changes', async () => {
+    const { claudeDir, dbPath } = tempClaudeDir();
+    const sdk = fakeQueryFnCompacting(24_000);
+    const fn = (given: any) => Object.assign(sdk.fn(given), {
+      getContextUsage: async () => ({ totalTokens: 153_500, rawMaxTokens: 400_000 }),
+      setModel: async () => {}, applyFlagSettings: async () => {},
+    });
+    const app = await buildServer({ claudeDir, dbPath, queryFn: fn as any });
+    try {
+      const { sessionId } = (await app.inject({
+        method: 'POST', url: '/api/sessions',
+        payload: { cwd: '/w', prompt: 'go', permissionMode: 'acceptEdits' },
+      })).json();
+      await vi.waitFor(async () => {
+        expect((await sessionOf(app, sessionId))?.compactWindow).toBe(400_000);
+      }, { timeout: 3000 });
+
+      const refused = await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/messages`, payload: { text: '/autocompact 500k' } });
+      expect(refused.json()).toEqual({ error: 'local_command' });
+
+      const switched = await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/model`, payload: { model: 'haiku' } });
+      expect(switched.statusCode).toBe(200);
+      expect((await sessionOf(app, sessionId)).compactWindow).toBeNull();
+    } finally {
+      sdk.release();
+      await app.close();
+    }
+  });
+
   it('carries the window this device learned for the model that ran', async () => {
     // Another group member, or the phone, may never have run this model and
     // knows no window for it; the session has to bring its own.

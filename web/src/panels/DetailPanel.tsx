@@ -1,3 +1,4 @@
+import { isAutoCompactCommand } from '@orbital/shared/autoCompact'
 import { isCompactCommand } from '@orbital/shared/compaction'
 import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
@@ -12,6 +13,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   useOrbital,
+  openSettingsSection,
   clampDetailPanelWidth,
   parseDetailPanelWidth,
   parseContextThresholds,
@@ -74,7 +76,7 @@ import { primaryTag } from '../lib/primaryTag'
 import {
   askToClear, askToTakeOver, changeTag, regenerateName, renameTaken, useSessionActions,
 } from '../store/sessionActions'
-import { NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
+import { AUTO_COMPACT_COMMAND_LINE, NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { MCP_COMMAND, isMcpCommand } from '../lib/mcp'
 import { useMcpUi } from '../store/mcp'
@@ -702,6 +704,23 @@ export function DetailPanel({
       if (!canMcp) return reportFailure(NO_MCP_LINE)
       setPrompt('')
       useMcpUi.getState().open(sessionId)
+      return
+    }
+    // `/autocompact` would write Claude Code's own settings and change nothing
+    // in this session; Orbital has a setting for it (spec
+    // 2026-12-30-auto-compact-window-design).
+    if (isAutoCompactCommand(text) && !attachments.armed) {
+      setPrompt('')
+      useOrbital.setState({
+        toast: {
+          kind: 'info',
+          message: AUTO_COMPACT_COMMAND_LINE,
+          // A session's own window has no Settings; the composer's hint row said where it is.
+          ...(standalone
+            ? {}
+            : { action: { label: 'Open Settings', run: () => openSettingsSection('sessions', { persist: false }) } }),
+        },
+      })
       return
     }
     if (isCompactCommand(text) && !canCompact) return reportFailure(NO_COMPACT_LINE)

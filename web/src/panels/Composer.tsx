@@ -2,6 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode, Ref } from 'react'
+import { isAutoCompactCommand } from '@orbital/shared/autoCompact'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Extension, type Editor } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
@@ -30,6 +31,7 @@ import {
 } from '../lib/composerDecorations'
 import { CompletionPopup, sourceLabel, type CompletionHandle } from './CompletionPopup'
 import { SkillViewer } from './SkillViewer'
+import { AUTO_COMPACT_COMMAND_NOTE } from '../lib/providerRefusal'
 import { FloatingTooltip } from '../ui/Tooltip'
 import { PIN_TOOLTIP_DELAY_MS } from './UtilityStrip'
 import { AttachmentChip } from './AttachmentChip'
@@ -619,6 +621,7 @@ export function Composer({
   const hoveredCommand = commandHover ? commandsByName.get(commandHover.name) : undefined
   const note = useMemo(() => {
     if (commands === null) return null
+    if (isAutoCompactCommand(value)) return AUTO_COMPACT_COMMAND_NOTE
     const slug = unknownCommand(value, knownCommands)
     return slug === null ? null : `no command ${slug} — sends as typed`
   }, [commands, value, knownCommands])

@@ -1,3 +1,4 @@
+import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
@@ -15,6 +16,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { derivedTitle, parseTranscript } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
+import { autoCompactWindowFor } from '../providers/claude/autoCompact.js';
 import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
@@ -503,6 +505,15 @@ function withOrbitalCommands<T extends { name: string }>(commands: T[], capabili
   const own = new Set(ORBITAL_COMMANDS.map((c) => c.name));
   return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS.filter((c) => capabilities[ORBITAL_COMMAND_NEEDS[c.name]])]
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * A command list without what the CLI has and Orbital answers with a setting
+ * (spec 2026-12-30-auto-compact-window-design § `/autocompact`). Left out of
+ * the answer rather than of what is remembered: older lists hold it already.
+ */
+function offered<T extends { name: string }>(commands: T[]): T[] {
+  return commands.filter((c) => c.name !== AUTO_COMPACT_COMMAND);
 }
 
 /** The only kinds `POST /api/errors` will accept, mirroring `ErrorKind`. */
@@ -1614,7 +1625,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const known = new Set(scanned.map((c) => c.name));
       const merged = [...scanned, ...(claudes ? rememberedBuiltIns(ctx.settings) : []).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
+      return { commands: offered(sessionId ? withOrbitalCommands(merged, capabilities) : merged) };
     }
     const byName = new Map(scanned.map((c) => [c.name, c]));
     const commands = live
@@ -1635,7 +1646,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     if (claudes) rememberBuiltIns(ctx.settings, commands);
-    return { commands: withOrbitalCommands(commands, capabilities) };
+    return { commands: offered(withOrbitalCommands(commands, capabilities)) };
   });
 
   /**
@@ -2802,6 +2813,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   ): Promise<void> {
     const id = row.id;
     const permissionMode = modeOfRow(row);
+    // It starts under the setting as it is now: a window measured under
+    // another one is not this run's, and its first turn says which is.
+    const window = isClaudes(row) ? autoCompactWindowFor(ctx.settings.get(AUTO_COMPACT_KEY), claudeDirPathOf(row.claude_dir_id), row.cwd) : null;
+    if (window !== null && row.compact_window !== null && row.compact_window !== window) {
+      db.update(sessions).set({ compactWindow: null }).where(eq(sessions.id, id)).run();
+    }
     // Reopened ahead of the start, not after it: the Runner announces the
     // revived session as it starts, and it reads the row for that.
     reopen();
@@ -2975,7 +2992,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // The client opens pick mode on `/rewind`; one that sends it anyway must
     // not hand the agent the word (spec 2026-09-29-rewind-design § Behaviour 1).
-    if (typeof text === 'string' && LOCAL_COMMANDS.has(text.trim())) {
+    if (typeof text === 'string' && (LOCAL_COMMANDS.has(text.trim()) || isAutoCompactCommand(text))) {
       return reply.code(400).send({ error: 'local_command' });
     }
     // A session waiting for a limit reset does not take the message now: it
@@ -3361,7 +3378,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       await ctx.runner.setModel(id, model, effort);
     }
     // An ended session keeps the choice too: it is what the revive resumes on.
-    db.update(sessions).set({ model, effort: effort ?? null }).where(eq(sessions.id, id)).run();
+    // The window it compacted against was the other model's; the next turn says this one's.
+    db.update(sessions).set({ model, effort: effort ?? null, compactWindow: null }).where(eq(sessions.id, id)).run();
     const updated = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, updated) });
     return { ok: true };

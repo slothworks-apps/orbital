@@ -97,7 +97,7 @@ export class Stage {
         this.taken.push(...responses);
         logged('onUsage')(sessionId, responses);
       },
-      onContextUsed: logged('onContextUsed'), onCompactWindow: logged('onCompactWindow'), onInit: logged('onInit'), onEntries: logged('onEntries'),
+      onContextUsed: logged('onContextUsed'), onInit: logged('onInit'), onEntries: logged('onEntries'),
       onTaskEvent: (sessionId, event) => {
         this.agents.feedTask(sessionId, event);
         this.tasks.feedTask(sessionId, event, (id) => this.runner.launchingCall(sessionId, id));

@@ -3,6 +3,10 @@ import {
 } from '@orbital/shared/providers'
 
 /** What a command says in a session whose provider lacks what it does. */
+/** `/autocompact`, which Orbital answers with a setting (spec 2026-12-30-auto-compact-window-design). */
+export const AUTO_COMPACT_COMMAND_LINE = '/autocompact works only in the Claude CLI.'
+/** The same in the composer's hint row, while it is typed. */
+export const AUTO_COMPACT_COMMAND_NOTE = '/autocompact is for the Claude CLI — set it in Settings › Sessions'
 export const NO_REWIND_LINE = 'Rewinding the conversation is not available in this session.'
 export const NO_MCP_LINE = 'Managing MCP servers is not available in this session.'
 export const NO_COMPACT_LINE = 'Compacting the context is not available in this session.'

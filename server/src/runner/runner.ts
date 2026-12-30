@@ -468,8 +468,7 @@ export class Runner {
   private onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
   private onTurnUsage?: (modelUsage: unknown) => void;
   private onUsage?: (sessionId: string, responses: ResponseUsage[]) => void;
-  private onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
-  private onCompactWindow?: (sessionId: string, tokens: number) => void;
+  private onContextUsed?: (sessionId: string, usedTokens: number | null, compactWindow?: number) => void;
   private onInit?: (sessionId: string, model: string | null) => void;
   private onEntries?: (sessionId: string, entries: TranscriptEntry[]) => void;
   private onTaskEvent?: (sessionId: string, msg: TaskEvent) => void;
@@ -601,10 +600,11 @@ export class Runner {
      * much survived: a turn whose `result` carries no usage is left silent
      * rather than reported as null, so an unreadable message cannot erase a
      * good reading.
+     *
+     * `compactWindow` is the window the session compacts against; absent
+     * where the provider did not say, which changes nothing known.
      */
-    onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
-    /** The window a session compacts against, told ahead of the turn's `onContextUsed`. */
-    onCompactWindow?: (sessionId: string, tokens: number) => void;
+    onContextUsed?: (sessionId: string, usedTokens: number | null, compactWindow?: number) => void;
     /** Receives the resolved model a session actually started on (`system/init`). */
     onInit?: (sessionId: string, model: string | null) => void;
     /**
@@ -857,7 +857,6 @@ export class Runner {
     this.onTurnUsage = deps.onTurnUsage;
     this.onUsage = deps.onUsage;
     this.onContextUsed = deps.onContextUsed;
-    this.onCompactWindow = deps.onCompactWindow;
     this.onInit = deps.onInit;
     this.onEntries = deps.onEntries;
     this.onTaskEvent = deps.onTaskEvent;
@@ -1333,10 +1332,7 @@ export class Runner {
         this.onTaskOutputPath?.(sessionId, event.toolUseId, event.path);
         return;
       case 'contextUsed':
-        this.onContextUsed?.(sessionId, event.tokens);
-        return;
-      case 'compactWindow':
-        this.onCompactWindow?.(sessionId, event.tokens);
+        this.onContextUsed?.(sessionId, event.tokens, event.compactWindow);
         return;
       case 'usage':
         this.onUsage?.(sessionId, event.responses);

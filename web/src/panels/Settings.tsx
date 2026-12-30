@@ -2507,7 +2507,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Compact automatically at"
                         setting={AUTO_COMPACT_KEY}
-                        desc="How large a Claude session’s context may grow before it is summarised, up to what its model holds. A larger one keeps more of the conversation and uses up your plan’s limits faster. Full window steps aside for a size set in Claude Code’s own settings. Applies when a session next starts or resumes."
+                        desc="How large a Claude session’s context may grow before it is summarised, up to what its model holds. A larger one keeps more of the conversation and uses up your plan’s limits faster. Full window steps aside, for every model, once Claude Code’s own settings hold a size, even for one model. Applies when a session next starts or resumes."
                       >
                         <Select
                           id="settings-auto-compact"

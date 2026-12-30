@@ -5,6 +5,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [Unreleased]
 ### Changed
 - The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.
+- `/autocompact` is not sent from the phone; it points you to the setting on your computer.
 
 ## [0.33.0] — 2026-12-30
 ### Added

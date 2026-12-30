@@ -65,6 +65,12 @@ slice and the `UsageStat` cell. The `turn_result` event stays on the wire and
 in the reducer — it still clears the crash flag and stamps
 `lastTurnResultAt` — but its `usage` payload is now unread.
 
+**The denominator is the window the session compacts against** (added
+2026-12-30). The same `get_context_usage` answer the numerator comes from names
+it (`rawMaxTokens`), and it is stored beside it as `compactWindow`. Where it is
+unknown — before the first turn, after a model switch, from an older Mac — the
+model's own window stands in ([[2026-12-30-auto-compact-window-design]]).
+
 ## What follows from it
 
 **The read-out quotes the measurement, the bar quotes the clamp.** A session

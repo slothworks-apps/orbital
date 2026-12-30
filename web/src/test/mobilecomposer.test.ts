@@ -153,9 +153,10 @@ describe('desktopCommandLine', () => {
 })
 
 describe('isDesktopCommand', () => {
-  it("is Orbital's own /rewind and /mcp, sent alone", () => {
+  it("is Orbital's own /rewind and /mcp, sent alone, and /autocompact with or without a size", () => {
     expect(isDesktopCommand('/rewind')).toBe(true)
     expect(isDesktopCommand('  /mcp ')).toBe(true)
+    expect(isDesktopCommand('/autocompact 500k')).toBe(true)
   })
 
   it('is not /compact, an unknown command, or a command inside a message', () => {

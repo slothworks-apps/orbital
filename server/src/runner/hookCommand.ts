@@ -119,8 +119,8 @@ function readSettings(path: string): Record<string, unknown> | null {
   return value;
 }
 
-/** The settings a session's CLI reads its hooks from, user's first. */
-export function hookSettingsSources(cwd: string, claudeDir: string): (Record<string, unknown> | null)[] {
+/** The settings files a session's CLI reads, user's first. */
+export function settingsSources(cwd: string, claudeDir: string): (Record<string, unknown> | null)[] {
   return [
     readSettings(join(claudeDir, 'settings.json')),
     readSettings(join(cwd, '.claude', 'settings.json')),
