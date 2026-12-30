@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.58.0] — 2026-12-30
 ### Added
 - Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.
 - Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
