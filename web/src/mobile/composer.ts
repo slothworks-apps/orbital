@@ -129,8 +129,6 @@ const ERROR_WORDS: Readonly<Record<string, string>> = {
   local_command: 'That command needs the desktop app.',
   terminal_session: 'This session is live in a terminal.',
   folder_missing: FOLDER_MISSING_MESSAGE,
-  crew_lead: 'This session leads a crew. End the crew first.',
-  crew_member: 'Members of a crew are written to through their lead.',
 }
 
 /** A `TunnelError`'s message when the Mac could not be reached. */

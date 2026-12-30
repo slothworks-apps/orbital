@@ -57,6 +57,10 @@ describe('menuFor', () => {
     expect(menuFor(session({ status: 'working' }), false, false, false).items).not.toContain('fork')
   })
 
+  it('keeps a session that leads a crew where its members can find it', () => {
+    expect(menuFor(session({ status: 'working' }), false, false, true, true, true).items).toEqual(['rename', 'tag', 'pin', 'fork', 'end'])
+  })
+
   it('asks nothing of a provider this build does not know', () => {
     const unknown = session({ provider: 'grok', status: 'working' })
     expect(menuFor(unknown, false, true, true, true).items).toEqual(['rename', 'tag', 'pin'])

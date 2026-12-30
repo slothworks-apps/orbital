@@ -8,7 +8,10 @@ export const NO_MCP_LINE = 'Managing MCP servers is not available in this sessio
 export const NO_COMPACT_LINE = 'Compacting the context is not available in this session.'
 
 /** What a crew or its templates refuse with, and why in a sentence. */
-const CREW_REFUSALS = ['crew_refused', 'crew_off', 'crew_member', 'crew_lead', 'invalid_crew', 'invalid_template']
+const CREW_REFUSALS = [
+  'crew_refused', 'crew_off', 'crew_member', 'crew_lead', 'crew_paused', 'crew_full', 'has_crew', 'no_crew', 'unsupported', 'busy', 'not_found',
+  'proposal_answered', 'no_assignment', 'invalid_crew', 'invalid_roles', 'invalid_limit', 'invalid_template', 'users_only',
+]
 
 /** The refusals that say in a sentence what the provider cannot do, or why it cannot run. */
 const REFUSALS = [

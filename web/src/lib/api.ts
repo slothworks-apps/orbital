@@ -113,7 +113,7 @@ export interface CrewProposalAnswer {
   /** The proposal as the user changed it. */
   roles?: CrewRole[]
   limit?: number
-  saveAs?: { name: string; description?: string; scope?: CrewTemplateInput['scope'] }
+  saveAs?: { name: string }
 }
 
 /** A decision of a crew's member is answered through its lead: its own routes take nothing. */
@@ -234,6 +234,8 @@ let fetchImpl: FetchLike = defaultApiFetch
 let uploadImpl: UploadLike | null = null
 let subagentPageSize: number | null = null
 let taskOutputMaxBytes: number | null = null
+let crewMemberPageSize: number | null = null
+let crewBrief = false
 
 /**
  * Replaces the transport every call in this file goes through. The phone
@@ -247,18 +249,23 @@ let taskOutputMaxBytes: number | null = null
  * outgrow one relay frame: `subagentMessages` then asks for the newest that
  * many messages (`?limit=`) and `taskOutput` for at most that many bytes
  * (`?maxBytes=`) (spec 2026-10-05-mobile-next-design § 3). Null takes the
- * bound off again.
+ * bound off again. `crewMemberPageSize` does the same for a crew member's
+ * conversation, and `crewBrief` asks for a crew without its long texts.
  */
 export function configureApi(opts: {
   fetch?: FetchLike
   upload?: UploadLike | null
   subagentPageSize?: number | null
   taskOutputMaxBytes?: number | null
+  crewMemberPageSize?: number | null
+  crewBrief?: boolean
 }): void {
   if (opts.fetch) fetchImpl = opts.fetch
   if (opts.upload !== undefined) uploadImpl = opts.upload
   if (opts.subagentPageSize !== undefined) subagentPageSize = opts.subagentPageSize
   if (opts.taskOutputMaxBytes !== undefined) taskOutputMaxBytes = opts.taskOutputMaxBytes
+  if (opts.crewMemberPageSize !== undefined) crewMemberPageSize = opts.crewMemberPageSize
+  if (opts.crewBrief !== undefined) crewBrief = opts.crewBrief
 }
 
 /**
@@ -916,14 +923,19 @@ export const api = {
 
   // Crews (spec 2026-12-29-crew-design). Everything goes through the lead's id.
   async crew(leadId: string): Promise<CrewView<ApiSession>> {
-    return request('GET', apiPath`/api/sessions/${leadId}/crew`)
+    return request('GET', apiPath`/api/sessions/${leadId}/crew` + (crewBrief ? '?brief=1' : ''))
   },
   /** Makes a session that runs the lead of a crew. */
   async startCrew(leadId: string, start: CrewStart): Promise<void> {
     await request('POST', apiPath`/api/sessions/${leadId}/crew`, start)
   },
-  async crewMemberMessages(leadId: string, memberId: string): Promise<ChatMessage[]> {
-    const page = await request<MessagesPage>('GET', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/messages`)
+  /** The newest page of what a member said, or the one before `before`. */
+  async crewMemberMessages(leadId: string, memberId: string, before?: string): Promise<ChatMessage[]> {
+    const query = new URLSearchParams()
+    if (crewMemberPageSize !== null) query.set('limit', String(crewMemberPageSize))
+    if (before !== undefined) query.set('before', before)
+    const page = await request<MessagesPage>(
+      'GET', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/messages` + (query.size > 0 ? `?${query}` : ''))
     return page.messages
   },
   /** Stops a member, and with `members` those working under it instead. Answers whom it left working. */

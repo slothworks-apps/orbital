@@ -40,7 +40,7 @@ import { addToGroup, clickPicks, clicksPick, makeGroup, openCrewInside, openGrou
 import { canGroup, galaxiesEnabled, groupHoverLine } from '../../lib/galaxies'
 import { GroupNameField, ReleaseChip } from '../../panels/GroupLayer'
 import { crewTree } from '@orbital/shared/crew'
-import { assignmentOf, crewHoverLine, crewState, leadsCrew, memberWord, requestShort, type Crew, type Member } from '../../lib/crew'
+import { assignmentOf, crewHoverLine, crewState, helpersLine, leadOfMember, leadsCrew, memberWord, requestShort, type Crew, type Member } from '../../lib/crew'
 import { useCrewScene } from '../useCrewScene'
 import { crewOfPlace, crewPlace } from '../useGroupJump'
 import { atMapEdge } from '../takeOut'
@@ -1016,7 +1016,7 @@ function UnderCard({ member, planet, crew, last }: { member: Member; planet: Sce
         <span className="min-w-0 flex-1 truncate" title={member.label}>{member.label}</span>
         <Pill sessionKey={key} label={word.word} colour={stateColor(key)} mode="label" gate={gateWaits(planet.session)} offline={planet.offline} />
       </div>
-      <div className="mt-1 truncate font-mono fs-10.5 text-ink-900/75">{planet.modelFamily ?? member.role.name}</div>
+      <div className="mt-1 truncate font-mono fs-10.5 text-ink-900/75">{[planet.modelFamily ?? member.role.name, helpersLine(member)].filter(Boolean).join(' · ')}</div>
     </article>
   )
 }
@@ -1278,7 +1278,7 @@ const DeskCard = memo(function DeskCard({
           {planet.subagents.length > 0 && (
             <div className="-mx-1.5 flex flex-col">
               {planet.subagents.map((sub) => (
-                <SubagentRow key={sub.id} sub={sub} onOpen={() => void openSubagent(s.id, sub)} />
+                <SubagentRow key={sub.id} sub={sub} onOpen={() => (leadOfMember(s.id) ? onSelect(s.id) : void openSubagent(s.id, sub))} />
               ))}
             </div>
           )}

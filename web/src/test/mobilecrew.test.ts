@@ -1,15 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { GALAXIES_ENABLED_KEY } from '../lib/galaxies'
 import { CREW_ENABLED_KEY, type Crew, type Member } from '../lib/crew'
 import type { ApiSession, PendingDecision } from '../lib/types'
 import { crewListLine, crewReason, landsOn, listedMembers, shownCrew } from '../mobile/crew/model'
 import { foldGroups } from '../mobile/groupRows'
-import { withoutLeaving } from '../mobile/menu/sessionMenu'
 import { takeMacCrewSetting, takeMacGalaxiesSetting } from '../mobile/questionSetting'
 import { groupSessions } from '../mobile/sessionList'
 import { back, initialMobileState, push, useMobile } from '../mobile/state'
-import { TRANSCRIPT_PAGE_SIZE } from '../mobile/constants'
-import { withMemberPage } from '../mobile/transport/memberPage'
 import { MAC_FEATURES } from '../mobile/version'
 import { useOrbital } from '../store/store'
 
@@ -77,7 +74,7 @@ describe('a crew in the list', () => {
   })
 
   it('keeps a session that only proposes a crew an ordinary row with a reason', () => {
-    const proposes = session('a', { status: 'needs_input', crew: summary({ members: 0, waiting: 1 }) })
+    const proposes = session('a', { status: 'needs_input', crew: summary({ proposed: true, members: 0, waiting: 1 }) })
     expect(crewListLine(proposes)).toBeNull()
     expect(crewReason(proposes)).toBe('Proposes a crew · needs your OK')
     expect(crewReason({ ...proposes, pendingDecision: question })).toBeNull()
@@ -126,20 +123,5 @@ describe('what the phone asks a Mac about crews', () => {
     useMobile.setState({ macVersion: MAC_FEATURES.crew })
     takeMacCrewSetting(true)
     expect(useOrbital.getState().settings[CREW_ENABLED_KEY]).toBe('true')
-  })
-
-  it("bounds a member's conversation and nothing else", async () => {
-    const fetch = vi.fn(async (_input: string) => new Response())
-    const paged = withMemberPage(fetch)
-    await paged('/api/sessions/a/crew/members/m/messages')
-    await paged('/api/sessions/a/crew')
-    await paged('/api/sessions/a/messages')
-    expect(fetch.mock.calls.map(([input]) => input)).toEqual([
-      `/api/sessions/a/crew/members/m/messages?limit=${TRANSCRIPT_PAGE_SIZE}`, '/api/sessions/a/crew', '/api/sessions/a/messages',
-    ])
-  })
-
-  it('offers a lead nothing that would leave its members alone', () => {
-    expect(withoutLeaving(['rename', 'fork', 'handoff', 'move-to-repo', 'clear', 'end'])).toEqual(['rename', 'fork', 'end'])
   })
 })

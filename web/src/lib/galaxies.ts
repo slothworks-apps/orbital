@@ -140,8 +140,9 @@ export function majorityTag(sessions: readonly ApiSession[], tagOf: (session: Ap
 }
 
 const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
-const numberWord = (n: number): string => NUMBERS[n] ?? String(n)
-const capital = (text: string): string => text[0].toUpperCase() + text.slice(1)
+/** A count as a sentence says it. */
+export const numberWord = (n: number): string => NUMBERS[n] ?? String(n)
+export const capital = (text: string): string => text[0].toUpperCase() + text.slice(1)
 
 /**
  * What End group asks (85j): what is under way, and what Undo gives back.

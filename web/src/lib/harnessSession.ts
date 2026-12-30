@@ -33,9 +33,10 @@ const SEGMENT = {
  * example-session picker. A harness drafting conversation does not, during or
  * after: it lives on the map while it runs and nowhere else (spec § Overruled,
  * "The drafting session is listed nowhere"). Nor does a member of a crew: it is
- * read from its lead, and in none of the lists the server sends.
+ * read from its lead. With Crew off it is an ordinary session, and names none.
  */
-export const isListable = (session: Pick<ApiSession, 'purpose'>): boolean => session.purpose !== 'harness_draft' && session.purpose !== 'crew_member'
+export const isListable = (session: Pick<ApiSession, 'purpose' | 'crewLeadId'>): boolean =>
+  session.purpose !== 'harness_draft' && session.crewLeadId === undefined
 
 /** The pill's state glyph (30a-d's six states, the first being no pill at all). */
 export type PillGlyph = 'work' | 'gate' | 'eye' | 'pause' | 'done'

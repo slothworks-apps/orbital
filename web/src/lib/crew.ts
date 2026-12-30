@@ -13,8 +13,11 @@ import {
   type CrewRole,
   type CrewView,
 } from '@orbital/shared/crew'
+import { isKnownProvider } from '@orbital/shared/providers'
+import { actionOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
+import { inputSummary, planText } from './decisionCard'
 import { laidIn } from './harnessSession'
-import { groupState, type GroupState } from './galaxies'
+import { capital, groupState, numberWord, type GroupState } from './galaxies'
 import { type ApiSession, type ChatMessage, type CrewLine, type PendingDecision, type SessionStateKey, type SessionStatus } from './types'
 
 export { CREW_ENABLED_KEY }
@@ -30,6 +33,18 @@ export const crewEnabled = (settings: Record<string, string>): boolean => settin
  */
 export const canLeadCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId'>): boolean =>
   session.capabilities?.crew === true && session.crewLeadId === undefined
+
+/**
+ * Whether there may be a crew to read: one the session leads or proposes,
+ * whatever its agent, and for an agent that can lead one also a proposal that
+ * was refused, which the session does not carry.
+ */
+export const readsCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId' | 'crew'>): boolean =>
+  session.crewLeadId === undefined && (session.crew != null || canLeadCrew(session))
+
+/** Whether the crew is paused and let go on from here: an agent this Orbital does not know is asked nothing. */
+export const canPauseCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId' | 'crew' | 'provider' | 'status'>): boolean =>
+  leadsCrew(session) && canLeadCrew(session) && isKnownProvider(session.provider) && session.status !== 'ended'
 
 /** Whether the session leads a crew. One that only proposes to is a session like any other. */
 export const leadsCrew = (session: Pick<ApiSession, 'crew'> | undefined): boolean =>
@@ -79,6 +94,24 @@ export function crewState(lead: ApiSession): GroupState & { paused: boolean } {
 export const crewHoverLine = (crew: NonNullable<ApiSession['crew']>, waitsSaid = false): string =>
   `lead + ${crewChip(waitsSaid ? { ...crew, waiting: 0, paused: null } : crew)}`
 
+const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The crew just read, with what did not change since the last read as the
+ * same objects, and the whole crew when nothing did: a planet or a card is
+ * memoised on its member, and a crew is read again for a change in any.
+ */
+export function keepUnchanged(held: Crew | undefined, read: Crew): Crew {
+  if (!held) return read
+  const before = new Map(held.members.map((m) => [m.session.id, m]))
+  const members = read.members.map((m) => {
+    const was = before.get(m.session.id)
+    return was && equal(was, m) ? was : m
+  })
+  const unchanged = members.length === held.members.length && members.every((m, i) => m === held.members[i])
+  return unchanged && equal({ ...held, members: null }, { ...read, members: null }) ? held : { ...read, members }
+}
+
 const drawnMembers = new WeakMap<Member, ApiSession>()
 const drawnLeads = new WeakMap<ApiSession, ApiSession>()
 
@@ -119,6 +152,9 @@ const leads = new Map<string, string>()
 export const leadOfMember = (memberId: string): string | undefined => leads.get(memberId)
 export function rememberMembers(crew: Crew): void {
   for (const m of crew.members) leads.set(m.session.id, crew.leadId)
+}
+export function forgetMembers(crew: Crew): void {
+  for (const m of crew.members) leads.delete(m.session.id)
 }
 
 export const assignmentOf = (crew: Crew, member: Pick<Member, 'assignmentId'>): CrewAssignment | undefined =>
@@ -161,13 +197,18 @@ export const TONE_INK: Record<StateWord['tone'], string> = {
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
+/** `2 subagents`: how many of a member's own work now; null for none. */
+export function helpersLine(member: Pick<Member, 'session'>): string | null {
+  const agents = member.session.subagents.filter((a) => a.state === 'working').length
+  return agents > 0 ? count(agents, 'subagent') : null
+}
+
 /** `own worktree · 2 subagents`, `shared folder · only reads`: where a member works and what else it runs. */
 export function memberPlace(member: Member): string {
-  const agents = member.session.subagents.filter((a) => a.state === 'working').length
   return [
     member.place === 'own' ? 'own worktree' : 'shared folder',
     member.role.access === 'read' ? 'only reads' : null,
-    agents > 0 ? count(agents, 'subagent') : null,
+    helpersLine(member),
   ].filter(Boolean).join(' · ')
 }
 
@@ -221,12 +262,30 @@ export function crewRequests(crew: Crew): CrewRequest[] {
 
 /** What a request is about, in one line: the command, the file, or the tool. */
 export function requestShort(decision: PendingDecision): string {
-  const input = decision.input as Record<string, unknown>
-  for (const key of ['command', 'file_path', 'notebook_path', 'url', 'query', 'pattern', 'plan']) {
-    if (typeof input[key] === 'string') return input[key].split('\n')[0]
-  }
   if (decision.kind === 'question') return decision.input.questions[0]?.question ?? 'A question'
-  return 'toolName' in decision && decision.toolName ? decision.toolName : 'A request'
+  if (decision.kind === 'view') return decision.title.trim() || 'A view'
+  const { input, toolName } = decision
+  const said = decision.kind === 'plan' ? planText(input) : targetOf(actionOf({ ...decision, toolInput: input }), input)
+  return said?.trim().split('\n')[0] || toolName || 'A request'
+}
+
+/** What the call would act on, by what it does; an input of no known shape by the field that tells most. */
+function targetOf(action: ToolAction, input: Record<string, unknown>): string | null | undefined {
+  switch (action.kind) {
+    case 'shell':
+      return shellCommandOf(input)
+    case 'read':
+    case 'edit':
+      return action.path ?? inputSummary(input)
+    case 'search':
+      return action.pattern
+    case 'web':
+      return action.target
+    case 'subagent':
+      return action.description
+    default:
+      return inputSummary(input)
+  }
 }
 
 export const pendingProposals = (crew: Crew | undefined): CrewProposal[] =>
@@ -318,10 +377,6 @@ export function afterLine(crew: Crew, assignment: CrewAssignment): string | null
   return waits.length === 0 ? null : `after ${waits.map((a) => a.title).join(', ')}`
 }
 
-const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
-export const numberWord = (n: number): string => NUMBERS[n] ?? String(n)
-const capital = (text: string): string => text[0].toUpperCase() + text.slice(1)
-
 /**
  * What End asks about a crew (86h): who is at work, and what Undo gives back.
  * Always asked, whoever works.
@@ -395,5 +450,30 @@ export function limitWaiters(crew: Crew, lead: Pick<ApiSession, 'limitWait'>): {
   return {
     resetsAt: waiting.map((w) => w.resetsAt).sort().at(-1)!,
     line: all && waiting.length > 1 ? 'every member waits' : `${numberWord(waiting.length)} ${waiting.length === 1 ? 'member waits' : 'members wait'}`,
+  }
+}
+
+/** What stands under a member read (86b, 86h MEMBER): a sentence, and what can be done. */
+export interface MemberFoot {
+  line: string
+  /** Its request, to open at the lead. */
+  opens: PendingDecision | null
+  stops: boolean
+  continues: boolean
+}
+
+/** `asleep`: the device the crew runs on is out of reach, by its name, and nothing is asked of it. */
+export function memberFoot(member: Member, assignment: Pick<CrewAssignment, 'state'> | undefined, asleep: string | null = null): MemberFoot {
+  if (asleep !== null) return { line: `${asleep} is asleep. Read only.`, opens: null, stops: false, continues: false }
+  const { state, path, session } = member
+  const working = state === 'working' || state === 'waiting'
+  const through = path.slice(0, -1)
+  return {
+    line: state === 'waiting'
+      ? 'Its request is above the lead’s composer.'
+      : `You write to the lead, who passes it on${through.length > 0 ? ` through ${through.join(' and ')}` : ''}.`,
+    opens: state === 'waiting' ? (session.pendingDecision ?? null) : null,
+    stops: working,
+    continues: !working && state !== 'ended' && assignment?.state === 'stopped',
   }
 }

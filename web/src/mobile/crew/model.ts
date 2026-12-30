@@ -1,5 +1,5 @@
 import { crewTree } from '@orbital/shared/crew'
-import { crewChip, type Crew, type Member } from '../../lib/crew'
+import { crewChip, leadsCrew, type Crew, type Member } from '../../lib/crew'
 import { sessionStateKey, type ApiSession } from '../../lib/types'
 
 /** What the phone works out about a crew itself (spec 2026-12-29-crew-design § Phone; canvas `Feature - Crew` 86h). Pure. */
@@ -53,4 +53,4 @@ export function crewListLine(session: ApiSession): string | null {
 
 /** What a session waits for when the crew it wants is all there is to answer. */
 export const crewReason = (session: Pick<ApiSession, 'crew' | 'pendingDecision'>): string | null =>
-  session.crew && session.crew.members === 0 && session.crew.waiting > 0 && !session.pendingDecision ? 'Proposes a crew · needs your OK' : null
+  session.crew && !leadsCrew(session) && session.crew.waiting > 0 && !session.pendingDecision ? 'Proposes a crew · needs your OK' : null

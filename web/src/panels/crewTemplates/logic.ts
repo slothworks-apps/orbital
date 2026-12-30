@@ -62,17 +62,6 @@ export const roleFromAgent = (agent: CrewAgentFile, roles: readonly CrewRole[]):
   ...newRole(freeName(agent.name, roles.map((r) => r.name))), instructions: agent.instructions, model: agent.model,
 })
 
-/** The sentence the crew's routes refuse with, out of a failed request's raw body; null for any other failure. */
-export function refusalWords(err: unknown): string | null {
-  if (!(err instanceof Error)) return null
-  try {
-    const { message } = JSON.parse(err.message) as { message?: unknown }
-    return typeof message === 'string' && message ? message : null
-  } catch {
-    return null
-  }
-}
-
 /** `~/.claude/agents`, `web/.claude/agents`: the folder an agent file is in. */
 export const agentFolder = (agent: Pick<CrewAgentFile, 'path' | 'project'>): string =>
   agent.project ? `${agent.project}/.claude/agents` : agent.path.slice(0, agent.path.lastIndexOf('/'))

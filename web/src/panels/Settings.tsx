@@ -1687,7 +1687,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Crew"
                         setting={CREW_ENABLED_KEY}
-                        desc="One session leads others on a large task. You write to the lead; its members stay out of the map and the list, and their requests come to you through it. Every member is a whole session and uses your plan as one."
+                        desc="One session leads others on a large task. You write to the lead; its members stay out of the map and the list, and their requests come to you through it. Every member is a whole session and uses your plan as one. Switching it off stops the members at work and lists them as ordinary sessions."
                       >
                         <Toggle
                           aria-label="Crew"

@@ -95,7 +95,7 @@ import {
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
-import { crewEnabled, leadBadge, leadsCrew, withoutCrew } from '../lib/crew'
+import { canPauseCrew, crewEnabled, leadBadge, leadsCrew, withoutCrew } from '../lib/crew'
 import { pauseCrew, useCrew } from '../store/crew'
 import { CrewChip } from './crew/parts'
 import { CrewQueue } from './crew/CrewQueue'
@@ -863,11 +863,12 @@ export function DetailPanel({
   // WAITING FOR and the chips after it carry the nouns.
   const waiting = stateKey === 'waiting'
   const tasks = session?.backgroundTasks ?? NO_TASKS
-  // 26c: both chips at full width need `CHIPS_FULL_MIN_PX` of session column;
-  // below it, with both shown, each takes its compact form.
+  // 26c: two chips at full width need `CHIPS_FULL_MIN_PX` of session column;
+  // below it, with more than one shown, each takes its compact form. The
+  // crew's is the widest while it waits, and is compact there on its own too.
   const columnWidth = standalone ? standaloneWidth : renderedDetailWidth
-  const compactChips =
-    columnWidth < CHIPS_FULL_MIN_PX && tasks.length > 0 && (session?.subagents.length ?? 0) > 0
+  const narrow = columnWidth < CHIPS_FULL_MIN_PX
+  const compactChips = narrow && [tasks.length > 0, (session?.subagents.length ?? 0) > 0, leads].filter(Boolean).length > 1
 
   return (
     // 1b paints a faint outer bloom in the session's hue around the panel.
@@ -1238,7 +1239,7 @@ export function DetailPanel({
                   subagents, tasks, notes; only while it has some. */}
               <NotesChip session={session} />
               {/* The crew it leads (canvas `Feature - Crew` 86b), last of the session's own. */}
-              {whole && <CrewChip session={whole} />}
+              {whole && <CrewChip session={whole} compact={narrow} />}
               {/* The user's own shells (canvas `Feature - Terminal` 48e),
                   after ▣ and never counted in it. Terminal sessions get it
                   too: it is the one thing they can type into. */}
@@ -1643,7 +1644,7 @@ export function DetailPanel({
                   </span>
                 )}
                 {/* `Feature - Crew` 86g: takes the place of Stop while the crew is paused. */}
-                {session && crewPaused && session.status !== 'working' && session.status !== 'ended' && (
+                {session && crewPaused && whole && canPauseCrew(whole) && session.status !== 'working' && (
                   <Button variant="outline" size="sm" className="shrink-0 self-stretch" onClick={() => void pauseCrew(session.id, false)}>
                     Continue
                   </Button>

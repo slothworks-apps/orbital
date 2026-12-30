@@ -12,6 +12,7 @@ import { emitFiredAlert } from '../lib/alertEvents'
 import { hostsToReread, outdatesProviders, type ProviderHost } from '../lib/providers'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
+import { forgetStreams, replacedRow, withDelta, withStreamsClosed, type StreamEnds } from '../lib/transcriptRows'
 import {
   afterAnswer,
   completedAnswers,
@@ -81,7 +82,8 @@ import type {
 /** Events delivered on the `sessions` topic. */
 export type SessionsEvent =
   | { event: 'upsert'; session: ApiSession }
-  | { event: 'status'; sessionId: string; status: SessionStatus }
+  /** `leadStatus`: the session leads a crew, `status` is the crew's and this its own. */
+  | { event: 'status'; sessionId: string; status: SessionStatus; leadStatus?: SessionStatus }
   | { event: 'remove'; sessionId: string }
   /**
    * An armed alert rang (spec 2026-12-21-armed-alert-design): play and show
@@ -1189,6 +1191,10 @@ function heldAbove(current: readonly ChatMessage[], fetched: readonly ChatMessag
   return at > 0 ? current.slice(0, at) : []
 }
 
+/** What a transcript held becomes once its newest page was read again: the page, under what it does not reach and over what it has not written yet. */
+export const rereadTranscript = (current: readonly ChatMessage[], fetched: readonly ChatMessage[]): ChatMessage[] =>
+  [...heldAbove(current, fetched), ...fetched, ...unwrittenTurns(current, fetched)]
+
 /**
  * How many times each session's live notice changed since this page loaded,
  * by whatever path. A page asked for before the newest change carries an
@@ -1270,12 +1276,10 @@ const turnResultSeen: Record<string, boolean | undefined> = {}
  * of it, on a row this tab never saw the head of). Dropped when the row is
  * finalised (adr: streamed-text-rides-as-offset-deltas-on-the-rows-id).
  */
-const streamEnds: Record<string, number> = {}
+const streamEnds: StreamEnds = {}
 
 /** Lets go of the stream bookkeeping of whatever partial rows `rows` holds. */
-function forgetStreamEnds(rows: readonly ChatMessage[]): void {
-  for (const m of rows) if (m.partial) delete streamEnds[m.id]
-}
+const forgetStreamEnds = (rows: readonly ChatMessage[]): void => forgetStreams(rows, streamEnds)
 
 /**
  * `sessions`-topic events waiting for the next frame (`queueSessionsEvent`),
@@ -1475,6 +1479,18 @@ function seedDecision(
  * held until the answers are sent). The text itself is back in the composer.
  */
 export const REVIEW_HOLDS_SEND_TOAST = 'Send the question’s answers first — your message is still in the composer.'
+
+/**
+ * What a session list says waits for the user, and with it what crews'
+ * members wait for, as last read: no list carries a member, so none says that
+ * its request is settled. `seat` in `store/crew.ts` does.
+ */
+function pendingOfList(sessions: Record<string, ApiSession>, held: Record<string, PendingDecision>): Record<string, PendingDecision> {
+  const pending: Record<string, PendingDecision> = {}
+  for (const [id, decision] of Object.entries(held)) if (!(id in sessions) && leadOfMember(id)) pending[id] = decision
+  for (const { id, pendingDecision } of Object.values(sessions)) if (pendingDecision) pending[id] = pendingDecision
+  return pending
+}
 
 /**
  * The drafts after a full list of the pending decisions: a draft whose
@@ -1730,21 +1746,17 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         api.sessionCount().catch(() => 0),
       ])
 
-    const sessionsMap: Record<string, ApiSession> = {}
-    // The one AUTHORITATIVE rebuild of the pending map: this is a full
-    // snapshot of the index, so a decision that was settled while this tab
-    // was gone is correctly absent afterwards. Every other seeding path only
-    // ever adds (see `seedDecision`).
-    const pendingDecisions: Record<string, PendingDecision> = {}
-    for (const session of sessions) {
-      sessionsMap[session.id] = session
-      if (session.pendingDecision) pendingDecisions[session.id] = session.pendingDecision
-    }
+    const sessionsMap: Record<string, ApiSession> = Object.fromEntries(sessions.map((session) => [session.id, session]))
 
     // Anything still queued goes in first and the snapshot overwrites it —
     // the order it had when every event landed on arrival. Applied after,
     // an event older than the snapshot would undo part of it.
     flushSessionsEvents()
+    // The one AUTHORITATIVE rebuild of the pending map: this is a full
+    // snapshot of the index, so a decision that was settled while this tab
+    // was gone is correctly absent afterwards. Every other seeding path only
+    // ever adds (see `seedDecision`).
+    const pendingDecisions = pendingOfList(sessionsMap, get().pendingDecisions)
     set((state) => ({
       sessions: sessionsMap,
       order: sortIdsByLastAtDesc(sessionsMap),
@@ -1772,24 +1784,23 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   seatSessions(list, tags) {
     const sessionsMap: Record<string, ApiSession> = {}
-    const pendingDecisions: Record<string, PendingDecision> = {}
     const held = get().sessions
     for (const listed of list) {
-      const session = withHeldHistory(held[listed.id], listed)
-      sessionsMap[session.id] = session
-      if (session.pendingDecision) pendingDecisions[session.id] = session.pendingDecision
+      sessionsMap[listed.id] = withHeldHistory(held[listed.id], listed)
     }
     // The open session stays even when the list leaves it out: the phone's
     // list does not carry the ENDED fold, and an ended session can be open.
     const selectedId = get().ui.selectedId
     const selected = selectedId ? held[selectedId] : undefined
-    if (selected && !(selected.id in sessionsMap)) {
-      sessionsMap[selected.id] = selected
-      if (selected.pendingDecision) pendingDecisions[selected.id] = selected.pendingDecision
-    }
+    if (selected && !(selected.id in sessionsMap)) sessionsMap[selected.id] = selected
     // As in `loadInitial`: anything queued goes in first, the snapshot over it.
     flushSessionsEvents()
-    set({ sessions: sessionsMap, order: sortIdsByLastAtDesc(sessionsMap), pendingDecisions, tags })
+    set((state) => ({
+      sessions: sessionsMap,
+      order: sortIdsByLastAtDesc(sessionsMap),
+      pendingDecisions: pendingOfList(sessionsMap, state.pendingDecisions),
+      tags,
+    }))
   },
 
   async loadSessions(opts = {}) {
@@ -1941,16 +1952,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         selectedId && fetched
           ? {
               transcripts: {
-                [selectedId]: withQueuedTurns(
-                  [
-                    // The pages paged in above stay, when the new page reaches them.
-                    ...heldAbove(state.transcripts[selectedId] ?? [], fetched.messages),
-                    ...fetched.messages,
-                    // What the socket delivered while the page was out stays.
-                    ...unwrittenTurns(state.transcripts[selectedId] ?? [], fetched.messages),
-                  ],
-                  fetched.queued,
-                ),
+                [selectedId]: withQueuedTurns(rereadTranscript(state.transcripts[selectedId] ?? [], fetched.messages), fetched.queued),
               },
               historyLoaded: { [selectedId]: true },
               ...seatedLiveNotice(state, selectedId, fetched, asked),
@@ -2004,12 +2006,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       if (!state.historyLoaded[id]) return {}
       // The file is the whole truth except for a turn typed a moment ago
       // that it has not echoed yet, and the turns the server holds queued.
-      const current = state.transcripts[id] ?? []
-      const pending = unwrittenTurns(current, fetched)
       return {
         transcripts: {
           ...state.transcripts,
-          [id]: withQueuedTurns([...heldAbove(current, fetched), ...fetched, ...pending], page.queued),
+          [id]: withQueuedTurns(rereadTranscript(state.transcripts[id] ?? [], fetched), page.queued),
         },
         ...seatedLiveNotice(state, id, page, asked),
       }
@@ -2101,16 +2101,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
     if (msg.event === 'message') {
       const existing = state.transcripts[sessionId] ?? []
-      const heldIdx = existing.findIndex((m) => m.id === msg.message.id)
-      if (heldIdx >= 0) {
-        // A row already held under this id is either the streamed twin of
-        // this block — replaced in place, same position, same key — or the
-        // same message delivered twice, which stays deduped.
-        if (!existing[heldIdx].partial) return
-        delete streamEnds[msg.message.id]
-        const updated = existing.slice()
-        updated[heldIdx] = msg.message
-        set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
+      const replaced = replacedRow(existing, msg.message, streamEnds)
+      if (replaced) {
+        if (replaced !== existing) set({ transcripts: { ...state.transcripts, [sessionId]: replaced } })
         return
       }
 
@@ -2186,32 +2179,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
     if (msg.event === 'delta') {
       const existing = state.transcripts[sessionId] ?? []
-      const idx = existing.findIndex((m) => m.id === msg.id)
-      const end = streamEnds[msg.id]
-      if (idx < 0) {
-        // A row this tab has not seen: the block's first delta, or a join
-        // mid-stream (offset ahead of zero), in which case the row starts
-        // at the tail it can see and the complete block fills in the rest.
-        streamEnds[msg.id] = msg.offset + msg.text.length
-        const row: ChatMessage = {
-          id: msg.id,
-          role: msg.role,
-          text: msg.text,
-          timestamp: new Date().toISOString(),
-          partial: true,
-          ...(msg.model ? { model: msg.model } : {}),
-        }
-        set({ transcripts: { ...state.transcripts, [sessionId]: [...existing, row] } })
-        return
-      }
-      const row = existing[idx]
-      // Behind the row: the same delta delivered twice. Not a partial row:
-      // the block has already landed complete, and nothing may grow it.
-      if (!row.partial || end === undefined || msg.offset < end) return
-      streamEnds[msg.id] = msg.offset + msg.text.length
-      const updated = existing.slice()
-      updated[idx] = { ...row, text: (row.text ?? '') + msg.text }
-      set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
+      const updated = withDelta(existing, msg, streamEnds)
+      if (updated !== existing) set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
       return
     }
 
@@ -2364,21 +2333,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       const transcriptErrors = state.transcriptErrors[sessionId]
         ? { ...state.transcriptErrors, [sessionId]: false }
         : state.transcriptErrors
-      // A row still partial when the turn ends keeps its streamed text as
-      // final: the complete block never claimed it, and the file has the
-      // same words (spec: 2026-09-24-streaming-output-design § 1).
       const held = state.transcripts[sessionId]
-      const transcripts = held?.some((m) => m.partial)
-        ? {
-            ...state.transcripts,
-            [sessionId]: held.map((m) => {
-              if (!m.partial) return m
-              delete streamEnds[m.id]
-              const { partial: _partial, ...final } = m
-              return final
-            }),
-          }
-        : state.transcripts
+      const closed = held && withStreamsClosed(held, streamEnds)
+      const transcripts = closed && closed !== held ? { ...state.transcripts, [sessionId]: closed } : state.transcripts
       set({
         transcripts,
         transcriptErrors,
@@ -3781,7 +3738,6 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // The header chip toggles it (canvas 77d: "Click again to close").
     if (get().notesPanel?.sessionId === sessionId) {
       get().closeNotes()
-      get().closeCrew()
       return
     }
     get().closeSubagent()
@@ -4036,11 +3992,16 @@ function sessionsEventPatch(
       })
       return null
     }
-    const next = { ...existing, status: msg.status }
+    const { leadStatus } = msg
+    const next: ApiSession = {
+      ...existing,
+      status: msg.status,
+      ...(existing.crew && leadStatus ? { crew: { ...existing.crew, leadStatus } } : {}),
+    }
     return {
       sessions: { ...state.sessions, [msg.sessionId]: next },
       ...leavingStamp(state, existing, next),
-      ...liveNoticeSettled(state, msg.sessionId, msg.status),
+      ...liveNoticeSettled(state, msg.sessionId, ownStatus(next)),
     }
   }
 

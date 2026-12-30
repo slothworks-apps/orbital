@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { crewBoard, crewRequests, crewState, endCrewQuestion, leadBadge, type Crew } from '../lib/crew'
+import { crewBoard, crewRequests, crewState, endCrewQuestion, keepUnchanged, leadBadge, type Crew } from '../lib/crew'
+import { isListable } from '../lib/harnessSession'
 import { contextMenuGroups } from '../lib/sessionContextMenu'
 import type { ApiSession } from '../lib/types'
 
@@ -56,6 +57,22 @@ describe('crewRequests', () => {
   })
 })
 
+describe('keepUnchanged', () => {
+  const read = (state = 'working') => crewOf([member('a', 'lead'), member('b', 'lead', { state })])
+  it('keeps each member that says the same, and the crew when all do', () => {
+    const held = read()
+    expect(keepUnchanged(held, read())).toBe(held)
+    const next = keepUnchanged(held, read('done'))
+    expect(next.members[0]).toBe(held.members[0])
+    expect(next.members[1]).toMatchObject({ state: 'done' })
+  })
+  it('sees a member go, and a change outside the members', () => {
+    const held = read()
+    expect(keepUnchanged(held, crewOf([member('a', 'lead')])).members).toHaveLength(1)
+    expect(keepUnchanged(held, { ...read(), assignments: [{ id: 1 }] } as unknown as Crew).assignments).toHaveLength(1)
+  })
+})
+
 describe('crewBoard', () => {
   it('parts what runs, what is planned and what is done', () => {
     const a = (id: number, state: string, memberId: string | null) => ({ id, state, memberId, parentId: 'lead', title: `#${id}`, after: [], openedAt: id, closedAt: null })
@@ -66,15 +83,26 @@ describe('crewBoard', () => {
 })
 
 describe('the session menu of a lead', () => {
-  const actions = (crew: 'leads' | 'can' | null, crewOnMap = false) =>
-    contextMenuGroups(lead(), { offline: false, detachable: false, worktree: true, forks: true, crew, crewOnMap }).flat().map((r) => r.action)
+  const actions = (crew: 'leads' | 'can' | null, crewOnMap = false, provider = 'claude') =>
+    contextMenuGroups(lead({}, { provider, capabilities: { crew: true } }), { offline: false, detachable: false, worktree: true, forks: true, crew, crewOnMap }).flat().map((r) => r.action)
   it('keeps what would take the crew its lead or its folder out of it', () => {
     const shown = actions('leads', true)
-    for (const gone of ['clear', 'fork', 'handoff', 'move-to-repo', 'remove-worktree', 'make-crew']) expect(shown).not.toContain(gone)
-    expect(shown).toEqual(expect.arrayContaining(['show-crew', 'pause-crew', 'end']))
+    for (const gone of ['clear', 'handoff', 'move-to-repo', 'remove-worktree', 'make-crew']) expect(shown).not.toContain(gone)
+    expect(shown).toEqual(expect.arrayContaining(['show-crew', 'pause-crew', 'fork', 'end']))
+  })
+  it('asks no crew of an unknown agent to pause', () => {
+    expect(actions('leads', false, 'grok')).not.toContain('pause-crew')
   })
   it('offers to make a crew only of a session that can lead one', () => {
     expect(actions('can')).toContain('make-crew')
     expect(actions(null)).not.toContain('make-crew')
+  })
+})
+
+describe('isListable', () => {
+  it('lists a member once it answers to no lead', () => {
+    expect(isListable({ purpose: 'crew_member', crewLeadId: 'lead' })).toBe(false)
+    expect(isListable({ purpose: 'crew_member' })).toBe(true)
+    expect(isListable({ purpose: 'harness_draft' })).toBe(false)
   })
 })

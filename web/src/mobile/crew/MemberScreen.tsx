@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { assignmentOf, assignmentPlace, memberWord, type Crew, type Member } from '../../lib/crew'
+import { assignmentOf, assignmentPlace, memberFoot, memberWord, type Crew, type Member } from '../../lib/crew'
 import { LoginNoticeContext } from '../../panels/LoginNotice'
 import { QuestionCardPhoneContext } from '../../panels/QuestionCard'
 import { PhoneToolRowContext } from '../../panels/ToolRow'
@@ -14,7 +14,7 @@ import { phoneLoginSurface } from '../session/loginSurface'
 import { usePhoneToolRow } from '../session/TranscriptChip'
 import { pushedTop, useMobile } from '../state'
 import { MobileScreen } from '../ui'
-import { useSessionAsleep, useSessionDeviceName } from '../useDevice'
+import { useSessionAsleep, useSessionDeviceName, useSessionReady } from '../useDevice'
 import { CrewHeader } from './CrewHeader'
 import { usePhoneCrew } from './usePhoneCrew'
 
@@ -49,9 +49,8 @@ function MemberView({ crew, member }: { crew: Crew; member: Member }) {
   const macName = useSessionDeviceName(leadId)
   const models = useSessionModels(session)
   const color = useCrewColor(leadId)
-  const working = state === 'working' || state === 'waiting'
-  // Asleep, its Mac answers nothing: what was read stays, and it is read again once it is back.
-  const messages = useMemberMessages(leadId, id, working && !offline)
+  const ready = useSessionReady(leadId)
+  const { messages, loadOlder, exhausted } = useMemberMessages(leadId, id, ready)
   const ask = useCrewStore((s) => (s.stopAsk?.memberId === id ? s.stopAsk : null))
   const error = useOrbital((s) => phoneError(s.toast))
   const openMember = useMobile((s) => s.openMember)
@@ -68,9 +67,7 @@ function MemberView({ crew, member }: { crew: Crew; member: Member }) {
   useEffect(() => () => {
     if (phoneError(useOrbital.getState().toast)) useOrbital.setState({ toast: null })
   }, [])
-  const request = state === 'waiting' ? session.pendingDecision : null
-  const stopped = !working && assignment?.state === 'stopped' && state !== 'ended'
-  const through = member.path.slice(0, -1)
+  const foot = memberFoot(member, assignment, offline ? (macName ?? 'Its Mac') : null)
 
   const row = (
     <div className="flex h-[46px] items-center gap-2 border-t border-line/8 pl-[18px] pr-3.5 font-mono fs-10.5">
@@ -87,31 +84,27 @@ function MemberView({ crew, member }: { crew: Crew; member: Member }) {
       {ask && !offline && <div className="pb-3"><StopAskCard ask={ask} members={ask.labels.length} who={member.label} /></div>}
       <div className="flex min-h-11 items-center gap-3">
         <span className="flex-1 text-pretty fs-13 leading-[1.45] text-ink-600/88">
-          {offline
-            ? `${macName ?? 'Its Mac'} is asleep. Read only.`
-            : request
-              ? 'Its request is above the lead’s composer.'
-              : `You write to the lead, who passes it on${through.length > 0 ? ` through ${through.join(' and ')}` : ''}.`}
+          {foot.line}
         </span>
-        {!offline && request && (
+        {foot.opens && (
           <Button
             variant="lit"
             size="answer-touch"
             onClick={() => {
-              openRequest(leadId, request.id)
+              openRequest(leadId, foot.opens!.id)
               openSession(leadId)
             }}
           >
             Open it
           </Button>
         )}
-        {!offline && working && (
+        {foot.stops && (
           <Button variant="outline" size="answer-touch" onClick={() => void stopMember(leadId, id)}>
             <span aria-hidden className="mr-2 inline-block size-2 rounded-[1px] bg-current" />
             Stop
           </Button>
         )}
-        {!offline && stopped && (
+        {foot.continues && (
           <Button variant="outline" size="answer-touch" onClick={() => void continueMember(leadId, id)}>Let it continue</Button>
         )}
       </div>
@@ -133,6 +126,8 @@ function MemberView({ crew, member }: { crew: Crew; member: Member }) {
             resetKey={id}
             sessionId={id}
             surface="phone"
+            onLoadOlder={loadOlder}
+            exhausted={exhausted}
             // What it asks is answered at the lead, above the composer.
             readOnly
             offline={offline}

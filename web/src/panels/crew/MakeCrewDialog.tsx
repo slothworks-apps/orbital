@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import { reportError, reportFailure } from '../../lib/errors'
+import { reportError } from '../../lib/errors'
 import { command, matches, shortcutLabel } from '../../lib/keymap'
 import { useCrewStore } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
-import { refusalWords } from '../crewTemplates/logic'
 import { CREW_STEP_GRID, CrewStep, useCrewChoice } from '../NewSessionCrew'
 
 const close = () => useCrewStore.setState({ makingId: null })
@@ -37,9 +36,7 @@ export function MakeCrewDialog() {
       await api.startCrew(makingId, start)
       close()
     } catch (err) {
-      const said = refusalWords(err)
-      if (said) reportFailure(said)
-      else reportError(err, 'Could not make the session a crew')
+      reportError(err, 'Could not make the session a crew')
     } finally {
       setPending(false)
     }

@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { CREW_ROUNDS_CAP } from '@orbital/shared/crew'
 import { api } from '../../lib/api'
-import { crewRequests, limitWaiters, requestShort, type Crew, type CrewRequest } from '../../lib/crew'
+import { canPauseCrew, crewRequests, limitWaiters, requestShort, type Crew, type CrewRequest } from '../../lib/crew'
 import { reportError } from '../../lib/errors'
 import { formatResetAt } from '../../lib/limits'
 import { isPhone } from '../../lib/platform'
 import type { ApiSession, ChatMessage, PendingDecision } from '../../lib/types'
-import { noteAnswer, openRequest, pauseCrew, useCrewStore } from '../../store/crew'
+import { holdRequest, noteAnswer, openRequest, pauseCrew, useCrewStore } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
 import { AskCard } from '../AskCard'
@@ -65,8 +65,9 @@ function Request({ leadId, request, open, offline }: { leadId: string; request: 
     )
   }
   const card = { sessionId: member.session.id, toolUse: askedCall(decision) }
+  const hold = () => holdRequest(leadId, decision.id)
   return (
-    <div data-crew-request={decision.id} className="flex flex-col gap-1.5">
+    <div data-crew-request={decision.id} onClickCapture={hold} onInputCapture={hold} className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2.5 px-[7px]">
         <span className="flex-none fs-12.5 font-semibold text-ink-100">{who}</span>
         {forWhat && <span className="min-w-0 truncate fs-12 text-ink-600/85">{forWhat}</span>}
@@ -80,7 +81,8 @@ function Request({ leadId, request, open, offline }: { leadId: string; request: 
  * What of the crew waits for the user, above the lead's composer (86c): the
  * first request open and the others a line each, in the order they asked, so
  * a new message does not push them away. The lead's own question is in its
- * conversation and comes first: while it stands, none of these is open.
+ * conversation and comes first: while it stands, none of these is open but
+ * the one the user picked or has begun on.
  * Under them what the crew says about itself: a limit, a pause, and whom a
  * Stop left working (86g, 86j). `offline`: the Mac it runs on is out of a
  * phone's reach, so what waits is only told.
@@ -120,7 +122,7 @@ export function CrewQueue({ session, crew, offline = false, className = '' }: { 
           title={paused === 'rounds' ? `Paused after ${CREW_ROUNDS_CAP} rounds without you` : 'The crew is paused'}
           actions={!offline && (
             <>
-              <Button variant="lit" size={answerSize()} onClick={() => void pauseCrew(session.id, false)}>Continue</Button>
+              {canPauseCrew(session) && <Button variant="lit" size={answerSize()} onClick={() => void pauseCrew(session.id, false)}>Continue</Button>}
               {/* The phone has no board to open. */}
               {!isPhone() && (
                 <Button variant="outline" size={answerSize()} onClick={() => useOrbital.getState().openCrew(session.id, { tab: 'board' })}>Open the board</Button>

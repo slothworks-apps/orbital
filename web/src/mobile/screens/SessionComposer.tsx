@@ -22,7 +22,7 @@ import { DictationLine, DictationRow, PhoneStage, UnsentCard } from '../dictatio
 import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
 import { sessionProviderName } from '../../lib/providers'
 import { useDenial } from '../../store/denial'
-import { ownStatus } from '../../lib/crew'
+import { leadsCrew, ownStatus } from '../../lib/crew'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -66,7 +66,7 @@ export function SessionComposer({ id }: { id: string }) {
 
 function LiveComposer({ id }: { id: string }) {
   const status = useOrbital((s) => (s.sessions[id] ? ownStatus(s.sessions[id]) : undefined))
-  const leads = useOrbital((s) => (s.sessions[id]?.crew?.members ?? 0) > 0)
+  const leads = useOrbital((s) => leadsCrew(s.sessions[id]))
   // 26c: an Orbital session compacting its context takes no message (as `DetailPanel`).
   const compacting = useOrbital((s) => s.sessions[id]?.source === 'web' && s.sessions[id]?.compacting != null)
   // A composer locked from outside (`ComposerLockContext`; the website's

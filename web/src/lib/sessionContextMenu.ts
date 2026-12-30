@@ -1,3 +1,4 @@
+import { canPauseCrew } from './crew'
 import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor } from './sessionMenu'
 import { canAsk } from './providers'
 import type { ApiSession } from './types'
@@ -57,8 +58,8 @@ export interface ContextMenuOptions {
   group?: 'none' | 'in' | null
   /**
    * It leads a crew (`leads`), or can be made to (`can`): canvas `Feature -
-   * Crew` 86e, 86g. A lead is not cleared, forked or moved, since its members
-   * go by its conversation and its folder.
+   * Crew` 86e, 86g. What a lead's menu leaves out is `menuFor`'s, and
+   * its worktree is not removed under its members.
    */
   crew?: 'leads' | 'can' | null
   /** The menu is on a list, from where a crew's inside is shown on the map. */
@@ -80,11 +81,11 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  * An empty group is left out.
  */
 export function contextMenuGroups(
-  session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
+  session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities' | 'crew' | 'crewLeadId'>,
   { offline, detachable, worktree = false, forks = false, group = null, crew = null, crewOnMap = false }: ContextMenuOptions,
 ): ContextRow[][] {
   const leads = crew === 'leads'
-  const { items } = menuFor(session, offline, true, forks && !leads, worktree && !leads)
+  const { items } = menuFor(session, offline, true, forks, worktree, leads)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
   if (leads && crewOnMap) openings.push('show-crew')
   const labels: ContextAction[] = []
@@ -96,7 +97,7 @@ export function contextMenuGroups(
     else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)
   }
   if (crew === 'can') labels.push('make-crew')
-  if (leads && session.status !== 'ended') labels.push('pause-crew')
+  if (leads && canPauseCrew(session)) labels.push('pause-crew')
   if (group) labels.push('group')
   if (group === 'in') labels.push('ungroup')
   // 79f: the id leads the copy items — the menu is about the session, the
@@ -104,7 +105,7 @@ export function contextMenuGroups(
   labels.push('copy-id', 'copy-path')
   // 75d: under Copy path, with the repository named on the right.
   if (items.includes(MOVE_ITEM)) labels.push(MOVE_ITEM)
-  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item) && !(leads && item === 'clear'))
+  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item))
   if (worktree && !leads) deliberate.push('remove-worktree')
   return [openings, labels, deliberate]
     .filter((group) => group.length > 0)

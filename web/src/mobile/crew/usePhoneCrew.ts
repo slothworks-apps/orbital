@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from 'react'
-import { canLeadCrew, crewEnabled, withCrewRows, type Crew } from '../../lib/crew'
+import { useMemo } from 'react'
+import { crewEnabled, readsCrew, withCrewRows, type Crew } from '../../lib/crew'
 import type { ApiSession, ChatMessage } from '../../lib/types'
-import { readCrew, useCrewStore } from '../../store/crew'
+import { useCrewOf, useCrewStore } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { useSessionReady } from '../useDevice'
 import { sessionSupports } from '../version'
@@ -16,18 +16,8 @@ import { shownCrew } from './model'
 export function usePhoneCrew(session: ApiSession | undefined): Crew | undefined {
   const on = useOrbital((s) => crewEnabled(s.settings))
   const ready = useSessionReady(session?.id ?? null)
-  const id = session && canLeadCrew(session) && (on || session.crew) && sessionSupports('crew', session.id) ? session.id : undefined
-  const rev = session?.crew?.rev
-  const read = useCrewStore((s) => (id ? s.views[id] : undefined))
-  // Coming back to the app reads the session list anew, and the requests of
-  // members, who are not in it, go with the old one: their cards would stay
-  // up with nothing behind them.
-  const lost = useOrbital((s) =>
-    read?.members.some(({ session: m }) =>
-      m.pendingDecision && !s.pendingDecisions[m.id] && !(m.pendingDecision.id in s.decisionVerdicts) && !(m.pendingDecision.id in s.decisionAnswers)) ?? false)
-  useEffect(() => {
-    if (id && ready) void readCrew(id)
-  }, [id, rev, ready, lost])
+  const id = session && readsCrew(session) && (on || session.crew) && sessionSupports('crew', session.id) ? session.id : undefined
+  const read = useCrewOf(id, session?.crew?.rev, ready)
   return session && id ? shownCrew(session, read) : undefined
 }
 

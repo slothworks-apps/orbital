@@ -13,6 +13,7 @@ import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence'
 import { LIMITS_TOPIC } from '@orbital/shared/limits'
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins'
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings'
+import { leadOfMember } from '../../lib/crew'
 import { mergeMemberLimits, ownLimitDirs } from '../limits/members'
 import type { DictationTarget, SwappableClient } from './clientRef'
 import { mediaTypeOf } from './imageResolver'
@@ -634,7 +635,7 @@ export class GroupFederation implements SwappableClient {
     if (raw.topic === PROFILE_LOGINS_TOPIC) return this.emitHub({ ...raw, machine: source.id })
     // Another member's session is that member's to tell.
     const session = sessionOfTopic(raw.topic)
-    if (session !== null && this.owners.get(session) !== source.id) return
+    if (session !== null && this.topicOwner(session) !== source.id) return
     this.emitHub(raw)
   }
 
@@ -1233,6 +1234,12 @@ export class GroupFederation implements SwappableClient {
     return owner === undefined || owner === source.id || this.channelOf(owner) === null
   }
 
+  /** Who tells about a session: its owner, and for a crew's member, which no list names, its lead's. */
+  private topicOwner(id: string): string | undefined {
+    const lead = leadOfMember(id)
+    return this.owners.get(id) ?? (lead === undefined ? undefined : this.owners.get(lead))
+  }
+
   /** Records `source` as the session's owner; true when that is news, so per-session topics move. */
   private own(source: Source, session: Session): boolean {
     if (!this.mayOwn(source, session.id)) return false
@@ -1282,7 +1289,7 @@ export class GroupFederation implements SwappableClient {
           continue
         }
         const session = sessionOfTopic(topic)
-        if (session !== null ? this.owners.get(session) === source.id : fallback === source) want.add(topic)
+        if (session !== null ? this.topicOwner(session) === source.id : fallback === source) want.add(topic)
       }
       if (servesPresence(this.helloOf(source.id))) want.add(PRESENCE_TOPIC)
       for (const topic of want) {

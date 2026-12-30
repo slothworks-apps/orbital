@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CrewScope, CrewTemplate } from '@orbital/shared/crew'
 import { standingPick, startersLine } from '../panels/NewSessionCrew'
-import { draftProblem, emptyDraft, freeName, groupTemplates, refusalWords, roleFromAgent, type CrewDraft } from '../panels/crewTemplates/logic'
+import { draftProblem, emptyDraft, freeName, groupTemplates, roleFromAgent, type CrewDraft } from '../panels/crewTemplates/logic'
 import { SAVE_DELAY_MS, TemplateSaver } from '../panels/crewTemplates/templateSaver'
 import { newRole } from '../store/crew'
 
@@ -56,11 +56,6 @@ describe('crew templates', () => {
   it('copies an agent file under a name no role has', () => {
     const agent = { name: 'reviewer', description: 'd', instructions: 'Read it.', model: 'opus', path: '~/.claude/agents/reviewer.md', project: null }
     expect(roleFromAgent(agent, [newRole('Reviewer')])).toMatchObject({ name: 'reviewer 2', instructions: 'Read it.', model: 'opus' })
-  })
-
-  it('reads the server’s sentence out of a refusal only', () => {
-    expect(refusalWords(new Error('{"error":"invalid_template","message":"name is required"}'))).toBe('name is required')
-    expect(refusalWords(new Error('Failed to fetch'))).toBeNull()
   })
 })
 

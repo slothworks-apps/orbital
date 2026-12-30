@@ -40,7 +40,6 @@ import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, use
 import { clientRef } from './transport/clientRef'
 import { groupRef, type GroupHandle } from './transport/groupRef'
 import { makeImageResolver } from './transport/imageResolver'
-import { withMemberPage } from './transport/memberPage'
 import { makeTunnelFetch } from './transport/tunnelFetch'
 import { TunnelSocket } from './transport/tunnelSocket'
 import { anySupports, sessionSupports } from './version'
@@ -88,11 +87,13 @@ export async function boot(): Promise<void> {
   configureTranscriptPages(TRANSCRIPT_PAGE_SIZE)
   applySystemTextScale()
   configureApi({
-    fetch: withMemberPage(makeTunnelFetch(clientRef)),
+    fetch: makeTunnelFetch(clientRef),
     upload: makeTunnelUpload(clientRef),
     // Each answer must fit one relay frame (spec 2026-10-05-mobile-next § 3).
     subagentPageSize: PHONE_SUBAGENT_PAGE,
     taskOutputMaxBytes: PHONE_OUTPUT_TAIL_BYTES,
+    crewMemberPageSize: TRANSCRIPT_PAGE_SIZE,
+    crewBrief: true,
   })
   configureSocket({ WebSocketImpl: () => new TunnelSocket(clientRef) as unknown as WebSocket })
   // Named files — reply thumbnails, the gallery's agent items, PDFs — come over `file_get`.

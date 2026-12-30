@@ -80,6 +80,12 @@ export function menuFor(
    * can move to the main checkout; a terminal's cannot be moved.
    */
   inWorktree = false,
+  /**
+   * It leads a crew (canvas `Feature - Crew` 86g): its members go by its
+   * conversation and its folder, so it is not cleared, handed off or moved. A
+   * fork leaves both where they are.
+   */
+  leads = false,
 ): MenuShape {
   // Canvas 84g: nothing is asked of an agent this Orbital does not know, a launch
   // that has not started included; its labels are Orbital's own.
@@ -95,9 +101,9 @@ export function menuFor(
   if (forks && sessionHas(session, 'fork')) items.push('fork')
   if (!terminal) {
     // The handoff's summary is written by the session's own provider.
-    if (forks && sessionHas(session, 'helperQueries')) items.push('handoff')
-    if (inWorktree) items.push('move-to-repo')
-    items.push('clear')
+    if (forks && !leads && sessionHas(session, 'helperQueries')) items.push('handoff')
+    if (inWorktree && !leads) items.push('move-to-repo')
+    if (!leads) items.push('clear')
     if (session.status !== 'ended') items.push('end')
   } else if (macTakesOver && canTakeOver(session)) {
     items.push('takeover')

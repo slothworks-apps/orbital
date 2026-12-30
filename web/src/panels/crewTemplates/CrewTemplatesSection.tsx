@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CrewTemplate, CrewTemplateBody } from '@orbital/shared/crew'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
+import { providerRefusalIn } from '../../lib/providerRefusal'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
@@ -9,7 +10,7 @@ import { useEscapeLayer } from '../../ui/escapeLayer'
 import { MenuButton } from '../../ui/Menu'
 import { projectOfCwd } from '../harnessTemplates/logic'
 import { CrewTemplateEditor, type ProjectChoice } from './CrewTemplateEditor'
-import { draftProblem, emptyDraft, freeName, groupTemplates, refusalWords, toDraft, type CrewDraft } from './logic'
+import { draftProblem, emptyDraft, freeName, groupTemplates, toDraft, type CrewDraft } from './logic'
 import { TemplateSaver } from './templateSaver'
 
 /** Orbital's own two; what is added is a copy the user may edit and delete. */
@@ -111,7 +112,7 @@ export function CrewTemplatesSection() {
         seat(saved)
         setSaving({ state: 'saved' })
       },
-      onFailed: (err) => setSaving({ state: 'failed', message: refusalWords(err) ?? 'The template could not be saved.' }),
+      onFailed: (err) => setSaving({ state: 'failed', message: (err instanceof Error && providerRefusalIn(err.message)) || 'The template could not be saved.' }),
     })
     saver.current = mine
     setSaving({ state: template ? 'saved' : 'idle' })

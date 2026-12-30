@@ -1,13 +1,16 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { CrewMemberState } from '@orbital/shared/crew'
-import { crewChip, crewEnabled, TONE_INK, type StateWord } from '../../lib/crew'
+import {
+  assignmentOf, crewChip, crewEnabled, memberPlace, memberWord, TONE_INK, workedFor, workingLine, type Crew, type Member, type StateWord,
+} from '../../lib/crew'
+import { capital, numberWord } from '../../lib/galaxies'
 import { primaryTag } from '../../lib/primaryTag'
 import { tagColor, type ApiSession } from '../../lib/types'
 import type { StopAsk } from '../../store/crew'
 import { letThemFinish, stopThemToo } from '../../store/crew'
 import { useOrbital } from '../../store/store'
-import { numberWord, workingLine } from '../../lib/crew'
 import { isPhone } from '../../lib/platform'
+import { formatCostReading } from '../../stats/format'
 import { Button, type ButtonProps } from '../../ui/Button'
 import { headerChipClass } from '../../ui/Chip'
 
@@ -50,9 +53,10 @@ export function StateMark({ word }: { word: StateWord }) {
 /**
  * The crew's way in (86b): a chip in the lead's state row, after the
  * session's own chips. Lit while the crew is in the side slot, and a second
- * press closes it.
+ * press closes it. `compact` says only how many there are: what waits is in
+ * the badge and above the composer too.
  */
-export function CrewChip({ session }: { session: ApiSession }) {
+export function CrewChip({ session, compact }: { session: ApiSession; compact: boolean }) {
   const on = useOrbital((s) => crewEnabled(s.settings))
   const open = useOrbital((s) => s.crewPanel?.sessionId === session.id)
   const crew = session.crew
@@ -66,8 +70,111 @@ export function CrewChip({ session }: { session: ApiSession }) {
       onClick={() => useOrbital.getState().openCrew(session.id)}
       className={`${headerChipClass(open)} whitespace-nowrap`}
     >
-      {crewChip(crew)}
+      {crewChip(compact ? { members: crew.members, waiting: 0, paused: null } : crew)}
     </button>
+  )
+}
+
+/** The line down the side of those a member started: they hang on it (86b). */
+function Under({ last, touch, children }: { last: boolean; touch: boolean; children: ReactNode }) {
+  const [left, corner, down] = touch ? ['left-[24px]', 'top-[19px]', 'h-[19px]'] : ['left-[26px]', 'top-[18px]', 'h-[18px]']
+  return (
+    <div className="relative">
+      <span aria-hidden className={`absolute top-0 ${left} border-l border-dashed border-line/30 ${last ? down : 'h-full'}`} />
+      <span aria-hidden className={`absolute ${corner} ${left} w-4 border-t border-dashed border-line/30`} />
+      {children}
+    </div>
+  )
+}
+
+/** The rows a member's or an assignment's own ones follow, with the hairline after the last of them. `touch`: on the phone. */
+export function CrewTree<T>({ rows, depthOf, keyOf, touch = false, children }: {
+  rows: readonly T[]
+  depthOf: (row: T) => number
+  keyOf: (row: T) => string | number
+  touch?: boolean
+  children: (row: T, small: boolean) => ReactNode
+}) {
+  return rows.map((row, i) => {
+    const small = depthOf(row) > 1
+    const follows = rows[i + 1] !== undefined && depthOf(rows[i + 1]) > 1
+    return (
+      <div key={keyOf(row)} className={follows ? '' : `border-b border-line/8 ${small ? 'pb-1.5' : ''}`}>
+        {small ? <Under last={!follows} touch={touch}>{children(row, true)}</Under> : children(row, false)}
+      </div>
+    )
+  })
+}
+
+const MEMBER_PAD = {
+  desktop: { row: 'gap-3 px-5 py-[13px]', small: 'gap-2.5 py-2 pr-5 pl-[50px]' },
+  touch: { row: 'gap-3 px-[18px] py-[15px]', small: 'gap-2.5 py-[9px] pr-[18px] pl-[50px]' },
+}
+
+/** Who works for the lead, a row each, in the order given (86b, 86h MEMBERS). */
+export function MemberRows({ crew, members, color, touch = false, onOpen }: {
+  crew: Crew
+  members: readonly (Member & { depth: number })[]
+  color: string
+  touch?: boolean
+  onOpen: (memberId: string) => void
+}) {
+  const pad = MEMBER_PAD[touch ? 'touch' : 'desktop']
+  return (
+    <CrewTree rows={members} depthOf={(m) => m.depth} keyOf={(m) => m.session.id} touch={touch}>
+      {(member, small) => {
+        const assignment = assignmentOf(crew, member)
+        return (
+          <button
+            type="button"
+            onClick={() => onOpen(member.session.id)}
+            className={`flex w-full items-start text-left ${touch ? '' : 'hover:bg-line/5'} ${small ? pad.small : pad.row}`}
+          >
+            <span className={small ? 'pt-px' : 'pt-[2px]'}><MemberGlyph state={member.state} color={color} small={small} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2.5">
+                <span className={`min-w-0 flex-1 leading-[1.35] font-semibold text-pretty text-ink-100 ${small ? 'fs-12.5' : 'fs-13.5'}`}>{member.label}</span>
+                <StateMark word={memberWord(member, assignment)} />
+              </span>
+              <span className={`block text-pretty text-ink-600/88 ${small ? 'mt-0.5 fs-12 leading-[1.4]' : 'mt-1 fs-12.5 leading-[1.45]'}`}>{assignment?.title ?? 'Nothing yet'}</span>
+              {!small && <span className="mt-1 block font-mono fs-10.5 text-ink-900/70">{memberPlace(member)}</span>}
+            </span>
+          </button>
+        )
+      }}
+    </CrewTree>
+  )
+}
+
+/**
+ * What the crew took so far (86b's foot): the whole, then the lead's share
+ * and the members', by time where nothing says what it cost. The phone says
+ * only the whole (86h).
+ */
+export function CrewUsageFoot({ usage: { lead, members }, touch = false }: Pick<Crew, 'usage'> & { touch?: boolean }) {
+  const ms = lead.ms + members.ms
+  const cost = lead.cost + members.cost
+  if (ms === 0 && cost === 0) return null
+  const share = (part: Crew['usage']['lead']) => (cost > 0 ? formatCostReading({ total: part.cost, partial: part.partial }) : workedFor(part.ms))
+  const [a, b] = cost > 0 ? [lead.cost, members.cost] : [lead.ms, members.ms]
+  const whole = cost > 0 ? ` · ${formatCostReading({ total: cost, partial: lead.partial || members.partial })}` : ''
+  return (
+    <div className={`flex-none border-t border-line/10 font-mono ${touch ? 'px-[18px] pt-3 pb-2' : 'px-5 py-[13px]'}`}>
+      <div className={`flex text-ink-100 ${touch ? 'fs-11.5' : 'fs-11'}`}><span>whole crew</span><span className="flex-1" /><span>{workedFor(ms)}{whole}</span></div>
+      {!touch && (
+        <>
+          <div aria-hidden className="mt-2 flex h-1 gap-0.5">
+            <span className="rounded-[2px] bg-ink-500/85" style={{ flex: a }} />
+            <span className="rounded-[2px] bg-ink-500/35" style={{ flex: b }} />
+          </div>
+          <div className="mt-[7px] flex fs-10.5 text-ink-900/80">
+            <span>lead {share(lead)}</span>
+            <span className="flex-1" />
+            <span>members {share(members)}</span>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -84,8 +191,6 @@ export function CrewCard({ title, children, actions }: { title: string; children
     </div>
   )
 }
-
-const capital = (text: string): string => text[0].toUpperCase() + text.slice(1)
 
 /** After a Stop: those under it still work (86g STOP ON THE LEAD, STOP ON A MEMBER WITH MEMBERS). Unanswered, they finish. */
 export function StopAskCard({ ask, members, who }: { ask: StopAsk; members: number; who: string }) {

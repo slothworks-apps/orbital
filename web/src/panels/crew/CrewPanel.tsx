@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react'
 import { crewTree } from '@orbital/shared/crew'
 import {
-  afterLine, assignmentOf, assignmentPlace, crewBoard, memberPlace, memberWord, workedFor,
+  afterLine, assignmentOf, assignmentPlace, canPauseCrew, crewBoard, memberFoot, memberWord,
   type BoardRow, type Crew, type Member,
 } from '../../lib/crew'
 import { formatTokens } from '../../lib/format'
@@ -18,63 +17,14 @@ import { slotChrome } from '../HarnessPanel'
 import { DashedSeam, HeadButton, Kicker, type Chrome } from '../harness/parts'
 import { BackToSession, type SubagentPanelProps } from '../SubagentPanel'
 import { TranscriptView } from '../TranscriptView'
-import { CrewTalkProvider, MemberGlyph, StateMark, StopAskCard, useCrewColor } from './parts'
-
-const money = (dollars: number): string => `$${dollars.toFixed(2)}`
-
-/** One line down the side of those a member started: they hang on it (86b). */
-function Under({ last, children }: { last: boolean; children: ReactNode }) {
-  return (
-    <div className="relative">
-      <span aria-hidden className={`absolute top-0 left-[26px] border-l border-dashed border-line/30 ${last ? 'h-[18px]' : 'h-full'}`} />
-      <span aria-hidden className="absolute top-[18px] left-[26px] w-4 border-t border-dashed border-line/30" />
-      {children}
-    </div>
-  )
-}
-
-/** The rows a member's or an assignment's own ones follow, with the hairline after the last of them. */
-function Tree<T>({ rows, depthOf, keyOf, children }: { rows: readonly T[]; depthOf: (row: T) => number; keyOf: (row: T) => string | number; children: (row: T, small: boolean) => ReactNode }) {
-  return rows.map((row, i) => {
-    const small = depthOf(row) > 1
-    const follows = rows[i + 1] !== undefined && depthOf(rows[i + 1]) > 1
-    return (
-      <div key={keyOf(row)} className={follows ? '' : `border-b border-line/8 ${small ? 'pb-1.5' : ''}`}>
-        {small ? <Under last={!follows}>{children(row, true)}</Under> : children(row, false)}
-      </div>
-    )
-  })
-}
+import { CrewTalkProvider, CrewTree, CrewUsageFoot, MemberGlyph, MemberRows, StateMark, StopAskCard, useCrewColor } from './parts'
 
 function Members({ crew, color, onOpen }: { crew: Crew; color: string; onOpen: (memberId: string) => void }) {
   const members = crewTree(crew.members, crew.leadId)
   if (members.length === 0) {
     return <p className="px-5 py-4 fs-12.5 leading-[1.55] text-pretty text-ink-600/85">Nobody works for the lead yet. It starts members when it hands out the first assignment.</p>
   }
-  return (
-    <Tree rows={members} depthOf={(m) => m.depth} keyOf={(m) => m.session.id}>
-      {(member, small) => {
-        const assignment = assignmentOf(crew, member)
-        return (
-          <button
-            type="button"
-            onClick={() => onOpen(member.session.id)}
-            className={`flex w-full items-start text-left hover:bg-line/5 ${small ? 'gap-2.5 py-2 pr-5 pl-[50px]' : 'gap-3 px-5 py-[13px]'}`}
-          >
-            <span className={small ? 'pt-px' : 'pt-[2px]'}><MemberGlyph state={member.state} color={color} small={small} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-2.5">
-                <span className={`flex-1 leading-[1.35] font-semibold text-pretty text-ink-100 ${small ? 'fs-12.5' : 'fs-13.5'}`}>{member.label}</span>
-                <StateMark word={memberWord(member, assignment)} />
-              </span>
-              <span className={`block text-pretty text-ink-600/88 ${small ? 'mt-0.5 fs-12 leading-[1.4]' : 'mt-1 fs-12.5 leading-[1.45]'}`}>{assignment?.title ?? 'Nothing yet'}</span>
-              {!small && <span className="mt-1 block font-mono fs-10.5 text-ink-900/70">{memberPlace(member)}</span>}
-            </span>
-          </button>
-        )
-      }}
-    </Tree>
-  )
+  return <MemberRows crew={crew} members={members} color={color} onOpen={onOpen} />
 }
 
 function Board({ crew, color, onOpen }: { crew: Crew; color: string; onOpen: (memberId: string) => void }) {
@@ -84,7 +34,7 @@ function Board({ crew, color, onOpen }: { crew: Crew; color: string; onOpen: (me
   }
   const heading = (text: string) => <div className="px-5 pt-3.5 pb-1 font-mono fs-10 tracking-[0.16em] text-ink-900/60">{text}</div>
   const part = (rows: BoardRow[], planned = false) => (
-    <Tree rows={rows} depthOf={(r) => r.depth} keyOf={(r) => r.assignment.id}>
+    <CrewTree rows={rows} depthOf={(r) => r.depth} keyOf={(r) => r.assignment.id}>
       {({ assignment, member }, small) => {
         const place = planned
           ? afterLine(crew, assignment)
@@ -118,7 +68,7 @@ function Board({ crew, color, onOpen }: { crew: Crew; color: string; onOpen: (me
           <div className={box}>{row}</div>
         )
       }}
-    </Tree>
+    </CrewTree>
   )
   return (
     <>
@@ -135,41 +85,17 @@ function Board({ crew, color, onOpen }: { crew: Crew; color: string; onOpen: (me
   )
 }
 
-/** What the crew took so far, the lead's share and the members' (86b's foot). */
-function Usage({ usage }: { usage: Crew['usage'] }) {
-  const { lead, members } = usage
-  const ms = lead.ms + members.ms
-  const cost = lead.cost + members.cost
-  if (ms === 0 && cost === 0) return null
-  // By time where nothing says what it cost.
-  const [a, b] = cost > 0 ? [lead.cost, members.cost] : [lead.ms, members.ms]
-  return (
-    <div className="flex-none border-t border-line/10 px-5 py-[13px] font-mono">
-      <div className="flex fs-11 text-ink-100"><span>whole crew</span><span className="flex-1" /><span>{workedFor(ms)}{cost > 0 && ` · ${money(cost)}`}</span></div>
-      <div aria-hidden className="mt-2 flex h-1 gap-0.5">
-        <span className="rounded-[2px] bg-ink-500/85" style={{ flex: a }} />
-        <span className="rounded-[2px] bg-ink-500/35" style={{ flex: b }} />
-      </div>
-      <div className="mt-[7px] flex fs-10.5 text-ink-900/80">
-        <span>lead {cost > 0 ? money(lead.cost) : workedFor(lead.ms)}</span>
-        <span className="flex-1" />
-        <span>members {cost > 0 ? money(members.cost) : workedFor(members.ms)}</span>
-      </div>
-    </div>
-  )
-}
-
 /** One member, to read: its state, its assignment and its conversation. Nobody writes to it but the one above (86b). */
 function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; member: Member; color: string; chrome: Chrome; onBack: () => void }) {
   const { session } = member
   const models = useOrbital((s) => s.models)
-  const working = member.state === 'working' || member.state === 'waiting'
-  const messages = useMemberMessages(crew.leadId, session.id, working)
+  const up = useOrbital((s) => s.ui.wsStatus === 'open' && s.sessions[crew.leadId]?.machine?.online !== false)
+  const { messages, loadOlder, exhausted } = useMemberMessages(crew.leadId, session.id, up)
   const ask = useCrewStore((s) => (s.stopAsk?.memberId === session.id ? s.stopAsk : null))
   const assignment = assignmentOf(crew, member)
   const word = memberWord(member, assignment)
   const above = member.path.at(-2) ?? null
-  const stopped = !working && assignment?.state === 'stopped' && member.state !== 'ended'
+  const foot = memberFoot(member, assignment)
   const model = session.resolvedModel ?? session.model
   return (
     <CrewTalkProvider value={{ leadId: crew.leadId, parent: above ?? 'Lead', openMember: (memberId) => useOrbital.getState().openCrew(crew.leadId, { memberId }) }}>
@@ -209,6 +135,8 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
             resetKey={session.id}
             surface="subagent"
             sessionId={session.id}
+            onLoadOlder={loadOlder}
+            exhausted={exhausted}
             // What it asks is answered at the lead, above the composer.
             readOnly
           />
@@ -217,17 +145,15 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
       {ask && <div className="flex-none px-4 pb-3"><StopAskCard ask={ask} members={ask.labels.length} who={member.label} /></div>}
       <div className="flex flex-none items-center gap-3.5 border-t border-line/10 px-5 pt-[13px] pb-[15px]">
         <span className="flex-1 fs-12.5 leading-[1.45] text-pretty text-ink-600/88">
-          {member.state === 'waiting' ? 'Its request is above the lead’s composer.' : `You write to the lead, who passes it on${member.path.length > 1 ? ` through ${member.path.slice(0, -1).join(' and ')}` : ''}.`}
+          {foot.line}
         </span>
-        {member.state === 'waiting' && session.pendingDecision && (
-          <Button variant="lit" size="answer" onClick={() => openRequest(crew.leadId, session.pendingDecision!.id)}>Open it</Button>
-        )}
-        {working && (
+        {foot.opens && <Button variant="lit" size="answer" onClick={() => openRequest(crew.leadId, foot.opens!.id)}>Open it</Button>}
+        {foot.stops && (
           <Button variant="outline" size="answer" onClick={() => void stopMember(crew.leadId, session.id)}>
             <span aria-hidden className="mr-1.5 inline-block size-2 rounded-[1px] bg-current" />Stop
           </Button>
         )}
-        {stopped && <Button variant="outline" size="answer" onClick={() => void continueMember(crew.leadId, session.id)}>Let it continue</Button>}
+        {foot.continues && <Button variant="outline" size="answer" onClick={() => void continueMember(crew.leadId, session.id)}>Let it continue</Button>}
       </div>
     </CrewTalkProvider>
   )
@@ -272,12 +198,10 @@ function CrewSlot({ leadId, widthPx, inWindow, swap }: { leadId: string; widthPx
                   align="right"
                   entries={[
                     { key: 'rename', label: 'Rename', onSelect: () => askToRename(leadId, (id) => void useOrbital.getState().select(id)) },
-                    ...(live
-                      ? [
-                          { key: 'pause', label: paused ? 'Continue crew' : 'Pause crew', onSelect: () => void pauseCrew(leadId, !paused) },
-                          { key: 'end', label: 'End crew…', onSelect: () => useOrbital.getState().setDialog('end') },
-                        ]
+                    ...(session && canPauseCrew(session)
+                      ? [{ key: 'pause', label: paused ? 'Continue crew' : 'Pause crew', onSelect: () => void pauseCrew(leadId, !paused) }]
                       : []),
+                    ...(live ? [{ key: 'end', label: 'End crew…', onSelect: () => useOrbital.getState().setDialog('end') }] : []),
                   ]}
                   renderTrigger={(props) => <HeadButton label="Crew actions" {...props}>⋯</HeadButton>}
                 />
@@ -302,7 +226,7 @@ function CrewSlot({ leadId, widthPx, inWindow, swap }: { leadId: string; widthPx
           <div className="min-h-0 flex-1 overflow-auto">
             {crew && (tab === 'members' ? <Members crew={crew} color={color} onOpen={open} /> : <Board crew={crew} color={color} onOpen={open} />)}
           </div>
-          {crew && <Usage usage={crew.usage} />}
+          {crew && <CrewUsageFoot usage={crew.usage} />}
         </>
       )}
     </Panel>
