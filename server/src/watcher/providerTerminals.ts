@@ -14,7 +14,7 @@ export const RECHECK_OPEN_MS = 20_000;
 interface Look {
   all: boolean;
   ids: Set<string>;
-  /** Those something was written to, so there is news even where they stand as before. */
+  /** Those the watch named, so there is news even where they stand as before. */
   heard: Set<string>;
   done: Promise<void>;
 }
@@ -47,6 +47,12 @@ export class ProviderTerminals extends EventEmitter implements Registry {
   private live = new Map<string, LiveSession>();
   /** The provider's id of each session that is live. */
   private readonly theirs = new Map<string, string>();
+  /**
+   * How far each session that is live was written when `changed` last told of
+   * it, or when it was first listed. Not how far it was last read: a look
+   * whose answer failed, or that was about something else, tells nobody.
+   */
+  private readonly told = new Map<string, number>();
   private stopWatch: (() => void) | null = null;
   private recheck: NodeJS.Timeout | null = null;
   /** One question at a time, in order: an older answer never lands on a newer one. */
@@ -80,8 +86,8 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     const id = this.theirs.get(sessionId);
     if (id === undefined) return;
     // A listing trusts the last known holder of the lock; this looks at the lock itself.
-    const open = await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: [id] });
-    await this.look([id], open.get(id)?.wrote);
+    await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: [id] });
+    await this.look([id]);
   }
 
   get(sessionId: string): LiveSession | undefined {
@@ -109,25 +115,33 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     const listed = [...this.theirs];
     try {
       const open = await this.deps.sessions.stillOpen({ claudeDirId: this.deps.claudeDirId, ids: listed.map(([, theirs]) => theirs) });
-      const moved: string[] = [];
-      const heard: string[] = [];
+      if (this.closed) return;
+      const ask: string[] = [];
       const read: string[] = [];
       for (const [id, theirs] of listed) {
         const now = open.get(theirs);
         const status = now && statusOf(now.state);
-        if (status === this.live.get(id)?.status && !now?.wrote) continue;
-        if (!now?.wrote) moved.push(theirs);
-        else if (status === 'working' && this.live.get(id)?.status === 'working') read.push(id);
-        else heard.push(theirs);
+        const same = status === this.live.get(id)?.status;
+        if (same && !this.wroteOn(id, now?.written)) continue;
+        if (same && status === 'working') {
+          read.push(id);
+          this.told.set(id, now!.written!);
+        } else ask.push(theirs);
       }
-      if (read.length > 0 && !this.closed) this.deps.changed(read);
-      await Promise.all([this.look(moved), this.look(heard, true)]);
+      if (read.length > 0) this.deps.changed(read);
+      await this.look(ask);
     } catch (err) {
       if (!this.closed) this.deps.onError(err);
     }
   }
 
-  /** Without `ids`, at everything. `heard`: something was written to them. */
+  /** Whether more is written of a live session than was told of. */
+  private wroteOn(id: string, written: number | null | undefined): boolean {
+    const told = this.told.get(id);
+    return told !== undefined && written != null && written !== told;
+  }
+
+  /** Without `ids`, at everything. `heard`: the watch named them. */
   private look(ids?: string[], heard = false): Promise<void> {
     if (this.closed || ids?.length === 0) return Promise.resolve();
     if (!this.next) {
@@ -187,11 +201,16 @@ export class ProviderTerminals extends EventEmitter implements Registry {
     for (const id of before.keys()) {
       if (next.has(id)) continue;
       this.theirs.delete(id);
+      this.told.delete(id);
       this.emit('remove', id);
     }
-    // One of Orbital's own that no other program had is told of by the Runner.
-    const news = [...known].filter(([theirs, id]) => (heard.has(theirs) && (id === theirs || before.has(id) || next.has(id))) || before.get(id)?.status !== next.get(id)?.status);
-    if (asked && news.length > 0) this.deps.changed(news.map(([, id]) => id));
+    const news = [...known].filter(([theirs, id]) => this.wroteOn(id, open.get(id)?.written)
+      // What everything there is was asked for is no news of each.
+      || (asked && ((heard.has(theirs)
+        // One of Orbital's own that no other program had is told of by the Runner.
+        && (id === theirs || before.has(id) || next.has(id))) || before.get(id)?.status !== next.get(id)?.status))).map(([, id]) => id);
+    for (const [id, { written }] of open) if (written !== null && (news.includes(id) || !this.told.has(id))) this.told.set(id, written);
+    if (news.length > 0) this.deps.changed(news);
   }
 }
 

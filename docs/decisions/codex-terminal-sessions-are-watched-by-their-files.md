@@ -27,7 +27,8 @@ files, without asking a process:
 Changes come from watching both folders. macOS tells of writes to a file only once it is
 closed, so the sessions known to be open are also looked at every 20 seconds, in the same
 files, for how they stand and whether they grew: a turn can begin and end between two
-looks. The end of a turn can show that much later.
+looks. The end of a turn can show that much later. Whether one grew is compared with what
+was last told of it, not with what was last read, so a look that fails loses nothing.
 
 ## Ruled out
 

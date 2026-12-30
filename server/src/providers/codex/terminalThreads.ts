@@ -169,16 +169,16 @@ export class TerminalThreads implements TerminalSessions {
     const theirs = known.filter(({ id, originator }) => ids !== undefined || originator !== OWN_ORIGINATOR || held.has(lockOf(home, id)));
     return Promise.all(theirs.map(async (thread): Promise<TerminalSession> => {
       const { id, name, preview, cwd, model, source, createdAt, updatedAt, path } = thread;
-      const isHeld = held.has(lockOf(home, id));
+      const stands = held.has(lockOf(home, id)) ? await this.standsAt(id, path ?? undefined) : { state: 'closed' as const, written: null };
       return {
         providerSessionId: id, name, firstPrompt: preview, cwd, model, headless: source === 'exec',
         createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(),
-        state: isHeld ? (await this.standsAt(id, path ?? undefined)).state : 'closed',
+        ...stands,
       };
     }));
   }
 
-  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<Map<string, { state: 'working' | 'open'; wrote: boolean }>> {
+  async stillOpen({ claudeDirId, ids }: { claudeDirId?: number; ids: string[] }): Promise<Map<string, { state: 'working' | 'open'; written: number | null }>> {
     const home = this.deps.homeOf(claudeDirId);
     for (const id of ids) this.held.get(home)?.locks.delete(lockOf(home, id));
     const held = await this.heldIn(home, ids.map((id) => lockOf(home, id)));
@@ -196,10 +196,9 @@ export class TerminalThreads implements TerminalSessions {
     return new Set([...there, ...found]);
   }
 
-  private async standsAt(id: string, path: string | undefined): Promise<{ state: 'working' | 'open'; wrote: boolean }> {
-    if (path === undefined) return { state: 'open', wrote: false };
-    const before = this.standings.get(path);
-    const standing = await turnRuns(path, before);
+  private async standsAt(id: string, path: string | undefined): Promise<{ state: 'working' | 'open'; written: number | null }> {
+    if (path === undefined) return { state: 'open', written: null };
+    const standing = await turnRuns(path, this.standings.get(path));
     this.standings.delete(path);
     this.files.delete(id);
     if (standing) {
@@ -212,7 +211,7 @@ export class TerminalThreads implements TerminalSessions {
         kept.delete(oldest);
       }
     }
-    return { state: standing?.runs ? 'working' : 'open', wrote: before !== undefined && standing !== null && standing.at !== before.at };
+    return { state: standing?.runs ? 'working' : 'open', written: standing?.at ?? null };
   }
 
   watch(claudeDirId: number | undefined, onChange: (providerSessionIds: string[]) => void): () => void {

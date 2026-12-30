@@ -143,7 +143,7 @@ describe('a swept session of another provider', () => {
   const PROFILE = { provider: 'other', claudeDirId: 2, isConfigured: () => true };
   const found = (id: string, at: number): TerminalSession => ({
     providerSessionId: id, name: null, firstPrompt: 'hi', cwd: '/p', model: null, headless: false,
-    createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(), state: 'closed',
+    createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(), state: 'closed', written: null,
   });
 
   it('stays away when Orbital started it under an id of its own, until it goes on', async () => {

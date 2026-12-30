@@ -38,7 +38,7 @@ function driver() {
     terminalSessions: {
       list: async ({ claudeDirId, ids }: { claudeDirId?: number; ids?: string[] } = {}) =>
         (terminals.get(pathOf(claudeDirId)) ?? []).filter((s) => !ids || ids.includes(s.providerSessionId)),
-      stillOpen: async ({ ids }: { ids: string[] }) => new Map(ids.map((id) => [id, { state: 'open' as const, wrote: false }])),
+      stillOpen: async ({ ids }: { ids: string[] }) => new Map(ids.map((id) => [id, { state: 'open' as const, written: null }])),
       watch: (_id: number | undefined, onChange: (ids: string[]) => void) => { heard.push(onChange); return () => { heard = heard.filter((h) => h !== onChange); }; },
     },
     account: {
@@ -198,6 +198,16 @@ it('reads the plan of each profile, and a session that ran into it waits for its
   await other.hosts[0].emit({ type: 'turnEnded', error: 'rate_limit', loginLost: false });
   await until(async () => (await limitsOf(id)).waits.length === 1);
   expect((await limitsOf(id)).waits[0]).toMatchObject({ sessionId, resetsAt: RESET });
+  // Another goes on after the provider was switched off, and runs into it then.
+  const second = (await call('POST', '/api/sessions', { cwd: work, prompt: 'x', provider: 'other' })).body.sessionId;
+  off = true;
+  await call('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'false' });
+  await other.hosts[1].emit({ type: 'limit', rejected: { resetsAt: null, rateLimitType: 'five_hour' }, usage: null });
+  await other.hosts[1].emit({ type: 'turnEnded', error: 'rate_limit', loginLost: false });
+  off = false;
+  await call('PATCH', '/api/settings', { [CODEX_ENABLED_KEY]: 'true' });
+  await until(async () => (await limitsOf(id)).waits.length === 2);
+  expect((await limitsOf(id)).waits.find((w: { sessionId: string }) => w.sessionId === second)).toMatchObject({ resetsAt: RESET });
 });
 
 it('leaves a profile of Claude on the same path to Claude', async () => {
@@ -214,7 +224,7 @@ it('leaves a profile of Claude on the same path to Claude', async () => {
 
 const terminalSession = (id: string, more: Partial<TerminalSession> = {}): TerminalSession => ({
   providerSessionId: id, name: null, firstPrompt: 'Fix the footer', cwd: work, model: 'm-1', headless: false,
-  createdAt: '2026-01-01T10:00:00.000Z', updatedAt: '2026-01-01T11:00:00.000Z', state: 'closed', ...more,
+  createdAt: '2026-01-01T10:00:00.000Z', updatedAt: '2026-01-01T11:00:00.000Z', state: 'closed', written: null, ...more,
 });
 const sessionOf = async (id: string) => (await call('GET', `/api/sessions/${id}`)).body.session;
 

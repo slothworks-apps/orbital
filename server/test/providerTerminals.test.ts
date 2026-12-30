@@ -4,38 +4,41 @@ import { ProviderTerminals, RECHECK_OPEN_MS } from '../src/watcher/providerTermi
 
 afterEach(() => { vi.useRealTimers(); });
 
-const session = (id: string, state: TerminalSession['state'] = 'working'): TerminalSession => ({
+const session = (id: string, state: TerminalSession['state'] = 'working', written: number | null = state === 'closed' ? null : 0): TerminalSession => ({
   providerSessionId: id, name: null, firstPrompt: 'hi', cwd: '/p', model: null, headless: false,
-  createdAt: '2026-12-29T10:00:00.000Z', updatedAt: '2026-12-29T10:00:00.000Z', state,
+  createdAt: '2026-12-29T10:00:00.000Z', updatedAt: '2026-12-29T10:00:00.000Z', state, written,
 });
 
 /** A provider whose every answer is given by hand. */
 function watched() {
-  const asked: { ids?: string[]; answer: (found: TerminalSession[]) => Promise<void> }[] = [];
+  const asked: { ids?: string[]; answer: (found: TerminalSession[]) => Promise<void>; fail: () => Promise<void> }[] = [];
   let tell: (ids: string[]) => void = () => {};
   const open = new Map<string, 'working' | 'open'>();
-  /** What was written to since the last look. */
-  const wrote = new Set<string>();
+  const written = new Map<string, number>();
+  const failed = vi.fn();
   const changed = vi.fn();
   const sessions: TerminalSessions = {
-    list: ({ ids } = {}) => new Promise((resolve) => {
-      asked.push({ ids, answer: async (found) => {
+    list: ({ ids } = {}) => new Promise((resolve, reject) => {
+      asked.push({ ids, answer: (found) => {
         resolve(found);
-        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+        return settled();
+      }, fail: () => {
+        reject(new Error('gone away'));
+        return settled();
       } });
     }),
-    stillOpen: ({ ids }) => Promise.resolve(new Map([...open].filter(([id]) => ids.includes(id)).map(([id, state]) => [id, { state, wrote: wrote.delete(id) }]))),
+    stillOpen: ({ ids }) => Promise.resolve(new Map([...open].filter(([id]) => ids.includes(id)).map(([id, state]) => [id, { state, written: written.get(id) ?? 0 }]))),
     watch: (_dir, onChange) => {
       tell = onChange;
       return () => {};
     },
   };
   const terminals = new ProviderTerminals({
-    sessions, claudeDirId: 2, changed, onError: (err) => { throw err; },
+    sessions, claudeDirId: 2, changed, onError: failed,
     index: (found) => new Map(found.map(({ providerSessionId: id }) => [id, id])),
   });
   terminals.watch();
-  return { asked, open, wrote, changed, terminals, tell: (...ids: string[]) => tell(ids) };
+  return { asked, open, written, changed, failed, terminals, tell: (...ids: string[]) => tell(ids) };
 }
 const settled = async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); };
 
@@ -84,19 +87,43 @@ describe('the sessions of another provider’s programs', () => {
 
   it('have a whole turn between two looks told of, and more to read while they work, with no question asked', async () => {
     vi.useFakeTimers();
-    const { asked, open, wrote, changed, terminals } = watched();
+    const { asked, open, written, changed, terminals } = watched();
     terminals.scan();
     await settled();
     await asked[0].answer([session('a', 'open'), session('b')]);
     open.set('a', 'open').set('b', 'working');
-    wrote.add('a').add('b');
+    written.set('a', 1).set('b', 1);
     await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
     expect(changed.mock.calls).toEqual([[['b']]]);
     expect(asked[1].ids).toEqual(['a']);
-    await asked[1].answer([session('a', 'open')]);
+    await asked[1].answer([session('a', 'open', 1)]);
     expect(changed.mock.calls[1]).toEqual([['a']]);
     await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
     expect(asked).toHaveLength(2);
+    expect(changed).toHaveBeenCalledTimes(2);
+    terminals.close();
+  });
+
+  it('are told of although the first question about what was written failed, or was another’s', async () => {
+    vi.useFakeTimers();
+    const { asked, open, written, changed, failed, terminals } = watched();
+    terminals.scan();
+    await settled();
+    await asked[0].answer([session('a', 'open')]);
+    open.set('a', 'open');
+    written.set('a', 1);
+    await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
+    await asked[1].fail();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(RECHECK_OPEN_MS);
+    await asked[2].answer([session('a', 'open', 1)]);
+    expect(changed.mock.calls).toEqual([[['a']]]);
+    // A rescan for the sake of another session.
+    terminals.scan();
+    await settled();
+    await asked[3].answer([session('a', 'open', 2)]);
+    expect(changed.mock.calls).toEqual([[['a']], [['a']]]);
     terminals.close();
   });
 });
