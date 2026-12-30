@@ -115,9 +115,11 @@ export function ModelSwitcher({
     !inert && onScreen && !hidden
   )
 
+  // With a provider's name the header is one row, where the model is what gives way first.
+  const gives = providerMark ? 'flex shrink-[1000000]' : ''
   if (inert) {
     return (
-      <span title={inertReason} data-model-badge className="flex min-w-0">
+      <span title={inertReason} data-model-badge className={gives}>
         <Badge variant="model" provider={providerMark} value={label} />
       </span>
     )
@@ -143,7 +145,7 @@ export function ModelSwitcher({
     // `inline-flex`, not a bare `<span>`: this is the popover's containing
     // block, and `web/CLAUDE.md` warns that an inline box's geometry is not
     // its own.
-    <span className="relative inline-flex min-w-0">
+    <span className={`relative inline-flex ${gives}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -152,7 +154,7 @@ export function ModelSwitcher({
         aria-label={`Change model (currently ${label})`}
         title={`Change model (from next turn) · ${shortcutLabel('session.model')}`}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-w-0 rounded-[5px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        className={`${gives} rounded-[5px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent`}
       >
         <Badge variant="model" interactive provider={providerMark} value={label} />
       </button>

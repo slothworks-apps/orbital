@@ -287,7 +287,7 @@ export function Badge(props: BadgeProps) {
     return (
       <span
         data-variant="model"
-        className={`${baseClass} min-w-0 max-w-full ${
+        className={`${baseClass} ${
           props.interactive
             ? 'border-accent/60 bg-accent/8 text-ink-100 shadow-[0_0_0_3px_color-mix(in_oklab,_var(--color-accent)_10%,_transparent)]'
             : // The canvas's quiet-chip literal — `border-line/14` is
@@ -306,7 +306,12 @@ export function Badge(props: BadgeProps) {
             </span>
           </>
         )}
-        <span className="min-w-0 truncate">{props.value}</span>
+        {props.provider ? (
+          // Cut with an ellipsis where the row is short of room, which `break-all` lets it be: a `nowrap` text is never narrower than itself.
+          <span className="line-clamp-1 min-w-[3ch] whitespace-normal break-all">{props.value}</span>
+        ) : (
+          props.value
+        )}
         {props.interactive && (
           <span aria-hidden className="ml-[7px] flex-none fs-9 text-ink-900/60">
             ▾

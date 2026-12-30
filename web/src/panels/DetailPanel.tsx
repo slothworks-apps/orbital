@@ -1104,17 +1104,17 @@ export function DetailPanel({
         {session && known && (
           <>
             {/* Row 3 — meta (canvas 9d): tag dropdown left, model badge and
-                permission dot pushed right; one row, 6px gap, 14px below the
-                title block, where the model and the profile give way before the tag.
-                The status lives in row 4. */}
-            <div className="mt-3.5 flex items-center gap-1.5">
+                permission dot pushed right; one wrapping row, 6px gap, 14px
+                below the title block. The status lives in row 4. With the
+                provider's name before the model it does not wrap: the model
+                gives way first, then the profile, and the tag last. */}
+            <div className={`mt-3.5 flex items-center gap-1.5 ${providerMark ? '' : 'flex-wrap'}`}>
               {sessionTag && (
                 <Select
                   variant="tag"
                   font="sans"
                   aria-label="Change tag"
                   title="Change tag"
-                  className="max-w-2/5 flex-none"
                   value={sessionTag.id}
                   options={tags.map((tag) => ({
                     value: tag.id,
@@ -1127,7 +1127,7 @@ export function DetailPanel({
               )}
               {/* Canvas 44b: the session's Claude directory, after the tag chip,
                   with two or more configured. Read-only. */}
-              {claudeDirMark && <ClaudeDirChip mark={claudeDirMark} />}
+              {claudeDirMark && <ClaudeDirChip mark={claudeDirMark} {...(providerMark ? { className: 'min-w-8 shrink-[1000]' } : {})} />}
               <span aria-hidden className="flex-1" />
               {(session.model || session.resolvedModel || models.length > 0) && (
                 <ModelSwitcher
