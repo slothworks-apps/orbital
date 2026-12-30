@@ -1,7 +1,7 @@
 ---
 id: 2026-12-29-galaxy-design
 title: Galaxy — several sessions folded into one body on the map
-status: draft
+status: active
 type: spec
 domain: map
 related:
@@ -43,33 +43,54 @@ and rules.
   off.
 - It is built before Crew and is useful without it.
 
-## Proposed while writing this spec
+## How it works
 
-- **Name.** A galaxy has a name the user can change. The first one is
-  suggested from the shared folder, branch or first prompt; a galaxy that
-  a spawn made takes the parent's name.
-- **State.** The first that holds for any session in it: waiting for the
-  user, working, done, idle. The body shows no count; hovering it says how
-  many sessions it holds and what they do.
-- **Opening it** shows its sessions with their states; choosing one opens
-  its usual panel. A session opened from a list or a notification opens
-  directly.
-- **Lists, search and notifications** keep every session. The session list
-  may group them, but hides nothing.
-- **One at a time.** A session is in one galaxy at most.
-- **Small galaxies.** Down to one session, the galaxy dissolves.
-- **Ending.** Ending a session works as today and takes it out; Undo puts
-  it back. Ungroup only dissolves the galaxy.
-- **Tags.** Its place and hue follow the tag most of its sessions have. A
-  tag filter keeps a galaxy visible when any session in it matches.
+- **Who is in one.** A session keeps its galaxy when it ends. A galaxy is
+  what its sessions that have not ended make of it, and it shows from two
+  up. So ending a session takes it out, the last but one dissolves it, and
+  an Undo puts everything back, with nothing remembered for it.
+- **One at a time.** A session is in one galaxy at most. Adding it to
+  another moves it.
+- **Name.** Made by hand, it is named after the branch its sessions share,
+  else the first session with a title, else the folder. One a spawn made
+  takes the parent's name. The user can change it anywhere it is shown.
+- **State.** The first that holds for any session in it: needs input,
+  working, done, idle. A launch that failed counts as needs input, a turn
+  that was cut off as done. The body shows no count; hovering tells it.
+- **Making one.** ⇧-click sessions and press Group (⌘G), hold one over
+  another for half a second and let go, or *Add to group* in a session's
+  menu. The new name is a field until Enter. On the Desk a card is dropped
+  on a card or a stack, without the wait: a card there has nowhere else to
+  be dropped but the drawer.
+- **Opening it** shows its sessions alone, with a bar above them. A jump
+  leads in and out on Planets; the cards spread on the Desk. Escape
+  finishes the jump, closes an open session, then goes back.
+- **Taking out.** *Take out of group* in the session's menu, or dragging it
+  to the edge of the map inside. The rest of the group stays put.
+- **Lists, search and notifications** keep every session. In the sidebar a
+  group is one row that unfolds; a search finds each session by itself, and
+  opening a session of a group unfolds its row. A pinned session is under
+  PINNED.
+- **Tags.** Its place and hue follow the tag most of its sessions have. It
+  is dimmed only when no session in it matches the filters.
 - **Automatic grouping.** A session started inside a galaxy always joins
   it. A switch, on by default, decides only what happens when a session
-  outside any galaxy starts another. It changes what comes next, not the
-  galaxies that exist. A session the user took out is not put back.
-- **Terminal sessions** can be in a galaxy: it only shows them. Its End
+  outside any galaxy starts another. A session the user took out by hand
+  (`ungrouped_at`) starts no group again.
+- **`/clear`.** The session that takes the place of an ended one takes its
+  place in the galaxy.
+- **Terminal sessions** can be in a galaxy: it only shows them. End group
   leaves them alone and says so.
-- **Storage.** A `galaxies` table and a nullable galaxy on the session.
-  Transcripts are not touched.
+- **Providers.** A galaxy asks nothing of the agent that runs a session, so
+  Claude and Codex sessions mix in one.
+- **Devices.** Only this device's sessions are grouped here. Each device
+  keeps its own galaxies.
+- **Archipelago** draws no groups: it is not maintained.
+- **Sessions cannot make or change groups.** They join one by being
+  started from it. The group operations are not offered to them.
+
+Storage: the `galaxies` table, and `galaxy_id`, `ungrouped_at` on the
+session. Transcripts are not touched.
 
 ## Out of the first version
 
@@ -80,9 +101,9 @@ and rules.
 ## Scope
 
 - **Who it is for:** anyone who runs more than one session per task.
-- **Where it lives:** Settings → Experimental → Galaxies, off by default.
+- **Where it lives:** Settings → Experimental → Groups, off by default.
 - **What someone updating notices:** nothing until they turn it on.
-- **What can be set:** the feature and automatic grouping.
+- **What can be set:** the feature, and under Sessions automatic grouping.
 - **Turning it off:** every session is its own planet again; the galaxies
   are kept for when it is turned back on.
 
@@ -94,22 +115,28 @@ comes with Crew, which needs it.
 
 ## Platforms
 
-Nothing in the shell. A shortcut, if the design asks for one, goes through
-the keymap's modifier mapping.
+Nothing in the shell. ⌘G goes through the keymap's modifier mapping, so it
+is Ctrl+G on Windows and Linux.
 
 ## Design
 
 Claude Design artifact `KFq2bwF8pqjf3W8BWNetG9`, file
-`project/Feature - Galaxy.dc.html`, artboards 85a–85i.
+`project/Feature - Galaxy.dc.html`, artboards 85a–85j: the inside and its
+bar 85a, the body 85b, the jump 85c, making and taking out 85d, the spawn
+setting 85e, twelve sessions and the sidebar 85f, the Desk 85g, End group
+85j.
 
-Open in the design:
+Settled since the first draft: a ring of ticks says that something in the
+galaxy works, so running and idle differ without motion or colour; End group
+asks (85j); a group whose sessions all ended fades out where it stands, so
+no grey body stays.
 
-- **Working and idle look almost the same** on the map (85b). They differ
-  only in brightness and one turn in about four minutes, and with reduced
-  motion in brightness alone. What runs has to be readable at a glance.
-- **The question before End** is not drawn; 85a ends at once.
-- **Ended** is drawn as a grey body (85b). An ended session leaves the map
-  at once unless it is pinned, so this state may never show.
+Not drawn, decided while building:
+
+- *Add to group* and *Take out of group* in a session's menu, and the
+  picking that *New group…* starts, where a plain click picks.
+- A picked card on the Desk and a picked row in the sidebar have a light
+  edge. The corners of a picked planet are 85d's.
 
 ## Testing
 
