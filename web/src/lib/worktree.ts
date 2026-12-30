@@ -15,7 +15,7 @@ import {
 } from '@orbital/shared/worktree'
 import { spacedAgo } from './devices'
 import type { DirectoryRow } from './directorySearch'
-import { tagColor, type SessionStatus, type Tag } from './types'
+import { tagColor, workingDirOf, type ApiSession, type SessionStatus, type Tag } from './types'
 
 /**
  * Work in a worktree (spec 2026-11-02-work-in-a-worktree-design; canvas
@@ -62,6 +62,16 @@ export function recentDirectories(rows: readonly DirectoryRow[]): DirectoryRow[]
     out.push(cwd === row.cwd ? row : { ...row, cwd })
   }
   return out
+}
+
+/**
+ * Where a new session started from this one opens: its home, or the
+ * repository when the home is a worktree. Git's answer is about the tree the
+ * session works in now, so it counts only while that is the home.
+ */
+export function repoOfSession(session: Pick<ApiSession, 'cwd' | 'workingDir' | 'git'>): string {
+  const main = workingDirOf(session) === session.cwd ? session.git?.main : undefined
+  return main ?? repoOfWorktreeDir(session.cwd)
 }
 
 // ---------------------------------------------------------------------------
