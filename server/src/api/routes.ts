@@ -9,7 +9,7 @@ import {
 } from '@orbital/shared/providers';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -47,6 +47,7 @@ import { collectCommands, findCommandFile, type CatalogCommand } from '../comman
 import type { OrbitalDb } from '../db/database.js';
 import {
   compactionFailures,
+  crewMembers,
   sessionColumns,
   sessions,
   sessionTags,
@@ -98,7 +99,7 @@ import { GalaxyService } from '../galaxies/service.js';
 import { CREW_ENABLED_KEY, type CrewTemplateBody } from '@orbital/shared/crew';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { agentFiles, type CrewTemplates } from '../crew/templates.js';
-import { pickedTemplate, registerCrewRoutes } from './crew.js';
+import { CREW_MEMBER_REFUSAL, pickedTemplate, registerCrewRoutes } from './crew.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
@@ -769,7 +770,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   /** The sessions of a provider that is not switched off. */
   const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
   /** A crew's members are read from their lead, and listed nowhere. */
-  const outsideCrews = () => ctx.crew?.isEnabled() ? or(isNull(sessions.purpose), ne(sessions.purpose, 'crew_member')) : undefined;
+  const outsideCrews = () => ctx.crew?.isEnabled() ? notInArray(sessions.id, db.select({ id: crewMembers.sessionId }).from(crewMembers)) : undefined;
   /**
    * The sessions that are shown (`ClaudeDirsService.shows`): those of a
    * configured directory, and those that belong to none where their provider
@@ -2010,6 +2011,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const worktree = parseWorktreeRequest(rawWorktree);
     // A resume keeps the directory its transcript ran in.
     if (worktree === null || (worktree && body.resume)) return reply.code(400).send({ error: 'invalid_worktree' });
+    // It would write to a member past its lead, in whatever mode was asked for.
+    if (body.resume && ctx.crew?.hides(body.resume)) return reply.code(409).send(CREW_MEMBER_REFUSAL);
     // A resume runs under the session's own directory, whatever was sent: its
     // transcript and its login are there (spec § 3).
     const resumed = body.resume
@@ -2372,6 +2375,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * End, through the same `endSession`; what it refuses without `force` is
    * what the trash would ask about first.
    */
+  // A lead at rest leads a crew at work: archiving it would end them all.
+  const shownStatusOf = (row: SessionRow) => ctx.crew?.effectiveStatus(row, statusOf(ctx, row)) ?? statusOf(ctx, row);
   ctx.runner.sessionKeeper = {
     list: (callerId, input) => {
       const limit = Math.min(input.limit ?? 50, 200);
@@ -2386,7 +2391,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const listed: ListedSession[] = [];
       for (const row of rows) {
         if (listed.length >= limit) break;
-        const status = statusOf(ctx, row);
+        const status = shownStatusOf(row);
         if (status === 'ended' && !input.includeArchived) continue;
         const setup = setupStore.pending(row.id) ? setupStore.get(row.id)?.phase : undefined;
         listed.push({
@@ -2410,7 +2415,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (!row) { outcomes.push({ id, result: 'not_found' }); continue; }
         // Ending itself would stop the very turn that is waiting on this call.
         if (id === callerId) { refuse('this is the calling session'); continue; }
-        const status = statusOf(ctx, row);
+        if (ctx.crew?.hides(id)) { refuse('a member of a crew: it ends with its lead'); continue; }
+        const status = shownStatusOf(row);
         if (status === 'ended' && row.pinned_at === null) { outcomes.push({ id, result: 'already_archived' }); continue; }
         // A terminal session ends when its CLI exits; no stamp here stops it.
         // An Orbital session a terminal resumed is held there all the same.
@@ -3521,7 +3527,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   registerGalaxyRoutes(app, {
     galaxies,
-    sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+    sessionExists: (id) => !ctx.crew?.hides(id) && db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
     statusOf: (row) => statusOf(ctx, row),
     sourceOf: (row) => sourceOf(ctx, row),
     end: (row) => endKeepingWorktree(row, endSession),
@@ -3553,7 +3559,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       deliver: async (id, text, from) => {
         const delivery = await deliverToSession(id, text, undefined, from);
         if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, undefined, from);
-        return delivery.uuid !== null;
+        return delivery.outcome;
       },
       end: (id) => {
         const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;

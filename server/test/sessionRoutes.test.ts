@@ -90,7 +90,7 @@ const ASKS_NOTHING: string[] = [
   'POST /api/sessions/:id/reopen',
   'DELETE /api/sessions/:id/galaxy',
 
-  // A crew was made only where its lead's provider can have one; a member's own route is asked again.
+  // The crew service asks the registry before it sends anybody on; a member's own route is asked again.
   'POST /api/sessions/:id/crew/continue',
   'POST /api/sessions/:id/crew/pause',
   'POST /api/sessions/:id/crew/stop-members',

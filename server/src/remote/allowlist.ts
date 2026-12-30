@@ -81,7 +81,6 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/sessions/:id/crew/members/:memberId/continue', 'sessions'],
   ['POST', '/api/sessions/:id/crew/proposals/:proposalId', 'sessions'],
   ['POST', '/api/sessions/:id/crew/stop-members', 'sessions'],
-  ['POST', '/api/sessions/:id/crew/pause', 'sessions'],
   ['POST', '/api/sessions/:id/crew/continue', 'sessions'],
   ['GET', '/api/sessions/:id/context-report', 'sessions'],
   ['POST', '/api/sessions/:id/messages', 'sessions'],

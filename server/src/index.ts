@@ -777,6 +777,7 @@ export async function buildServer(overrides: {
     runner: {
       status: (id) => runner.status(id), pendingDecision: (id) => runner.pendingDecision(id),
       interrupt: (id) => runner.interrupt(id), setPermissionMode: (id, mode) => runner.setPermissionMode(id, mode),
+      stop: (id) => runner.stopAndWait(id),
     },
     statusOf: (row): ReturnType<typeof statusOf> => statusOf(publishCtx(), row),
     asks: (row): boolean => asksOf(publishCtx(), row),
@@ -784,7 +785,11 @@ export async function buildServer(overrides: {
     workingDirOf: (row) => trees.workingDir(row),
     modesOf: (provider) => runner.providers.modesOf(provider),
     supports: (provider) => runner.providers.capabilitiesOf(provider).crew,
-    isLimitWaiting: (id) => limits.isWaiting(id),
+    waitsToGoOn: (id) => limits.isWaiting(id) || logins.waitFor(id)?.kind === 'claude',
+    dropWait: (id) => {
+      limits.drop(id);
+      logins.forget(id);
+    },
     setupOf: (id) => {
       const phase = setups.pending(id) ? setups.get(id)?.phase : undefined;
       return phase === undefined ? null : phase === 'failed' ? 'failed' : 'running';
@@ -1105,7 +1110,7 @@ export async function buildServer(overrides: {
       }
       const statusRow = crew.isEnabled() ? rowOf(sessionId) : undefined;
       // A lead shows how its whole crew stands.
-      hub.publish('sessions', { event: 'status', sessionId, status: statusRow ? crew.effectiveStatus(statusRow, status) : status });
+      hub.publish('sessions', { event: 'status', sessionId, ...crew.statusFrame(statusRow, status) });
       crew.settled(sessionId);
       // A setup's queue waiting for the first turn to end looks again at every edge.
       setups.settled(sessionId);
@@ -1120,7 +1125,7 @@ export async function buildServer(overrides: {
       if (status === null) {
         released(sessionId);
         crew.startedWithTools(sessionId, false);
-        crew.settled(sessionId);
+        crew.exited(sessionId);
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
       }
@@ -1234,6 +1239,7 @@ export async function buildServer(overrides: {
       else {
         clearCompactionFailure(sessionId);
         logins.forget(sessionId);
+        crew.turnStarted(sessionId);
       }
       republish(sessionId);
     },
@@ -1366,7 +1372,7 @@ export async function buildServer(overrides: {
     const id = frameSession(payload);
     const lead = id === null || !crew.isEnabled() ? null : crew.leadOf(id);
     if (id === null || lead === null) return;
-    crew.touch(lead);
+    crew.memberTold(lead, id, payload);
     const setup = (payload.session as { setup?: { phase?: string; message?: string | null } } | undefined)?.setup;
     if (setup?.phase === 'failed') crew.setupFailed(id, setup.message ?? null);
   });
@@ -1377,6 +1383,7 @@ export async function buildServer(overrides: {
       else republish(id);
     }
     for (const id of leads) republish(id);
+    crew.refit().catch((err: unknown) => console.warn('orbital: a crew did not stop when Crew was switched:', err));
   };
   errors.isHidden = (sessionId) => hidden.has(sessionId);
   limits.isHidden = (sessionId) => hidden.has(sessionId);
@@ -1543,6 +1550,7 @@ export async function buildServer(overrides: {
     const now = Date.now();
     const cutoff = retentionCutoff(parseRetentionDays(settingsStore.get(RETENTION_KEY)), now);
     const swept = sweepSessions(db, cutoff, now);
+    if (swept.length > 0) crew.forgetDeleted();
     // Their views' scripts and data copies go with them. One that cannot be
     // removed is logged and left: the sweep itself never fails for it.
     removeViewFiles(dataDir, swept, (sessionId, err) => {
@@ -2031,7 +2039,7 @@ export async function buildServer(overrides: {
   // The same for a harness review the previous server was running: it died
   // with it, and its gate waits for the user (spec 2026-10-02-harness-redesign-design § 4).
   harness.recover();
-  crew.recover(bootedAt);
+  if (crew.isEnabled()) crew.tellOfCutOff();
 
   const app = Fastify();
   // Every plugin has loaded: the queued index passes may start (see

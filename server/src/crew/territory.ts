@@ -7,11 +7,17 @@
 
 import { tmpdir } from 'node:os';
 import { isAbsolute, posix, relative, resolve, sep } from 'node:path';
+import { isWithin } from '../files/preview.js';
 import { canonicalPath } from '../harness/project.js';
 
-/** A pattern as it is kept: relative, `/` between segments, no `./` and no slash at the end. Null for one that leaves the worktree. */
+/** The longest pattern, and the most a brace may make of one: nobody names a folder with more. */
+const PATTERN_MAX = 300;
+const ALTERNATIVES_MAX = 50;
+
+/** A pattern as it is kept: relative, `/` between segments, no `./` and no slash at the end. Null for one that leaves the worktree, or is no sensible path. */
 export function normalPattern(raw: string): string | null {
   const trimmed = raw.trim().replaceAll('\\', '/');
+  if (trimmed.length > PATTERN_MAX || (trimmed.match(/,/g)?.length ?? 0) >= ALTERNATIVES_MAX || (trimmed.match(/\{/g)?.length ?? 0) > 2) return null;
   if (trimmed === '' || isAbsolute(trimmed) || trimmed.startsWith('~')) return null;
   const path = posix.normalize(trimmed).replace(/\/+$/, '');
   if (path === '..' || path.startsWith('../')) return null;
@@ -40,8 +46,11 @@ function fixedPart(pattern: string): string[] {
   return wild === -1 ? segments : segments.slice(0, wild);
 }
 
+/** Compared without case: on most disks `Docs` and `docs` are one folder, and where they are two, one owner of both does no harm. */
+const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 const startsWith = (path: readonly string[], start: readonly string[]): boolean =>
-  start.every((segment, i) => path[i] === segment);
+  start.every((segment, i) => path[i] !== undefined && same(path[i], segment));
 
 /**
  * Whether two patterns may cover the same file. Judged by what is before the
@@ -61,36 +70,55 @@ export function overlapOf(a: readonly string[], b: readonly string[]): [string, 
 
 /** The first of `inner` that is not surely inside `outer`, or null when all are. */
 export function outsideOf(inner: readonly string[], outer: readonly string[]): string | null {
-  return inner.find((pattern) => !outer.some((o) => o === pattern || (!WILD.test(o) && startsWith(fixedPart(pattern), fixedPart(o))))) ?? null;
+  return inner.find((pattern) => !outer.some((o) => same(o, pattern) || (!WILD.test(o) && startsWith(fixedPart(pattern), fixedPart(o))))) ?? null;
 }
 
-/** A pattern as an expression over a relative path. `*` stays in a segment, `**` does not. */
-function expressionOf(pattern: string): RegExp {
-  if (pattern === '.') return /^/;
-  let out = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === '*' && pattern[i + 1] === '*') {
-      // `**/` also stands for no directory at all.
-      if (pattern[i + 2] === '/') { out += '(?:.*/)?'; i += 2; } else { out += '.*'; i += 1; }
-    } else if (c === '*') out += '[^/]*';
-    else if (c === '?') out += '[^/]';
-    else if (c === '{') {
-      const end = pattern.indexOf('}', i);
-      if (end === -1) { out += '\\{'; continue; }
-      out += `(?:${pattern.slice(i + 1, end).split(',').map((s) => s.replace(/[.+^$()|[\]\\{}*?]/g, '\\$&')).join('|')})`;
-      i = end;
-    } else out += c.replace(/[.+^$()|[\]\\}]/g, '\\$&');
+/** `src/{a,b}` as `src/a` and `src/b`. A brace that is not closed stays as it is. */
+function alternatives(pattern: string): string[] {
+  const found = /\{([^{}]*)\}/.exec(pattern);
+  if (!found) return [pattern];
+  const [before, after] = [pattern.slice(0, found.index), pattern.slice(found.index + found[0].length)];
+  return found[1].split(',').flatMap((one) => alternatives(before + one + after));
+}
+
+/**
+ * One segment against one with `*` and `?`. By hand and not as an expression:
+ * the pattern is an agent's, and one with many wildcards would backtrack for
+ * minutes on the thread everything else runs on.
+ */
+function segmentMatches(segment: string, pattern: string): boolean {
+  let [s, p, star, from] = [0, 0, -1, 0];
+  while (s < segment.length) {
+    if (pattern[p] === '*') [star, p, from] = [p, p + 1, s];
+    else if (p < pattern.length && (pattern[p] === '?' || same(pattern[p], segment[s]))) [s, p] = [s + 1, p + 1];
+    else if (star !== -1) [p, from, s] = [star + 1, from + 1, from + 1];
+    else return false;
   }
-  return new RegExp(`^${out}(?:/|$)`);
+  return pattern.slice(p).replaceAll('*', '') === '';
+}
+
+/** Whether the pattern covers the path or a directory above it. `**` stands for any number of segments, none too. */
+function coversPath(pattern: string, path: readonly string[]): boolean {
+  if (pattern === '.') return true;
+  /** How many segments of the path what was read of the pattern may have taken. */
+  let ends = new Set([0]);
+  for (const part of pattern.split('/')) {
+    const next = new Set<number>();
+    if (part === '**') for (let i = Math.min(...ends); i <= path.length; i++) next.add(i);
+    else for (const i of ends) if (i < path.length && segmentMatches(path[i], part)) next.add(i + 1);
+    if (next.size === 0) return false;
+    ends = next;
+  }
+  return true;
 }
 
 /** Whether a path relative to the root, `/` between segments, is in the territory. */
 export function covers(territory: readonly string[], path: string): boolean {
-  return territory.some((pattern) => expressionOf(pattern).test(path));
+  const segments = path.split('/');
+  return territory.some((pattern) => alternatives(pattern).some((one) => coversPath(one, segments)));
 }
 
-const under = (path: string, dir: string): boolean => path === dir || path.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`);
+const under = (path: string, dir: string): boolean => path === dir || isWithin(path, dir);
 
 /** Where scratch files go: nobody's work is there to be overwritten. */
 function isTemporary(path: string): boolean {

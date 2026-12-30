@@ -30,7 +30,8 @@
  *   guessing one would delete on a null rather than on an age.
  */
 
-import { and, inArray, isNull, lt, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, lt, ne, not, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { OrbitalDb } from './db/database.js';
 import { pruneGalaxies } from './galaxies/service.js';
 import {
@@ -77,9 +78,13 @@ export function retentionCutoff(days: number | null, now: number): number | null
  * NULL in SQLite, which is not true, so an undated session never matches.
  */
 function sweepable(cutoff: number, db: OrbitalDb) {
+  // A crew's members are in no list and cannot be pinned: they stay as long as their lead does, and go with it.
+  const lead = alias(sessions, 'lead');
+  const goesWithLead = exists(db.select({ one: sql`1` }).from(crewMembers).innerJoin(lead, eq(lead.id, crewMembers.leadId))
+    .where(and(sql`${crewMembers.sessionId} = ${sessions.id}`, lt(lead.lastAt, cutoff), isNull(lead.pinnedAt), isNull(lead.runnerStatus))));
+  const inCrew = exists(db.select({ one: sql`1` }).from(crewMembers).where(sql`${crewMembers.sessionId} = ${sessions.id}`));
   return and(
-    lt(sessions.lastAt, cutoff),
-    isNull(sessions.pinnedAt),
+    or(and(not(inCrew), lt(sessions.lastAt, cutoff), isNull(sessions.pinnedAt)), goesWithLead),
     isNull(sessions.runnerStatus),
     // A session that has not started yet keeps its first prompt nowhere
     // else; a clock does not discard it for the user.

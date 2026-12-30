@@ -1,9 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CrewRouteDeps } from '../src/api/crew.js';
 import { makeTmpDir } from './tmp.js';
 
+const { registerCrewRoutes } = await import('../src/api/crew.js');
 const { buildServer } = await import('../src/index.js');
 const { openDb } = await import('../src/db/database.js');
 const { crewAssignments, crewMembers, crews, sessions, settings } = await import('../src/db/schema.js');
@@ -48,6 +50,26 @@ describe('the crew routes', () => {
     expect((await app.inject({ method: 'PATCH', url: '/api/sessions/member', payload: { title: 'x' } })).statusCode).toBe(409);
     // Past the guard: there is no such decision.
     expect((await post('/api/sessions/lead/crew/members/member/decision/x', { approved: true })).statusCode).toBe(404);
+  });
+
+  it('resume no member past its lead', async () => {
+    const res = await post('/api/sessions', { resume: 'member', cwd: '/', prompt: 'x', permissionMode: 'bypassPermissions' });
+    expect([res.statusCode, res.json<{ error: string }>().error]).toEqual([409, 'crew_member']);
+  });
+
+  it('take no answer for the user from an agent', async () => {
+    const agents = Fastify();
+    registerCrewRoutes(agents, { crew: {}, templates: {}, isAgents: () => true } as unknown as CrewRouteDeps);
+    for (const path of ['proposals/1', 'members/m/decision/x', 'members/m/stop', 'members/m/continue', 'stop-members', 'pause', 'continue']) {
+      const res = await agents.inject({ method: 'POST', url: `/api/sessions/lead/crew/${path}`, payload: { approve: true, approved: true } });
+      expect(res.statusCode, path).toBe(403);
+    }
+    await agents.close();
+  });
+
+  it('give the phone a crew without its long texts', async () => {
+    const view = (await app.inject('/api/sessions/lead/crew?brief=1')).json<{ assignments: { title: string; text: string }[] }>();
+    expect(view.assignments).toMatchObject([{ title: 'T', text: '' }]);
   });
 
   it('keep the lead of a crew where it is', async () => {

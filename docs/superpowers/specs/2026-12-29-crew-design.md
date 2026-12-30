@@ -285,9 +285,9 @@ Galaxies come first, with their own spec. Then:
 - **Where it lives:** Settings → Experimental → Crew, off by default.
 - **What someone updating notices:** nothing until they turn it on.
 - **What can be set:** the switch and the crew templates.
-- **Turning it off:** a running crew stops handing out work. Its members
-  are then listed as ordinary sessions, so nothing is hidden with no way to
-  reach it.
+- **Turning it off:** members at work are stopped, because their limits end
+  with the switch, and nothing more is handed out. Members are then listed
+  as ordinary sessions, so nothing is hidden with no way to reach it.
 
 ## Phone
 
@@ -300,8 +300,9 @@ experiment.
 
 It needs a read route for the crew on the allowlist and an entry in
 `MAC_FEATURES`. Against an older Mac the phone shows nothing of it. An
-older phone against a newer Mac sees the lead waiting but not the member's
-request, which has to be answered on the computer.
+older phone against a newer Mac shows a lead that waits as done and does not
+notify about it, since it knows no crews; the phone updates first, over the
+air, so few will see that.
 
 ## Platforms
 
@@ -324,6 +325,8 @@ Where what was built differs from it:
 - The phone answers members' requests with the card it already has, and a
   proposal there is approved or refused, not edited or saved.
 - Archipelago draws no crews, as it draws no groups.
+- On Planets a line brightens when work is handed over; the Desk shows only
+  the new title.
 
 ## As built
 
@@ -346,7 +349,18 @@ What the sections above leave open, or say differently.
   a setup, while the crew is paused, or after the user stopped the reader.
 - A crew pauses after a set number of rounds the lead went without the
   user (`CREW_ROUNDS_CAP`). Writing to the lead, or Continue, lets it go on.
-- After a restart nothing is sent until the crew next runs.
+- After a restart nothing is sent until the crew next runs. A member that was
+  cut off then has its parent told; so it is after an Undo of End and after
+  Crew is switched back on.
+- A member whose process ends in the middle of its turn is reported to its
+  parent as blocked, and so is one that a message did not reach.
+- Writing to the lead ends any pause, the user's own too.
+- Territories are compared without case, and a member's rights stay with the
+  tree it was given wherever it goes.
+- The retention sweep keeps members as long as their lead and deletes them
+  with it.
+- The phone reads a shorter crew (`?brief=1`): without the texts of roles and
+  assignments and with the newest assignments only, to fit one frame.
 - A role that only reads runs in `auto` at the widest, otherwise in
   `default`; Orbital refuses its edits.
 - A crew needs the provider's `crew` capability, which only Claude has.

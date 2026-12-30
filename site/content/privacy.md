@@ -40,6 +40,12 @@ says of the Mac app holds for them too, except for updates (below).
   the sending session's id, title, provider and tag, and the device's name when
   it is another one. The record goes when the session that got the message is
   deleted.
+- With Settings → Experimental → Crew on, it also keeps there the crews you
+  make: their roles, the work handed out, the reports, and what their sessions
+  write to each other, with the text. That goes when the crew's lead is
+  deleted. Your crew templates stay until you delete them. A role can be
+  started from an agent file in `~/.claude/agents` or in the project; Orbital
+  reads those files when you ask for one, and never changes them.
 - It keeps its own index of your sessions, your settings, and the images and
   files you attach to a session in that data folder. Images and attachments
   are kept under a size cap.

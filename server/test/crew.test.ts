@@ -1,18 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crewStatus, type CrewRole } from '@orbital/shared/crew';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
+import type { DeliveryOutcome } from '../src/api/delivery.js';
+import { CONTROL_OPERATIONS } from '../src/control/catalog.js';
 import { memberMode } from '../src/crew/rights.js';
 import { CrewService, type LaunchMember } from '../src/crew/service.js';
-import { CrewTemplates, EXAMPLE_TEMPLATES, checkRole } from '../src/crew/templates.js';
+import { CrewTemplates, EXAMPLE_TEMPLATES, agentFiles, checkRole } from '../src/crew/templates.js';
+import { memberTools } from '../src/crew/tools.js';
+import { orbitalTools } from '../src/runner/orbitalTools.js';
+import type { DriverTools } from '../src/providers/types.js';
 import { mayWrite, normalTerritory, outsideOf, overlapOf } from '../src/crew/territory.js';
 import { openDb } from '../src/db/database.js';
 import { crewMessages, sessionColumns, sessions } from '../src/db/schema.js';
 import { CLAUDE_MODES } from '../src/providers/claude/modes.js';
-import { deleteSessions } from '../src/retention.js';
+import { countSweepable, deleteSessions, sweepSessions } from '../src/retention.js';
 import type { SessionRow, SessionStatus } from '../src/types.js';
 
 describe('a territory', () => {
@@ -28,6 +33,20 @@ describe('a territory', () => {
     expect(write('src/a/b.test.ts', ['src/**/*.test.ts'])).toBe(true);
     expect(write('src/b.test.ts', ['src/**/*.test.ts'])).toBe(true);
     expect(write('src/a/b.ts', ['src/*.ts'])).toBe(false);
+  });
+
+  it('reads alternatives and is not held up by many wildcards', () => {
+    expect(write('src/web/a.ts', ['src/{api,web}'])).toBe(true);
+    expect(write('src/docs/a.ts', ['src/{api,web}'])).toBe(false);
+    const began = performance.now();
+    expect(write(`${'a'.repeat(200)}.ts`, ['*a*a*a*a*a*a*a*a*z'])).toBe(false);
+    expect(write(`${'d/'.repeat(100)}x.ts`, ['**/**/**/**/**/**/**/zz'])).toBe(false);
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
+  it('takes one folder for one, however it is spelled', () => {
+    expect(write('Docs/a.md', ['docs'])).toBe(true);
+    expect(overlapOf(['docs'], ['Docs/api'])).not.toBeNull();
   });
 
   it('does not reach outside the worktree or into git\'s own files', () => {
@@ -111,7 +130,11 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
   const launched: LaunchMember[] = [];
   const delivered: { to: string; text: string; from: SenderSession }[] = [];
   const interrupted: string[] = [];
-  const world = { launchFails: false, deliveryFails: false };
+  const stopped: string[] = [];
+  const waits = new Set<string>();
+  const failures: string[] = [];
+  const world: { launchFails: boolean; deliveryFails: boolean; outcome: DeliveryOutcome; unstarted: Set<string>; goneTo: string | null } =
+    { launchFails: false, deliveryFails: false, outcome: 'sent', unstarted: new Set(), goneTo: null };
   const templates = new CrewTemplates(db);
   const service = new CrewService({
     db, templates, setting: (key) => settings[key],
@@ -119,13 +142,14 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
       status: (id) => status.get(id), pendingDecision: (id) => decisions.get(id) ?? null,
       interrupt: (id) => { interrupted.push(id); status.set(id, 'needs_input'); return Promise.resolve(); },
       setPermissionMode: () => Promise.resolve(),
+      stop: (id) => { stopped.push(id); status.delete(id); return Promise.resolve(); },
     },
     statusOf: (r) => (r.ended_at !== null ? 'ended' : status.get(r.id) ?? 'idle'),
     asks: (r) => decisions.has(r.id),
-    describe: (id) => ({ id, title: id, provider: 'claude', providerName: 'Claude', tag: null }),
-    workingDirOf: (r) => r.cwd, modesOf: () => CLAUDE_MODES, supports: () => true,
-    isLimitWaiting: () => false, setupOf: () => null, refOf: () => 'main', hasBackgroundWork: () => false,
-    publish: () => {}, failed: (_id, doing, err) => { throw new Error(`${doing}: ${String(err)}`); },
+    describe: (id) => (row(id) as SessionRow | undefined) === undefined ? null : ({ id, title: id, provider: 'claude', providerName: 'Claude', tag: null }),
+    workingDirOf: (r) => world.goneTo ?? r.cwd, modesOf: () => CLAUDE_MODES, supports: () => true,
+    waitsToGoOn: (id) => waits.has(id), dropWait: (id) => { waits.delete(id); }, setupOf: (id) => (world.unstarted.has(id) ? 'running' : null), refOf: () => 'main', hasBackgroundWork: () => false,
+    publish: () => {}, failed: (_id, _doing, err) => { failures.push(String(err)); },
   });
   service.useHost({
     launch: (member) => {
@@ -137,13 +161,18 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
     },
     deliver: (to, text, from) => {
       if (world.deliveryFails) return Promise.reject(new Error('gone'));
+      if (world.outcome !== 'sent') return Promise.resolve(world.outcome);
       delivered.push({ to, text, from });
       status.set(to, 'working');
-      return Promise.resolve(true);
+      return Promise.resolve(world.outcome);
     },
     end: (id) => { db.update(sessions).set({ endedAt: 1 }).where(eq(sessions.id, id)).run(); return Promise.resolve(); },
     reopen: (id) => { db.update(sessions).set({ endedAt: null }).where(eq(sessions.id, id)).run(); },
-    discard: () => false,
+    discard: (id) => {
+      if (!world.unstarted.has(id)) return false;
+      deleteSessions(db, [id]);
+      return true;
+    },
   });
   service.create('lead', { name: 'T', description: '', leadInstructions: '', limit, roles });
   /** The session's turn is over. */
@@ -156,7 +185,7 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
     await service.assign(caller, { role: name, title: 'T', text: 'do it', territory });
     return launched.at(-1)!.id;
   };
-  return { db, settings, add, row, status, decisions, launched, delivered, interrupted, world, templates, service, rest, start };
+  return { db, settings, add, row, status, decisions, launched, delivered, interrupted, stopped, waits, failures, world, templates, service, rest, start };
 }
 
 describe('handing out work', () => {
@@ -225,6 +254,16 @@ describe('handing out work', () => {
     expect(service.refuseEdit('lead', '/srv/app/src/a.ts')).toBeNull();
     expect(service.refuseEdit(dev, '/srv/app/src/a.ts')).toMatch(/no open assignment/);
   });
+
+  it('keeps a member to the tree it was given, wherever it has gone', async () => {
+    const { db, service, launched, world } = setup();
+    await service.assign('lead', { role: 'Developer', title: 'T', text: 'x', place: 'own' });
+    const id = launched[0].id;
+    db.update(sessions).set({ cwd: '/srv/trees/dev' }).where(eq(sessions.id, id)).run();
+    world.goneTo = '/srv/trees/other';
+    expect(service.refuseEdit(id, '/srv/trees/dev/a.ts')).toBeNull();
+    expect(service.refuseEdit(id, '/srv/trees/other/a.ts')).toMatch(/your own worktree/);
+  });
 });
 
 describe('what they tell each other', () => {
@@ -274,6 +313,63 @@ describe('what they tell each other', () => {
     service.report(a, 'question', 'Which one?');
     await rest(a);
     expect(service.assignments('lead')[0].state).toBe('question');
+  });
+
+  it('hears of a member whose process ended in the middle of its turn', async () => {
+    const { start, service, status, delivered } = setup();
+    const a = await start(['a']);
+    status.delete(a);
+    service.exited(a);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(service.assignments('lead')[0].state).toBe('blocked');
+    expect(delivered.at(-1)).toMatchObject({ to: 'lead', from: { crew: [{ kind: 'blocked' }] } });
+  });
+
+  it('does not take a member that waits for its login or a limit for finished', async () => {
+    const { start, service, waits, rest } = setup();
+    const a = await start(['a']);
+    waits.add(a);
+    await rest(a);
+    expect(service.assignments('lead')[0].state).toBe('open');
+  });
+
+  it('is told when work did not reach a member', async () => {
+    const { start, service, world, delivered, rest } = setup();
+    const a = await start(['a']);
+    service.report(a, 'done', 'ok');
+    await rest(a);
+    await rest('lead');
+    world.outcome = 'folder_missing';
+    await service.assign('lead', { member: 'Developer', title: 'More', text: 'x', territory: ['a'] });
+    await vi.advanceTimersByTimeAsync(1000);
+    world.outcome = 'sent';
+    await rest('lead');
+    expect(delivered.at(-1)).toMatchObject({ to: 'lead', from: { crew: [{ kind: 'blocked' }] } });
+    expect(delivered.at(-1)?.text).toMatch(/folder no longer exists/);
+  });
+
+  it('is not held up by a message of a member that never started', async () => {
+    const { start, service, world, delivered, rest } = setup();
+    const [a, b] = [await start(['a']), await start(['b'])];
+    world.unstarted.add(a);
+    await service.userStopped('lead', a);
+    service.report(b, 'done', 'x');
+    await rest('lead');
+    expect(delivered.at(-1)?.from.crew?.map((p) => p.kind)).toEqual(['stopped', 'result']);
+  });
+
+  it('learns after a restart who was cut off, once the user is back', async () => {
+    const { start, service, status, delivered, rest } = setup();
+    const a = await start(['a']);
+    status.delete(a);
+    service.tellOfCutOff();
+    service.tellOfCutOff();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(delivered).toEqual([]);
+    service.userActed('lead');
+    await rest('lead');
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].text.match(/was cut off/g)).toHaveLength(1);
   });
 
   it('pauses after its rounds without the user, and goes on when they write', async () => {
@@ -328,6 +424,58 @@ describe('the user\'s hand on it', () => {
     service.userActed('lead');
     await rest('lead');
     expect(delivered).toHaveLength(1);
+  });
+
+  it('pauses everybody, those who wait for the user or a limit too, until the user writes', async () => {
+    const { start, service, status, decisions, waits, interrupted, delivered } = setup();
+    const [asks, limited] = [await start(['a']), await start(['b'])];
+    status.set(asks, 'needs_input');
+    decisions.set(asks, {});
+    status.set(limited, 'idle');
+    waits.add(limited);
+    await service.pause('lead', 'user');
+    expect(interrupted).toEqual([asks]);
+    expect(waits.size).toBe(0);
+    decisions.clear();
+    service.userActed('lead');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(service.crew('lead')?.paused).toBeNull();
+    expect(delivered.map((d) => d.to).sort()).toEqual([asks, limited].sort());
+  });
+
+  it('stops members and their agents when Crew is switched off, and tells of it once it is back on', async () => {
+    const { start, service, settings, interrupted, stopped, delivered, rest } = setup();
+    const a = await start(['a']);
+    settings.crew_enabled = 'false';
+    await service.refit();
+    expect([interrupted, stopped]).toEqual([[a], [a, 'lead']]);
+    settings.crew_enabled = 'true';
+    await service.refit();
+    expect(service.assignments('lead')[0].state).toBe('open');
+    service.userActed('lead');
+    await rest('lead');
+    expect(delivered[0].text).toMatch(/was cut off/);
+  });
+
+  it('ends twice and still brings everybody back', async () => {
+    const { start, service, row } = setup();
+    const a = await start(['a']);
+    await service.leadEnded('lead');
+    await service.leadEnded('lead');
+    service.leadReopened('lead');
+    expect(row(a).ended_at).toBeNull();
+  });
+
+  it('is swept only with its lead', async () => {
+    const { db, start } = setup();
+    const a = await start(['a']);
+    const at = (id: string, lastAt: number) => db.update(sessions).set({ lastAt }).where(eq(sessions.id, id)).run();
+    at(a, 1);
+    at('lead', 100);
+    expect(countSweepable(db, 50)).toBe(0);
+    at(a, 100);
+    at('lead', 1);
+    expect(sweepSessions(db, 50, 200).sort()).toEqual([a, 'lead'].sort());
   });
 
   it('ends and brings back all of it, but not one that had ended before', async () => {
@@ -391,4 +539,33 @@ it('takes the examples as they are, and a template of one\'s own per project', (
   expect(templates.list('/srv/app').map((t) => t.name)).toEqual(['Ours', 'Brainstorming', 'Large feature']);
   expect(templates.list('/srv/other').map((t) => t.name)).toEqual(['Brainstorming', 'Large feature']);
   expect(templates.create({ ...EXAMPLE_TEMPLATES[0], limit: 0 }).ok).toBe(false);
+});
+
+it('reads the agents of a project, but follows none of its links out of it', () => {
+  const base = mkdtempSync(join(homedir(), '.orbital-crew-test-'));
+  const agents = join(base, 'app', '.claude', 'agents');
+  mkdirSync(agents, { recursive: true });
+  mkdirSync(join(base, 'app', '.git'));
+  writeFileSync(join(base, 'secret'), 'token');
+  symlinkSync(join(base, 'secret'), join(agents, 'leak.md'));
+  symlinkSync('/dev/zero', join(agents, 'endless.md'));
+  writeFileSync(join(agents, 'reviewer.md'), '---\nname: Reviewer\nmodel: inherit\n---\nRead it.\n');
+  writeFileSync(join(agents, 'plain.md'), 'Just do it.');
+  try {
+    expect(agentFiles(join(base, 'none'), join(base, 'app')).map((a) => [a.name, a.instructions, a.model]))
+      .toEqual([['plain', 'Just do it.', null], ['Reviewer', 'Read it.', null]]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+it('gives a member no way around the one it works for, and no agent the switch', async () => {
+  vi.useFakeTimers();
+  const { start, service } = setup();
+  const reviewer = await start([], 'lead', 'Reviewer');
+  const given = orbitalTools(reviewer, { spawn: {}, keeper: {}, control: {}, getDeviceName: () => '', labsOn: () => true, extra: memberTools(service, reviewer) } as unknown as DriverTools);
+  expect(given.tools.map((t) => t.name)).toEqual(['crew_status', 'crew_report']);
+  expect(given.asksNobody).toBe(true);
+  expect(CONTROL_OPERATIONS.find((o) => o.method === 'PATCH' && o.path === '/api/settings')?.deniedKeys?.('crew_enabled')).toBe(true);
+  vi.useRealTimers();
 });

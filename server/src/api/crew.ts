@@ -7,11 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
-import type { CrewAgentFile, CrewTemplateBody } from '@orbital/shared/crew';
+import type { CrewAgentFile, CrewRole, CrewTemplateBody, CrewView } from '@orbital/shared/crew';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { EXAMPLE_TEMPLATES, type Checked, type CrewTemplates } from '../crew/templates.js';
+import { cut } from '../harness/drafter.js';
 import type { SessionRow } from '../types.js';
 import type { ApiSession } from './shape.js';
+
+/** The answer to whatever would change a member without its lead. */
+export const CREW_MEMBER_REFUSAL = { error: 'crew_member', message: 'This session is a member of a crew. Write to the lead, who passes it on.' } as const;
 
 /** Set on the requests these routes make of a member's own ones: the only ones a member takes. */
 const PASS_HEADER = 'x-orbital-crew';
@@ -33,7 +37,7 @@ export function guardCrews(app: FastifyInstance, crew: CrewService): void {
     if (id === null) return;
     if (crew.hides(id)) {
       if (req.headers[PASS_HEADER] === pass) return;
-      return reply.code(409).send({ error: 'crew_member', message: 'This session is a member of a crew. Write to the lead, who passes it on.' });
+      return reply.code(409).send(CREW_MEMBER_REFUSAL);
     }
     const leaves = NOT_ON_A_LEAD.test(req.url) || (FORK.test(req.url) && (req.body as { mode?: unknown } | null)?.mode === 'handoff');
     if (leaves && crew.leadsCrew(id)) {
@@ -93,7 +97,8 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
 
   app.get('/api/sessions/:id/crew', (req, reply) => {
     if (!crew.isEnabled() || !deps.sessionExists(lead(req))) return reply.code(404).send({ error: 'not found' });
-    return crew.view(lead(req), deps.shape);
+    const view = crew.view(lead(req), deps.shape);
+    return (req.query as { brief?: string }).brief === '1' ? briefView(view) : view;
   });
 
   app.get('/api/sessions/:id/crew/members/:memberId/messages', (req, reply) => forward(req, reply, '/messages'));
@@ -152,6 +157,29 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
     const { cwd } = req.query as { cwd?: string };
     return { agents: deps.agentFiles(cwd?.startsWith('/') ? cwd : null) };
   });
+}
+
+/** How many assignments the phone gets, the newest and every open one, and how much of a report. */
+const BRIEF_ASSIGNMENTS = 40;
+const BRIEF_REPORT_CHARS = 300;
+
+/**
+ * The crew as the phone reads it: an answer to it fits one frame, and the
+ * texts of a long crew alone would not. What a role is told is kept where the
+ * user is asked about it.
+ */
+export function briefView<S>(view: CrewView<S>): CrewView<S> {
+  const quiet = (role: CrewRole): CrewRole => ({ ...role, instructions: '' });
+  const newest = new Set(view.assignments.slice(-BRIEF_ASSIGNMENTS).map((a) => a.id));
+  const current = new Set(view.members.map((m) => m.assignmentId));
+  return {
+    ...view,
+    crew: view.crew && { ...view.crew, roles: view.crew.roles.map(quiet) },
+    members: view.members.map((m) => ({ ...m, role: quiet(m.role) })),
+    assignments: view.assignments.filter((a) => newest.has(a.id) || current.has(a.id))
+      .map((a) => ({ ...a, text: '', report: a.report && cut(a.report, BRIEF_REPORT_CHARS) })),
+    proposals: view.proposals.map((p) => (p.state === 'pending' ? p : { ...p, roles: p.roles.map(quiet) })),
+  };
 }
 
 /** `{ templateId }`, or `{ propose: true }`: null, the lead proposes one. */

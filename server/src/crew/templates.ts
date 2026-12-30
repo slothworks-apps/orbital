@@ -1,7 +1,7 @@
 /** Crew templates, and what a role is checked for wherever it comes from (spec 2026-12-29-crew-design § Templates and the editor). */
 
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { eq, isNull, or } from 'drizzle-orm';
@@ -12,6 +12,7 @@ import {
 import { parseFrontmatter, stripFrontmatter } from '../commands/catalog.js';
 import type { OrbitalDb } from '../db/database.js';
 import { crewTemplates } from '../db/schema.js';
+import { isWithin } from '../files/preview.js';
 import { canonicalProjectRoot, projectName, projectOf } from '../harness/project.js';
 import { normalTerritory } from './territory.js';
 
@@ -146,12 +147,27 @@ function toTemplate(row: typeof crewTemplates.$inferSelect): CrewTemplate {
 export function agentFiles(claudeDir: string, cwd: string | null): CrewAgentFile[] {
   const project = cwd ? projectOf(cwd) : null;
   return [
-    ...(project ? agentsIn(join(project.root, '.claude', 'agents'), project.name) : []),
+    ...(project ? agentsIn(join(project.root, '.claude', 'agents'), project) : []),
     ...agentsIn(join(claudeDir, 'agents'), null),
   ];
 }
 
-function agentsIn(dir: string, project: string | null): CrewAgentFile[] {
+/** The largest agent file read: what a role may hold is far less. */
+const AGENT_FILE_MAX = 256 * 1024;
+
+/** The file's text, or null. A project came from somebody else, so a link in it leads nowhere outside it. */
+function agentText(path: string, root: string | null): string | null {
+  try {
+    const real = realpathSync(path);
+    if (root !== null && !isWithin(real, realpathSync(root))) return null;
+    const found = statSync(real);
+    return found.isFile() && found.size <= AGENT_FILE_MAX ? readFileSync(real, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
+function agentsIn(dir: string, project: { root: string; name: string } | null): CrewAgentFile[] {
   let names: string[];
   try {
     names = readdirSync(dir).filter((n) => n.endsWith('.md')).sort();
@@ -159,19 +175,15 @@ function agentsIn(dir: string, project: string | null): CrewAgentFile[] {
     return [];
   }
   return names.flatMap((file) => {
-    let text: string;
-    try {
-      text = readFileSync(join(dir, file), 'utf8');
-    } catch {
-      return [];
-    }
+    const text = agentText(join(dir, file), project?.root ?? null);
+    if (text === null) return [];
     const { name, description, model } = parseFrontmatter(text);
     const path = join(dir, file);
     return [{
       name: (name || file.slice(0, -3)).slice(0, CREW_NAME_MAX), description: (description ?? '').slice(0, 1000),
       instructions: stripFrontmatter(text).trim().slice(0, CREW_TEXT_MAX),
       model: model && model !== 'inherit' ? model : null,
-      path: path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path, project,
+      path: path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path, project: project?.name ?? null,
     }];
   });
 }

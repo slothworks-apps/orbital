@@ -155,6 +155,8 @@ export interface CrewUsage {
   ms: number;
   /** Dollars, as the statistics count them. */
   cost: number;
+  /** A part of it has no price: `cost` is the least it can be. */
+  partial?: true;
 }
 
 export interface CrewView<Session = unknown> {
