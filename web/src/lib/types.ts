@@ -6,13 +6,20 @@ import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
 import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
 import type { ProgressRow } from './progressList'
+import type { Capabilities } from '@orbital/shared/providers'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import type { VIEW_TOOL } from '@orbital/shared/views'
+import type { SenderSession } from '@orbital/shared/sessionMessages'
+import type { Crossing } from '@orbital/shared/crossing'
+import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
+import type { ProviderStats } from '@orbital/shared/stats'
 
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended'
 export type SessionSource = 'terminal' | 'web'
 /** Ordered by escalating autonomy; `lib/permissionModes.ts` carries the copy
- * and the dot colour for each. Mirrored in `server/src/types.ts`. */
+ * and the dot colour for each. Claude's modes, which the pickers offer; a
+ * session's own `permissionMode` can be any word of its provider's. The
+ * server's list is `server/src/providers/claude/modes.ts`. */
 export type PermissionMode = 'plan' | 'acceptEdits' | 'auto' | 'bypassPermissions'
 
 /**
@@ -36,6 +43,9 @@ export interface SessionDefaults {
   claudeDirs?: ClaudeDirName[]
   defaultClaudeDir?: number
   lastClaudeDir?: number | null
+  /** The default profile of every provider that has any, and the last one launched, by the provider's id. */
+  defaultProfiles?: Record<string, number>
+  lastProfiles?: Record<string, number>
   /**
    * Whether New session offers the progress list switch: the Labs setting,
    * which the phone cannot read (spec 2026-11-09-progress-list-design).
@@ -59,6 +69,8 @@ export interface ClaudeDirName {
   account?: string | null
   /** False when the directory is missing on disk: shown, but not chosen (canvas 44f). */
   exists?: boolean
+  /** The provider whose sessions run under it. Absent from an older Mac: Claude's. */
+  provider?: string
 }
 
 /** One row of `GET /api/claude-dirs` (Mac only). Mirrors `server/src/claudeDirs/service.ts`. */
@@ -69,6 +81,8 @@ export interface ClaudeDirInfo extends ClaudeDirName {
   isDefault: boolean
   /** The directory is on disk now. */
   exists: boolean
+  /** The provider whose sessions run under it. Absent from an older Mac. */
+  provider?: string
   /** The signed-in account's e-mail, when the directory's `.claude.json` names one. */
   account: string | null
 }
@@ -80,6 +94,8 @@ export interface ClaudeDirInfo extends ClaudeDirName {
  */
 export interface RecentTool {
   name: string
+  /** Absent from an older server or group member: read it through `recentToolKind`. */
+  kind?: ToolActionKind
   summary: string | null
   at: number
 }
@@ -97,7 +113,8 @@ export interface ApiSession {
   lastAt: number | null
   messageCount: number
   source: SessionSource
-  permissionMode: PermissionMode | null
+  /** The provider's own word for it. */
+  permissionMode: string | null
   model: string | null
   resolvedModel: string | null
   /**
@@ -112,6 +129,14 @@ export interface ApiSession {
    * requiring it would rewrite every session fixture in the suite.
    */
   contextUsedTokens?: number | null
+  /** The provider whose agent runs the session. No control may go by it: ask `sessionHas`. Absent from an older Mac. */
+  provider?: string
+  /** What to call it, for one this build does not know (`isKnownProvider`): `providerNameOf(provider, providerName)`. Absent from an older Mac. */
+  providerName?: string
+  /** How hard the model was asked to think, in the provider's own word, or null. Absent from an older Mac. */
+  effort?: string | null
+  /** What can be done with the session, read through `sessionHas`. Absent from an older Mac. Mirrors `server/src/api/shape.ts`. */
+  capabilities?: Partial<Capabilities>
   /**
    * The context window of the model that ran, as the Mac running the session
    * knows it, or null. What `contextWindowFor` tries first: the Mac showing
@@ -411,10 +436,15 @@ export interface LoginRun {
   step: 'browser' | 'code' | 'checking'
   /** Started from another device: no browser opens on the Mac, only the code finishes it. */
   manualOnly: boolean
-  /** Design only, local start only: the localhost-callback URL the web opens. */
+  /**
+   * Local start only: the page to open, and to open again. Claude Design's
+   * localhost-callback URL, or the login page of another provider.
+   */
   url: string | null
-  /** The page that shows a code. */
+  /** The page that shows a code, or with `userCode` the one that asks for it. */
   manualUrl: string | null
+  /** The code to type in at `manualUrl`; nothing comes back to paste. Absent from an older Mac. */
+  userCode?: string | null
   manualFirst: boolean
   /** null deviceId = the Mac itself. `name` is what the canvas shows ("Pixel 8"). */
   startedBy: { deviceId: string | null; name: string }
@@ -438,7 +468,10 @@ export interface ProfileLogin {
   claudeDirId: number
   /** The profile's name ("Work"), from the Mac it lives on: another device knows no names of its profiles. */
   name: string | null
-  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null }
+  /** Whose account it is. Absent from an older Mac: Claude's. */
+  provider?: string
+  /** `needed` false: the provider is set up to run without a login. Absent for Claude's. */
+  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null; needed?: boolean }
   design: { read: boolean; available: boolean; signedIn: boolean }
   runs: { claude: LoginRun | null; design: LoginRun | null }
   /** False when the Mac knows no Claude executable: Log in is disabled. */
@@ -560,6 +593,8 @@ export interface ClaudeDirLimits {
   /** `claude_dirs.id`, on the device the directory is on. */
   id: number
   name: string
+  /** Whose plan it is. Absent from an older Mac: Claude's. */
+  provider?: string
   /** The account's e-mail, lower-cased; null when unknown, absent from an older Mac. */
   account?: string | null
   /**
@@ -760,6 +795,15 @@ export interface PendingQuestionDecision {
   createdAt: number
 }
 
+/** The answer to a `PendingVerdictDecision`. Mirrors `server/src/types.ts`. */
+export interface DecisionVerdict {
+  approved: boolean
+  /** What the model reads back from a refusal. */
+  message?: string
+  /** A yes for the rest of the session, where the ask offered it (`offersSession`). */
+  forSession?: boolean
+}
+
 /** A permission prompt or a plan approval: answered yes/no, not in words. */
 export interface PendingVerdictDecision {
   id: string
@@ -769,6 +813,8 @@ export interface PendingVerdictDecision {
   createdAt: number
   /** The tool being asked about. */
   toolName?: string
+  /** What the call would do. Absent from an older server: read it through `actionOf`. */
+  action?: ToolAction
   /**
    * The CLI bridge's own prompt copy, when it sent any. Preferred over
    * anything reconstructed here: the bridge writes the sentence the terminal
@@ -780,6 +826,10 @@ export interface PendingVerdictDecision {
   description?: string
   /** The CLI flagged this ask as one no stray keystroke may approve. */
   defaultToNo?: boolean
+  /** The agent takes a yes for the rest of the session too (`DecisionVerdict.forSession`). Mirrors `server/src/types.ts`. */
+  offersSession?: boolean
+  /** What of the ask lies outside the agent's sandbox, for an agent that has one. Mirrors `server/src/runner/runner.ts`. */
+  crossing?: Crossing
 }
 
 /**
@@ -874,6 +924,12 @@ export interface ChatMessage {
    */
   harnessMessage?: { kind: HarnessMessageKind; step: number }
   /**
+   * `user` rows only: another session sent this, not the user. Orbital knows it
+   * from its own record of the delivery, never from the text. Absent from an older
+   * Mac. Mirrors `server/src/types.ts`.
+   */
+  fromSession?: SenderSession
+  /**
    * The `cwd` of the transcript entry this message came from — what a
    * relative path in it is resolved against when pressed (spec
    * 2026-10-07-live-working-tree-design § 4). Absent from an older server and
@@ -883,6 +939,12 @@ export interface ChatMessage {
   text?: string
   toolName?: string
   toolInput?: unknown
+  /**
+   * `tool_use` rows only: what the call does. Absent from an older server:
+   * read it through `actionOf` (`shared/src/toolActions.ts`). Mirrors
+   * `server/src/types.ts`.
+   */
+  action?: ToolAction
   toolUseId?: string
   timestamp?: string
   /** Resolved model that produced this assistant message. */
@@ -903,6 +965,19 @@ export interface ChatMessage {
   }
   /** tool_result only: the block carried `is_error: true`. */
   isError?: boolean
+  /**
+   * tool_result of a call that was to make a picture, where the provider
+   * tells this only once it is over: where the file is, what was drawn, and
+   * that it was not because the plan's limit is reached. Mirrors
+   * `server/src/types.ts`.
+   */
+  picture?: { path?: string; prompt?: string; limit?: { resetsAt: string | null } }
+  /**
+   * `orbital`: `text` is Orbital's own sentence about what happened, for a
+   * provider that did not say. It is never quoted as the provider's. Absent:
+   * the words are the provider's or the tool's. Mirrors `server/src/types.ts`.
+   */
+  saidBy?: 'orbital'
   /**
    * tool_result of an `AskUserQuestion` only: the answers, keyed by the exact
    * question text, as the CLI recorded them. Absent from an older Mac, and
@@ -969,6 +1044,11 @@ export interface ChatMessage {
    * § The transcript side).
    */
   imageProvenance?: Record<string, ImageProvenance>
+  /**
+   * `assistant` rows only: what came of an answer that was cut off. Not in the
+   * provider's history, so gone after a reload. Mirrors `server/src/types.ts`.
+   */
+  cutOff?: true
   /**
    * The row is still being streamed: its text is what the `delta` events
    * have delivered so far. Cleared when the complete block replaces it or
@@ -1741,8 +1821,18 @@ export interface StatsTotals {
   timedSessionCount: number
   wallClockMs: number
   costTotal: number
-  /** Null for a window with no sessions — there is nothing to average over. */
+  /** Null for a window with no priced session — there is nothing to average over. */
   costPerSession: number | null
+  /**
+   * The window holds sessions whose cost is not known, and `costTotal` is
+   * what the others cost. Absent from an older Mac, whose sessions all have a
+   * known cost.
+   */
+  costPartial?: boolean
+  /** How much of `costTotal` is an estimate. Absent from an older Mac: none. */
+  costEstimated?: number
+  /** Sessions whose cost is not known, or only in part. Absent from an older Mac: none. */
+  unpricedSessions?: number
   sessionCount: number
 }
 
@@ -1797,7 +1887,8 @@ export interface StatsToolLeaderboard {
 
 /** `GET /api/stats/overview`. */
 export interface StatsOverview {
-  filters: { window: StatsWindow; project: string | null; model: string | null }
+  /** `provider` is absent from an older Mac, which cannot filter by it. */
+  filters: { window: StatsWindow; project: string | null; model: string | null; provider?: string | null }
   sessionCount: number
   /** Null for `window=all`, which starts at the first session there is. */
   windowStart: number | null
@@ -1807,6 +1898,12 @@ export interface StatsOverview {
   previousTotals: StatsTotals | null
   /** Already a percentage, not a ratio. Null when there is no baseline to compare against. */
   costDeltaPct: number | null
+  /**
+   * Each provider that has sessions in range, the one with the most first. The
+   * other filters apply and the provider's does not, so this is also what
+   * there is to filter by. Absent from an older Mac.
+   */
+  byProvider?: ProviderStats[]
   daySeries: StatsDayBusy[]
   cacheRatioSeries: StatsCacheRatioDay[]
   toolLeaderboard: StatsToolLeaderboard
@@ -1948,6 +2045,22 @@ export interface SessionStatsDetail {
     mainTotal: number
     subagentTotal: number
     total: number
+    /**
+     * False where the session's provider has no known price, and the zeros
+     * above are no amount. Absent from an older Mac, whose sessions all have
+     * one.
+     */
+    known?: boolean
+    /** A part of `total`, or all of it, is an estimate. Absent from an older Mac: false. */
+    estimated?: boolean
+    /** A part of the session has no price: `total` is the least it can be. Absent from an older Mac: false. */
+    partial?: boolean
+    /**
+     * False where only the totals are known and not what they were spent on:
+     * `uncachedInput`, `cacheRead`, `cacheWrite` and `output` are then zero.
+     * Absent from an older Mac: true.
+     */
+    split?: boolean
   }
   /** Empty without `?timeline=1`. */
   messages: StatsMessage[]

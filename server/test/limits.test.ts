@@ -16,7 +16,7 @@ import {
   whatFiringSends,
 } from '../src/limits/logic.js';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
-import { LimitsService } from '../src/limits/service.js';
+import { LimitsService, type LimitsClaudeDirs } from '../src/limits/service.js';
 import { makeTmpDir, openTmpDb } from './tmp.js';
 import { eq } from 'drizzle-orm';
 
@@ -134,7 +134,7 @@ describe('whatFiringSends', () => {
 
 // ---- The service: lifecycle and persistence ------------------------------
 
-function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: unknown; now?: () => number; onError?: (err: unknown, during: string, sessionId?: string) => void } = {}) {
+function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: unknown; now?: () => number; claudeDirs?: LimitsClaudeDirs; onError?: (err: unknown, during: string, sessionId?: string) => void } = {}) {
   const published: any[] = [];
   const republished: string[] = [];
   const delivered: { id: string; text: string; attachments: string[] }[] = [];
@@ -158,6 +158,7 @@ function service(db = openTmpDb('limits'), opts: { tracked?: boolean; answer?: u
     settings, queryFn, tracked: opts.tracked ?? true,
     republish: (id) => republished.push(id),
     now: opts.now,
+    claudeDirs: opts.claudeDirs,
     onError: opts.onError,
   });
   limits.deliver = async (id, text, attachments) => {
@@ -253,6 +254,83 @@ describe('LimitsService — waits', () => {
     });
     expect(published.some((p) => p.topic === 'session:s1' && p.message?.role === 'user' && p.message.uuid === 'u-1')).toBe(true);
     expect(published.at(-1)).toMatchObject({ topic: LIMITS_TOPIC, event: 'limits', limits: { dirs: [{ waits: [] }] } });
+  });
+
+  it('holds the wait of a hidden session, and fires it once when it is shown', async () => {
+    let now = 0;
+    const { db, limits, delivered } = service(undefined, { now: () => now });
+    addSession(db, 'h');
+    await limits.limitHit('h', REJECTED, 'rate_limit');
+    limits.queue('h', 'and then this');
+    let hidden = true;
+    limits.isHidden = () => hidden;
+    now = 10_000_000 + RESET_GRACE_MS;
+    limits.start();
+    await limits.fireDue();
+    expect(delivered).toEqual([]);
+    expect(limits.isWaiting('h')).toBe(true);
+    hidden = false;
+    limits.shownAgain();
+    await vi.waitFor(() => expect(delivered.map(({ text }) => text)).toEqual(['and then this']));
+    await limits.fireDue();
+    expect(delivered).toHaveLength(1);
+    limits.dispose();
+  });
+
+  it('makes the wait of a session that runs into its limit while it is hidden, asking nobody', async () => {
+    const reset = '2030-01-01T00:00:00.000Z';
+    let on = true;
+    const asked = vi.fn();
+    const { db, limits, probes } = service(undefined, {
+      now: () => 5, tracked: false,
+      claudeDirs: {
+        list: () => (on ? [{ id: 2, name: 'Codex' }] : []), envFor: () => undefined, dirOf: (id) => (id === 'elsewhere' ? 3 : 2),
+        readerOf: () => (on ? {
+          account: async () => { asked(); },
+          limits: async () => ({ plan: null, windows: [{ kind: 'session', label: '5-hour', percent: 100, resetsAt: reset, severity: 'critical', active: true }] }) as never,
+        } : null),
+      },
+    });
+    limits.isHidden = () => !on;
+    for (const id of ['read', 'timed', 'elsewhere']) addSession(db, id);
+    await limits.refresh(2);
+    on = false;
+    limits.forgetDir(2);
+    asked.mockClear();
+    limits.rateLimitEvent('read');
+    expect(await limits.limitHit('read', { resetsAt: null, rateLimitType: 'five_hour' }, 'rate_limit')).toBe(true);
+    expect(await limits.limitHit('timed', REJECTED, 'rate_limit')).toBe(true);
+    // Never read: it is over once the session is shown.
+    expect(await limits.limitHit('elsewhere', { resetsAt: null, rateLimitType: 'five_hour' }, 'rate_limit')).toBe(true);
+    expect(['read', 'timed', 'elsewhere'].map((id) => limits.waitFor(id)?.resetsAt)).toEqual([reset, new Date(10_000).toISOString(), new Date(5).toISOString()]);
+    expect(asked).not.toHaveBeenCalled();
+    expect(probes).toEqual([]);
+    limits.dispose();
+  });
+
+  it('says nothing of a read that ended because its profile went away', async () => {
+    const onError = vi.fn();
+    const asked = vi.fn();
+    let fail: (err: Error) => void = () => {};
+    const { limits } = service(undefined, {
+      tracked: false, onError,
+      claudeDirs: {
+        list: () => [{ id: 2, name: 'Codex' }], envFor: () => undefined, dirOf: () => 2,
+        readerOf: () => ({ account: async () => {}, limits: () => new Promise<never>((_, reject) => { fail = reject; asked(); }) }),
+      },
+    });
+    const gone = limits.refresh(2);
+    await vi.waitFor(() => { expect(asked).toHaveBeenCalledTimes(1); });
+    limits.forgetDir(2);
+    fail(new Error('ended'));
+    await gone;
+    expect(onError).not.toHaveBeenCalled();
+    const failing = limits.refresh(2);
+    await vi.waitFor(() => { expect(asked).toHaveBeenCalledTimes(2); });
+    fail(new Error('no answer'));
+    await failing;
+    expect(onError).toHaveBeenCalledTimes(1);
+    limits.dispose();
   });
 
   it('records a session whose folder is gone, and says no "continued" of it', async () => {
@@ -451,6 +529,26 @@ describe('Runner — usage limits', () => {
     return { runner, script, hits, events: () => events };
   }
 
+  it('hands on the use a limit report carries, and that one came without any', async () => {
+    const script = scripted();
+    const reported: unknown[] = [];
+    const runner = new Runner({
+      hub: new Hub(), queryFn: script.fn as any, newSessionId: () => 'web-1',
+      onRateLimit: (_sessionId, usage) => reported.push(usage),
+    });
+    await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
+    script.push({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'allowed_warning', resetsAt: 1_791_000_000, rateLimitType: 'five_hour', utilization: 0.5 },
+    });
+    script.push({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } });
+    await vi.waitFor(() => expect(reported).toEqual([
+      { rateLimitType: 'five_hour', percent: 50, resetsAt: 1_791_000_000_000 },
+      null,
+    ]));
+    await runner.stop('web-1');
+  });
+
   it('a rejected event and a turn ending on the limit error settle the session idle', async () => {
     const { runner, script, hits, events } = limitRunner();
     await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
@@ -467,6 +565,27 @@ describe('Runner — usage limits', () => {
       turnError: 'rate_limit',
     }]);
     expect(events()).toBe(1);
+    await runner.stop('web-1');
+  });
+
+  it('a wait that takes a while to record still comes before the status settles', async () => {
+    const script = scripted();
+    const statuses: string[] = [];
+    let recorded = false;
+    let record = () => {};
+    const runner = new Runner({
+      hub: new Hub(), queryFn: script.fn as any, newSessionId: () => 'web-1',
+      onStatus: (_id, status) => { statuses.push(status); },
+      onLimitHit: () => new Promise<void>((resolve) => { record = () => { recorded = true; resolve(); }; }),
+      isLimitWaiting: () => recorded,
+    });
+    await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'acceptEdits' });
+    script.push({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_791_000_000 } });
+    script.push({ type: 'result', subtype: 'success', is_error: true, usage: {} });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(statuses).toEqual([]);
+    record();
+    await vi.waitFor(() => expect(statuses).toEqual(['idle']));
     await runner.stop('web-1');
   });
 

@@ -3,8 +3,10 @@ import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { limitSettings, limitWaitCopy } from '../lib/limits'
 import type { LimitWait } from '../lib/types'
-import { LIMITS_PATH } from '../limits/route'
+import { LIMITS_PATH, limitsPathFor } from '../limits/route'
+import { sessionProfile } from '../limits/usedUp'
 import { openSettingsSection, useOrbital } from '../store/store'
+import { useProviderMark } from '../store/useProviders'
 import { QueuedBubble } from '../ui/QueuedBubble'
 
 /** The one action of a transcript notice: the wait's Cancel and Undo, and the Stop hook's Cancel. */
@@ -37,6 +39,10 @@ export function NoticeAction({ onClick, disabled, children }: { onClick: () => v
  */
 export function LimitWaitNotice({ sessionId, wait, hue }: { sessionId: string; wait: LimitWait; hue: number }) {
   const settings = useOrbital((s) => s.settings)
+  const session = useOrbital((s) => s.sessions[sessionId])
+  // Said once sessions run on more than one provider: each has its own windows.
+  const provider = useProviderMark(session)
+  const profile = sessionProfile(session)
   const copy = limitWaitCopy(wait, limitSettings(settings))
   const [busy, setBusy] = useState(false)
 
@@ -67,10 +73,10 @@ export function LimitWaitNotice({ sessionId, wait, hue }: { sessionId: string; w
           )}
         </div>
         <div className="pl-[18px] font-mono fs-10.5 leading-[1.6] text-ink-900/65 [text-wrap:pretty]">
-          {copy.sub}
+          {provider ? `${provider} · ${copy.sub}` : copy.sub}
         </div>
         <div className="flex gap-3.5 pl-[18px] font-mono fs-10.5">
-          <a href={LIMITS_PATH} className="text-sky no-underline hover:text-sky-soft">
+          <a href={provider && profile ? limitsPathFor(profile) : LIMITS_PATH} className="text-sky no-underline hover:text-sky-soft">
             limits ›
           </a>
           {copy.showSettings && (

@@ -1,3 +1,4 @@
+import { toolActionOf } from '@orbital/shared/toolActions'
 import type { StatsToolRow, StatsToolStat, StatsTotals } from '../lib/types'
 
 /**
@@ -76,7 +77,7 @@ export function sessionToolRows(breakdown: Record<string, StatsToolStat>): Sessi
   const rows = Object.entries(breakdown)
     .map(([tool, stat]) => ({
       tool,
-      isMcp: tool.startsWith('mcp__'),
+      isMcp: toolActionOf(tool).kind === 'mcp',
       calls: stat.calls,
       errors: stat.errors,
       ms: stat.ms,

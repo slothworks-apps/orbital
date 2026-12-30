@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { KeyboardEvent as ReactKeyboardEvent, Ref } from 'react'
 import { useCustomModel } from '../lib/customModel'
 import { formatContextWindow } from '../lib/format'
-import { modelByValue, recentModelCards } from '../lib/models'
+import { cardWidthFor, modelByValue, recentModelCards } from '../lib/models'
 import type { OrbitalModel } from '../lib/types'
 import { CustomModelListField } from './CustomModelField'
 import { ModelsUnread, cardMetaLabel, contextLabel } from './ModelCards'
@@ -33,6 +33,10 @@ export interface ModelRowProps {
    * does not start on the previous model with the typed id left behind.
    */
   onPendingChange?: (pending: boolean) => void
+  /** Whether an id outside the list may be typed; a provider whose list is all there is offers none. */
+  customIds?: boolean
+  /** Fewer, wider cards when the names are long, so that none is cut. */
+  wholeNames?: boolean
 }
 
 /** canvas 72c: the gap between cards, and the list's distance under the row (top 64 = the 56 px row + 8). */
@@ -63,6 +67,8 @@ export function ModelRow({
   onChange,
   claudeDir,
   onPendingChange,
+  customIds = true,
+  wholeNames = false,
 }: ModelRowProps) {
   const otherRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
@@ -71,7 +77,7 @@ export function ModelRow({
 
   const hasModels = models.length > 0
   // Unmeasured, the row holds the fewest cards rather than guessing a width.
-  const { ref: rowRef, slots } = useCardSlots(hasModels, 0)
+  const { ref: rowRef, slots } = useCardSlots(hasModels, 0, wholeNames ? cardWidthFor(models) : undefined)
 
   // Depends on nothing a click changes, so picking a card never reshuffles the row.
   const cards = useMemo(
@@ -91,6 +97,7 @@ export function ModelRow({
   /** The row the arrows are on; `models.length` is Custom ID…. */
   const [activeIndex, setActiveIndex] = useState(0)
   const customIndex = models.length
+  const lastIndex = customIds ? customIndex : customIndex - 1
 
   const selectedIndex = custom ? customIndex : Math.max(0, models.findIndex((m) => m.value === value))
   const openList = (index = selectedIndex) => {
@@ -180,14 +187,14 @@ export function ModelRow({
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
-        openList(e.key === 'ArrowUp' ? customIndex : undefined)
+        openList(e.key === 'ArrowUp' ? lastIndex : undefined)
       }
       return
     }
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        setActiveIndex((i) => Math.min(customIndex, i + 1))
+        setActiveIndex((i) => Math.min(lastIndex, i + 1))
         return
       case 'ArrowUp':
         e.preventDefault()
@@ -199,7 +206,7 @@ export function ModelRow({
         return
       case 'End':
         e.preventDefault()
-        setActiveIndex(customIndex)
+        setActiveIndex(lastIndex)
         return
       case 'Enter':
       case ' ':
@@ -218,7 +225,7 @@ export function ModelRow({
   const otherName = !holds ? 'Other' : custom ? value : pickedRow!.shortVersion
   const otherSub = !holds ? 'ALL MODELS' : custom ? 'CUSTOM ID' : cardMetaLabel(pickedRow!, defaultValue)
   const otherTitle = !holds
-    ? 'All models on this account, or a custom ID'
+    ? (customIds ? 'All models on this account, or a custom ID' : 'All models')
     : custom
       ? `${value} · custom ID`
       : `${pickedRow!.shortVersion} · from the full list`
@@ -319,7 +326,7 @@ export function ModelRow({
                 })}
               </div>
               {/* 72b: Custom ID… pinned under a hairline, 4px either side of it. */}
-              <div className="mt-1 shrink-0 border-t border-line/10 pt-1">
+              {customIds && <div className="mt-1 shrink-0 border-t border-line/10 pt-1">
                 {typing ? (
                   <CustomModelListField
                     field={customId}
@@ -355,7 +362,7 @@ export function ModelRow({
                     {custom && <Dot on />}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </div>,
           document.body,

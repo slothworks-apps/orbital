@@ -1,3 +1,4 @@
+import { isKnownProvider } from '@orbital/shared/providers'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { api } from '../lib/api'
@@ -343,15 +344,17 @@ export function UtilityStrip({
   const setup = session ? pendingSetup(session) : null
   // Where it will work: the branch it is getting, or what stands in for one (66c `panel()`).
   const settingUpGit = useMemo(() => (setup ? setupGit(setup) : null), [setup])
+  // Canvas 84g: nothing is asked of an agent this Orbital has no words for.
+  const known = isKnownProvider(session?.provider)
   const bellShown = useOrbital((s) => session != null && armedAlertShown(s.settings, session.alert))
   const present: StripPresence = {
     bell: bellShown && !setup,
     stats: Boolean(session) && statsVariant === 'button' && !setup,
-    harness: harness === null && !setup,
+    harness: known && harness === null && !setup,
     pin: Boolean(session),
     // Clear and End are Orbital's own: it does not own a terminal's process.
-    clear: session?.source === 'web' && !setup,
-    end: session?.source === 'web' && session.status !== 'ended',
+    clear: known && session?.source === 'web' && !setup,
+    end: known && session?.source === 'web' && session.status !== 'ended',
     // Desktop only — a browser cannot focus or close the window it would open.
     detach: Boolean(session) && !standalone && hasDesktopBridge(),
     // A detached window has neither (22c): the red light and ⌘W close it.

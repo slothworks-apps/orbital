@@ -36,7 +36,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'primary-choice'
     | 'outline-choice'
     | 'foot-chip'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'sound-play' | 'foot' | 'icon-touch'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -237,6 +237,8 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   // 81f's on the phone, a 44px target, 20px sides at 14.5px, 10px radius.
   answer: 'h-[30px] whitespace-nowrap px-3.5 fs-12.5',
   'answer-touch': 'h-11 whitespace-nowrap px-5 fs-14.5',
+  // 84d's PHONE · AT LEAST 44: a permission request's answers, 52px tall at 15px, 13px radius.
+  'ask-touch': 'h-13 whitespace-nowrap px-3 fs-15',
   // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
   // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
@@ -268,6 +270,8 @@ export function Button({
             ? 'rounded-[7px]'
             : size === 'answer-touch'
               ? 'rounded-[10px]'
+            : size === 'ask-touch'
+              ? 'rounded-[13px]'
             : size === 'touch' || size === 'icon-touch'
               ? 'rounded-[9px]'
             : size === 'row-action'

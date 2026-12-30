@@ -26,6 +26,8 @@ export class Hub {
   private readonly firstLocalCbs: ((topic: string) => void)[] = [];
   private readonly lastLocalCbs: ((topic: string) => void)[] = [];
   private heartbeatIntervalMs: number;
+  /** Says which frames no socket gets (`HiddenSessions`). `onPublish` hears those too: the server's own books go on. */
+  withholds: ((topic: string, payload: Record<string, unknown>) => boolean) | null = null;
 
   constructor(opts: HubOptions = {}) {
     this.heartbeatIntervalMs = opts.heartbeatIntervalMs ?? WS_HEARTBEAT_INTERVAL_MS;
@@ -146,7 +148,7 @@ export class Hub {
       }
     }
     const set = this.topics.get(topic);
-    if (!set) return;
+    if (!set || this.withholds?.(topic, payload)) return;
     const data = JSON.stringify({ topic, ...payload });
     for (const socket of set) {
       try {

@@ -65,7 +65,7 @@ function build(opts: {
   inject?: InjectFn; handshake?: boolean; files?: PhoneFileReader; minPhoneVersion?: string;
   atMac?: () => boolean; foreign?: (sessionId: string) => boolean;
   peerKind?: string | null; forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
-  getGrants?: () => string | undefined;
+  getGrants?: () => string | undefined; hidden?: (sessionId: string) => boolean;
   dictation?: ServingHalfOptions['dictation'];
 } = {}) {
   const mac = generateIdentity();
@@ -86,6 +86,7 @@ function build(opts: {
     notifications, send: phone.onMacBody, onSeen, onAppVersion, minPhoneVersion: opts.minPhoneVersion,
     atMac: opts.atMac, foreign: opts.foreign, peerKind: opts.peerKind, forkIn: opts.forkIn, getGrants: opts.getGrants,
     dictation: opts.dictation,
+    hidden: opts.hidden,
   });
   session.on((e) => { if (e.type === 'closed') onClose(); });
   // The initiator's half exists from the start; only the responder's waits for `complete`.
@@ -169,6 +170,8 @@ describe('device channel, served by this server', () => {
     phone.send({ t: 'http', id: 2, method: 'GET', path: '/api/files/image?path=/etc/passwd' });
     await new Promise((r) => setTimeout(r, 0));
     expect(inject).toHaveBeenCalledTimes(1);
+    phone.send({ t: 'http', id: 3, method: 'GET', path: '/api/sessions', bySession: true });
+    expect(inject.mock.calls.map(([req]) => (req as { bySession?: boolean }).bySession)).toEqual([false, true]);
     // The asking device rides along, for `DEVICE_HEADER`.
     expect(inject.mock.calls[0][0]).toMatchObject({ method: 'GET', url: '/api/sessions?limit=2', device: deviceId(phone.me.publicKey) });
     expect(phone.out).toContainEqual({ t: 'http_res', id: 1, status: 200, body: { url: '/api/sessions?limit=2' } });
@@ -507,7 +510,7 @@ function pngOf(w: number, h: number, bytes = 64): Buffer {
  * the outside dir are in the OS temp dir, which on macOS is a symlink
  * (`/var` → `/private/var`), so a named path is read through its realpath.
  */
-function fileWorld() {
+function fileWorld(opts: { hidden?: (sessionId: string) => boolean } = {}) {
   const db = openTmpDb('phone-files');
   const projectsDir = makeTmpDir('phone-projects');
   const cwd = makeTmpDir('phone-cwd');
@@ -522,7 +525,7 @@ function fileWorld() {
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `Saved ${named}` }] } }) + '\n',
   );
   db.insert(sessions).values({ id: 'sf', projectDir: 'p', cwd, title: 'files', lastAt: 1, source: 'web' }).run();
-  const { phone } = build({ files: createPhoneFileReader(db, (id, projectDir) => join(projectsDir, projectDir, `${id}.jsonl`)) });
+  const { phone } = build({ ...opts, files: createPhoneFileReader(db, (id, projectDir) => join(projectsDir, projectDir, `${id}.jsonl`)) });
   phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
   let nextId = 1;
   /** One `file_get`; its `blob_meta`, and its bytes reassembled. */
@@ -587,6 +590,11 @@ describe('device channel file_get', () => {
     const { named, get } = fileWorld();
     expect(get('nope.md', 'text')).toMatchObject({ meta: { status: 404 }, chunks: [] });
     expect(get(named, 'image', 'no-such-session')).toMatchObject({ meta: { status: 404 }, chunks: [] });
+  });
+  it('has nothing of a session whose provider is switched off', () => {
+    const { cwd, get } = fileWorld({ hidden: (id) => id === 'sf' });
+    writeFileSync(join(cwd, 'notes.md'), '# hi');
+    expect(get('notes.md', 'text')).toMatchObject({ meta: { status: 404 }, chunks: [] });
   });
   it('answers 413 with the size for text over the phone cap, and 415 for binary as text', () => {
     const { cwd, get } = fileWorld();

@@ -169,10 +169,24 @@ export const MODEL_CARD_GAP_PX = 8
 /**
  * How many cards a row of `width` px holds, Other included: as many
  * `MODEL_CARD_MIN_PX` cards as fit with `MODEL_CARD_GAP_PX` between them,
- * never fewer than two (canvas 72c: ⌊(column + 8) / 104⌋).
+ * never fewer than two (canvas 72c: ⌊(column + 8) / 104⌋). A wider
+ * `minCard` gives fewer cards.
  */
-export function modelCardSlots(width: number): number {
-  return Math.max(2, Math.floor((width + MODEL_CARD_GAP_PX) / (MODEL_CARD_MIN_PX + MODEL_CARD_GAP_PX)))
+export function modelCardSlots(width: number, minCard = MODEL_CARD_MIN_PX): number {
+  return Math.max(2, Math.floor((width + MODEL_CARD_GAP_PX) / (minCard + MODEL_CARD_GAP_PX)))
+}
+
+/** A mono character and the sides of a model card, for `cardWidthFor`. */
+const CARD_CHAR_PX = 6.7
+const CARD_SIDES_PX = 30
+
+/**
+ * How wide a card must be for the longest of these names to be read whole:
+ * models told apart by their last word are not told apart by a cut one.
+ */
+export function cardWidthFor(models: readonly OrbitalModel[]): number {
+  const longest = Math.max(0, ...models.map((m) => m.shortVersion.length))
+  return Math.max(MODEL_CARD_MIN_PX, Math.ceil(longest * CARD_CHAR_PX + CARD_SIDES_PX))
 }
 
 /**

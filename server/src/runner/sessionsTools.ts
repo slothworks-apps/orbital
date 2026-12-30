@@ -1,5 +1,5 @@
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
+import { tool } from '../providers/tools.js';
 import type { SessionSource, SessionStatus } from '../types.js';
 
 /**
@@ -50,9 +50,6 @@ export interface SessionKeeper {
   archive(callerId: string, ids: string[], force: boolean): Promise<ArchiveOutcome[]>;
 }
 
-/** Needs no permission card: it only reads. */
-export const LIST_SESSIONS_TOOL = 'mcp__orbital__list_sessions';
-
 const LIST_DESCRIPTION = [
   'List Orbital sessions — the planets on the user\'s map — with their id, title, cwd, status (working, needs_input, idle, ended), whether a process is alive, and the time of their last activity. A session with setup (setting_up, not_started) has not started yet: its worktree is being made or could not be.',
   'Use it to find sessions to look after, for example before archiving ones that are done. Archived sessions (status ended) are left out unless include_archived is set.',
@@ -89,6 +86,7 @@ export function listSessionsTool(callerId: string, keeper: SessionKeeper) {
         return Promise.resolve(failure(err));
       }
     },
+    { asks: false },
   );
 }
 
@@ -107,5 +105,6 @@ export function archiveSessionTool(callerId: string, keeper: SessionKeeper) {
         return failure(err);
       }
     },
+    { asks: true },
   );
 }

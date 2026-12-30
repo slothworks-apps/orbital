@@ -9,6 +9,7 @@
 import { eq } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
 import { narrations } from '../db/schema.js';
+import type { AskProvider } from '../providers/ownQuestions.js';
 import { NARRATE_SYSTEM_PROMPT } from './digest.js';
 import { parseNarration, type NarrationState } from './narration.js';
 import type { NarrationFailure, NarrationIntent } from './types.js';
@@ -38,6 +39,16 @@ type Outcome =
   | { kind: 'refused' }
   | { kind: 'errored'; text: string };
 
+/** A provider says of a refusal only what its error says. */
+async function askedOf(own: AskProvider, prompt: string): Promise<Outcome> {
+  try {
+    return { kind: 'answered', text: await own({ prompt, systemPrompt: NARRATE_SYSTEM_PROMPT }) };
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    return REFUSAL_TEXT.test(text) ? { kind: 'refused' } : { kind: 'errored', text };
+  }
+}
+
 export interface NarratorDeps {
   db: OrbitalDb;
   queryFn: NarrateQueryFn;
@@ -47,6 +58,8 @@ export interface NarratorDeps {
   claudeExecutablePath?: string | null;
   /** The session's Claude directory environment, as the titler takes it (adr helper-queries-run-under-the-sessions-account). */
   envFor?: (sessionId: string) => Record<string, string> | undefined;
+  /** Asks the session's own provider, on the model that is its default, where that is not Claude. Absent or null, it is. */
+  askOwn?: (sessionId: string) => AskProvider | null;
   /** A run finished, whatever its outcome: the row changed. */
   onFinish?(sessionId: string): void;
   /** A run failed with `error` — recorded, never thrown at anyone. */
@@ -96,7 +109,9 @@ export class Narrator {
    * narration rather than being filled in as if the model had seen it.
    */
   start(sessionId: string, digest: string, stepIds: string[]): Promise<void> {
-    const model = this.deps.model() || DEFAULT_NARRATE_MODEL;
+    const own = this.deps.askOwn?.(sessionId) ?? null;
+    // The setting names one of Claude's models.
+    const model = own ? '' : this.deps.model() || DEFAULT_NARRATE_MODEL;
     // The previous run's intents stay on the row: the page keeps its grouping
     // until this run lands.
     this.deps.db.insert(narrations)
@@ -106,14 +121,14 @@ export class Narrator {
         set: { status: 'running', model, failure: null, startedAt: this.now(), finishedAt: null },
       })
       .run();
-    return this.run(sessionId, model, digest, stepIds);
+    return this.run(sessionId, own ? () => askedOf(own, digest) : () => this.ask(model, digest, this.deps.envFor?.(sessionId)), stepIds);
   }
 
-  private async run(sessionId: string, model: string, digest: string, stepIds: string[]): Promise<void> {
+  private async run(sessionId: string, ask: () => Promise<Outcome>, stepIds: string[]): Promise<void> {
     let intents: NarrationIntent[] | null = null;
     let failure: NarrationFailure | null = null;
     try {
-      const outcome = await this.ask(model, digest, this.deps.envFor?.(sessionId));
+      const outcome = await ask();
       if (outcome.kind === 'refused') failure = 'refused';
       else if (outcome.kind === 'errored') {
         failure = 'error';

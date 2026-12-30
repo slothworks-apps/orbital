@@ -8,6 +8,7 @@
 
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
 import { DICTATION_SETTING } from './dictation.js';
 
@@ -53,6 +54,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   ARMED_ALERTS_ENABLED_KEY,
   // Labs (spec 2026-12-29-voice-dictation-design).
   DICTATION_SETTING.enabled, DICTATION_SETTING.language, DICTATION_SETTING.vocabulary,
+  // Experimental (spec 2026-12-29-codex-a-working-session-design).
+  CODEX_ENABLED_KEY,
 ];
 
 /**
@@ -63,7 +66,7 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
  */
 export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   // The machine.
-  'claude_executable_path', 'default_project_dir', 'default_claude_dir', 'update_auto_download',
+  'claude_executable_path', CODEX_PATH_KEY, 'default_project_dir', 'default_claude_dir', 'update_auto_download',
   // What this device's server found about the Claude Code it runs, and the release its message ended for.
   'claude_code_newer', 'claude_code_update_command', 'claude_code_install', 'claude_code_checked_at',
   'claude_code_check_failed', 'claude_code_skipped',

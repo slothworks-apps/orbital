@@ -6,7 +6,9 @@
  * unless the harness names one, with no transcript on disk.
  */
 
+import { shellCommandOf, toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import type { TitleQueryFn } from '../titler/titler.js';
+import type { AskProvider } from '../providers/ownQuestions.js';
 import type { HarnessStep, StepReview, StepState } from './types.js';
 
 /** The step's patch as the reviewer is shown it; it can read more itself. */
@@ -91,7 +93,10 @@ export function parseReviewReply(raw: string): ParsedReview {
   };
 }
 
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS', 'TodoWrite', 'ToolSearch']);
+/** What a reviewer may do unasked: look at files, never at the web. */
+const READING: ReadonlySet<ToolActionKind> = new Set(['read', 'search']);
+/** Claude's own helpers that change nothing and that no action describes. */
+const HELPER_TOOLS = new Set(['LS', 'TodoWrite', 'ToolSearch']);
 
 /**
  * Commands a reviewer may run: looking at git, at files, and running the
@@ -112,11 +117,22 @@ export function reviewerMayRun(command: string): boolean {
 export async function askReviewer(
   queryFn: TitleQueryFn, prompt: string,
   opts: {
-    cwd: string; model: string; abortController?: AbortController; claudeExecutablePath?: string | null;
+    cwd: string;
+    /** Empty, only with `own`: the provider's default. */
+    model: string;
+    abortController?: AbortController; claudeExecutablePath?: string | null;
     /** The session's Claude directory environment (adr helper-queries-run-under-the-sessions-account). */
     env?: Record<string, string>;
+    /** The session's own provider, where that is not Claude. */
+    own?: AskProvider | null;
   },
 ): Promise<string> {
+  if (opts.own) {
+    return opts.own({
+      prompt, systemPrompt: REVIEWER_SYSTEM_PROMPT, cwd: opts.cwd, looksAround: true,
+      ...(opts.model ? { model: opts.model } : {}), signal: opts.abortController?.signal,
+    });
+  }
   const options: Record<string, unknown> = {
     cwd: opts.cwd,
     model: opts.model,
@@ -127,8 +143,9 @@ export async function askReviewer(
     settingSources: [],
     persistSession: false,
     canUseTool: (toolName: string, input: Record<string, unknown>) => {
-      if (READ_TOOLS.has(toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
-      if (toolName === 'Bash' && typeof input.command === 'string' && reviewerMayRun(input.command)) {
+      const { kind } = toolActionOf(toolName, input);
+      const command = kind === 'shell' ? shellCommandOf(input) : undefined;
+      if (READING.has(kind) || HELPER_TOOLS.has(toolName) || (command !== undefined && reviewerMayRun(command))) {
         return Promise.resolve({ behavior: 'allow', updatedInput: input });
       }
       return Promise.resolve({ behavior: 'deny', message: 'The reviewer is read-only: read files, look at git, run the checks.' });

@@ -1,5 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { AccountLogin, AccountState, DriverAccount } from '../providers/types.js';
 import type { ChatMessage } from '../types.js';
 import { FOLDER_NOT_CONTINUED, deliverOwnTurn, startedTurn, type DeliveryResult } from '../api/delivery.js';
 import {
@@ -23,6 +25,10 @@ export type { LoginKind } from './parse.js';
  * `claude auth login` or `claude design-login --json` per profile and kind,
  * the profile's status as the two status commands last answered it, and the
  * sessions waiting on a login, which continue once it is back.
+ *
+ * A profile of another provider is logged in by its driver (`DriverAccount`);
+ * its run is of kind `claude` too, which means the profile's own login. It
+ * has no Claude Design.
  *
  * Everything the CLI writes is read by the pure functions of `parse.ts`;
  * this class only holds the processes and the state.
@@ -72,10 +78,15 @@ export interface LoginRun {
   step: 'browser' | 'code' | 'checking';
   /** Started from another device: BROWSER silenced, only the code finishes it. */
   manualOnly: boolean;
-  /** Design only, local start only: the localhost-callback URL the web opens. */
+  /**
+   * Local start only: the page to open, and to open again. Claude Design's
+   * localhost-callback URL, or the login page of another provider.
+   */
   url: string | null;
-  /** The page that shows a code. */
+  /** The page that shows a code, or with `userCode` the one that asks for it. */
   manualUrl: string | null;
+  /** The code to type in at `manualUrl`; nothing comes back to paste. */
+  userCode: string | null;
   manualFirst: boolean;
   /** null deviceId = this Mac. `name` is what the canvas shows ("Pixel 8"). */
   startedBy: { deviceId: string | null; name: string };
@@ -94,8 +105,14 @@ export interface ProfileLogin {
   claudeDirId: number;
   /** The profile's name ("Work"): another device knows no names of this Mac's profiles. */
   name: string | null;
-  /** read: false until a status read answered; then the rest is its answer. */
-  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null };
+  /** Whose account it is. */
+  provider: string;
+  /**
+   * read: false until a status read answered; then the rest is its answer.
+   * `needed` false: the provider is set up to run without a login; absent for
+   * Claude's.
+   */
+  account: { read: boolean; loggedIn: boolean; email: string | null; orgName: string | null; plan: string | null; needed?: boolean };
   design: { read: boolean; available: boolean; signedIn: boolean };
   runs: { claude: LoginRun | null; design: LoginRun | null };
   /** false when no Claude executable is known: Log in is disabled. */
@@ -223,6 +240,10 @@ export interface LoginServiceDeps {
   cliPath: string | null;
   /** The profile's path on disk, or undefined for an unknown id. */
   dirPath(claudeDirId: number): string | undefined;
+  /** The account of a profile that is another provider's; null for Claude's, and for an unknown id. */
+  otherAccount?(claudeDirId: number): { provider: string; account: DriverAccount } | null;
+  /** The account of another provider's profile is another one now, or none. Before the sessions waiting on it go on. */
+  accountChanged?(claudeDirId: number): void;
   /** The profile's name, for `ProfileLogin.name`. */
   dirName?(claudeDirId: number): string | undefined;
   /** The e-mail in the profile's `.claude.json`, as the login was before a run (`readAccount`). */
@@ -267,8 +288,10 @@ interface Run {
   codeGiven: boolean;
   /** How it was ended by Orbital, if it was; the exit then only reads the status again. */
   endedBy: 'cancel' | 'timeout' | null;
-  /** Design: the `done` event's message. */
+  /** Design: the `done` event's message. Another provider: why its driver's login failed. */
   doneMessage: string | null;
+  /** Another provider's login: how its driver says it ended; null while it runs, and for the CLI's. */
+  succeeded: boolean | null;
   /** The account before the run, for `login_restored`'s `previousEmail`. */
   previousEmail: string | null;
   /** Logged in (or signed in, for design) by the last status read before the run. */
@@ -290,7 +313,7 @@ interface Profile {
 }
 
 /** Why a call was refused; the routes turn it into a status. */
-export type LoginRefusal = 'not_found' | 'no_cli' | 'no_login';
+export type LoginRefusal = 'not_found' | 'no_cli' | 'no_login' | 'bad_kind' | 'no_code' | 'not_supported';
 
 export type LoginAnswer = { ok: true; login: ProfileLogin } | { ok: false; error: LoginRefusal };
 
@@ -332,7 +355,27 @@ export class LoginService {
 
   /** Whether the profile is configured. */
   has(claudeDirId: number): boolean {
-    return Number.isInteger(claudeDirId) && this.deps.dirPath(claudeDirId) !== undefined;
+    return Number.isInteger(claudeDirId) && (this.deps.dirPath(claudeDirId) !== undefined || this.isOthers(claudeDirId));
+  }
+
+  /** Whether the profile is another provider's, whose driver logs it in. */
+  isOthers(claudeDirId: number): boolean {
+    return this.other(claudeDirId) !== null;
+  }
+
+  private other(claudeDirId: number) {
+    return this.deps.otherAccount?.(claudeDirId) ?? null;
+  }
+
+  /** Whether a login of the profile can be started at all. */
+  private canRun(claudeDirId: number): boolean {
+    return this.cliAvailable || this.isOthers(claudeDirId);
+  }
+
+  /** The account of another provider's profile as it was last read; null before the first read. */
+  knownAccount(claudeDirId: number): ProfileLogin['account'] | null {
+    const account = this.profiles.get(claudeDirId)?.account;
+    return account?.read ? account : null;
   }
 
   // ---- State ----------------------------------------------------------------
@@ -346,7 +389,7 @@ export class LoginService {
   async state(claudeDirId: number): Promise<ProfileLogin | null> {
     if (!this.has(claudeDirId)) return null;
     const p = this.profile(claudeDirId);
-    if (this.cliAvailable && (p.readAt === null || this.now() - p.readAt >= STATUS_FRESH_MS)) {
+    if (this.canRun(claudeDirId) && (p.readAt === null || this.now() - p.readAt >= STATUS_FRESH_MS)) {
       const read = this.readStatus(claudeDirId);
       if (!p.account.read && !p.design.read) await read;
     }
@@ -358,10 +401,11 @@ export class LoginService {
     return {
       claudeDirId,
       name: this.deps.dirName?.(claudeDirId) ?? null,
+      provider: this.other(claudeDirId)?.provider ?? DEFAULT_PROVIDER,
       account: { ...p.account },
       design: { ...p.design },
       runs: { claude: this.runWire(claudeDirId, p.runs.claude), design: this.runWire(claudeDirId, p.runs.design) },
-      cliAvailable: this.cliAvailable,
+      cliAvailable: this.canRun(claudeDirId),
     };
   }
 
@@ -376,6 +420,8 @@ export class LoginService {
   readStatus(claudeDirId: number, fresh = false): Promise<void> {
     const p = this.profile(claudeDirId);
     if (p.reading) return fresh ? p.reading.then(() => this.readStatus(claudeDirId, true)) : p.reading;
+    const other = this.other(claudeDirId);
+    if (other) return this.readOther(claudeDirId, p, other.account);
     const cliPath = this.deps.cliPath;
     const dirPath = this.deps.dirPath(claudeDirId);
     if (cliPath === null || dirPath === undefined) return Promise.resolve();
@@ -405,6 +451,25 @@ export class LoginService {
     return p.reading;
   }
 
+  private readOther(claudeDirId: number, p: Profile, account: DriverAccount): Promise<void> {
+    p.reading = account.read(claudeDirId)
+      .then(ofDriver, (err: unknown) => {
+        // Not installed, most often, which the provider says itself: news only where it could be read before.
+        if (p.account.read) this.deps.onError?.(err, 'reading the login status');
+        return accountOf(null);
+      })
+      .then((read) => {
+        const differs = !sameFields(read, p.account);
+        p.account = read;
+        if (differs) this.changed(claudeDirId);
+      })
+      .finally(() => {
+        p.reading = null;
+        p.readAt = this.now();
+      });
+    return p.reading;
+  }
+
   // ---- Runs -----------------------------------------------------------------
 
   /**
@@ -416,10 +481,12 @@ export class LoginService {
   start(
     claudeDirId: number, kind: LoginKind, startedBy: LoginStarter, manualOnly = startedBy.deviceId !== null,
   ): LoginAnswer {
+    const other = this.other(claudeDirId);
     const dirPath = this.has(claudeDirId) ? this.deps.dirPath(claudeDirId) : undefined;
-    if (dirPath === undefined) return { ok: false, error: 'not_found' };
+    if (dirPath === undefined && !other) return { ok: false, error: 'not_found' };
+    if (other && kind !== 'claude') return { ok: false, error: 'bad_kind' };
     const cliPath = this.deps.cliPath;
-    if (cliPath === null) return { ok: false, error: 'no_cli' };
+    if (cliPath === null && !other) return { ok: false, error: 'no_cli' };
     const p = this.profile(claudeDirId);
     const previous = p.runs[kind];
     if (previous?.wire.state === 'running') return { ok: true, login: this.snapshot(claudeDirId) };
@@ -436,21 +503,22 @@ export class LoginService {
         kind, claudeDirId, state: 'running',
         // Only the code can finish a login whose browser path is silenced.
         step: remote ? 'code' : 'browser',
-        manualOnly: remote, url: null, manualUrl: null, manualFirst: false,
+        manualOnly: remote, url: null, manualUrl: null, userCode: null, manualFirst: false,
         startedBy: { ...startedBy }, message: null, account: null,
         startedAt: new Date(this.now()).toISOString(), endedAt: null,
       },
-      child: null, lines: [], codeGiven: false, endedBy: null, doneMessage: null,
+      child: null, lines: [], codeGiven: false, endedBy: null, doneMessage: null, succeeded: null,
       previousEmail: p.account.read ? p.account.email : (this.deps.accountEmail?.(claudeDirId) ?? null),
       wasLoggedIn: loggedInOf(p, kind),
       alive: false,
       timer: null, killTimer: null,
     };
     p.runs[kind] = run;
-    try {
-      const child = (this.deps.spawn ?? spawnLogin)(cliPath, LOGIN_ARGS[kind], {
+    if (other) this.followDriver(claudeDirId, run, other.account);
+    else try {
+      const child = (this.deps.spawn ?? spawnLogin)(cliPath!, LOGIN_ARGS[kind], {
         cwd: this.home(),
-        env: loginEnv(this.baseEnv(), dirPath, { remote, home: this.deps.home }),
+        env: loginEnv(this.baseEnv(), dirPath!, { remote, home: this.deps.home }),
       });
       run.child = child;
       run.alive = true;
@@ -460,7 +528,8 @@ export class LoginService {
       this.end(claudeDirId, run, 'failed', err instanceof Error ? err.message : SILENT_FAILURE_MESSAGE);
       return { ok: true, login: this.snapshot(claudeDirId) };
     }
-    if (kind === 'claude') {
+    // A driver gives its own login up in time.
+    if (kind === 'claude' && !other) {
       run.timer = setTimeout(() => this.stop(claudeDirId, run, 'timeout'), LOGIN_TIMEOUT_MS);
       (run.timer as unknown as { unref?: () => void }).unref?.();
     }
@@ -476,6 +545,8 @@ export class LoginService {
     if (!this.has(claudeDirId)) return { ok: false, error: 'not_found' };
     const run = this.profile(claudeDirId).runs[kind];
     if (!run || run.wire.state !== 'running' || !run.child) return { ok: false, error: 'no_login' };
+    // Another provider's code goes the other way: it is typed in on the page.
+    if (this.isOthers(claudeDirId)) return { ok: false, error: 'no_code' };
     run.child.write(kind === 'design' ? `${JSON.stringify({ code })}\n` : `${code}\n`);
     run.codeGiven = true;
     run.wire.step = 'checking';
@@ -489,6 +560,21 @@ export class LoginService {
     const run = this.profile(claudeDirId).runs[kind];
     if (!run || run.wire.state !== 'running') return { ok: false, error: 'no_login' };
     this.stop(claudeDirId, run, 'cancel');
+    return { ok: true, login: this.snapshot(claudeDirId) };
+  }
+
+  /**
+   * Logs another provider's profile out. Rejects with the provider's sentence
+   * where it cannot. Claude's profiles have no such way here.
+   */
+  async logout(claudeDirId: number): Promise<LoginAnswer> {
+    if (!this.has(claudeDirId)) return { ok: false, error: 'not_found' };
+    const other = this.other(claudeDirId);
+    if (!other) return { ok: false, error: 'not_supported' };
+    this.cancel(claudeDirId, 'claude');
+    await other.account.logout(claudeDirId);
+    await this.readStatus(claudeDirId, true);
+    this.deps.accountChanged?.(claudeDirId);
     return { ok: true, login: this.snapshot(claudeDirId) };
   }
 
@@ -546,6 +632,40 @@ export class LoginService {
       for (const line of err.flush()) this.keep(run, line);
       this.exited(claudeDirId, run, code).catch((e: unknown) => this.deps.onError?.(e, 'ending a login'));
     });
+  }
+
+  /** A login the provider's driver runs: its page and its end, told as the CLI's are. */
+  private followDriver(claudeDirId: number, run: Run, account: DriverAccount): void {
+    let login: AccountLogin | null = null;
+    let stopped = false;
+    run.child = {
+      onStdout: () => {}, onStderr: () => {}, onExit: () => {}, write: () => {}, closeStdin: () => {},
+      kill: () => {
+        stopped = true;
+        login?.cancel();
+      },
+    };
+    run.alive = true;
+    account.login({ claudeDirId, elsewhere: run.wire.manualOnly })
+      .then((started) => {
+        login = started;
+        // Stopped before it had a page.
+        if (stopped) login.cancel();
+        else {
+          if (run.wire.manualOnly) Object.assign(run.wire, { manualUrl: login.url, userCode: login.code });
+          else run.wire.url = login.url;
+          this.changed(claudeDirId);
+        }
+        return login.done;
+      })
+      .catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+      .then((outcome) => {
+        run.alive = false;
+        run.succeeded = outcome.ok;
+        if (!outcome.ok) run.doneMessage = outcome.error;
+        return this.exited(claudeDirId, run, null);
+      })
+      .catch((err: unknown) => this.deps.onError?.(err, 'ending a login'));
   }
 
   private onLine(claudeDirId: number, run: Run, line: string): void {
@@ -618,7 +738,8 @@ export class LoginService {
     // The server may have stopped, or the profile gone or started again, while the status was read.
     if (this.disposed || this.profiles.get(claudeDirId) !== p || p.runs[run.wire.kind] !== run) return;
     const kind = run.wire.kind;
-    const loggedIn = loggedInOf(p, kind);
+    // A driver says how its login ended. The status alone cannot: an account can have been logged in before.
+    const loggedIn = run.succeeded ?? loggedInOf(p, kind);
     if (run.endedBy !== null) {
       const changedAccount = kind === 'claude' && p.account.email !== run.previousEmail;
       if (run.wire.state !== 'failed' || !loggedIn || (run.wasLoggedIn && !changedAccount)) return;
@@ -628,6 +749,7 @@ export class LoginService {
     if (loggedIn) {
       const email = kind === 'claude' ? p.account.email : (p.account.email ?? this.deps.accountEmail?.(claudeDirId) ?? null);
       run.wire.account = email;
+      if (run.succeeded) this.deps.accountChanged?.(claudeDirId);
       this.end(claudeDirId, run, 'succeeded', null);
       await this.continueSessions(claudeDirId, kind, email, kind === 'claude' ? run.previousEmail : null);
       return;
@@ -637,6 +759,7 @@ export class LoginService {
 
   /** The sentence a failed run shows (spec § 1). */
   private failureOf(run: Run): string {
+    if (run.succeeded === false && run.doneMessage) return run.doneMessage;
     if (run.codeGiven) return WRONG_CODE_MESSAGE;
     if (run.wire.kind === 'design' && run.doneMessage) return run.doneMessage;
     if (run.wire.kind === 'design') {
@@ -807,7 +930,7 @@ export class LoginService {
 
   /** The state goes out; a state that cannot be made is recorded, never thrown at the change that asked. */
   private changed(claudeDirId: number): void {
-    if (this.disposed || this.deps.dirPath(claudeDirId) === undefined) return;
+    if (this.disposed || !this.has(claudeDirId)) return;
     try {
       this.deps.publish(this.snapshot(claudeDirId));
     } catch (err) {
@@ -829,6 +952,9 @@ function accountOf(status: AccountStatus | null): ProfileLogin['account'] {
     ? { read: true, ...status }
     : { read: false, loggedIn: false, email: null, orgName: null, plan: null };
 }
+
+const ofDriver = ({ loggedIn, needed, email, plan, organization }: AccountState): ProfileLogin['account'] =>
+  ({ read: true, loggedIn, email, orgName: organization, plan, needed });
 
 function designOf(status: DesignStatus | null): ProfileLogin['design'] {
   return status ? { read: true, ...status } : { read: false, available: false, signedIn: false };

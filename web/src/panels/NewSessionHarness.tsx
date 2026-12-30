@@ -70,7 +70,8 @@ interface HarnessStepView {
   dirNote: string | null
   pick: (t: HarnessTemplate) => void
   setInput: (key: string, value: string) => void
-  setLucky: (on: boolean) => void
+  /** Null where no reviewer can decide the gates. */
+  setLucky: ((on: boolean) => void) | null
   /** The marked steps kept silent this run; null when the block is not offered. */
   ringOff: ReadonlySet<string> | null
   toggleRing: (stepId: string) => void
@@ -88,12 +89,15 @@ export function useLaunchHarness({
   machine,
   deviceName,
   hasNote,
+  reviews = true,
 }: {
   active: boolean
   cwd: string
   machine: string | undefined
   deviceName: string
   hasNote: boolean
+  /** Whether the session's provider can run the reviewer Feeling lucky needs. */
+  reviews?: boolean
 }): LaunchHarness {
   const [load, setLoad] = useState<Load | null>(null)
   const [selectedId, setSelectedIdState] = useState<number | null>(null)
@@ -159,7 +163,7 @@ export function useLaunchHarness({
     if (selected) pickedRef.current = selected
   }, [selected])
   const inputs = (selected && inputsById[selected.id]) || NO_INPUTS
-  const lucky = selected ? (luckyById[selected.id] ?? selected.options.lucky) : false
+  const lucky = selected && reviews ? (luckyById[selected.id] ?? selected.options.lucky) : false
   const ringOff = selected && ringShown ? (ringOffById[selected.id] ?? NO_STEPS) : null
   const ringSteps = useMemo(() => (selected && ringOff ? ringingThisRun(selected, ringOff) : []), [selected, ringOff])
   const missing = selected ? missingInputs(selected, inputs) : []
@@ -262,7 +266,7 @@ export function useLaunchHarness({
     launch,
     summary,
     blocked,
-    view: { load: shownLoad, selected, inputs, lucky, dirNote, pick, setInput, setLucky, ringOff, toggleRing },
+    view: { load: shownLoad, selected, inputs, lucky, dirNote, pick, setInput, setLucky: reviews ? setLucky : null, ringOff, toggleRing },
     ringSteps,
     seed,
     reset,
@@ -511,7 +515,7 @@ export function HarnessStep({
                 </div>
               )}
 
-              <button
+              {setLucky && <button
                 type="button"
                 role="switch"
                 aria-checked={lucky}
@@ -530,7 +534,7 @@ export function HarnessStep({
                   {selected.options.lucky ? 'on' : 'off'}
                 </span>
                 <SwitchTrack on={lucky} size="md" />
-              </button>
+              </button>}
 
               {/* `Feature - Armed alert` 81h: between Feeling lucky and STEPS, only when the template marks steps. */}
               {ringOff && <RingSteps variant="card" template={selected} off={ringOff} onToggle={toggleRing} />}

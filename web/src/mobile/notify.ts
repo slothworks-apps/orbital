@@ -6,6 +6,7 @@ import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence'
 import { RingReplaces } from '@orbital/shared/alerts'
 import { fnv1a } from '../lib/hash'
 import { decisionChipLabel, decisionHeadline, inputSummary } from '../lib/decisionCard'
+import { sessionProviderName } from '../lib/providers'
 import type { ApiSession, PendingDecision } from '../lib/types'
 import { useOrbital } from '../store/store'
 import { BANNER_MS } from './constants'
@@ -73,7 +74,7 @@ function oneLine(text: string): string {
  * pending decision when the store has it; else the notifier's body — a Done
  * has no ask to name, whatever the store still holds.
  */
-export function bannerLine(n: SessionNotification, pending: PendingDecision | undefined): string {
+export function bannerLine(n: SessionNotification, pending: PendingDecision | undefined, provider?: string): string {
   if (n.kind !== 'needs_input' || !pending) return n.body
   if (pending.kind === 'question') {
     const header = pending.input.questions[0]?.header?.trim()
@@ -81,7 +82,7 @@ export function bannerLine(n: SessionNotification, pending: PendingDecision | un
   }
   // A waiting view (spec 2026-11-18-generated-views-design): named by its title, as a question by its header.
   if (pending.kind === 'view') return pending.title.trim() ? oneLine(`View · ${pending.title}`) : n.body
-  return oneLine(`${decisionChipLabel(pending.kind)} · ${inputSummary(pending.input) ?? decisionHeadline(pending)}`)
+  return oneLine(`${decisionChipLabel(pending.kind)} · ${inputSummary(pending.input) ?? decisionHeadline(pending, provider)}`)
 }
 
 /**
@@ -331,7 +332,7 @@ function report(n: SessionNotification): void {
       sessionId: n.sessionId,
       title: n.title,
       needsInput: n.kind === 'needs_input',
-      line: bannerLine(n, pending),
+      line: bannerLine(n, pending, sessionProviderName(useOrbital.getState().sessions[n.sessionId ?? ''] ?? {})),
     })
   }
   // An armed alert just rang for this session: it already said so.

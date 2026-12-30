@@ -1,6 +1,8 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useState } from 'react'
 import { useNow } from '../../lib/useNow'
 import { useOrbital } from '../../store/store'
+import { useSessionModels } from '../../store/useProviders'
 import { takeReport, useReportSource } from '../../store/takeContextReport'
 import { CLOCK_TICK_MS } from '../constants'
 import { ContextSheet } from '../limits/ContextSheet'
@@ -20,7 +22,7 @@ const RING_MASK = 'radial-gradient(farthest-side,transparent calc(100% - 3px),#0
  * whose context is never measured (spec § 8 Decision 1).
  */
 export function ContextReadout({ session, offline }: SlotProps) {
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(session)
   const learned = useOrbital((s) => s.contextWindows)
   const [open, setOpen] = useState(false)
   const reportSource = useReportSource(session.id)
@@ -28,15 +30,23 @@ export function ContextReadout({ session, offline }: SlotProps) {
   const reading = contextReading(session, models, learned)
   if (!reading) return null
 
+  // Canvas 84d: no report is to be had of this session, so there is nothing to press.
+  const plain = reportSource === null && !sessionHas(session, 'contextReport')
   const lines = readoutLines(reading)
   const ring = ringGradient(reading)
 
+  const Root = plain ? 'div' : 'button'
+
   return (
     <>
-      <button
-        type="button"
+      <Root
+        {...(plain
+          ? { role: 'group' }
+          : {
+              type: 'button' as const,
+              onClick: () => (reportSource !== null ? void takeReport(session.id) : setOpen(true)),
+            })}
         aria-label="Context used"
-        onClick={() => (reportSource !== null ? void takeReport(session.id) : setOpen(true))}
         // canvas 10k: dimmed while the Mac sleeps — the number is the last sync's.
         className={['flex h-11 shrink-0 items-center gap-[7px] px-1', offline ? 'opacity-70' : ''].join(' ')}
       >
@@ -51,7 +61,7 @@ export function ContextReadout({ session, offline }: SlotProps) {
             style={{ background: ring, WebkitMask: RING_MASK, mask: RING_MASK }}
           />
         )}
-      </button>
+      </Root>
       <SheetPresence>
         {open && (
           <ContextSheet session={session} reading={reading} models={models} now={now} onDismiss={() => setOpen(false)} />

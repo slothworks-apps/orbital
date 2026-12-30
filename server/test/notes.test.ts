@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NOTES_ADD_TOOL, NOTES_PER_SESSION_MAX, NOTES_TOOLS, NOTE_BODY_MAX, NOTE_TITLE_MAX, noteResultText, readNoteResult,
 } from '@orbital/shared/notes';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import { sessionNotes, sessions } from '../src/db/schema.js';
 import { DISABLED_REFUSAL, NotesService, SUBAGENT_REFUSAL, addRefusal, updateRefusal } from '../src/notes/service.js';
 import { deleteSessions, sweepSessions } from '../src/retention.js';
@@ -130,7 +131,7 @@ describe('NotesService', () => {
 
   it('gives the tools while the switch is on, and refuses a call made after it was turned off', async () => {
     const { service, state } = makeService();
-    const tools = service.sessionTools('s')!;
+    const tools = claudeSessionTools(service.sessionTools('s')!);
     expect(tools.tools.map((t) => t.name)).toEqual(['notes_add', 'notes_update', 'notes_remove', 'notes_list']);
     expect(tools.allowedTools).toEqual([...NOTES_TOOLS]);
     state.enabled = false;
@@ -201,7 +202,7 @@ describe('NotesService', () => {
   });
 
   it('refuses the tools to a subagent, and lets the main session through', async () => {
-    const hook = makeService().service.sessionTools('s')!.preToolUse![0];
+    const hook = claudeSessionTools(makeService().service.sessionTools('s')!).preToolUse![0];
     expect(new RegExp(`^(${hook.matcher})$`).test(NOTES_ADD_TOOL)).toBe(true);
     const base = {
       hook_event_name: 'PreToolUse' as const, session_id: 's', transcript_path: '', cwd: '/',

@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { swatch } from '../lib/palette'
 import { noClaudeExecutableLine } from '../lib/platform'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
@@ -12,6 +13,7 @@ import {
   waitingLine,
   type LoginNoticePlace,
 } from '../lib/profileLogin'
+import { sessionProvider } from '../lib/providers'
 import { stateColor, stateDot } from '../lib/stateStyle'
 import type { ApiSession, ChatMessage, LoginLostNotice, LoginRestoredNotice, LoginRun } from '../lib/types'
 import {
@@ -163,7 +165,8 @@ export function LoginLostRow({
   const settingsLink = !remote && !surface.phone
 
   if (view.kind === 'running') {
-    const copy = runningCopy(view.run, view.mine, remote, surface.phone, name, macName)
+    const claudes = (entry.login?.provider ?? sessionProvider(session ?? {})) === DEFAULT_PROVIDER
+    const copy = runningCopy(view.run, view.mine, remote, surface.phone, name, macName, claudes)
     return (
       <LoginRunning
         run={view.run}
@@ -251,12 +254,16 @@ interface RunningCopy {
   /**
    * The code path: folded behind "Browser didn't open? ›" on this Mac, or
    * `unfolded` there when no browser opened at all (Cancel stays on the title
-   * row); the path itself, with its own Cancel, elsewhere.
+   * row); the path itself, with its own Cancel, elsewhere. `page`: there is
+   * no code, only the page to open again; `shown`: the code goes the other
+   * way, from here to the page.
    */
-  code: 'folded' | 'unfolded' | 'open' | null
+  code: 'folded' | 'unfolded' | 'open' | 'page' | 'shown' | null
 }
 
-function runningCopy(run: LoginRun, mine: boolean, remote: boolean, phone: boolean, name: string | null, macName: string): RunningCopy {
+function runningCopy(
+  run: LoginRun, mine: boolean, remote: boolean, phone: boolean, name: string | null, macName: string, claudes: boolean,
+): RunningCopy {
   const design = run.kind === 'design'
   const ing = design ? 'Signing in' : 'Logging in'
   if (!remote) {
@@ -280,9 +287,9 @@ function runningCopy(run: LoginRun, mine: boolean, remote: boolean, phone: boole
       title: design ? 'Finish signing in in your browser' : 'Finish logging in in your browser',
       sub: design
         ? `opened the Claude Design sign-in for the ${profilePhrase(name)} · this updates by itself`
-        : `opened claude.ai for the ${profilePhrase(name)} · this updates by itself`,
+        : `opened ${claudes ? 'claude.ai' : 'the sign-in page'} for the ${profilePhrase(name)} · this updates by itself`,
       cancel: true,
-      code: run.manualUrl !== null ? 'folded' : null,
+      code: run.manualUrl !== null ? 'folded' : !claudes && run.url !== null ? 'page' : null,
     }
   }
   // On another device (62h): only the device that started it enters the code.
@@ -296,8 +303,9 @@ function runningCopy(run: LoginRun, mine: boolean, remote: boolean, phone: boole
       ? `Sign in to Claude Design from this ${deviceWord(phone)}`
       : `Log in to the ${profilePhrase(name)} from this ${deviceWord(phone)}`,
     sub: `${macName} started the login · nothing opens there`,
-    cancel: false,
-    code: run.manualUrl !== null ? 'open' : null,
+    // Without a page yet there is no other Cancel.
+    cancel: !claudes && run.manualUrl === null,
+    code: run.manualUrl === null ? null : run.userCode ? 'shown' : 'open',
   }
 }
 
@@ -490,6 +498,18 @@ export function LoginRunning({
           {unfolded ? 'Hide ‹' : 'Browser didn’t open? ›'}
         </button>
       )}
+      {copy.code === 'page' && run.url !== null && (
+        <button
+          type="button"
+          onClick={() => openSignInPage(run.url!)}
+          className="ml-[18px] cursor-pointer self-start border-0 bg-transparent p-0 font-mono fs-10.5 text-sky hover:text-sky-soft"
+        >
+          Didn’t open? Open the page again ›
+        </button>
+      )}
+      {copy.code === 'shown' && run.manualUrl !== null && run.userCode && (
+        <LoginCodeShown code={run.userCode} url={run.manualUrl} phone={phone} disabled={disabled} onCancel={onCancel} />
+      )}
       {run.manualUrl !== null && (copy.code === 'open' || copy.code === 'unfolded' || (copy.code === 'folded' && unfolded)) && (
         <LoginCodeEntry
           manualUrl={run.manualUrl}
@@ -506,6 +526,61 @@ export function LoginRunning({
 
 /** How long after the code field lets go the phone's composer comes back. */
 const COMPOSER_RETURN_MS = 250
+
+/**
+ * The code path of a provider that hands the code out: 1 the sign-in page,
+ * 2 the code to type in there. Nothing comes back to paste, so the rows are
+ * `LoginCodeEntry`'s with the field's place taken by the code.
+ */
+export function LoginCodeShown({ code, url, phone, disabled, onCancel }: {
+  code: string
+  url: string
+  phone: boolean
+  disabled: boolean
+  onCancel: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const box = phone ? 'min-h-11 rounded-[9px]' : 'min-h-8 rounded-[8px]'
+  const step = (n: number) => (
+    <span className={`w-2.5 flex-none font-mono text-ink-900/50 ${phone ? 'fs-11.5' : 'fs-10.5'}`}>{n}</span>
+  )
+  return (
+    <div data-login-code className={`flex flex-col gap-2.5 ${phone ? 'pl-[18px]' : ''}`}>
+      <div className="flex items-center gap-2.5">
+        {step(1)}
+        <button
+          type="button"
+          onClick={() => openSignInPage(url)}
+          className={`flex h-fit min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border border-line/18 bg-transparent font-sans font-semibold text-sky hover:bg-line/8 ${box} ${phone ? 'px-3.5 fs-14' : 'px-3 fs-12.5'}`}
+        >
+          <span>Open sign-in page</span>
+          <span aria-hidden>↗</span>
+        </button>
+      </div>
+      <div className="flex items-center gap-2.5">
+        {step(2)}
+        <div className={`flex min-w-0 flex-1 items-center gap-2 border border-line/16 bg-space/60 pr-1 ${box} ${phone ? 'pl-3' : 'pl-2.5'}`}>
+          <span className={`flex-none text-ink-900/70 ${phone ? 'fs-13' : 'fs-11.5'}`}>Type there</span>
+          <span data-selectable className={`min-w-0 flex-1 font-mono tracking-[0.08em] text-ink-100 ${phone ? 'fs-15' : 'fs-12.5'}`}>
+            {code}
+          </span>
+          <button
+            type="button"
+            onClick={() => void copyToClipboard(code).then(setCopied)}
+            className={`h-fit flex-none cursor-pointer border border-line/18 bg-line/6 font-sans font-semibold text-ink-200/90 ${phone ? 'min-h-9 rounded-[7px] px-3 fs-13' : 'min-h-6 rounded-[6px] px-2.5 fs-11.5'}`}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <Button variant="ghost" size={phone ? 'touch' : 'command'} disabled={disabled} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 /**
  * The code path, numbered as the canvas numbers it: 1 the sign-in page,
@@ -748,7 +823,9 @@ export function LoginCardBlock({ session, offline }: { session: ApiSession; offl
     ? fromElsewhere
       ? `Started from ${run.startedBy.name}; the code is entered there.`
       : noBrowser
-        ? 'No browser opened; paste the sign-in code in the session’s notice.'
+        ? run.userCode
+          ? 'The page to log in on and its code are in the session’s notice.'
+          : 'No browser opened; paste the sign-in code in the session’s notice.'
         : 'Finish in the browser window Orbital opened.'
     : failed
       ? failed

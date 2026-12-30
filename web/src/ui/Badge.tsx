@@ -1,6 +1,7 @@
 import { swatch } from '../lib/palette'
 import type { SessionStateKey } from '../lib/types'
 import { OFFLINE_STATE_INK, stateBorder, stateColor, stateDot, stateWord, stillDot } from '../lib/stateStyle'
+import { PROVIDER_INK } from './ProviderMark'
 import { StateDot } from './StateDot'
 import type { SubagentTaskState } from '../lib/subagentPanel'
 
@@ -62,7 +63,14 @@ export type BadgeProps =
       label: string
     }
   | { variant: 'count'; value: number; label?: string }
-  | { variant: 'model'; value: string; /** Accent outline + focus ring, for the chip that opens the switcher. */ interactive?: boolean }
+  | {
+      variant: 'model'
+      value: string
+      /** The provider's name before the model (canvas 84b), while names show. */
+      provider?: string | null
+      /** Accent outline + focus ring, for the chip that opens the switcher. */
+      interactive?: boolean
+    }
   | {
       variant: 'task'
       /** The subagent panel's own header state (spec
@@ -288,9 +296,24 @@ export function Badge(props: BadgeProps) {
               'border-line/20 bg-space/50 text-ink-200/85'
         }`}
       >
-        {props.value}
+        {props.provider && (
+          <>
+            <span data-provider-mark className={`flex-none ${PROVIDER_INK}`}>
+              {props.provider}
+            </span>
+            <span aria-hidden className="flex-none opacity-60">
+              ·
+            </span>
+          </>
+        )}
+        {props.provider ? (
+          // Cut with an ellipsis where the row is short of room, which `break-all` lets it be: a `nowrap` text is never narrower than itself.
+          <span className="line-clamp-1 min-w-[3ch] whitespace-normal break-all">{props.value}</span>
+        ) : (
+          props.value
+        )}
         {props.interactive && (
-          <span aria-hidden className="ml-[7px] fs-9 text-ink-900/60">
+          <span aria-hidden className="ml-[7px] flex-none fs-9 text-ink-900/60">
             ▾
           </span>
         )}

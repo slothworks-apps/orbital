@@ -1,6 +1,8 @@
+import { providerRefusalIn } from './providerRefusal'
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
 import type { ForkMode } from '@orbital/shared/fork'
+import type { ApiProvider } from '@orbital/shared/providers'
 import type { McpjsonDecisions, McpjsonServer } from './mcpjson'
 import { NOT_A_NAME, type FindFilesAnswer, type FoundFile } from './findByName'
 import type {
@@ -58,6 +60,7 @@ import type {
   RemoteStatus,
   NotPrimary,
   SessionDefaults,
+  DecisionVerdict,
 } from './types'
 import { markUnauthorized } from './unauthorized'
 import type { ViewPayload } from '@orbital/shared/views'
@@ -144,6 +147,8 @@ export interface SessionListPage {
  */
 export function errorSentence(err: unknown, fallback: string): string {
   if (err instanceof Error) {
+    const refusal = providerRefusalIn(err.message)
+    if (refusal) return refusal
     try {
       const body = JSON.parse(err.message) as { error?: unknown }
       if (typeof body.error === 'string' && body.error) return body.error
@@ -578,7 +583,12 @@ export const api = {
   async createSession(body: {
     cwd: string
     prompt: string
-    permissionMode: PermissionMode
+    /** In the provider's own words (`PermissionModeInfo.id`). */
+    permissionMode: string
+    /** The provider to run on, one of `listProviders`; omitted, Claude. */
+    provider?: string
+    /** One of the model's `efforts`; omitted, its default. */
+    effort?: string
     tagId?: number
     model?: string
     /** Minted by the browser so it can subscribe to the session's topic before
@@ -735,7 +745,7 @@ export const api = {
   async resolveDecision(
     id: string,
     decisionId: string,
-    verdict: { approved: boolean; message?: string }
+    verdict: DecisionVerdict
   ): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(
       'POST',
@@ -1293,11 +1303,22 @@ export const api = {
     return { models: data.models, contextWindows: data.contextWindows ?? {}, recentModels: data.recentModels ?? [] }
   },
 
-  async setSessionModel(id: string, model: string): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/model`, { model })
+  /** The providers sessions can run on, Claude first. `refresh` asks again whatever is known; `machine` asks that member. */
+  async listProviders({ refresh = false, machine }: { refresh?: boolean; machine?: string } = {}): Promise<ApiProvider[]> {
+    const params = new URLSearchParams()
+    if (refresh) params.set('refresh', '1')
+    if (machine !== undefined) params.set('machine', machine)
+    const query = params.toString()
+    const data = await request<{ providers?: ApiProvider[] }>('GET', query ? `/api/providers?${query}` : '/api/providers')
+    return data.providers ?? []
   },
 
-  async setSessionPermissionMode(id: string, mode: PermissionMode): Promise<{ ok: boolean }> {
+  /** Without `effort` the session keeps its own while the new model has it, else it gets the model's default. */
+  async setSessionModel(id: string, model: string, effort?: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/model`, { model, ...(effort !== undefined ? { effort } : {}) })
+  },
+
+  async setSessionPermissionMode(id: string, mode: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/permission-mode`, { mode })
   },
 
@@ -1362,18 +1383,20 @@ export const api = {
   // this single response, because the filters apply to all of them and two
   // requests could answer from two different windows.
   //
-  // `project` and `model` are omitted when they are null: the server reads an
+  // The filters are omitted when they are null: the server reads an
   // empty string as "no filter" too, but sending one puts a parameter in the
   // request that names nothing.
   async statsOverview(params: {
     window: StatsWindow
     project?: string | null
     model?: string | null
+    provider?: string | null
   }): Promise<StatsOverview> {
     const url = new URL('/api/stats/overview', window.location.origin)
     url.searchParams.set('window', params.window)
     if (params.project) url.searchParams.set('project', params.project)
     if (params.model) url.searchParams.set('model', params.model)
+    if (params.provider) url.searchParams.set('provider', params.provider)
     return request<StatsOverview>('GET', url.pathname + url.search)
   },
 
@@ -1461,16 +1484,17 @@ export const api = {
     return remoteCall('GET', machine === undefined ? url : `${url}?${new URLSearchParams({ machine })}`, undefined, LOGIN_REFUSALS)
   },
 
-  /** Starts the login, or answers the one already running. */
+  /** Starts the login, or answers the one already running. `elsewhere`: finished in a browser that cannot reach that device, with a code. */
   async startProfileLogin(
     claudeDirId: number,
     kind: LoginKind,
     machine?: string,
+    elsewhere = false,
   ): Promise<ProfileLogin | { error: ProfileLoginRefusal }> {
     return remoteCall(
       'POST',
       apiPath`/api/claude-dirs/${claudeDirId}/login`,
-      machine === undefined ? { kind } : { kind, machine },
+      { kind, ...(machine === undefined ? {} : { machine }), ...(elsewhere ? { elsewhere } : {}) },
       LOGIN_REFUSALS,
     )
   },
@@ -1499,13 +1523,13 @@ export const api = {
     return remoteCall('DELETE', machine === undefined ? url : `${url}?${new URLSearchParams({ machine })}`, undefined, LOGIN_REFUSALS)
   },
 
-  async addClaudeDir(body: { name: string; path: string }): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
+  async addClaudeDir(body: { name: string; path: string; provider?: string }): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
     return remoteCall('POST', '/api/claude-dirs', body, CLAUDE_DIR_REFUSALS)
   },
 
   async updateClaudeDir(
     id: number,
-    body: { name?: string; path?: string },
+    body: { name?: string; path?: string; isDefault?: true },
   ): Promise<{ claudeDir: ClaudeDirInfo } | { error: ClaudeDirRefusal }> {
     return remoteCall('PATCH', apiPath`/api/claude-dirs/${id}`, body, CLAUDE_DIR_REFUSALS)
   },
@@ -1741,8 +1765,10 @@ export const api = {
     sessionId: string,
     templateId: number,
     inputs: Record<string, string>,
+    /** Feeling lucky, where it is not to be the template's default from the start. */
+    lucky?: boolean,
   ): Promise<{ harness: SessionHarness }> {
-    return request('POST', apiPath`/api/sessions/${sessionId}/harness`, { templateId, inputs })
+    return request('POST', apiPath`/api/sessions/${sessionId}/harness`, { templateId, inputs, ...(lucky === undefined ? {} : { lucky }) })
   },
 
   async removeHarness(sessionId: string): Promise<void> {

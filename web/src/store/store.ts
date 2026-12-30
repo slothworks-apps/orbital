@@ -1,10 +1,15 @@
 import { create } from 'zustand'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
+import { asksToLeaveSandbox } from '../lib/crossing'
+import { errorMessage, historyUnavailableIn, providerRefusalIn } from '../lib/providerRefusal'
+import { withdrawReason } from './denial'
 import { folderMissingOf } from '../lib/relocation'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import type { EndWithWorktreeRequest, WorktreeLaunch } from '@orbital/shared/worktree'
 import type { FiredAlert } from '@orbital/shared/alerts'
+import { CODEX_ENABLED_KEY, DEFAULT_PROVIDER, isKnownProvider, type ApiProvider } from '@orbital/shared/providers'
 import { emitFiredAlert } from '../lib/alertEvents'
+import { hostsToReread, outdatesProviders, type ProviderHost } from '../lib/providers'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
 import {
@@ -29,7 +34,7 @@ import { withViewTransition } from '../lib/viewTransition'
 import { moveTagTo } from '../lib/tagFilter'
 import { nextTagHue } from '../lib/tagHues'
 import { focusSession } from '../lib/desktop'
-import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus } from '../lib/types'
+import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus, type GroupMember } from '../lib/types'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { EMPTY_OUTPUT, appendOutput, type OutputLines } from '../lib/backgroundTasks'
 import { historyEndedOutOfList, withDetailHistory, withHeldHistory } from '../lib/listedHistory'
@@ -45,7 +50,7 @@ import { isContextCommand } from '../lib/contextReport'
 import { isContextAnswer, useContextReport } from './contextReport'
 import type { MachineEvent } from '@orbital/shared/remote/device'
 import { VIEW_DOMAINS_EVENT, type ViewDomainsEvent, type ViewResult } from '@orbital/shared/views'
-import { deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
+import { LOCAL_DEVICE, deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
 import type {
   ApiSession,
   AttachmentSource,
@@ -55,7 +60,7 @@ import type {
   ImageRefEntry,
   OrbitalModel,
   PendingDecision,
-  PermissionMode,
+  DecisionVerdict,
   RemoteStatus,
   SessionSource,
   SessionStatus,
@@ -400,8 +405,17 @@ export interface OrbitalState {
    * reads its name from here; with fewer than two nothing is labelled.
    */
   claudeDirs: ClaudeDirName[]
+  /** The providers sessions can run on here, Claude first; empty until read, and from an older server. */
+  providers: ApiProvider[]
+  /** The same of another device, by its id, once something asked (`useProviders`). */
+  machineProviders: Record<string, ApiProvider[]>
+  /** The devices whose providers could not be read and are not known from before, `LOCAL_DEVICE` for this one. */
+  providersFailed: Record<string, true>
   defaultClaudeDir: number | null
   lastClaudeDir: number | null
+  /** The same two of every provider, by its id. */
+  defaultProfiles: Record<string, number>
+  lastProfiles: Record<string, number>
   settings: Record<string, string>
   /**
    * Whether `settings` holds the server's rows — `loadInitial` landed — and
@@ -421,6 +435,12 @@ export interface OrbitalState {
    * Optional, as absent and empty mean the same.
    */
   historyUnkept?: Record<string, true>
+  /**
+   * Sessions whose provider did not hand over their conversation, by the
+   * server's sentence saying why. The transcript shows it, so that the
+   * conversation does not look empty. Read again on the next `select`.
+   */
+  historyUnavailable?: Record<string, string>
   /** Sessions that transitioned `working` -> `idle` on the `session:<id>`
    * topic without an intervening `turn_result` — the "SDK process crash"
    * error state from the spec (`docs/superpowers/specs/2026-09-15-orbital-design.md`
@@ -512,7 +532,7 @@ export interface OrbitalState {
    * thing the transcript never gets back (the model sees it; the tool_result
    * the client reads carries only the error flag).
    */
-  decisionVerdicts: Record<string, { approved: boolean; message?: string }>
+  decisionVerdicts: Record<string, DecisionVerdict>
   /**
    * What this tab answered a waiting view with, keyed by its call's tool_use
    * id (spec 2026-11-18-generated-views-design § The bridge): the value the
@@ -721,6 +741,12 @@ export interface OrbitalActions {
    * phone's list left out, opened from a notification) is added as it comes.
    */
   loadSessionHistory(id: string): Promise<void>
+  /**
+   * Reads the providers of this device or of `machine`, again while one of
+   * them is still being asked. `refresh` has the server ask them anew.
+   * Best-effort: a failed read leaves what was known.
+   */
+  loadProviders(opts?: { machine?: string; refresh?: boolean }): Promise<void>
   /** Reads the directory names and the dialog's two fallbacks again (`claudeDirs` above). Best-effort. */
   loadClaudeDirs(): Promise<void>
   /**
@@ -776,7 +802,10 @@ export interface OrbitalActions {
   launchSession(body: {
     cwd: string
     prompt: string
-    permissionMode: PermissionMode
+    permissionMode: string
+    /** The provider to run on and how hard its model is to think (`api.createSession`). */
+    provider?: string
+    effort?: string
     tagId?: number
     model?: string
     /** Image refs the dialog's first turn carries (spec: 2026-09-20-composer-design). */
@@ -833,7 +862,7 @@ export interface OrbitalActions {
    * verdict path, and a no-op on a question, which is answered in words
    * (spec 2026-09-23-permission-and-plan-decisions-design § Answering).
    */
-  resolveDecision(sessionId: string, verdict: { approved: boolean; message?: string }): void
+  resolveDecision(sessionId: string, verdict: DecisionVerdict): void
   /**
    * Answers the generated view the session waits on: what its page sent, or
    * words typed in the composer instead. A no-op that answers false unless
@@ -1255,6 +1284,53 @@ let sessionsFlush: { frame: number; timer: ReturnType<typeof setTimeout> } | nul
  * frame first.
  */
 const SESSIONS_FLUSH_FALLBACK_MS = 100
+/** How soon a provider still being asked is asked about again. */
+const PROVIDERS_AGAIN_MS = 1500
+/** The newest read of each device's providers (`''` is this one) and the timer of its repeat. */
+const providerReads = new Map<string, { ticket: number; again?: ReturnType<typeof setTimeout> }>()
+/** How long several sessions of one device are waited for before its providers are asked again for them. */
+const PROVIDERS_REREAD_MS = 250
+const providerRereads = new Map<string, ReturnType<typeof setTimeout>>()
+/** The providers a device was asked again for and still does not list, so that each of their sessions does not ask once more. */
+const stillUnlisted = new Map<string, Set<string>>()
+
+/** Reads again the providers of a device that was asked for them before, whatever came of it. */
+export function rereadProviders(machine: string | undefined): void {
+  const key = machine ?? ''
+  if (!providerReads.has(key) || providerRereads.has(key)) return
+  providerRereads.set(key, setTimeout(() => {
+    providerRereads.delete(key)
+    void useOrbital.getState().loadProviders({ machine })
+  }, PROVIDERS_REREAD_MS))
+}
+
+/** `rereadProviders` for the devices `hostsToReread` names, whose answer may differ now. */
+export function rereadProvidersOf(before: readonly ProviderHost[], now: readonly ProviderHost[]): void {
+  for (const id of hostsToReread(before, now)) {
+    stillUnlisted.delete(id)
+    rereadProviders(id)
+  }
+}
+
+/** A session that came, or went, tells that a provider was switched on or off on its device. */
+function followProviderOf(session: ApiSession, state: Pick<OrbitalState, 'providers' | 'machineProviders'>, gone: boolean): void {
+  const provider = session.provider ?? DEFAULT_PROVIDER
+  if (provider === DEFAULT_PROVIDER) return
+  const machine = session.machine?.id
+  const key = machine ?? ''
+  if (gone) {
+    stillUnlisted.get(key)?.delete(provider)
+    return rereadProviders(machine)
+  }
+  if (!outdatesProviders(session, machine === undefined ? state.providers : state.machineProviders[machine])) {
+    stillUnlisted.get(key)?.delete(provider)
+    return
+  }
+  const asked = stillUnlisted.get(key) ?? new Set()
+  if (asked.has(provider)) return
+  stillUnlisted.set(key, asked.add(provider))
+  rereadProviders(machine)
+}
 
 /**
  * Unsubscribe functions for the `session:<id>` topics `launchSession` opened
@@ -1464,7 +1540,7 @@ function postAnswers(
     })
     onFailed()
     if (useOrbital.getState().refusedOffline(sessionId, err)) return
-    const message = err instanceof Error ? err.message : 'Failed to send the answer'
+    const message = errorMessage(err, 'Failed to send the answer')
     useOrbital.setState({ toast: { kind: 'error', message } })
   })
 }
@@ -1574,8 +1650,13 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   contextWindows: {},
   recentModels: [],
   claudeDirs: [],
+  providers: [],
+  machineProviders: {},
+  providersFailed: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
+  defaultProfiles: {},
+  lastProfiles: {},
   settings: {},
   transcripts: {},
   historyLoaded: {},
@@ -1620,6 +1701,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   async loadInitial() {
     // In parallel with the rest; its keys are its own.
     const dirs = get().loadClaudeDirs()
+    void get().loadProviders()
     // A setting another window saved while this snapshot was in flight
     // (`lib/settingsBroadcast`) is newer than what the server answered.
     const settingsBefore = get().settings
@@ -1705,6 +1787,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   async loadSessions(opts = {}) {
     const dirs = get().loadClaudeDirs()
+    void get().loadProviders()
+    // A phone's other devices may have updated, or signed in, while it was away.
+    for (const machine of Object.keys(get().machineProviders)) void get().loadProviders({ machine })
     const [page, ended, tags, modelsPayload] = await Promise.all([
       api.listSessionPage({ ended: 'exclude' }),
       opts.endedToo ? api.listSessionPage({ ended: 'only' }) : null,
@@ -1768,9 +1853,53 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         claudeDirs: defaults?.claudeDirs ?? [],
         defaultClaudeDir: defaults?.defaultClaudeDir ?? null,
         lastClaudeDir: defaults?.lastClaudeDir ?? null,
+        defaultProfiles: defaults?.defaultProfiles ?? {},
+        lastProfiles: defaults?.lastProfiles ?? {},
       })
     } catch {
       // Labels and the dialog's choice wait for the next read; nothing else depends on them.
+    }
+  },
+
+  async loadProviders({ machine, refresh = false } = {}) {
+    const key = machine ?? ''
+    const ticket = (providerReads.get(key)?.ticket ?? 0) + 1
+    clearTimeout(providerReads.get(key)?.again)
+    providerReads.set(key, { ticket })
+    const device = machine ?? LOCAL_DEVICE
+    const markFailed = (failed: boolean) => {
+      if ((device in get().providersFailed) === failed) return
+      set(({ providersFailed: { [device]: _, ...rest } }) => ({ providersFailed: failed ? { ...rest, [device]: true } : rest }))
+    }
+    markFailed(false)
+    try {
+      const providers = await api.listProviders({ machine, refresh }).catch((err: unknown) => {
+        // A device from before providers does not serve the question.
+        if (machine !== undefined && err instanceof ApiError && err.status === 403) return []
+        throw err
+      })
+      if (!Array.isArray(providers) || providerReads.get(key)?.ticket !== ticket) return
+      for (const { id, status } of providers) if (status !== 'off') stillUnlisted.get(key)?.delete(id)
+      const held = machine === undefined ? get().providers : get().machineProviders[machine]
+      // Asked again, one that was ready stays so until the answer is in: New session must not take back a choice meanwhile.
+      const shown = providers.map((p) =>
+        p.status === 'checking' ? (held?.find((h) => h.id === p.id && h.status === 'ready') ?? p) : p,
+      )
+      // An unchanged answer must not redraw everything that names a provider.
+      if (JSON.stringify(held) !== JSON.stringify(shown)) {
+        set((state) =>
+          machine === undefined
+            ? { providers: shown }
+            : { machineProviders: { ...state.machineProviders, [machine]: shown } },
+        )
+      }
+      if (providers.some((p) => p.status === 'checking')) {
+        providerReads.set(key, { ticket, again: setTimeout(() => void get().loadProviders({ machine }), PROVIDERS_AGAIN_MS) })
+      }
+    } catch {
+      // The next read asks again; until then sessions keep the names they came with.
+      const known = machine === undefined ? get().providers.length > 0 : get().machineProviders[machine] !== undefined
+      if (!known && providerReads.get(key)?.ticket === ticket) markFailed(true)
     }
   },
 
@@ -2319,6 +2448,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   applySettingsEvent(msg) {
     if (msg.event !== 'changed' || Object.keys(msg.settings).length === 0) return false
     set((state) => ({ settings: { ...state.settings, ...msg.settings } }))
+    // Switched on or off somewhere else: what can be started here changed with it.
+    if (CODEX_ENABLED_KEY in msg.settings) void get().loadProviders()
     return true
   },
 
@@ -2476,9 +2607,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         }
       })
       set((state) => {
-        if (!state.historyUnkept?.[id]) return {}
-        const { [id]: _unkept, ...historyUnkept } = state.historyUnkept
-        return { historyUnkept }
+        if (!state.historyUnkept?.[id] && !state.historyUnavailable?.[id]) return {}
+        const { [id]: _unkept, ...historyUnkept } = state.historyUnkept ?? {}
+        const { [id]: _unavailable, ...historyUnavailable } = state.historyUnavailable ?? {}
+        return { historyUnkept, historyUnavailable }
       })
     } catch (err) {
       // Leave historyLoaded unset so a future select() can retry. An offline
@@ -2486,7 +2618,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       // transcript, never in a toast.
       if (get().refusedOffline(id, err)) {
         set((state) => ({ historyUnkept: { ...state.historyUnkept, [id]: true } }))
+        return
       }
+      const why = err instanceof Error ? historyUnavailableIn(err.message) : null
+      if (why !== null) set((state) => ({ historyUnavailable: { ...state.historyUnavailable, [id]: why } }))
     }
   },
 
@@ -2572,11 +2707,17 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           set({ toast: { kind: 'info', message: REVIEW_HOLDS_SEND_TOAST } })
           return false
         }
+      } else if (asksToLeaveSandbox(decision)) {
+        // A no that carries no words (canvas 84d CODEX · AFTER DENY): denied
+        // unless answered already, and the words go as the next message.
+        if (!get().decisionVerdicts[decision.id]) get().resolveDecision(id, { approved: false })
       } else {
         get().resolveDecision(id, { approved: false, message: text })
         return true
       }
     }
+
+    withdrawReason(id)
 
     // The editor selection rides along, and it rides along with EVERY prompt
     // while it stands — the terminal's behaviour, and the only one the
@@ -2745,7 +2886,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         })
         return true
       }
-      const message = err instanceof Error ? err.message : 'Failed to send message'
+      const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
     }
     return true
@@ -2845,7 +2986,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       unrecord()
       if ('text' in answer && !get().composerDrafts[sessionId]) get().setComposerDraft(sessionId, answer.text)
       if (get().refusedOffline(sessionId, err)) return
-      const message = err instanceof Error ? err.message : 'Failed to send the answer'
+      const message = errorMessage(err, 'Failed to send the answer')
       set({ toast: { kind: 'error', message } })
     })
     return true
@@ -2875,7 +3016,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         },
       }))
       if (get().refusedOffline(sessionId, err)) return false
-      const message = err instanceof Error ? err.message : 'Failed to send message'
+      const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
       return false
     }
@@ -2891,6 +3032,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     const decision = get().pendingDecisions[sessionId]
     // A view is answered from the view, or in words (`answerView`), never with a verdict.
     if (!decision || decision.kind === 'question' || decision.kind === 'view') return
+    withdrawReason(sessionId)
 
     // Recorded before the POST for the same reason the question card records
     // its answers: the card flips to its settled form on the click, and the
@@ -2921,7 +3063,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         return { decisionVerdicts }
       })
       if (get().refusedOffline(sessionId, err)) return
-      const message = err instanceof Error ? err.message : 'Failed to send the answer'
+      const message = errorMessage(err, 'Failed to send the answer')
       set({ toast: { kind: 'error', message } })
     })
   },
@@ -3681,9 +3823,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         const { [key]: _dropped, ...rest } = state.stoppingTasks
         return { stoppingTasks: rest }
       })
-      // 409: it ended on its own while the click was on its way — nothing to report.
-      if (err instanceof ApiError && err.status === 409) return
-      const message = err instanceof Error ? err.message : 'Failed to stop the task'
+      // 409: it ended on its own while the click was on its way — nothing to
+      // report, unless an older server refuses so what the provider lacks.
+      if (err instanceof ApiError && err.status === 409 && providerRefusalIn(err.message) === null) return
+      const message = errorMessage(err, 'Failed to stop the task')
       set({ toast: { kind: 'error', message } })
     }
   },
@@ -3754,6 +3897,17 @@ useOrbital.subscribe((state, prevState) => {
   if (left) dropTranscript(left)
 })
 
+const NO_MEMBERS: GroupMember[] = []
+const providerHosts = (members: readonly GroupMember[]): ProviderHost[] =>
+  members.map((m) => ({ id: m.id, up: m.state === 'online', version: m.version ?? null }))
+
+/** Another device that is back, or updated, may run what it could not before. The phone follows its own devices (`mobile/boot.ts`). */
+useOrbital.subscribe((state, prevState) => {
+  const now = state.remote?.group?.members ?? NO_MEMBERS
+  const before = prevState.remote?.group?.members ?? NO_MEMBERS
+  if (now !== before) rereadProvidersOf(providerHosts(before), providerHosts(now))
+})
+
 /**
  * What one `sessions`-topic event changes, computed against `state` — which,
  * for a batch, is the store as the events before it in the batch left it.
@@ -3774,6 +3928,7 @@ function sessionsEventPatch(
 
   if (msg.event === 'upsert') {
     const isNew = !(msg.session.id in state.sessions)
+    after.push(() => followProviderOf(msg.session, useOrbital.getState(), false))
     const held = state.sessions[msg.session.id]
     // The selected session shows its whole history, and how a subagent or a
     // task ended is not in the upsert that drops it.
@@ -3842,7 +3997,9 @@ function sessionsEventPatch(
   }
 
   if (msg.event === 'remove') {
-    if (!(msg.sessionId in state.sessions)) return null
+    const removed = state.sessions[msg.sessionId]
+    if (!removed) return null
+    after.push(() => followProviderOf(removed, useOrbital.getState(), true))
     const sessions = { ...state.sessions }
     delete sessions[msg.sessionId]
     const composerDrafts = { ...state.composerDrafts }
@@ -4183,12 +4340,13 @@ export function absorptionFor(
  * - `confirm` — an Orbital session mid-turn or waiting on the user: the End
  *   session dialog asks first, and Cancel leaves it running.
  * - `refuse` — a terminal session, whatever its status: Orbital does not own
- *   the process, so the trash will not pretend to end it.
+ *   the process, so the trash will not pretend to end it. So is one on a
+ *   provider this Orbital does not know (canvas 84g).
  */
 export type TrashDrop = 'end' | 'confirm' | 'refuse'
 
-export function trashDropFor(source: SessionSource, status: SessionStatus): TrashDrop {
-  if (source !== 'web') return 'refuse'
+export function trashDropFor(source: SessionSource, status: SessionStatus, provider?: string): TrashDrop {
+  if (source !== 'web' || !isKnownProvider(provider)) return 'refuse'
   return status === 'working' || status === 'needs_input' ? 'confirm' : 'end'
 }
 

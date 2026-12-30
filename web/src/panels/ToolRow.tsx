@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { TASK_LAUNCHING_TOOLS, actionOf, isShownEdit, linePathOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
 import { useOrbital, editDiffsExpanded } from '../store/store'
 import type { BackgroundTask, ChatMessage, Subagent } from '../lib/types'
 import { opensOutput } from '../lib/backgroundTasks'
@@ -10,6 +11,7 @@ import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import { DIFF_ADDED_INK_CLASS, DIFF_REMOVED_INK_CLASS } from '../lib/diff'
 import { ChangeView, changeSectionLabel } from './DiffView'
 import { formatBytes, formatToolDuration } from '../lib/format'
+import { toolWordOf } from '../lib/toolWords'
 import { ImageThumb } from './ImageThumb'
 import { PathButton, PlainPath } from './PathButton'
 import { FileCwdContext, FileMessageContext, fileOpenHandlers, messageImages, useLongPress } from '../lib/fileOpen'
@@ -21,19 +23,6 @@ import {
   pageHost,
   parseToolScreenshotPage,
 } from '../lib/browserBridge'
-
-/** Tools whose salient input lives in a `file_path` field. */
-const FILE_PATH_TOOLS = new Set(['Read', 'Edit', 'Write'])
-
-/**
- * The tool name a subagent launch shows up under. Mirrors the server's own
- * `SUBAGENT_TOOLS` (`server/src/transcript/subagents.ts`) rather than
- * importing it — `web` and `server` are separate npm workspaces with no
- * shared module for this. The current CLI calls it `Agent`; `Task` is the
- * name an older CLI's transcript, still on disk, used instead (spec
- * 2026-09-22-subagent-transcript-panel-design.md § 5 / task 9 brief).
- */
-const SUBAGENT_TOOLS = new Set(['Agent', 'Task'])
 
 /** What started a row's chip: the subagent or the background task joined on its `toolUseId`. */
 export type ToolRowChipTarget = { kind: 'subagent'; subagent: Subagent } | { kind: 'task'; task: BackgroundTask }
@@ -66,23 +55,17 @@ const PATH_INPUT_FIELDS = new Set(['file_path', 'notebook_path'])
 
 /**
  * The path a tool row can open — in the file viewer, or the lightbox for an
- * image — or null: `file_path` of the `FILE_PATH_TOOLS`, `notebook_path` of
- * NotebookEdit. Known-binary extensions stay plain text — `isPressablePath`
- * decides, same as prose matching.
+ * image — or null: the file it reads or changes. Known-binary extensions stay
+ * plain text — `isPressablePath` decides, same as prose matching.
  */
-export function pressablePathOf(toolName: string | undefined, toolInput: unknown): string | null {
-  const path = filePathOf(toolName, toolInput)
+function pressablePathOf(action: ToolAction): string | null {
+  const path = filePathOf(action)
   return path !== null && isPressablePath(path) ? path : null
 }
 
 /** The file a path-bearing tool names, pressable or not. */
-function filePathOf(toolName: string | undefined, toolInput: unknown): string | null {
-  if (!toolInput || typeof toolInput !== 'object') return null
-  const input = toolInput as Record<string, unknown>
-  let path: unknown
-  if (toolName && FILE_PATH_TOOLS.has(toolName)) path = input.file_path
-  else if (toolName === 'NotebookEdit') path = input.notebook_path
-  return typeof path === 'string' ? path : null
+function filePathOf(action: ToolAction): string | null {
+  return ((action.kind === 'read' || isShownEdit(action)) && action.path) || null
 }
 
 /**
@@ -115,23 +98,21 @@ export function toolDurationMs(toolUse: ChatMessage, toolResult?: ChatMessage): 
 
 /**
  * Picks the one input value worth showing in a `ToolRow`'s collapsed
- * one-liner: `command` for Bash, `file_path` for Read/Edit/Write,
- * `description` for Task, and otherwise the first string-valued field on
- * the tool's input object (falling back to `''` when nothing qualifies).
+ * one-liner: a shell's command, the file of a read or an edit, a subagent's
+ * description, and otherwise the first string-valued field on the tool's
+ * input object (falling back to `''` when nothing qualifies).
  */
-export function salientInput(toolName: string | undefined, toolInput: unknown): string {
+export function salientInput(action: ToolAction, toolInput: unknown): string {
   if (!toolInput || typeof toolInput !== 'object') return ''
-  const input = toolInput as Record<string, unknown>
+  const known =
+    action.kind === 'shell'
+      ? shellCommandOf(toolInput)
+      : action.kind === 'subagent'
+        ? action.description
+        : linePathOf(action)
+  if (known !== undefined) return known
 
-  if (toolName === 'Bash' && typeof input.command === 'string') return input.command
-  if (toolName && FILE_PATH_TOOLS.has(toolName) && typeof input.file_path === 'string') {
-    return input.file_path
-  }
-  if (toolName && SUBAGENT_TOOLS.has(toolName) && typeof input.description === 'string') {
-    return input.description
-  }
-
-  for (const value of Object.values(input)) {
+  for (const value of Object.values(toolInput)) {
     if (typeof value === 'string') return value
   }
   return ''
@@ -259,17 +240,19 @@ export function ToolRow({
   // blocks` 20f: "rows you've toggled by hand keep your choice").
   const [override, setOverride] = useState<boolean | null>(null)
   const running = !toolResult
-  const label = salientInput(toolUse.toolName, toolUse.toolInput)
+  const action = actionOf(toolUse)
+  const label = salientInput(action, toolUse.toolInput)
+  const word = toolWordOf(toolUse)
   // The collapsed label's path span becomes a PathButton only when the
   // salient input IS the path — for the path-bearing tools that is always
   // the case, and anything else keeps today's plain bright span.
-  const pathInput = pressablePathOf(toolUse.toolName, toolUse.toolInput)
+  const pathInput = pressablePathOf(action)
   const pressablePath = pathInput !== null && pathInput === label ? pathInput : null
   // A label that is a path no press can open: on the phone a long-press on
   // the row copies it (`lib/fileOpen.ts`), while a tap still folds the row.
   // Held by the row's own button because the label lets touches through to
   // it. Empty handlers on the desktop.
-  const filePath = pressablePath === null ? filePathOf(toolUse.toolName, toolUse.toolInput) : null
+  const filePath = pressablePath === null ? filePathOf(action) : null
   const rowLongPress = useLongPress(filePath !== null && filePath === label ? filePath : null)
   const duration = formatToolDuration(toolDurationMs(toolUse, toolResult))
   // The agent's `browser_screenshot` (canvas `Feature - Browser bridge`
@@ -282,13 +265,13 @@ export function ToolRow({
   // An editing tool's expanded body is its diff, not its input JSON (spec:
   // 2026-09-23-edit-diffs-in-the-transcript) — the JSON was where reviewing a
   // change used to mean reading `old_string` and `new_string` side by side in
-  // a `<pre>`. Memoised on the input object because the transcript re-renders
+  // a `<pre>`. Memoised on the call because the transcript re-renders
   // on every websocket message and the diff is real work; `describeFileChange`
   // caches the diff itself as well, so a remount is free too.
   const failed = toolResult?.isError === true
   const change = useMemo(
-    () => describeFileChange(toolUse.toolName, toolUse.toolInput, toolResult?.text, failed),
-    [toolUse.toolName, toolUse.toolInput, toolResult?.text, failed],
+    () => describeFileChange(actionOf(toolUse), toolUse.toolInput, toolResult?.text, failed),
+    [toolUse, toolResult?.text, failed],
   )
   // Memoised alongside the change: a created file's count is a split of the
   // whole content, which is not something to redo on every frame either.
@@ -324,12 +307,12 @@ export function ToolRow({
   // passed (see `subagents`' own prop doc), or an agent the server has
   // genuinely forgotten (a restart; `subagents` comes back empty).
   const openableSubagent =
-    toolUse.toolName && SUBAGENT_TOOLS.has(toolUse.toolName) && toolUse.toolUseId
+    action.kind === 'subagent' && toolUse.toolUseId
       ? subagents?.find((a) => a.toolUseId === toolUse.toolUseId)
       : undefined
   // The same for a background `Bash` or `Monitor` call (26a): its task, joined
   // on the launching call, and `OUTPUT →` when it has output to open.
-  const launchesTask = toolUse.toolUseId && (toolUse.toolName === 'Bash' || toolUse.toolName === 'Monitor')
+  const launchesTask = toolUse.toolUseId && TASK_LAUNCHING_TOOLS.has(toolUse.toolName ?? '')
   const openableTask = launchesTask
     ? backgroundTasks?.find((task) => task.toolUseId === toolUse.toolUseId && opensOutput(task))
     : undefined
@@ -381,7 +364,7 @@ export function ToolRow({
           {...rowLongPress}
           onClick={() => setOverride(!expanded)}
           aria-expanded={expanded}
-          aria-label={`${toolUse.toolName ?? 'Tool'}${label ? `: ${label}` : ''}`}
+          aria-label={`${word}${label ? `: ${label}` : ''}`}
           className="absolute inset-0 h-full w-full"
         />
         <div className="pointer-events-none relative flex w-full items-center gap-2 px-2.5 py-[7px] text-left font-mono fs-11.5 text-ink-500/80">
@@ -408,7 +391,7 @@ export function ToolRow({
             </>
           ) : (
           <span className="min-w-0 flex-1 truncate">
-            {toolUse.toolName}
+            {word}
             {label ? ': ' : ''}
             {pressablePath ? (
               <span className="pointer-events-auto">
@@ -502,7 +485,7 @@ export function ToolRow({
         <FileMessageContext.Provider value={{ messageId: toolResult.id, images: messageImages(toolResult) }}>
           <div className="flex flex-col gap-2 px-2.5 pb-2.5">
             {wideImages.map((image) => (
-              <ImageThumb key={image.ref} image={image} messageId={toolResult.id} variant="tool-wide" source={toolUse.toolName ?? 'tool result'} />
+              <ImageThumb key={image.ref} image={image} messageId={toolResult.id} variant="tool-wide" source={word} />
             ))}
           </div>
         </FileMessageContext.Provider>
@@ -547,7 +530,7 @@ export function ToolRow({
                         image={image}
                         messageId={toolResult.id}
                         variant="tool"
-                        source={toolUse.toolName ?? 'tool result'}
+                        source={word}
                       />
                       <div className="min-w-0 font-mono fs-10.5 leading-[1.7] text-ink-900/60">
                         {image.w && image.h ? (
@@ -567,7 +550,7 @@ export function ToolRow({
                   ) : null}
                 </div>
                 </FileMessageContext.Provider>
-              ) : toolUse.toolName === 'Bash' ? (
+              ) : action.kind === 'shell' ? (
                 <pre
                   className="overflow-x-auto whitespace-pre-wrap font-mono fs-10.5 leading-[1.6] text-ink-900/75"
                   // `ansiToHtml` escapes its input before colorizing.

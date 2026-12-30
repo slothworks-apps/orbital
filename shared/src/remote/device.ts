@@ -4,6 +4,7 @@
  */
 
 import { FORK_IN_CAPABILITY } from '../fork.js';
+import { PROVIDERS_CAPABILITY } from '../providers.js';
 
 export type DeviceKind = 'desktop' | 'headless' | 'phone';
 
@@ -14,7 +15,7 @@ export const HANDOVER_CAPABILITY = 'handover';
 export const HANDOVER_SINCE = '0.51.0';
 export type Capability =
   | 'sessions' | 'map' | 'ide' | 'folderPicker' | 'presence' | 'group' | 'settings-sync' | 'handover'
-  | typeof FORK_IN_CAPABILITY;
+  | typeof FORK_IN_CAPABILITY | typeof PROVIDERS_CAPABILITY;
 
 /**
  * The member of the group a session runs on, as the device showing it names
@@ -50,11 +51,12 @@ export const RESPONDER_FIRST_ID = 2 ** 31;
  * (`HANDOVER_CAPABILITY`, spec 2026-11-30-hand-over-the-primary-role-design).
  * `fork-in`: it takes a forked session's transcript from another member
  * (spec 2026-11-29-fork-and-handoff-design § On another device).
+ * `providers`: it knows sessions on a provider beside Claude (`PROVIDERS_CAPABILITY`).
  */
 export function capabilitiesOf(kind: DeviceKind): Capability[] {
   if (kind === 'phone') return [];
-  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY];
-  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY];
+  if (kind === 'headless') return ['sessions', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY, PROVIDERS_CAPABILITY];
+  return ['sessions', 'map', 'ide', 'folderPicker', 'presence', 'group', 'settings-sync', 'handover', FORK_IN_CAPABILITY, PROVIDERS_CAPABILITY];
 }
 
 /**

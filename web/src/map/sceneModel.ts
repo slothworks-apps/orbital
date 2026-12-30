@@ -1,5 +1,5 @@
 import type { ApiSession, OrbitalModel, SessionStatus, Subagent } from '../lib/types'
-import { matchModel } from '../lib/models'
+import { mapModelName, providerMarkOf } from '../lib/providers'
 import { loginWaitLabels } from '../lib/profileLogin'
 import { compactingOf } from '../lib/compaction'
 import { contextFractionFor, contextLevel, type ContextLevel } from '../lib/usage'
@@ -125,6 +125,8 @@ export interface ScenePlanet {
    * version: the map shows what kind of thing is running, not which build.
    */
   modelFamily: string | null
+  /** The provider's name, which opens the label's second line and the Desk card's model (`providerMarkOf`, canvas 84a); null while every session is Claude's. */
+  providerMark: string | null
   /**
    * The device the session runs on, by name, while names show on labels
    * (`namesShown`, canvas 50e/50h) — this device's own name for a session of
@@ -140,14 +142,14 @@ export interface ScenePlanet {
   dated: boolean
   /**
    * The planet's second label line, as drawn (`planetSecondLine`), short of
-   * the age `dated` adds: the family in capitals, then the device name — or
-   * null for none.
+   * the age `dated` adds and of the provider's name (`providerMark`), which has
+   * its own ink: the family in capitals, then the device name — or null for none.
    */
   secondLine: string | null
   /**
    * The second line the layout measures (`planetOutline`): `secondLine` with
-   * the device name in it whenever the chip row shows, drawn or not, and
-   * without the age. Names come and go as chips are turned on and off, the
+   * the provider's name before it, the device name in it whenever the chip
+   * row shows, drawn or not, and without the age. Names come and go as chips are turned on and off, the
    * age as a device drops and as the clock ticks; measuring the one always
    * and the other never keeps the bodies where they are (canvas 50e:
    * nothing reflows).
@@ -364,8 +366,12 @@ export interface DeviceNames {
  * `as of 2 h` while the device is offline. With the model line off the device
  * name stands alone; null when there is nothing to say.
  */
-export function planetSecondLine(modelFamily: string | null, deviceName: string | null): string | null {
-  const parts = [modelFamily?.toUpperCase(), deviceName].filter((part): part is string => Boolean(part))
+export function planetSecondLine(
+  modelFamily: string | null,
+  deviceName: string | null,
+  providerMark: string | null = null,
+): string | null {
+  const parts = [providerMark?.toUpperCase(), modelFamily?.toUpperCase(), deviceName].filter((part): part is string => Boolean(part))
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
@@ -508,7 +514,8 @@ export function buildSceneModel(
         if (shell > footprint) footprint = shell
       })
 
-      const modelFamily = showModel ? (matchModel(session, state.models)?.family ?? null) : null
+      const modelFamily = showModel ? mapModelName(session, state, state.models) : null
+      const providerMark = providerMarkOf(session, state.sessions)
       const rowName = names === null ? null : (session.machine?.name ?? names.self)
       const deviceName = names?.shown ? rowName : null
       planets.push({
@@ -523,11 +530,12 @@ export function buildSceneModel(
         footprint,
         leaving: isLeaving(session),
         modelFamily,
+        providerMark,
         deviceName,
         dated: asOfLabel(session.machine, nowMs) !== null,
         secondLine: planetSecondLine(modelFamily, deviceName),
         // No age: going offline and the minute tick must not move a body.
-        outlineLine: planetSecondLine(modelFamily, rowName),
+        outlineLine: planetSecondLine(modelFamily, rowName, providerMark),
         loginPill: loginPillOf(session, state.claudeDirs),
         progressFigure: progressFigureOf(session, progressOn),
         offline,

@@ -9,12 +9,11 @@ import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
 import { forkEnabled } from '../lib/experimental'
-import { tagColor, workingDirOf } from '../lib/types'
+import { workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
 import { removalOffered } from '../lib/worktree'
 import { MOVE_TO_MAIN_CHECKOUT, folderName } from '../lib/relocation'
 import { repoOfWorktreeDir } from '@orbital/shared/worktree'
-import type { Tag } from '../lib/types'
 import {
   askToClear,
   clearAsks,
@@ -33,6 +32,7 @@ import { ContextMenu } from '../ui/ContextMenu'
 import { MENU_SEPARATOR } from '../ui/Menu'
 import type { MenuEntry, MenuItem } from '../ui/Menu'
 import { PinGlyph } from '../ui/PinButton'
+import { TagDot } from '../ui/TagDot'
 import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, IdCardGlyph, RefreshGlyph } from '../ui/UtilityButton'
 import { MORE_MENU_PX } from './UtilityStrip'
 
@@ -113,12 +113,6 @@ export function SessionMenuHost({ children }: { children: ReactNode }) {
   )
 }
 
-/** A tag's dot, as `Select` draws one beside a tag option. */
-function TagDot({ tag }: { tag: Tag | undefined }) {
-  if (!tag) return null
-  return <span aria-hidden className="block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tagColor(tag.hue) }} />
-}
-
 function SessionMenu({
   sessionId,
   at,
@@ -181,7 +175,7 @@ function SessionMenu({
           onSelect: () => regenerateName(id),
         }
       case 'tag':
-        return { key: action, label: 'Change tag', icon: <TagDot tag={tag} />, disabled, keepsOpen: true, onSelect: () => setView('tag') }
+        return { key: action, label: 'Change tag', icon: tag && <TagDot hue={tag.hue} />, disabled, keepsOpen: true, onSelect: () => setView('tag') }
       case 'pin':
         return {
           key: action,
@@ -260,7 +254,7 @@ function SessionMenu({
         (t): MenuItem => ({
           key: `tag-${t.id}`,
           label: t.name,
-          icon: <TagDot tag={t} />,
+          icon: <TagDot hue={t.hue} />,
           selected: t.id === tag?.id,
           onSelect: () => changeTag(sessionId, t.id),
         }),

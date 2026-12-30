@@ -16,6 +16,7 @@ import {
   type WorktreeFetchResult, type WorktreeLaunchError, type WorktreeOptions, type WorktreeRemoveRefusal, type WorktreeState,
 } from '@orbital/shared/worktree';
 import { sessionColumns, sessions } from '../db/schema.js';
+import { realPath } from '../env/realPath.js';
 import { defaultBranchOf, readBranchConfig, readGitLocation, resolveGitDirs, type GitDirs } from '../git/gitState.js';
 import { sourceOf, statusOf, type ShapeContext } from '../api/shape.js';
 import { isWithin } from '../files/preview.js';
@@ -101,8 +102,6 @@ export interface RemoveOptions {
 /** The branch naming call, injected so tests need no model. */
 export type BranchNamer = (input: {
   sessionId: string; prompt: string; recentNames: readonly string[];
-  /** The Claude directory the session will run under, whose account the call goes through. */
-  claudeDirId?: number;
 }) => Promise<{ branch: string; title: string | null } | null>;
 
 export interface WorktreeServiceDeps {
@@ -119,6 +118,8 @@ export interface WorktreeServiceDeps {
    * it works nowhere yet, so it occupies no checkout and has no worktree.
    */
   inSetup?: (sessionId: string) => boolean;
+  /** Whether the session is one nobody is told of: it still keeps its worktree from being removed under it. */
+  isHidden?: (row: SessionRow) => boolean;
 }
 
 /** A directory's linked-worktree reading, or null when it is in the main checkout or no repository. */
@@ -190,15 +191,6 @@ function makeDirsInside(root: string, rel: string): boolean {
   return true;
 }
 
-/** The path with symlinks resolved, or the path itself when it does not exist. */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
 export class WorktreeService {
   private readonly cmd: GitCommands;
   /** When Orbital last fetched each repository in this process, by its shared git dir. */
@@ -244,8 +236,8 @@ export class WorktreeService {
   private occupantsOf(treeRoot: string): SessionRow[] {
     // Through realpath: a session started in `/tmp/x` records `/private/tmp/x`, and a
     // symlinked directory names the same tree by two paths.
-    const tree = realPath(treeRoot);
-    return this.liveSessions().filter(({ roots }) => roots.some((r) => realPath(r) === tree)).map(({ row }) => row);
+    const tree = realPath(treeRoot) ?? treeRoot;
+    return this.liveSessions().filter(({ roots }) => roots.some((r) => (realPath(r) ?? r) === tree)).map(({ row }) => row);
   }
 
   // -------------------------------------------------------------------------
@@ -258,7 +250,7 @@ export class WorktreeService {
     const repoRoot = await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir);
     const branches = await this.cmd.branches(dirs.root);
     const currentBranch = location && !location.detached ? location.ref : null;
-    const occupants = this.occupantsOf(dirs.root).map((row) => {
+    const occupants = this.occupantsOf(dirs.root).filter((row) => this.deps.isHidden?.(row) !== true).map((row) => {
       const tagIds = effectiveTagIds(this.deps.ctx.db, row.id);
       return {
         sessionId: row.id, title: row.title,
@@ -333,13 +325,13 @@ export class WorktreeService {
    */
   async nameLaunchBranch(
     check: Pick<LaunchCheck, 'repoRoot'>,
-    input: { prompt: string; sessionId: string; claudeDirId?: number },
+    input: { prompt: string; sessionId: string },
   ): Promise<{ branch: string; title: string | null }> {
     const { repoRoot } = check;
     const branches = await this.cmd.branches(repoRoot);
     const taken = new Set([...branches.local, ...branches.remote.map(stripOrigin)]);
     const named = await this.deps.nameBranch?.({
-      sessionId: input.sessionId, prompt: input.prompt, recentNames: [...taken], claudeDirId: input.claudeDirId,
+      sessionId: input.sessionId, prompt: input.prompt, recentNames: [...taken],
     }) ?? null;
     let candidate = named && (await this.cmd.validBranchName(repoRoot, named.branch)) ? named.branch : null;
     const title = candidate ? named!.title : null;

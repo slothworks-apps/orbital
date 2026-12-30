@@ -109,7 +109,8 @@ export const usePhoneUpdate = create<PhoneUpdateState>()((set, get) => ({
 
   restart: () => {
     const { shown, source } = get()
-    if (shown?.phase !== 'ready' || !source) return
+    // Also a closed one: *Update Orbital* on a session this version cannot read takes it up again.
+    if (!shown || shown.phase === 'restarting' || !source) return
     const { bundle } = shown
     set({ shown: { phase: 'restarting', bundle }, answered: bundle.version })
     void (async () => {

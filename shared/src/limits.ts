@@ -6,6 +6,8 @@
  * the readings they get with the one function here.
  */
 
+import { DEFAULT_PROVIDER } from './providers.js';
+
 /** The hub topic the limits snapshot is published on. */
 export const LIMITS_TOPIC = 'limits';
 
@@ -69,6 +71,8 @@ export interface LimitsMachine {
 export interface LimitsEntry {
   /** The directory's id on its own device. */
   id: number;
+  /** Whose plan it is. Absent from an older Mac: Claude's. */
+  provider?: string;
   /** The account's e-mail, lower-cased; null (or absent, from an older Mac) when unknown. */
   account?: string | null;
   /**
@@ -105,11 +109,12 @@ export interface LimitsAccountGroup<T extends LimitsEntry> {
 }
 
 /** The key of the group an entry falls in (`LimitsAccountGroup.key`). */
-export function limitsAccountKey(entry: Pick<LimitsEntry, 'id' | 'account' | 'accountId' | 'machine'>): string {
+export function limitsAccountKey(entry: Pick<LimitsEntry, 'id' | 'account' | 'accountId' | 'machine' | 'provider'>): string {
   const id = entry.accountId?.trim();
   if (id) return id;
   const account = entry.account?.trim().toLowerCase();
-  if (account) return account;
+  // One e-mail can have an account, and a plan, at each provider.
+  if (account) return entry.provider === undefined || entry.provider === DEFAULT_PROVIDER ? account : `${entry.provider}:${account}`;
   return `${entry.machine?.id ?? 'self'}:${entry.id}`;
 }
 
@@ -196,6 +201,7 @@ export function memberLimitsEntries<D extends LimitsDir, M extends LimitsMachine
     const entry: LimitsDir & { machine: M } = {
       id: item.id,
       name: typeof item.name === 'string' ? item.name : '',
+      ...(typeof item.provider === 'string' && item.provider ? { provider: item.provider } : {}),
       // An older Mac sends neither: the directory is its own group, its plan unknown.
       account: typeof item.account === 'string' && item.account.trim() ? item.account.trim().toLowerCase() : null,
       accountId: typeof item.accountId === 'string' && item.accountId.trim() ? item.accountId.trim() : null,

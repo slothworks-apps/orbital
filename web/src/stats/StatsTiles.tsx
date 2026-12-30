@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import type { ProviderStats } from '@orbital/shared/stats'
 import type { StatsTotals, StatsWindow } from '../lib/types'
+import { costNote, totalsCost } from './byProvider'
+import { ByProviderTable } from './ByProviderTable'
 import { PANEL_CLASS, PANEL_LABEL_CLASS, TIME_CATEGORIES, TRACK_COLOR } from './constants'
+import { CostHero } from './CostHero'
 import { waitCountLine, windowWaitCounts } from './humanWait'
 import { WaitTile } from './WaitParts'
 import {
@@ -30,7 +34,7 @@ function Tile({
 }: {
   label: string
   weight: number
-  aside?: string
+  aside?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -54,26 +58,8 @@ function Tile({
 }
 
 /** 10e's hero numeral: mono 40/1 at −.02em, the unit at 24 and .75 alpha. */
-function Hero({
-  value,
-  unit,
-  unitLeading = false,
-}: {
-  value: string
-  unit?: string
-  unitLeading?: boolean
-}) {
-  const unitSpan = unit ? (
-    <span className="fs-24 text-ink-300/75">{unit}</span>
-  ) : null
-  return (
-    <div className="mt-2.5 font-mono fs-40 leading-none tracking-[-0.02em] text-ink-100">
-      {unitLeading && unitSpan}
-      {value}
-      {!unitLeading && unitSpan}
-    </div>
-  )
-}
+const HERO_CLASS = 'mt-2.5 font-mono fs-40 leading-none tracking-[-0.02em] text-ink-100'
+const HERO_UNIT_CLASS = 'fs-24 text-ink-300/75'
 
 const SUB_LINE_CLASS = 'mt-2.5 flex gap-[14px] font-mono fs-10.5 text-ink-900/70'
 
@@ -81,14 +67,20 @@ export function StatsTiles({
   totals,
   costDeltaPct,
   window: statsWindow,
+  byProvider = [],
   showWaits,
 }: {
   totals: StatsTotals
   costDeltaPct: number | null
   window: StatsWindow
+  /** Each provider's part, whatever provider is filtered by. */
+  byProvider?: readonly ProviderStats[]
   showWaits: boolean
 }) {
   const waits = windowWaitCounts(totals)
+  const [split, setSplit] = useState(false)
+  const several = byProvider.length > 1
+  const note = costNote(totals)
   // "in" is everything that was priced as input — fresh, cached and written —
   // which is the number the cached ratio below is a share of.
   const inputTotal = totals.inputTokens + totals.cacheReadTokens + totals.cacheCreationTokens
@@ -98,9 +90,13 @@ export function StatsTiles({
   const share = (ms: number) => (busy > 0 ? ms / busy : 0)
 
   return (
+    <>
     <div className="flex gap-3">
       <Tile label="TOTAL TOKENS" weight={244}>
-        <Hero value={tokens.value} unit={tokens.unit} />
+        <div className={HERO_CLASS}>
+          {tokens.value}
+          {tokens.unit && <span className={HERO_UNIT_CLASS}>{tokens.unit}</span>}
+        </div>
         <div className={SUB_LINE_CLASS}>
           <span>in {formatTokens(inputTotal)}</span>
           <span>out {formatTokens(totals.outputTokens)}</span>
@@ -110,10 +106,26 @@ export function StatsTiles({
         </div>
       </Tile>
 
-      <Tile label="COST" weight={244}>
-        <Hero value={formatCostAmount(totals.costTotal)} unit="$" unitLeading />
-        <div className={SUB_LINE_CLASS}>
-          {totals.costPerSession !== null && (
+      <Tile
+        label="COST"
+        weight={244}
+        aside={
+          several ? (
+            <button
+              type="button"
+              aria-expanded={split}
+              onClick={() => setSplit((on) => !on)}
+              className="cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-sky hover:text-sky-soft"
+            >
+              by provider {split ? '▴' : '▾'}
+            </button>
+          ) : undefined
+        }
+      >
+        <CostHero cost={totalsCost(totals)} className={HERO_CLASS} unitClassName={HERO_UNIT_CLASS} />
+        <div className={`${SUB_LINE_CLASS} ${note !== null ? 'flex-wrap gap-y-1' : ''}`}>
+          {note !== null && <span>{note}</span>}
+          {note === null && totals.costPerSession !== null && (
             <span>${formatCostAmount(totals.costPerSession)} / session</span>
           )}
           {costDeltaPct !== null && (
@@ -182,5 +194,7 @@ export function StatsTiles({
         }
       />
     </div>
+    {several && split && <ByProviderTable providers={byProvider} window={statsWindow} />}
+    </>
   )
 }

@@ -405,6 +405,7 @@ function LimitSun({
                 {t}
               </span>
             ))}
+            {sun.provider && <span>{sun.provider}</span>}
             {sun.stale ? `last read ${sun.readClock}` : sun.reading.label}
           </div>
         </div>

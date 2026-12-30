@@ -1,8 +1,9 @@
 import { homePath } from './format'
+import type { UsedHere } from './providers'
 import { leafOf } from './whereForm'
 
 /** One row of `GET /api/projects`: a directory a session ran in. */
-export interface DirectoryRow {
+export interface DirectoryRow extends UsedHere {
   cwd: string
   lastModel: string | null
   lastAt: number | null

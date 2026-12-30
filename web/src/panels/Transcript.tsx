@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { recordedFailureFor, useOrbital } from '../store/store'
@@ -16,11 +17,14 @@ import { waitingBehind } from '../lib/hookWait'
 import { compactingOf } from '../lib/compaction'
 import { machineOffline } from '../lib/devices'
 import { contextWindowFor } from '../lib/models'
+import { useSessionModels } from '../store/useProviders'
 import { useCompactionUi } from '../store/compaction'
 import { useMedia } from '../store/media'
 import { ReplyMediaSession } from './ReplyMedia'
 import { pickRewindTarget, useRewindUi } from '../store/rewind'
+import { sessionProviderName } from '../lib/providers'
 import { rewindTargetIds } from '../lib/rewind'
+import { withUnreadableHistory } from '../lib/unreadableHistory'
 import { setupTranscript } from '../lib/setup'
 import { SetupBlock, SetupPending, SetupQueue } from './SetupBlock'
 
@@ -85,9 +89,6 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // element of the array, so the reference is stable between renders.
   const recorded = useOrbital((s) => recordedFailureFor(s, sessionId))
   const setDialog = useOrbital((s) => s.setDialog)
-  // Names the divider's raw ids through the catalog (see modelNameForId) —
-  // insertModelDividers itself stays catalog-free, carrying only raw ids.
-  const models = useOrbital(useShallow((s) => s.models))
   // The id of the tool call this session is parked on, so the row for it is
   // lifted out of the folding rules and drawn as a card. Read here rather than
   // inside the card, because grouping is what has to know — and read here
@@ -126,6 +127,9 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // Context compaction (spec 2026-09-28-context-compaction-design): what the
   // marks draw against, and the live block while one runs.
   const session = useOrbital((s) => s.sessions[sessionId])
+  // Names the divider's raw ids through the catalog (see modelNameForId) —
+  // insertModelDividers itself stays catalog-free, carrying only raw ids.
+  const models = useSessionModels(session)
   const tags = useOrbital(useShallow((s) => s.tags))
   const contextWindows = useOrbital(useShallow((s) => s.contextWindows))
   const setComposerDraft = useOrbital((s) => s.setComposerDraft)
@@ -147,6 +151,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
     (session && (tags.find((t) => session.tagIds.includes(t.id)) ?? tags.find((t) => t.is_default === 1))?.hue) ??
     undefined
   const live = session?.source === 'web' && session.status !== 'ended'
+  const canCompact = session ? sessionHas(session, 'compact') : true
   const handleCompactAgain = useCallback(() => {
     setComposerDraft(sessionId, '/compact')
     document.querySelector<HTMLElement>('[data-composer-field]')?.focus()
@@ -157,11 +162,11 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
       terminal: session?.source === 'terminal',
       contextWindow,
       hue: hue ?? 205,
-      onCompactAgain: live ? handleCompactAgain : undefined,
+      onCompactAgain: live && canCompact ? handleCompactAgain : undefined,
       reveal,
       onRevealed: handleRevealed,
     }),
-    [session?.source, contextWindow, hue, live, handleCompactAgain, reveal, handleRevealed],
+    [session?.source, contextWindow, hue, live, canCompact, handleCompactAgain, reveal, handleRevealed],
   )
 
   // Rewind (spec 2026-09-29-rewind-design): pick mode, the pick held while
@@ -213,10 +218,11 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // took over.
   const progress = useProgressFold(sessionId)
   const { frozenAt } = useProgressFrozen(sessionId)
+  const unreadable = useOrbital((s) => s.historyUnavailable?.[sessionId])
   const shown = useMemo(() => {
     const harnesses = [harness, removedHarness].filter((h): h is SessionHarness => h != null)
-    return withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt)
-  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt])
+    return withUnreadableHistory(withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt), unreadable)
+  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt, unreadable])
   const openProgress = useCallback(() => {
     // Beside, not toggled: a second press leaves it open.
     if (useOrbital.getState().progressPanel?.sessionId !== sessionId) useOrbital.getState().openProgress(sessionId)
@@ -337,6 +343,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
               trigger={compacting.trigger}
               preTokens={session?.contextUsedTokens ?? null}
               contextWindow={contextWindow}
+              providerName={sessionProviderName(session ?? {})}
             />
           )}
           {(recorded || hasError) && (

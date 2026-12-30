@@ -1039,6 +1039,20 @@ describe('FederationService limits', () => {
     });
   }
 
+  it('leaves out the plans of a provider that is hidden here', async () => {
+    let off = true;
+    const { hub, remote, federation } = setup(undefined, { hides: (provider) => off && provider === 'codex' });
+    const b = memberWithLimits({ value: 10 });
+    remote.open(B, b);
+    b.greet(desktopHello);
+    localSocket(hub, ['limits']);
+    await vi.waitFor(() => expect(federation.limits()).toHaveLength(1));
+    b.hub({ topic: 'limits', event: 'limits', limits: { dirs: [{ id: 1 }, { id: 2, provider: 'codex' }] } });
+    expect(federation.limits()[0].dirs).toEqual([{ id: 1 }]);
+    off = false;
+    expect(federation.limits()[0].dirs).toHaveLength(2);
+  });
+
   it('while a window here watches limits, subscribes to every member\'s, reads them once and keeps what they send', async () => {
     const changed = vi.fn();
     const { hub, remote, federation } = setup(undefined, { onLimits: changed });

@@ -1,3 +1,4 @@
+import { toolActionOf } from '@orbital/shared/toolActions'
 import { mcpServerLastWord } from '../lib/media'
 
 /**
@@ -84,6 +85,33 @@ export function formatCost(usd: number): string {
   return `$${formatCostAmount(usd)}`
 }
 
+/** A cost and how far it can be trusted. The flags are absent where every price is known and billed. */
+export interface CostReading {
+  /** The sum of what has a price. */
+  total: number
+  /** False: nothing in it has a known price, so `total` is no amount. */
+  known?: boolean
+  /** A part of it is worked out from list prices, not billed. */
+  estimated?: boolean
+  /** Something it should cover has no known price: the true sum is higher. */
+  partial?: boolean
+}
+
+export const NO_PRICE = 'no price'
+
+/** Where an estimate comes from (canvas 84f), under the pointer on its `~`. */
+export const ESTIMATE_NOTE = 'tokens × the public price list, not what the subscription costs you'
+
+/** What stands before a cost's digits: `$`, `~$` with an estimate in it, `≥ ~$` with a part missing too. */
+export function costUnit({ estimated, partial }: Pick<CostReading, 'estimated' | 'partial'>): string {
+  return `${partial ? '≥ ' : ''}${estimated ? '~' : ''}$`
+}
+
+/** A cost as a reader may take it: `$1.40`, `~$1.40`, `≥ ~$148.20`, or `no price`, never `$0.00` for an unknown one. */
+export function formatCostReading(cost: CostReading): string {
+  return cost.known === false ? NO_PRICE : `${costUnit(cost)}${formatCostAmount(cost.total)}`
+}
+
 /** A 0–1 ratio as a whole percent (10e: "ratios whole %"). */
 export function formatPercent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`
@@ -111,16 +139,13 @@ export function formatPoints(ratioDelta: number): string {
  * wire name is `mcp__<server>__<tool>`, which is unreadable at mono 11.5 and
  * says nothing the amber MCP badge next to it does not (10a).
  *
- * A server or tool name may itself contain a single underscore, so the split
- * is on the double underscore only, and a name that does not have the two
- * separators is returned as it came.
+ * A name that does not have the two separators keeps what it has.
  */
 export function formatToolName(name: string): string {
-  if (!name.startsWith('mcp__')) return name
-  const rest = name.slice('mcp__'.length)
-  const separator = rest.indexOf('__')
-  if (separator < 0) return rest || name
-  return `${mcpServerName(rest.slice(0, separator))}.${rest.slice(separator + 2)}`
+  const action = toolActionOf(name)
+  if (action.kind !== 'mcp') return name
+  if (!action.tool) return action.server || name
+  return `${mcpServerName(action.server)}.${action.tool}`
 }
 
 const PLUGIN_SERVER_PREFIX = 'plugin_'

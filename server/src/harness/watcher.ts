@@ -6,6 +6,7 @@
  */
 
 import type { TitleQueryFn } from '../titler/titler.js';
+import type { AskProvider } from '../providers/ownQuestions.js';
 import { askOnce } from './ask.js';
 import type { HarnessStep } from './types.js';
 
@@ -55,7 +56,8 @@ export function parseWatcherReply(raw: string): WatcherVerdict {
 
 export function askWatcher(
   queryFn: TitleQueryFn, prompt: string,
-  opts: { model?: string; claudeExecutablePath?: string | null; env?: Record<string, string> },
+  opts: { model?: string; claudeExecutablePath?: string | null; env?: Record<string, string>; own?: AskProvider | null },
 ): Promise<string> {
+  if (opts.own) return opts.own({ prompt, systemPrompt: WATCHER_SYSTEM_PROMPT, small: true });
   return askOnce(queryFn, prompt, { ...opts, systemPrompt: WATCHER_SYSTEM_PROMPT, model: opts.model ?? 'haiku' });
 }

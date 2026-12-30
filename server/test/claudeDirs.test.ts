@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -111,7 +111,7 @@ describe('seeding the first directory', () => {
     db.insert(settingsTable).values({ key: 'claude_directory', value: '~/.claude-old/' }).run();
     seedClaudeDirs(db, { home: HOME, now: 5 });
     expect(db.select().from(claudeDirs).all())
-      .toEqual([{ id: 1, name: 'Personal', path: '/Users/fixture/.claude-old', createdAt: 5 }]);
+      .toEqual([{ id: 1, name: 'Personal', path: '/Users/fixture/.claude-old', createdAt: 5, provider: 'claude' }]);
     expect(setting(db, 'claude_directory')).toBeUndefined();
   });
 
@@ -231,8 +231,40 @@ describe('the directories service', () => {
   it('lets the environment override the first directory, and says so', () => {
     const { dirs } = service(openTmpDb('dirs'), '~/.claude-env');
     expect(dirs.list()).toEqual([
-      { id: 1, name: 'Personal', path: '/Users/fixture/.claude-env', overriddenByEnv: true },
+      { id: 1, name: 'Personal', path: '/Users/fixture/.claude-env', overriddenByEnv: true, provider: 'claude' },
     ]);
+  });
+
+  it('runs Claude under a directory of Claude\'s, whichever was asked for', () => {
+    const db = openTmpDb('dirs');
+    const { dirs, store } = service(db);
+    const own = dirs.list()[0];
+    const [acme, work] = [makeTmpDir('acme'), makeTmpDir('work')];
+    db.insert(claudeDirs).values([
+      { id: 2, name: 'Acme', path: acme, createdAt: 1, provider: 'acme' }, { id: 3, name: 'Work', path: work, createdAt: 1 },
+    ]).run();
+    store.set('default_claude_dir', '3');
+    expect([1, 2, 3, 99].map((id) => dirs.claudesFor(id)?.path)).toEqual([own.path, work, work, work]);
+    expect(dirs.envFor(2).CLAUDE_CONFIG_DIR).toBe(work);
+    store.set('default_claude_dir', '2');
+    expect([2, 99].map((id) => dirs.claudesFor(id)?.path)).toEqual([own.path, own.path]);
+    db.delete(claudeDirs).where(ne(claudeDirs.id, 2)).run();
+    expect(dirs.claudesFor(2)).toBeUndefined();
+    // The CLI's own default: no variable, and not the one this server runs with.
+    expect(dirs.envFor(2)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
+  });
+
+  it('never makes a profile of another provider the default of Claude', () => {
+    const db = openTmpDb('dirs');
+    const { dirs, store } = service(db);
+    db.insert(claudeDirs).values([
+      { id: 2, name: 'Acme', path: makeTmpDir('acme'), createdAt: 1, provider: 'acme' }, { id: 3, name: 'Work', path: makeTmpDir('work'), createdAt: 1 },
+    ]).run();
+    expect(dirs.remove(1)).toEqual({ ok: true });
+    expect([dirs.defaultId(), store.get('default_claude_dir')]).toEqual([3, '3']);
+    store.set('default_claude_dir', '2');
+    expect([dirs.defaultId(), dirs.resolveId(undefined)]).toEqual([3, 3]);
+    expect([dirs.isProfileOf('acme', '2'), dirs.isProfileOf('acme', '3'), dirs.isProfileOf('claude', '')]).toEqual([true, false, false]);
   });
 
   it('adds, defaults, refuses an unknown id, and never removes the last directory', () => {
@@ -240,7 +272,7 @@ describe('the directories service', () => {
     const { dirs, store, started, stopped } = service(db);
     const work = makeTmpDir('work');
     const added = dirs.add({ name: ' Work ', path: work });
-    expect(added).toEqual({ ok: true, dir: { id: 2, name: 'Work', path: work, overriddenByEnv: false } });
+    expect(added).toEqual({ ok: true, dir: { id: 2, name: 'Work', path: work, overriddenByEnv: false, provider: 'claude' } });
     expect(started).toEqual([1, 2]);
     expect(dirs.resolveId(undefined)).toBe(1);
     expect(dirs.resolveId('2')).toBe(2);

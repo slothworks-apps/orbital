@@ -188,7 +188,7 @@ export function ArchipelagoMap() {
       const near = Math.hypot(at.x - hole.x, at.y - hole.y) < HOLE_DROP_RADIUS * bodyZoomFactor(camRef.current.zoom)
       if (!near) return 'eligible'
       const s = useOrbital.getState().sessions[id]
-      return s && trashDropFor(s.source, s.status) === 'refuse' ? 'refused' : 'armed'
+      return s && trashDropFor(s.source, s.status, s.provider) === 'refuse' ? 'refused' : 'armed'
     },
     []
   )
@@ -276,7 +276,7 @@ export function ArchipelagoMap() {
         const s = useOrbital.getState().sessions[g.id]
         if (!s) return
         if (drop === 'armed') {
-          const how = trashDropFor(s.source, s.status)
+          const how = trashDropFor(s.source, s.status, s.provider)
           if (how === 'end')
             trashSession(g.id, { undo: true }).catch((err: unknown) => {
               // An offline device's ship stays put, and says nothing more.

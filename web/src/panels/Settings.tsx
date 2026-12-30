@@ -1,3 +1,4 @@
+import { othersOn } from '../lib/providers'
 import { swatch } from '../lib/palette'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -37,6 +38,8 @@ import {
 } from '../map/frameSchedule'
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
 import { notifyDesktopSettingsChanged } from '../lib/desktop'
 import {
@@ -133,6 +136,7 @@ import { UpdatesSection } from './UpdatesSection'
 import { LimitSunsSetting } from './LimitSunsSetting'
 import { useAppUpdate } from '../store/appUpdate'
 import { ProfilesSection } from './ProfilesSection'
+import { ProviderSettingsRows } from './ProviderSettingsRows'
 import { GhLine } from './GhLine'
 import { SettingsVersions } from './ClaudeCodeFoot'
 import { SendFeedback, type FeedbackKind } from './SendFeedback'
@@ -555,7 +559,9 @@ export function Settings({ open, onClose }: SettingsProps) {
   const transcriptTextScale = transcriptTextScaleSetting(settings)
   const resolvedTextScales = textScales(settings)
   const models = useOrbital(useShallow((s) => s.models))
-  const claudeDirCount = useOrbital((s) => s.claudeDirs.length)
+  const claudeDirCount = useOrbital((s) => dirsOfProvider(s.claudeDirs, DEFAULT_PROVIDER).length)
+  const providers = useOrbital((s) => s.providers)
+  const transcriptsStay = othersOn(providers) ? 'where each provider keeps them' : 'in the Claude directory'
   const hasUpdates = useAppUpdate((s) => s.source !== null)
   const members = useOrbital((s) => s.remote?.group.members)
   const [projectDirDraft, setProjectDirDraft] = useState(settings.default_project_dir ?? '')
@@ -1335,7 +1341,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                         <>
                           <Row
                             title="Database"
-                            desc="Orbital's own index of your sessions. Your transcripts are not in here — they stay in the Claude directory, which Orbital only ever reads."
+                            desc={`Orbital's own index of your sessions. Your transcripts are not in here — they stay ${transcriptsStay}, which Orbital only ever reads.`}
                           >
                             <span className="break-all font-mono fs-11 leading-[1.6] text-ink-500/80">
                               {health.paths.dbPath}
@@ -1367,7 +1373,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Delete sessions older than"
                         setting="delete_sessions_older_than_days"
-                        desc="Removes them from Orbital's index. Your transcripts stay in the Claude directory — Orbital only ever reads it — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted."
+                        desc={`Removes them from Orbital's index. Your transcripts stay ${transcriptsStay} — Orbital only ever reads them — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted.`}
                       >
                         <Select
                           id="settings-delete-older-than"
@@ -1632,8 +1638,13 @@ export function Settings({ open, onClose }: SettingsProps) {
 
                   {section === 'experimental' && (
                     <>
+                      {/* Canvas 84e. */}
+                      <p className="pb-2 fs-12.5 leading-[1.5] text-ink-900/85">
+                        Work in progress, for the maintainer and testers. Things here can change or go.
+                      </p>
+                      <ProviderSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       <ScopeSection keys={SECTION_KEYS.experimental}>
-                      <SectionLabel first>FEATURES</SectionLabel>
+                      <SectionLabel>FEATURES</SectionLabel>
                       <Row
                         title="Archipelago map"
                         setting={ARCHIPELAGO_ENABLED_KEY}

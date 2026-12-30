@@ -144,15 +144,19 @@ export function buildTimeline(
   model: string,
   metas: ReadonlyMap<string, SubagentMeta> = new Map(),
   notTheUsers: ReadonlySet<string> = new Set(),
+  /** False for a session without a known price (`sessionCost`): every cost is zero, as its total is. */
+  priced = true,
 ): SessionTimeline {
+  const usageCost = priced ? costOfUsage : () => 0;
+  const subagentCost = priced ? costOfSubagentUsage : () => 0;
   const { trace } = stats;
   const dispatched = new Set(trace.dispatches.map((d) => d.useId));
 
   const runCost = new Map<string, number>();
-  const rewoundCost = costOfUsage(trace.offBranchUsage, model);
+  const rewoundCost = usageCost(trace.offBranchUsage, model);
   let unmatchedSubagentCost = 0;
   for (const [agentId, usage] of trace.sidechainUsage) {
-    const cost = costOfSubagentUsage(usage);
+    const cost = subagentCost(usage);
     const call = topLevelCall(agentId, metas, trace.sidechainToolOwner, dispatched);
     if (call) runCost.set(call, (runCost.get(call) ?? 0) + cost);
     else unmatchedSubagentCost += cost;
@@ -164,7 +168,7 @@ export function buildTimeline(
   }
   const turns = stats.turns.map((t, i) => ({
     ...t,
-    cost: (trace.turnUsage[i] ? costOfUsage(trace.turnUsage[i], model) : 0) + (dispatchedCost.get(i) ?? 0),
+    cost: (trace.turnUsage[i] ? usageCost(trace.turnUsage[i], model) : 0) + (dispatchedCost.get(i) ?? 0),
   }));
 
   // Where each message starts: by turn for its turns, by entry index for the

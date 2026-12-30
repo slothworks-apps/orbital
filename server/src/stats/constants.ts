@@ -30,16 +30,6 @@ export const HIST_BUCKET_BOUNDS_MS = [250, 500, 1000, 2000, 4000, 8000, 16000, 3
 /** One bucket below the first bound, one between each pair, one above the last. */
 export const HIST_BUCKET_COUNT = HIST_BUCKET_BOUNDS_MS.length + 1;
 
-/** The prefix the CLI gives every MCP tool: `mcp__<server>__<tool>`. */
-export const MCP_TOOL_PREFIX = 'mcp__';
-
-/**
- * Tools whose `tool_use` → `tool_result` gap is the user answering, not work:
- * a question and a plan approval. Their runs are human wait, never tool time
- * (spec 2026-09-30-human-wait-tools-design).
- */
-export const HUMAN_WAIT_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
-
 /** Both the tool leaderboard's slowest and most-expensive rankings stop here. */
 export const TOOL_LEADERBOARD_LIMIT = 10;
 

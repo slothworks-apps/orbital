@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { swatch } from '../lib/palette'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
@@ -28,6 +29,7 @@ import { StatsShell } from '../stats/StatsShell'
 import {
   accountViews,
   estimateWords,
+  noLimitsLine,
   paceExplanation,
   sunAccountKeys,
   thisDevice,
@@ -48,8 +50,8 @@ import {
  * (`useLimitsSnapshot`) is what keeps the view current, and leaving or
  * hiding the page is what stops the probe.
  *
- * `account` is the key of the account whose sun opened the page
- * (`/limits/<key>`): the page scrolls to it and lights its head for
+ * `account` is the key of the account whose sun opened the page, or of a
+ * profile of the account (`/limits/<key>`): the page scrolls to it and lights its head for
  * `OPENED_FROM_MAP_LIT_MS`.
  */
 export function LimitsPage({ account = null }: { account?: string | null }) {
@@ -83,7 +85,9 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
   const dirs = useMemo(() => snapshot?.dirs ?? [], [snapshot])
   const views = useMemo(() => accountViews(dirs, { dirInfo, self, now }), [dirs, dirInfo, self, now])
   // One account in one directory is 31a as it was: nothing is labelled.
-  const single = views.length === 1 && views[0].group.entries.length === 1 ? views[0] : null
+  const single = views.length === 1 && views[0].group.entries.length === 1 && !views[0].providerName ? views[0] : null
+  // Another provider's account is listed too, so each says whose it is (84f).
+  const providersNamed = views.some((v) => v.providerName !== null)
   const grouped = !single && views.length > 0
   const headerLine = !snapshot
     ? failed
@@ -98,15 +102,13 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
   const nothingTracked = dirs.length > 0 && dirs.every((d) => !d.tracked)
   const { autoContinue, text } = limitSettings(settings)
   // 44e: an API key outranks every directory's login, so none has windows —
-  // one page-wide note, not one per group.
-  const apiKeyForAll = grouped && apiKey && nothingTracked
+  // one page-wide note, not one per group. It says nothing of another provider's.
+  const apiKeyForAll = grouped && apiKey && nothingTracked && !providersNamed
   // A wait wears its directory's mark with two or more directories here (44e).
   const localMarks = localDirs.length >= 2 ? claudeDirMonograms(localDirs) : null
   const dirOfWait = new Map(localDirs.flatMap((d) => d.waits.map((w) => [w.sessionId, d.id] as const)))
-  // The tiles are worth showing once there are two directories to tell apart.
-  const showTiles = dirs.length >= 2
   // 60c: the colour dot says which sun is whose, so only while the suns are on.
-  const colors = limitSunsEnabled(settings) && !apiKey ? sunColors(sunAccountKeys(views), settings) : null
+  const colors = limitSunsEnabled(settings) ? sunColors(sunAccountKeys(views), settings) : null
 
   // Opened from a sun: scroll to its account once, light the head, let it fade.
   const [lit, setLit] = useState<string | null>(null)
@@ -116,12 +118,13 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
   useEffect(() => {
     if (!account || landed.current || !snapshot) return
     landed.current = true
-    if (single || !views.some((v) => v.group.key === account)) return
+    const opened = views.find((v) => v.group.key === account || v.dirs.some((d) => d.key === account))
+    if (single || !opened) return
     const head = [...document.querySelectorAll<HTMLElement>('[data-limits-account]')].find(
-      (el) => el.dataset.limitsAccount === account,
+      (el) => el.dataset.limitsAccount === opened.group.key,
     )
     head?.scrollIntoView({ block: 'start' })
-    setLit(account)
+    setLit(opened.group.key)
     litTimer.current = setTimeout(() => setLit(null), OPENED_FROM_MAP_LIT_MS)
   }, [account, snapshot, single, views])
 
@@ -133,7 +136,7 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
           <div className={`flex items-baseline gap-3 ${grouped ? 'pb-2.5' : 'pb-[18px]'}`}>
             <span className="fs-19 font-bold text-ink-100">Plan limits</span>
             <span className="font-mono fs-10.5 text-ink-900/55">
-              {single?.group.account ? `as reported by Claude · ${single.group.account}` : 'as reported by Claude'}
+              {providersNamed ? 'as each provider reports them' : single?.group.account ? `as reported by Claude · ${single.group.account}` : 'as reported by Claude'}
             </span>
             <span className="flex-1" />
             <span
@@ -159,9 +162,9 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
                   view={view}
                   now={now}
                   apiKey={apiKey}
-                  showTiles={showTiles}
                   color={colors?.get(view.group.key) ?? null}
                   lit={lit === view.group.key}
+                  fromMap={account === view.group.key}
                   reading={reading}
                   onReadAgain={readAgain}
                 />
@@ -202,6 +205,13 @@ export function LimitsPage({ account = null }: { account?: string | null }) {
             <Card label="AT THIS PACE" gap={10}>
               <div className="fs-12.5 leading-[1.6] text-ink-700/80 [text-wrap:pretty]">
                 {paceExplanation()}
+              </div>
+            </Card>
+          )}
+          {providersNamed && (
+            <Card label="EACH ON ITS OWN" gap={10}>
+              <div className="fs-12.5 leading-[1.6] text-ink-700/80 [text-wrap:pretty]">
+                Windows, names and times are the provider’s. Nothing is added up across providers.
               </div>
             </Card>
           )}
@@ -251,18 +261,19 @@ function AccountGroup({
   view,
   now,
   apiKey,
-  showTiles,
   color,
   lit,
+  fromMap,
   reading,
   onReadAgain,
 }: {
   view: AccountView
   now: number
   apiKey: boolean
-  showTiles: boolean
   color: SunColor | null
   lit: boolean
+  /** Its sun opened the page. */
+  fromMap: boolean
   reading: boolean
   onReadAgain: () => void
 }) {
@@ -281,14 +292,22 @@ function AccountGroup({
             className="block h-3 w-3 flex-none rounded-full"
             style={{ background: color ? sunDiscGradient(color) : 'transparent' }}
           />
-          {showTiles && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} size="phone" />)}
-          {showTiles && more > 0 && <ClaudeDirMark mono={`+${more}`} size="phone" />}
-          <span className="min-w-0 truncate fs-14.5 font-bold text-ink-100">{view.title}</span>
+          {view.tiled && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} size="phone" />)}
+          {view.tiled && more > 0 && <ClaudeDirMark mono={`+${more}`} size="phone" />}
+          {/* 84f: the provider in the heading's weight, the account beside it in the text's. */}
+          {view.providerName && (
+            <span className="flex-none fs-15 font-bold text-ink-100">{view.providerName}</span>
+          )}
+          {view.providerName !== view.title && (
+            <span className={`min-w-0 truncate text-ink-100 ${view.providerName ? 'fs-14' : 'fs-14.5 font-bold'}`}>
+              {view.title}
+            </span>
+          )}
           {view.plan && (
             <span className="flex-none font-mono fs-10.5 text-ink-900/55">{view.plan}</span>
           )}
           <span className="flex-1" />
-          {lit && <span className="font-mono fs-10 text-ink-900/50">opened from the map ·</span>}
+          {lit && fromMap && <span className="font-mono fs-10 text-ink-900/50">opened from the map ·</span>}
           {!missing && (
             <span
               className="font-mono fs-10.5"
@@ -331,12 +350,22 @@ function AccountGroup({
           mono
           text={`${view.dirs.map((d) => d.path).filter(Boolean).join(' · ')} · nothing to read`}
         />
+      ) : !dir.tracked && view.provider !== DEFAULT_PROVIDER ? (
+        <QuietRow
+          ring={swatch('ink-600', 0.35)}
+          title={noLimitsLine(view)}
+          titleInk={swatch('ink-100', 0.85)}
+        />
       ) : !dir.tracked ? (
         <QuietRow
           ring={swatch('ink-600', 0.35)}
           title="Limits not tracked"
           titleInk={swatch('ink-100', 0.85)}
-          text="Claude reports no plan windows for this account. Its sessions never wait for a reset."
+          text={
+            view.providerName && apiKey
+              ? 'Orbital uses Claude with an API key, which has no plan windows. Its sessions never wait for a reset.'
+              : 'Claude reports no plan windows for this account. Its sessions never wait for a reset.'
+          }
         />
       ) : (
         <DirWindows dir={dir} stale={view.stale} now={now} apiKey={apiKey} compact />
@@ -584,7 +613,7 @@ function QuietRow({
   ring: string
   title: string
   titleInk: string
-  text: string
+  text?: string
   mono?: boolean
 }) {
   return (
@@ -597,15 +626,17 @@ function QuietRow({
       <span className="flex-none fs-13 font-semibold" style={{ color: titleInk }}>
         {title}
       </span>
-      <span
-        className={
-          mono
-            ? 'min-w-0 font-mono fs-11 text-ink-900/55'
-            : 'min-w-0 fs-12.5 text-ink-900/70'
-        }
-      >
-        {text}
-      </span>
+      {text && (
+        <span
+          className={
+            mono
+              ? 'min-w-0 font-mono fs-11 text-ink-900/55'
+              : 'min-w-0 fs-12.5 text-ink-900/70'
+          }
+        >
+          {text}
+        </span>
+      )}
     </div>
   )
 }

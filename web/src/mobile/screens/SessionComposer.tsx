@@ -1,3 +1,4 @@
+import { useSessionHas } from '../../store/useSessionHas'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { promptWithFiles } from '../../lib/attachedFiles'
@@ -9,7 +10,7 @@ import { useAttachments } from '../../panels/useAttachments'
 import { questionComposerTarget, useOrbital, type SentAttachment } from '../../store/store'
 import { refreshQuestionSetting } from '../questionSetting'
 import {
-  DESKTOP_COMMAND_LINE, composerPlaceholder, footerMode, humanizeError, isDesktopCommand, phoneError,
+  composerPlaceholder, desktopCommandLine, footerMode, humanizeError, isDesktopCommand, phoneError,
   reopenHint, viewWaitingHint,
 } from '../composer'
 import type { PhotoSource } from '../platform/photo'
@@ -19,6 +20,8 @@ import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { FolderMissingSheet } from './FolderMissingSheet'
 import { DictationLine, DictationRow, PhoneStage, UnsentCard } from '../dictation/PhoneDictation'
 import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
+import { sessionProviderName } from '../../lib/providers'
+import { useDenial } from '../../store/denial'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -93,6 +96,9 @@ function LiveComposer({ id }: { id: string }) {
   const dictation = usePhoneDictation({ kind: 'session', sessionId: id, onSend: () => sendRef.current() })
   // A focused field is a phone keyboard up: the row's parts go to their 52 px (83d).
   const [keyboard, setKeyboard] = useState(false)
+  const canListCommands = useSessionHas(id, 'commands')
+  const canRewind = useSessionHas(id, 'rewind')
+  const canMcp = useSessionHas(id, 'mcp')
   // The phone has no toast surface: what this client's own requests raise (a
   // send, an answer, a verdict on a card) and what its photos raise is said on
   // a line under the well. The Mac's error records (`source: 'log'`) are not.
@@ -127,6 +133,12 @@ function LiveComposer({ id }: { id: string }) {
     if (questionId) refreshQuestionSetting()
   }, [questionId])
 
+  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
+  const denied = useDenial((s) => id in s.asked)
+  const answeredNo = useOrbital((s) => (pending ? s.decisionVerdicts[pending.id]?.approved === false : true))
+  const provider = useOrbital((s) => sessionProviderName(s.sessions[id] ?? {}))
+  const tellWhy = denied && answeredNo ? provider : null
+
   const { text: placeholder, answering } = composerPlaceholder({
     pending,
     target,
@@ -134,6 +146,8 @@ function LiveComposer({ id }: { id: string }) {
     reopenStep,
     limitWait,
     setup,
+    tellWhy,
+    provider,
   })
 
   // A send waits for its uploads: the well is taken only once every chip has landed.
@@ -151,7 +165,7 @@ function LiveComposer({ id }: { id: string }) {
     setError(null)
     if (isDesktopCommand(text) && !attachments.armed) {
       setComposerDraft(id, '')
-      setError(DESKTOP_COMMAND_LINE)
+      setError(desktopCommandLine(text, { rewind: canRewind, mcp: canMcp }))
       return
     }
     setComposerDraft(id, '')
@@ -230,6 +244,7 @@ function LiveComposer({ id }: { id: string }) {
         control={composer}
         // On the stage the line is the stage's own; the composer under it draws none.
         dictation={mic ? (stage ? { ...mic.composer, line: null } : mic.composer) : undefined}
+        commandsOffered={canListCommands}
       />
       </PhoneStage>
       <FolderMissingSheet sessionId={id} onSentence={setError} />
@@ -242,7 +257,7 @@ function LiveComposer({ id }: { id: string }) {
         hint={reopenStep !== null ? reopenHint(reopenStep) : (viewWaitingHint(pending) ?? undefined)}
         toolsDisabled={toolsDisabled}
         onPhoto={(source) => attachPhoto(source, attachments, stillHere, setError)}
-        onSlash={() => composer.current?.startCommand()}
+        onSlash={canListCommands ? () => composer.current?.startCommand() : undefined}
         onStop={status === 'working' ? () => setStopOpen(true) : undefined}
         onSend={handleSend}
         sendDisabled={!canSend}
@@ -270,8 +285,8 @@ function Controls(
         hint?: string
         toolsDisabled: boolean
         onPhoto(source: PhotoSource): void
-        /** Starts a slash command: the slash sits on the symbols page of a phone keyboard. */
-        onSlash(): void
+        /** Starts a slash command: the slash sits on the symbols page of a phone keyboard. Absent where the provider lists none. */
+        onSlash?(): void
         onStop?: () => void
         onSend(): void
         sendDisabled: boolean
@@ -304,7 +319,9 @@ function Controls(
       ) : (
         <>
           <PhotoButtons disabled={!live || live.toolsDisabled} onPhoto={(source) => live?.onPhoto(source)} />
-          <SlashButton disabled={!live || live.toolsDisabled} onSlash={() => live?.onSlash()} />
+          {(!live || live.onSlash) && (
+            <SlashButton disabled={!live || live.toolsDisabled} onSlash={() => live?.onSlash?.()} />
+          )}
           <span aria-hidden className="flex-1" />
         </>
       )}

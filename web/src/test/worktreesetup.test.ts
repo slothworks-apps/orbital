@@ -206,6 +206,8 @@ describe('the words of a launch not started', () => {
     expect(withoutWorktreePrefill(s, s.setup!)).toEqual({
       replaces: 's1',
       title: 'Tray preview',
+      provider: 'claude',
+      effort: null,
       device: 'm2',
       cwd: '/w/repo/web',
       permissionMode: 'plan',

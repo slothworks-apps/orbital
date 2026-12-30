@@ -27,6 +27,9 @@ const THUMB_HEIGHT_PX: Record<ThumbVariant, number> = {
   'tool-wide': 96,
   // `Feature - Stop hook` 1g: inside a waiting message's dashed box.
   waiting: 138,
+  // Its frame carries the box.
+  picture: 0,
+  'picture-tile': 0,
 }
 const THUMB_MAX_WIDTH_PX = 349
 
@@ -39,9 +42,11 @@ const THUMB_MAX_WIDTH_PX = 349
  * `tool-wide` — the phone's image result under its tool row (canvas 10d):
  * the row's full width at the image's own aspect, with the ⤢ mark; only the
  * phone's tool-row seam (`PhoneToolRowContext`) asks for it.
+ * `picture` — fills the frame of a picture the agent made (`PictureBlock`,
+ * canvas 84d), the whole of it in view; `picture-tile` — cut to a square one.
  * `waiting` — inside the dashed box of a message waiting behind a hook.
  */
-export type ThumbVariant = 'user-solo' | 'user' | 'tool' | 'tool-wide' | 'waiting'
+export type ThumbVariant = 'user-solo' | 'user' | 'tool' | 'tool-wide' | 'waiting' | 'picture' | 'picture-tile'
 
 const FRAME_CLASSES: Record<ThumbVariant, string> = {
   'user-solo':
@@ -52,10 +57,17 @@ const FRAME_CLASSES: Record<ThumbVariant, string> = {
   'tool-wide': 'relative rounded-[8px] border-line/16',
   // `Feature - Stop hook` 1g: the waiting box's own border, 8px corners, not dimmed.
   waiting: 'rounded-[8px] border-accent/30 hover:border-accent/60',
+  // The frame around it draws the hairline.
+  picture: 'border-none',
+  'picture-tile': 'border-none',
 }
+
+/** Where the frame's shape is not the image's own. */
+const OBJECT_FIT: Partial<Record<ThumbVariant, string>> = { picture: 'object-contain', 'picture-tile': 'object-cover' }
 
 /** The reserved box: stored dims scaled into the caps, never upscaled. */
 function boxFor(image: ImageRefEntry, variant: ThumbVariant, widthCapPx?: number): CSSProperties {
+  if (variant === 'picture' || variant === 'picture-tile') return { width: '100%', height: '100%' }
   if (variant === 'tool-wide') {
     return image.w && image.h
       ? { width: '100%', aspectRatio: `${image.w} / ${image.h}` }
@@ -77,9 +89,14 @@ export interface ImageThumbProps {
   widthCapPx?: number
   /** The message it sits in, so the media view opens on this very item when the image recurs. */
   messageId?: string
+  /** It arrived while the reader watched its place: it fades in even where its URL is known at once. */
+  arrived?: boolean
 }
 
-export function ImageThumb({ image, variant, source, widthCapPx, messageId }: ImageThumbProps) {
+/** Canvas 84d DONE. */
+const ARRIVAL_FADE_MS = 200
+
+export function ImageThumb({ image, variant, source, widthCapPx, messageId, arrived = false }: ImageThumbProps) {
   const [missing, setMissing] = useState(false)
   const [open, setOpen] = useState(false)
   const box = boxFor(image, variant, widthCapPx)
@@ -167,11 +184,13 @@ export function ImageThumb({ image, variant, source, widthCapPx, messageId }: Im
             onTransitionEnd={() => loaded && setCovered(true)}
             // The reserved box already carries the aspect ratio; unknown dims
             // fall back to the height cap and let the image size itself.
-            className={['block h-full w-full', fadeIn ? 'relative' : ''].join(' ')}
+            className={['block h-full w-full', fadeIn ? 'relative' : '', OBJECT_FIT[variant] ?? ''].join(' ')}
             style={{
-              ...(image.w && image.h ? {} : { width: 'auto', maxHeight: '100%' }),
+              ...((image.w && image.h) || variant in OBJECT_FIT ? {} : { width: 'auto', maxHeight: '100%' }),
               // Only bytes that arrived later fade in, over the moon (10e2); a URL known at first paint just shows.
-              ...(fadeIn ? { opacity: loaded ? 1 : 0, transition: `opacity ${LOADER_FADE_MS}ms ease` } : {}),
+              ...(fadeIn || arrived
+                ? { opacity: loaded ? 1 : 0, transition: `opacity ${fadeIn ? LOADER_FADE_MS : ARRIVAL_FADE_MS}ms ease` }
+                : {}),
             }}
           />
         )}

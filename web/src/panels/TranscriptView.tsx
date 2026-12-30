@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { runToolName, userTurnImageCounts } from '../lib/browserBridge'
+import { userTurnImageCounts } from '../lib/browserBridge'
+import { toolWordOf } from '../lib/toolWords'
 import type { BackgroundTask, ChatMessage, OrbitalModel, Subagent } from '../lib/types'
 import { modelNameForId } from '../lib/models'
 import { formatToolDuration, stampTime } from '../lib/format'
@@ -24,15 +25,21 @@ import { ProgressTranscriptRow } from './ProgressTranscriptRow'
 import { CompactionMark } from './CompactionMark'
 import { compactionOrdinals, newestFailedCompactionId } from '../lib/compaction'
 import { QuestionCard } from './QuestionCard'
-import { PermissionCard } from './PermissionCard'
+import { AskCard } from './AskCard'
+import { DeniedRow, wasDeclined } from './DeniedRow'
+import { sessionProfile } from '../limits/usedUp'
+import { PictureBlock } from './PictureBlock'
+import { SentMessageRow, type SessionMessageAction } from './SentMessageRow'
 import { ToolRow, salientInput, toolDurationMs } from './ToolRow'
-import { QUESTION_TOOL_NAME } from '../lib/questionCard'
-import { PLAN_TOOL_NAME } from '../lib/decisionCard'
+import { actionOf } from '@orbital/shared/toolActions'
 import { limitResetLabel } from '../lib/limits'
 import { loginNoticePlaces } from '../lib/profileLogin'
 import { LoginLostRow, LoginRestoredRow } from './LoginNotice'
 import { VIEW_TOOL, foldViews, readShowView, type ViewFold } from '@orbital/shared/views'
 import { armedAlertShown, sessionNotesShown, viewsEnabled } from '../lib/experimental'
+import { madeTogether } from '../lib/pictures'
+import { sessionProviderName } from '../lib/providers'
+import { useDenial } from '../store/denial'
 import { useOrbital } from '../store/store'
 import { ViewRow, type ViewMaximise } from './ViewRow'
 import { NOTE_ROW_TOOLS, NoteTranscriptRow, noteRowReading, type NoteRowReading } from './NoteTranscriptRow'
@@ -135,6 +142,12 @@ export type TranscriptGroup =
   | { kind: 'view'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; viewId: string }
   /** A note saved, updated or removed: a quiet row of its own (spec 2026-12-12-session-notes-design). */
   | { kind: 'note'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; reading: NoteRowReading }
+  /** Pictures the agent makes itself, one or several at once: frames, never folded into a run (canvas 84d). */
+  | { kind: 'pictures'; key: string; items: Extract<TranscriptItem, { kind: 'tool' }>[] }
+  /** A message sent to another session, or a session started with one: a quiet row (canvas 84d). */
+  | { kind: 'sent'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; action: SessionMessageAction }
+  /** A call the user denied: a quiet row, since it never ran (canvas 84d). */
+  | { kind: 'denied'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }> }
   /** The agent proposed an armed alert: its card (spec 2026-12-21-armed-alert-design § 7). */
   | { kind: 'alert'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; proposalId: string }
   /**
@@ -208,6 +221,8 @@ export function groupToolRuns(
    * ordinary tool row.
    */
   alerts = false,
+  /** The call the user has just denied, before its result says so. */
+  deniedId?: string,
 ): TranscriptGroup[] {
   const groups: TranscriptGroup[] = []
   for (const item of items) {
@@ -239,18 +254,34 @@ export function groupToolRuns(
       groups.push({ kind: 'alert', key: item.key, item, proposalId })
       continue
     }
-    if (item.toolUse.toolName === QUESTION_TOOL_NAME) {
+    const action = actionOf(item.toolUse)
+    const { kind } = action
+    const last = groups[groups.length - 1]
+    if (kind === 'image') {
+      if (last?.kind === 'pictures' && madeTogether(last.items, item)) last.items.push(item)
+      else groups.push({ kind: 'pictures', key: item.key, items: [item] })
+      continue
+    }
+    // Running or refused, the call is an ordinary tool row, as a note's is.
+    if (action.kind === 'sessionMessage' && item.toolResult && !item.toolResult.isError) {
+      groups.push({ kind: 'sent', key: item.key, item, action })
+      continue
+    }
+    if (kind === 'question') {
       groups.push({ kind: 'question', key: item.key, item })
       continue
     }
     if (
-      item.toolUse.toolName === PLAN_TOOL_NAME ||
+      kind === 'plan' ||
       (pendingDecisionId !== undefined && item.toolUse.toolUseId === pendingDecisionId)
     ) {
       groups.push({ kind: 'decision', key: item.key, item })
       continue
     }
-    const last = groups[groups.length - 1]
+    if (wasDeclined(item.toolResult) || (!item.toolResult && deniedId !== undefined && item.toolUse.toolUseId === deniedId)) {
+      groups.push({ kind: 'denied', key: item.key, item })
+      continue
+    }
     if (last?.kind === 'tools') {
       last.items.push(item)
       continue
@@ -280,7 +311,7 @@ export function summarizeToolRun(
   const counts = new Map<string, number>()
   let durationMs: number | undefined = 0
   for (const item of items) {
-    const name = runToolName(item.toolUse.toolName ?? 'Tool')
+    const name = toolWordOf(item.toolUse)
     counts.set(name, (counts.get(name) ?? 0) + 1)
     if (durationMs !== undefined) {
       const d = toolDurationMs(item.toolUse, item.toolResult)
@@ -575,6 +606,7 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'message':
       return group.item.message.id
     case 'tools':
+    case 'pictures':
       return group.items.flatMap((item) => [item.toolUse.id, item.toolResult?.id ?? []].flat()).join(' ')
     case 'question':
     case 'decision':
@@ -582,6 +614,8 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'view-updated':
     case 'note':
     case 'alert':
+    case 'sent':
+    case 'denied':
       return [group.item.toolUse.id, group.item.toolResult?.id].filter(Boolean).join(' ')
     case 'model-divider':
       return ''
@@ -680,7 +714,7 @@ function ToolRunGroup({
   const open = toggled ?? defaultOpen.current
   const stack = usePresence(open, FOLD_MS, FOLD_MS)
   const rightSlot = unfinished ? 'running' : failed > 0 ? `${failed} failed` : ''
-  const liveLabel = leadingEdge ? salientInput(leadingEdge.toolUse.toolName, leadingEdge.toolUse.toolInput) : ''
+  const liveLabel = leadingEdge ? salientInput(actionOf(leadingEdge.toolUse), leadingEdge.toolUse.toolInput) : ''
   const liveRunning = leadingEdge !== undefined && !leadingEdge.toolResult
   const liveDuration = leadingEdge
     ? formatToolDuration(toolDurationMs(leadingEdge.toolUse, leadingEdge.toolResult))
@@ -789,7 +823,7 @@ function ToolRunGroup({
             ⚙
           </span>
           <span className="min-w-0 flex-1 truncate">
-            {runToolName(leadingEdge.toolUse.toolName ?? '')}
+            {toolWordOf(leadingEdge.toolUse)}
             {liveLabel ? ': ' : ''}
             <span className="text-ink-100">{liveLabel}</span>
             {liveRunning && <span className="text-ink-900/50">…</span>}
@@ -871,10 +905,14 @@ export function TranscriptView({
   const viewsOn = useOrbital((s) => viewsEnabled(s.settings) || s.pendingDecisions[sessionId]?.kind === 'view')
   const views = useMemo(() => (viewsOn ? foldTranscriptViews(pairedAll) : undefined), [viewsOn, pairedAll])
   const notesOn = useOrbital((s) => sessionNotesShown(s.settings, s.sessions[sessionId]?.noteCount))
+  const providerName = useOrbital((s) => sessionProviderName(s.sessions[sessionId] ?? {}))
+  const profile = useOrbital((s) => sessionProfile(s.sessions[sessionId]))
   const alertsOn = useOrbital((s) => armedAlertShown(s.settings, s.sessions[sessionId]?.alert))
+  // Denied, with the agent's word for it still on its way.
+  const deniedId = useDenial((s) => s.asked[sessionId])
   const groups = useMemo(
-    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn, alertsOn)),
-    [items, pendingDecisionId, views, notesOn, alertsOn],
+    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn, alertsOn, deniedId)),
+    [items, pendingDecisionId, views, notesOn, alertsOn, deniedId],
   )
 
   // Over the FULL array: `N OF M` counts every compaction held, not only the
@@ -1373,12 +1411,24 @@ export function TranscriptView({
         ) : group.kind === 'view-updated' ? (
           <ViewUpdatedRow title={group.title} onJump={() => jumpToView(group.viewId)} />
         ) : group.kind === 'decision' ? (
-          <PermissionCard
+          <AskCard
             sessionId={sessionId}
             toolUse={group.item.toolUse}
             toolResult={group.item.toolResult}
             offline={offline}
           />
+        ) : group.kind === 'pictures' ? (
+          <PictureBlock
+            calls={group.items}
+            // Stopped on the user or out of reach, it may still be going on.
+            live={isWorking || pendingDecisionId !== undefined || offline}
+            providerName={providerName}
+            profile={profile}
+          />
+        ) : group.kind === 'sent' ? (
+          <SentMessageRow action={group.action} toolUse={group.item.toolUse} toolResult={group.item.toolResult!} />
+        ) : group.kind === 'denied' ? (
+          <DeniedRow toolUse={group.item.toolUse} />
         ) : group.kind === 'tools' ? (
           group.items.length === 1 ? (
             // A lone call is not a run — no header, today's row (canvas 6b A).
@@ -1419,6 +1469,7 @@ export function TranscriptView({
           <CompactionMark
             message={group.item.message}
             sessionId={sessionId}
+            providerName={providerName}
             ordinal={ordinals.get(group.item.message.id)}
             terminal={compaction?.terminal ?? false}
             contextWindow={compaction?.contextWindow ?? null}

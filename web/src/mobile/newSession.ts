@@ -2,11 +2,13 @@ import { ApiError } from '../lib/api'
 import { promptWithFiles } from '../lib/attachedFiles'
 import type { McpjsonDecisions } from '../lib/mcpjson'
 import { modelByAnyId } from '../lib/models'
+import { lastUsedHere } from '../lib/providers'
 import { claudeDirPrefill, type ClaudeDirPrefillSource } from '../lib/claudeDirs'
 import type { HarnessLaunch, HarnessProject, HarnessTemplate, OrbitalModel, PermissionMode, SessionDefaults } from '../lib/types'
 import { gateCount, isOptional, plural, templateMeta } from '../panels/harness/templates'
 import { defaultSupports, macSupports } from './version'
 import type { DirectoryRow } from '../lib/directorySearch'
+import type { LastUsed } from '@orbital/shared/providers'
 import type { WorktreeLaunch } from '@orbital/shared/worktree'
 import { humanizeError } from './composer'
 
@@ -80,14 +82,35 @@ export function noSuchDirectory(err: unknown): boolean {
   }
 }
 
+/**
+ * What `provider` was last started with: in the folder (`project`), else in
+ * the newest other one. The desktop remembers its last launch in its
+ * settings, which the phone does not write.
+ */
+export function lastUsedOf(
+  provider: string,
+  project: DirectoryRow | undefined,
+  projects: readonly DirectoryRow[],
+): { here: LastUsed | null; last: LastUsed | null } {
+  const here = lastUsedHere(project, provider)
+  let last = here
+  for (let i = 0; last === null && i < projects.length; i++) last = lastUsedHere(projects[i], provider)
+  return { here, last }
+}
+
 /** What Start sends (`launchSession`'s body), from what the form holds. */
 export interface LaunchInput {
   cwd: string
   prompt: string
   /** Paths of the attached files that landed, which the prompt names. */
   files: string[]
-  mode: PermissionMode
+  /** One of the provider's modes. */
+  mode: string
   model: string | null
+  /** The provider picked in PROVIDER; absent while there is none to choose, which leaves it to the device. */
+  provider?: string
+  /** One of the model's own levels; null for a model without. */
+  effort?: string | null
   /** Only when the choice was offered; the device remembers it for the next prefill. */
   claudeDirId: number | null
   /** Refs of the attached images that landed. */
@@ -119,6 +142,8 @@ export function launchRequest(input: LaunchInput) {
     permissionMode: input.mode,
     model: input.model ?? undefined,
     requireDirectory: true,
+    ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
     ...(input.claudeDirId !== null ? { claudeDirId: input.claudeDirId } : {}),
     ...(input.refs.length > 0 ? { attachments: input.refs } : {}),
     ...(input.mcpjson ? { mcpjson: input.mcpjson } : {}),

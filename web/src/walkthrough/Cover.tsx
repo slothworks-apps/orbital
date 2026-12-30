@@ -1,3 +1,4 @@
+import { sessionHas } from '@orbital/shared/providers'
 import { useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { reportError } from '../lib/errors'
@@ -65,7 +66,7 @@ export function Cover({ id, session, walkthrough, onStart, onRefetch, bar }: Cov
           <p className="font-mono fs-12 text-ink-900/70">no file changes in this session</p>
         ) : (
           <>
-            <NarrationBlock id={id} walkthrough={walkthrough} onRefetch={onRefetch} />
+            {sessionHas(session, 'helperQueries') && <NarrationBlock id={id} walkthrough={walkthrough} onRefetch={onRefetch} />}
             <div className="flex items-center gap-4">
               <WalkButton tone="accent" size="lg" onClick={onStart}>
                 Start →

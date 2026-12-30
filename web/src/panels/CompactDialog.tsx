@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { useOrbital } from '../store/store'
 import { useCompactionUi } from '../store/compaction'
 import { command, matches } from '../lib/keymap'
+import { sessionProviderName } from '../lib/providers'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 
@@ -22,6 +23,10 @@ export function CompactDialog() {
   const sendPrompt = useOrbital((s) => s.sendPrompt)
   const setComposerDraft = useOrbital((s) => s.setComposerDraft)
   const open = confirm !== null
+  const agent = useOrbital((s) => {
+    const session = confirm ? s.sessions[confirm.sessionId] : undefined
+    return session ? sessionProviderName(session) : 'Claude'
+  })
 
   const close = useCallback(() => setConfirm(null), [setConfirm])
 
@@ -69,7 +74,7 @@ export function CompactDialog() {
     >
       <p className="fs-13 leading-[1.55] text-ink-600/85 [text-wrap:pretty]">
         {count === 1 ? 'It keeps' : 'They keep'} running and {count === 1 ? 'its result still comes' : 'their results still come'}{' '}
-        back. Claude will only remember a summary of why it started {count === 1 ? 'it' : 'them'}.
+        back. {agent} will only remember a summary of why it started {count === 1 ? 'it' : 'them'}.
       </p>
     </Dialog>
   )

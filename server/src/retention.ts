@@ -33,7 +33,7 @@
 import { and, inArray, isNull, lt, ne, notExists, sql } from 'drizzle-orm';
 import type { OrbitalDb } from './db/database.js';
 import {
-  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, narrations, pendingRewinds, permissionWaits, rewinds, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
+  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, narrations, pendingRewinds, permissionWaits, rewinds, messageSenders, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
   sessionTags, sweptSessions,
 } from './db/schema.js';
 
@@ -124,6 +124,7 @@ function deleteSessionRows(tx: Tx, ids: string[], keepSetup = false): void {
   tx.delete(permissionWaits).where(inArray(permissionWaits.sessionId, ids)).run();
   tx.delete(contextReports).where(inArray(contextReports.sessionId, ids)).run();
   tx.delete(viewDomainApprovals).where(inArray(viewDomainApprovals.sessionId, ids)).run();
+  tx.delete(messageSenders).where(inArray(messageSenders.sessionId, ids)).run();
   tx.delete(sessionNotes).where(inArray(sessionNotes.sessionId, ids)).run();
   tx.delete(armedAlerts).where(inArray(armedAlerts.sessionId, ids)).run();
   tx.delete(alertProposals).where(inArray(alertProposals.sessionId, ids)).run();
@@ -149,24 +150,26 @@ function deleteSessionRows(tx: Tx, ids: string[], keepSetup = false): void {
 export function sweepSessions(db: OrbitalDb, cutoff: number | null, now: number): string[] {
   if (cutoff === null) return [];
   const doomed = db
-    .select({ id: sessions.id })
+    .select({ id: sessions.id, theirs: sessions.providerSessionId })
     .from(sessions)
     .where(sweepable(cutoff, db))
-    .all()
-    .map((row) => row.id);
+    .all();
   if (doomed.length === 0) return [];
+  const ids = doomed.map(({ id }) => id);
+  // Another provider's conversation is found again by the provider's own id of it.
+  const tombstones = new Set([...ids, ...doomed.flatMap(({ theirs }) => theirs ?? [])]);
 
   db.transaction((tx) => {
-    deleteSessionRows(tx, doomed);
+    deleteSessionRows(tx, ids);
     // Stamped with `now`, not with the session's own `lastAt`: the question
     // the indexer asks later is "has this transcript been written to since we
     // swept it", and the sweep is what has to be dated for that to work.
     tx.insert(sweptSessions)
-      .values(doomed.map((id) => ({ id, sweptAt: now })))
+      .values([...tombstones].map((id) => ({ id, sweptAt: now })))
       .onConflictDoUpdate({ target: sweptSessions.id, set: { sweptAt: now } })
       .run();
   });
-  return doomed;
+  return ids;
 }
 
 /** The settings key, named once so the UI, the boot sweep and the PATCH hook

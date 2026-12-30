@@ -1,3 +1,4 @@
+import { useSessionHas } from '../store/useSessionHas'
 import { swatch } from '../lib/palette'
 import { useEffect, useState } from 'react'
 import type { MouseEvent, RefObject } from 'react'
@@ -71,6 +72,7 @@ export function TaskChip({ sessionId, tasks, compact = false, waiting = false, w
   const openTaskOutput = useOrbital((s) => s.openTaskOutput)
   const stopTask = useOrbital((s) => s.stopTask)
   const stopping = useOrbital((s) => s.stoppingTasks)
+  const canStop = useSessionHas(sessionId, 'stopTask')
   const openTaskId = useOrbital((s) => (s.taskOutput?.sessionId === sessionId ? s.taskOutput.taskId : undefined))
 
   const running = tasks.some((task) => task.state === 'running')
@@ -100,7 +102,7 @@ export function TaskChip({ sessionId, tasks, compact = false, waiting = false, w
           task={task}
           nowMs={nowMs}
           stopping={Boolean(stopping[`${sessionId}:${task.id}`])}
-          onStop={() => void stopTask(sessionId, task.id)}
+          onStop={canStop ? () => void stopTask(sessionId, task.id) : undefined}
         />
       ),
       onSelect: () => void openTaskOutput(sessionId, task.id),
@@ -203,7 +205,8 @@ function TaskRow({
   task: BackgroundTask
   nowMs: number
   stopping: boolean
-  onStop: () => void
+  /** Absent where the session's provider cannot stop one. */
+  onStop?: () => void
 }) {
   const tone = taskTone(task)
   const style = toneStyle(tone)
@@ -254,7 +257,7 @@ function TaskRow({
           {elapsed}
         </span>
       )}
-      {tone === 'running' && <StopButton label={`Stop ${task.label}`} stopping={stopping} onStop={onStop} />}
+      {tone === 'running' && onStop && <StopButton label={`Stop ${task.label}`} stopping={stopping} onStop={onStop} />}
     </div>
   )
 }

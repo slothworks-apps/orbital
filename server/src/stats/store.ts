@@ -3,6 +3,7 @@ import type { OrbitalDb } from '../db/database.js';
 import { permissionWaits, sessionStats } from '../db/schema.js';
 import { computeStats, type PermissionWait, type StatsRollup } from './compute.js';
 import { STATS_VERSION } from './constants.js';
+import type { TakenCost } from './taken.js';
 import { readSessionEntries } from './transcript.js';
 
 /**
@@ -74,8 +75,11 @@ export function upsertSessionStats(
   sessionId: string,
   rollup: StatsRollup,
   onWrite?: SessionStatsWritten,
+  /** For a session whose cost its driver counts. */
+  takenCost: TakenCost | null = null,
+  countedAt: number | null = null,
 ): void {
-  const columns = statsColumns(rollup);
+  const columns = { ...statsColumns(rollup), takenCost, countedAt };
   db.insert(sessionStats)
     .values({ sessionId, ...columns })
     .onConflictDoUpdate({ target: sessionStats.sessionId, set: columns })

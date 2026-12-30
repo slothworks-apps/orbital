@@ -53,6 +53,11 @@ const STEPS: SegmentedOption<string>[] = [
   ariaLabel: `${label}, ${percent}`,
 }))
 
+const LEVELS: SegmentedOption<string>[] = ['low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({
+  value: level,
+  label: level,
+}))
+
 /** Each size with options shaped like the place it is used. */
 const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'value' | 'label' | 'className'>> = {
   tab: { options: TABS, value: 'calls', label: 'Leaderboard' },
@@ -69,6 +74,8 @@ const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'val
     label: 'After speaking',
     className: 'w-[340px]',
   },
+  levels: { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[388px]' },
+  'levels-touch': { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[358px]' },
 }
 
 const SIZE_NAMES = Object.keys(SIZES) as SegmentedSize[]

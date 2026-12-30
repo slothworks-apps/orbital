@@ -23,6 +23,7 @@ import { useCopied } from '../lib/useCopied'
 import { RewindGlyph } from '../ui/UtilityButton'
 import { parseViewMessage } from '@orbital/shared/views'
 import { ViewMessageBubble } from './ViewMessage'
+import { FromSessionBlock } from './FromSessionBlock'
 
 /** 7a: two or more images share one wrapping row, each capped narrower. */
 const TWO_UP_WIDTH_PX = 171
@@ -398,6 +399,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
    * the chip trails what they said.
    */
   const authored = hasText || hasImages || files.length > 0 || sentShots !== null
+  const sender = isUser ? message.fromSession : undefined
   // The phone's seam (`lib/fileOpen.ts`): its presses say which message they
   // came from, so its viewer can page through this message's images, and a
   // path it cannot open is still wrapped, for the long-press. The desktop
@@ -410,7 +412,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
   const plainPaths = Boolean(routed?.longPress)
 
   // 1g: a waiting turn with an image is one dashed box, the image over the text.
-  const boxed = waiting && isUser && hasImages
+  const boxed = waiting && isUser && hasImages && !sender
   const textBubble = (hasText || (!command && !hasImages && files.length === 0 && !sentShots)) && (
     <div
       data-waiting-text={boxed || undefined}
@@ -435,7 +437,9 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
         // notched bottom-right corner (radius 12/12/4/12), 10px×14px
         // padding, capped at 86% of the column; the assistant's turn has
         // no bubble at all — plain 13px/1.55 text, up to 92% wide.
-        !isUser
+        sender
+          ? 'max-w-full fs-13 leading-[1.5] text-ink-100 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0'
+          : !isUser
           ? 'max-w-[92%] fs-13 leading-[1.55] text-ink-100/92'
           : boxed
             // 1g: the text under the image, inside the waiting box.
@@ -446,11 +450,11 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
               : 'max-w-[86%] rounded-[12px_12px_4px_12px] border bg-accent/12 px-3.5 py-2.5 fs-13 leading-[1.5] text-ink-100',
         // Canvas 27a: the previewed turn's ring — the border to accent .8
         // plus a 3px accent .14 glow, over .15s.
-        isUser && rewindMark === 'active' ? 'border-accent/80 ring-[3px] ring-accent/14' : isUser && !boxed ? 'border-accent/30' : '',
+        sender ? '' : isUser && rewindMark === 'active' ? 'border-accent/80 ring-[3px] ring-accent/14' : isUser && !boxed ? 'border-accent/30' : '',
         isUser && rewindMark ? 'relative transition-[border-color,box-shadow] duration-150' : '',
       ].join(' ')}
     >
-      {isUser && rewindMark && <RewindMark active={rewindMark === 'active'} />}
+      {isUser && rewindMark && !sender && <RewindMark active={rewindMark === 'active'} />}
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         // Path detection runs over ASSISTANT prose only — a user turn is
@@ -478,7 +482,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
   const imageRow = hasImages && (
     // 7a: one wrapping row, 6px gap; under a bubble the image sits at
     // the column's own gap, aligned to the bubble's right edge.
-    <div className={['flex flex-wrap gap-1.5', isUser ? 'justify-end' : 'justify-start'].join(' ')}>
+    <div className={['flex flex-wrap gap-1.5', isUser && !sender ? 'justify-end' : 'justify-start'].join(' ')}>
       {images.map((image) => {
         // Local-only, so it exists on the optimistic turn and on the WS
         // replacement that supersedes it — and on nothing that came back
@@ -528,6 +532,11 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
     return <ViewMessageBubble parsed={fromView} time={!waiting && message.timestamp ? clockTime(message.timestamp) : undefined} />
   }
 
+  const foot = [
+    ...(message.cutOff ? ['cut off before the end'] : []),
+    ...(!waiting && message.timestamp ? [clockTime(message.timestamp)].filter(Boolean) : []),
+  ]
+
   return (
     <FileMessageContext.Provider value={fileMessage}>
     {/* A path in this message opens from the tree it was written in. */}
@@ -535,7 +544,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
     <MessageIdContext.Provider value={message.id}>
     <div
       data-role={message.role}
-      className={['flex flex-col gap-1', isUser && authored ? 'items-end' : 'items-start'].join(' ')}
+      className={['flex flex-col gap-1', isUser && authored && !sender ? 'items-end' : 'items-start'].join(' ')}
     >
       {boxed && (
         // The phone's corners and text inset are `mobile.css`'s (1g PHONE).
@@ -544,7 +553,13 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
           {textBubble}
         </div>
       )}
-      {!boxed && textBubble}
+      {sender && (
+        <FromSessionBlock sender={sender} rewindMark={rewindMark} waiting={waiting}>
+          {textBubble}
+          {imageRow}
+        </FromSessionBlock>
+      )}
+      {!boxed && !sender && textBubble}
       {/* 24f A: the images and PDFs the reply names, under its text. */}
       {!isUser && <ReplyMedia message={message} />}
       {sentBrowser && (
@@ -594,7 +609,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
           })}
         </div>
       )}
-      {!boxed && imageRow}
+      {!boxed && !sender && imageRow}
       {sentShots?.shots.map((shot, i) => (
         // 64c-D: under the image, in the selection caption's family.
         <BrowserCaption key={`${i}:${shot.url}`} kind="screenshot" title={shot.title} url={shot.url} />
@@ -643,11 +658,7 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
           )}
         </>
       )}
-      {!waiting && message.timestamp && clockTime(message.timestamp) && (
-        <span className="font-mono fs-10 text-ink-900/70">
-          {clockTime(message.timestamp)}
-        </span>
-      )}
+      {foot.length > 0 && <span className="font-mono fs-10 text-ink-900/70">{foot.join(' · ')}</span>}
     </div>
     </MessageIdContext.Provider>
     </FileCwdContext.Provider>

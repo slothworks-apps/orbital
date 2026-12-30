@@ -613,7 +613,7 @@ describe('DetailPanel model chip', () => {
     expect(api.setSessionModel).not.toHaveBeenCalled()
     expect(screen.getByText(/143\.3k tokens/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }))
-    await waitFor(() => expect(api.setSessionModel).toHaveBeenCalledWith(webSession.id, 'haiku'))
+    await waitFor(() => expect(api.setSessionModel).toHaveBeenCalledWith(webSession.id, 'haiku', undefined))
   })
 
   it('keeps the model when the switch is cancelled', async () => {

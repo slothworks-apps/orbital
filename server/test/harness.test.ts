@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import { registerHarnessRoutes } from '../src/api/harness.js';
 import {
   approve, decideTurnEnd, fillInputs, snapshotSteps, gateOf, goBack, initialState, tick, userReopen,
@@ -310,7 +311,7 @@ describe('HarnessService', () => {
 
   it('exposes its tools pre-approved', () => {
     const { service } = makeService();
-    expect(service.tools('s1')?.allowedTools).toEqual([
+    expect(claudeSessionTools(service.tools('s1')!).allowedTools).toEqual([
       'mcp__orbital__harness_status', 'mcp__orbital__harness_complete_step', 'mcp__orbital__harness_save_template',
     ]);
   });
@@ -488,6 +489,9 @@ describe('drafting routes and the save tool', () => {
     const errors = { record: vi.fn() };
     const app = Fastify();
     registerHarnessRoutes(app, {
+      // `known` is a session with no row yet, so nothing says it lacks anything.
+      db: made.db,
+      runner: { providers: { refusal: () => null } },
       harness: made.service, errors, settings: { get: () => 'true', set: () => {} },
     } as never, vi.fn(), (id) => (id === 'known' ? [{ id: 'u', role: 'user', text: 'build the Input' } as never] : null));
     return { ...made, app, errors };
@@ -495,7 +499,7 @@ describe('drafting routes and the save tool', () => {
 });
 
 import { normalizeOptions } from '../src/harness/logic.js';
-import { parseReviewReply, reviewerMayRun } from '../src/harness/reviewer.js';
+import { askReviewer, parseReviewReply, reviewerMayRun } from '../src/harness/reviewer.js';
 
 describe('options', () => {
   it('fills what is missing or malformed with the defaults', () => {
@@ -522,6 +526,19 @@ describe('options', () => {
 });
 
 describe('the reviewer', () => {
+  it('may read, search and run the checks, and nothing else, whatever the call is', async () => {
+    let asked!: (tool: string, input: unknown) => Promise<{ behavior: string }>;
+    await askReviewer(async function* ({ options }: any) { asked = options.canUseTool; } as any, 'p', { cwd: '/w', model: 'm' }).catch(() => {});
+    const allowed = async (tool: string, input: unknown = {}) => (await asked(tool, input)).behavior === 'allow';
+    for (const tool of ['Read', 'Grep', 'Glob', 'LS', 'TodoWrite', 'ToolSearch']) expect(await allowed(tool), tool).toBe(true);
+    for (const tool of ['Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'Monitor', 'Skill', 'mcp__srv__read', 'Unheard']) {
+      expect(await allowed(tool, { command: 'git diff', file_path: '/w/a' }), tool).toBe(false);
+    }
+    expect(await allowed('Bash', { command: 'git diff' })).toBe(true);
+    expect(await allowed('Bash', { command: 'rm -rf build' })).toBe(false);
+    expect(await allowed('Bash')).toBe(false);
+  });
+
   const verdict = { verdict: 'reopen', uncertain: false, reasoning: 'Padding is off.', checked: ['Input.tsx'], findings: ['padding 6px, should be 4px'] };
 
   it('reads the last JSON block of its reply', () => {

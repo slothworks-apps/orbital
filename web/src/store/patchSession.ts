@@ -1,5 +1,5 @@
-import type { ApiSession } from '../../lib/types'
-import { useOrbital } from '../../store/store'
+import type { ApiSession } from '../lib/types'
+import { useOrbital } from './store'
 
 /** One session's optimistic write, a no-op once the store no longer holds it. */
 export function patchSession(id: string, fields: Partial<ApiSession>): void {

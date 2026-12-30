@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { useCustomModel } from '../../lib/customModel'
-import { modelByValue, recentModelCards } from '../../lib/models'
+import { cardWidthFor, modelByValue, recentModelCards } from '../../lib/models'
 import type { OrbitalModel } from '../../lib/types'
 import { CustomModelListField } from '../../ui/CustomModelField'
 import { ModelsUnread, cardMetaLabel, contextLabel } from '../../ui/ModelCards'
@@ -61,6 +61,7 @@ export function NewSessionModel({
   claudeDirId,
   machine,
   mac,
+  ownList = null,
   onChange,
 }: {
   models: OrbitalModel[]
@@ -79,9 +80,15 @@ export function NewSessionModel({
   claudeDirId: number | null
   machine: string | null
   mac: string
+  /**
+   * The name of a provider that lists its own models (canvas 84g): the list is
+   * all there is, so no custom ID, and its names are told apart by their ends,
+   * so the cards are wide enough to read them whole.
+   */
+  ownList?: string | null
   onChange: (value: string) => void
 }) {
-  const { ref: row, slots } = useCardSlots(models.length > 0, UNMEASURED_ROW_PX)
+  const { ref: row, slots } = useCardSlots(models.length > 0, UNMEASURED_ROW_PX, ownList === null ? undefined : cardWidthFor(models))
   const [open, setOpen] = useState(false)
   // Inputs that tapping a card or the sheet never changes, so the set holds
   // still while the user taps within one visit.
@@ -94,7 +101,7 @@ export function NewSessionModel({
     return (
       <div className="flex flex-col gap-1.5">
         <FieldLabel>MODEL</FieldLabel>
-        <ModelsUnread />
+        <ModelsUnread from={ownList ?? undefined} />
       </div>
     )
   }
@@ -152,6 +159,7 @@ export function NewSessionModel({
             claudeDirId={claudeDirId}
             machine={machine}
             mac={mac}
+            customIds={ownList === null}
             onPick={(next) => {
               onChange(next)
               setOpen(false)
@@ -177,6 +185,7 @@ function ModelSheet({
   claudeDirId,
   machine,
   mac,
+  customIds,
   onPick,
   onClose,
 }: {
@@ -188,6 +197,8 @@ function ModelSheet({
   claudeDirId: number | null
   machine: string | null
   mac: string
+  /** False where the list is all there is. */
+  customIds: boolean
   onPick: (value: string) => void
   onClose: () => void
 }) {
@@ -258,7 +269,7 @@ function ModelSheet({
         })}
       </div>
       {/* Canvas 72d: Custom ID… under a hairline, last, never scrolled away. */}
-      <div className="mt-1 border-t border-line/12">
+      {customIds && <div className="mt-1 border-t border-line/12">
         {typing ? (
           <CustomModelListField field={field} onTake={use} autoFocus touch />
         ) : (
@@ -276,7 +287,7 @@ function ModelSheet({
             <span className="shrink-0 font-mono fs-10 tracking-[0.1em] text-ink-900/45">ANY ID ›</span>
           </button>
         )}
-      </div>
+      </div>}
     </BottomSheet>
   )
 }

@@ -18,7 +18,14 @@ export interface SessionTip {
   title: string;
   /** What the model reads. */
   text: string;
+  /** About tools only Claude Code has; another agent is not told. */
+  claudesOnly?: true;
+  /** About the tool that asks the user: another agent is told the name of its own, or nothing when it has none. */
+  aboutQuestions?: true;
 }
+
+/** Claude Code's tool that asks the user, as the tip names it. */
+const QUESTION_TOOL = 'AskUserQuestion';
 
 /**
  * Orbital's tips, shipped with the app rather than stored: they change
@@ -30,6 +37,7 @@ export interface SessionTip {
 export const SESSION_TIPS: readonly SessionTip[] = [
   {
     id: 'long-commands-in-background',
+    claudesOnly: true,
     title: 'Long commands in the background',
     text:
       'Run test suites, builds, dev servers and watchers in the background. Orbital lists ' +
@@ -38,6 +46,7 @@ export const SESSION_TIPS: readonly SessionTip[] = [
   },
   {
     id: 'stop-background-tasks-when-done',
+    claudesOnly: true,
     title: 'Stop background tasks when done',
     text:
       'When the work is finished, stop the background tasks you started. Orbital lists every ' +
@@ -46,9 +55,10 @@ export const SESSION_TIPS: readonly SessionTip[] = [
   },
   {
     id: 'ask-user-question',
-    title: 'Choices through AskUserQuestion',
+    aboutQuestions: true,
+    title: `Choices through ${QUESTION_TOOL}`,
     text:
-      'Offer a choice between options through the AskUserQuestion tool, not as a numbered list: ' +
+      `Offer a choice between options through the ${QUESTION_TOOL} tool, not as a numbered list: ` +
       'Orbital shows the tool call as a card with buttons. Put whatever the user must read before ' +
       'answering in a text block of the same message; your thinking is not shown to them.',
   },
@@ -71,11 +81,16 @@ export const SESSION_CONTEXT =
   'This session runs in Orbital, an app that shows Claude Code sessions in a window instead of a ' +
   'terminal; the user reads your replies and answers your questions there.';
 
+/** The same for a session of another agent. */
+export const OTHER_SESSION_CONTEXT =
+  'This session runs in Orbital, an app that shows coding agents\' sessions in a window instead of a ' +
+  'terminal; the user reads your replies and answers your questions there.';
+
 /**
  * What every session is told whatever the switches say: rules Orbital
  * enforces anyway, stated up front so that breaking one is the exception.
  * Not tips — the user cannot turn them off, and the Settings preview does
- * not list them.
+ * not list them. About Claude Code's own shells, so for its sessions only.
  */
 export const SESSION_RULES: readonly string[] = [SHELL_INTENT_INSTRUCTION];
 
@@ -112,6 +127,10 @@ export function worktreeInstruction(tree: WorktreeContext): string {
 }
 
 export interface AppendixInput {
+  /** Whether Claude reads it; absent, it does. */
+  claudes?: boolean;
+  /** The tool another agent asks the user with; absent, it has none. */
+  questionTool?: string;
   /** `session_instructions_tips` */
   tipsOn: boolean;
   /**
@@ -143,13 +162,20 @@ export interface AppendixInput {
  * means a block always survives.
  */
 export function composeAppendix(input: AppendixInput): string | null {
-  const blocks: string[] = [SESSION_CONTEXT, ...SESSION_RULES];
+  const claudes = input.claudes !== false;
+  const blocks: string[] = claudes ? [SESSION_CONTEXT, ...SESSION_RULES] : [OTHER_SESSION_CONTEXT];
   if (input.worktree) blocks.push(worktreeInstruction(input.worktree));
   if (input.progressList) blocks.push(PROGRESS_LIST_INSTRUCTION);
   if (input.sessionNotes) blocks.push(SESSION_NOTES_INSTRUCTION);
   if (input.tipsOn) {
     const off = new Set(input.tipsOff ?? []);
-    for (const tip of SESSION_TIPS) if (!off.has(tip.id)) blocks.push(tip.text);
+    for (const tip of SESSION_TIPS) {
+      if (off.has(tip.id)) continue;
+      if (claudes) blocks.push(tip.text);
+      else if (tip.aboutQuestions) {
+        if (input.questionTool) blocks.push(tip.text.replaceAll(QUESTION_TOOL, input.questionTool));
+      } else if (!tip.claudesOnly) blocks.push(tip.text);
+    }
   }
   if (input.commentary) blocks.push(NARRATE_COMMENTARY_PROMPT);
   if (input.customOn) {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { CLAUDE_CODE_SETUP_URL, claudeCodeFoot, claudeCodeUpdateOf } from '../lib/claudeCodeUpdate'
 import { copyToClipboard } from '../lib/clipboard'
 import { wslDistro } from '../lib/platform'
@@ -19,6 +20,7 @@ import { CommandWords } from '../ui/MapNotice'
  */
 export function SettingsVersions({ orbitalVersion }: { orbitalVersion: string }) {
   const settings = useOrbital((s) => s.settings)
+  const providers = useOrbital((s) => s.providers)
   const update = useMemo(() => claudeCodeUpdateOf(settings), [settings])
   const wsl = wslDistro()
   const foot = claudeCodeFoot(update, { wsl: wsl !== null, now: Date.now() })
@@ -37,6 +39,14 @@ export function SettingsVersions({ orbitalVersion }: { orbitalVersion: string })
             {foot.arrow && <span className="whitespace-nowrap text-ink-500/85"> {foot.arrow}</span>}
           </div>
         )}
+        {/* Canvas 84e: the program of every other provider that has one. */}
+        {providers
+          .filter((p) => p.id !== DEFAULT_PROVIDER && p.program?.version)
+          .map((p) => (
+            <div key={p.id}>
+              {p.id} {p.program?.version}
+            </div>
+          ))}
         {/* Under WSL, the distribution the sessions run in (spec
             2026-12-12-windows-and-linux-desktop-design). */}
         {wsl && <div>wsl {wsl}</div>}

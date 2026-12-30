@@ -254,6 +254,16 @@ describe('rewind in the detail panel', () => {
     expect(rewindButton()).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it.each(['/rewind', '/mcp'])('sends no %s where the session\'s provider lacks it, and says so', async (command) => {
+    seed(makeSession({ capabilities: { rewind: false, mcp: false } }))
+    render(<DetailPanel />)
+    clickAndType(prompt(), command)
+    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    expect(api.sendMessage).not.toHaveBeenCalled()
+    expect(useOrbital.getState().toast).toMatchObject({ kind: 'error', message: expect.stringContaining('not available in this session') })
+    await act(async () => {})
+  })
+
   it('offers only the pickable rows, and Esc leaves pick mode', async () => {
     seed()
     render(<DetailPanel />)

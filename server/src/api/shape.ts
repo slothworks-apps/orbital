@@ -26,6 +26,7 @@ import type { ProgressFigure, ProgressService } from '../progress/service.js';
 import type { NotesService } from '../notes/service.js';
 import type { AlertsService } from '../alerts/service.js';
 import type { SessionAlert } from '@orbital/shared/alerts';
+import type { Capabilities } from '@orbital/shared/providers';
 import type { SessionSetup } from '@orbital/shared/worktree';
 import type { SetupStore } from '../worktree/setup.js';
 
@@ -353,6 +354,18 @@ export interface ApiSession {
    * directories are configured.
    */
   claudeDirId: number;
+  /** The provider whose agent runs the session. Nothing on screen goes by it: `capabilities` is what a control asks. */
+  provider: string;
+  /** What to call it, for a client that does not know the provider. */
+  providerName: string;
+  /** How hard the model was asked to think, in the provider's own word; null when nobody chose. */
+  effort: string | null;
+  /**
+   * What can be done with the session, for the clients to hide what cannot
+   * (`sessionHas`; spec 2026-12-29-more-than-one-ai-provider-design § 2c).
+   * Everything is false for a provider this Orbital has no driver for.
+   */
+  capabilities: Capabilities;
   /**
    * The worktree setup of a session launched into a worktree (spec
    * 2026-11-09-worktree-setup-in-background-design); absent for any other.
@@ -520,6 +533,9 @@ export function toApiSession(
     limitWait: ctx.limits?.waitFor(row.id) ?? null,
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,
+    provider: row.provider, effort: row.effort,
+    providerName: ctx.runner.providers.nameOf(row.provider),
+    capabilities: ctx.runner.providers.capabilitiesOf(row.provider),
     ...setupOf(ctx, row.id),
   };
 }

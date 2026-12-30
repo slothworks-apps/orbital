@@ -123,6 +123,12 @@ export const MAC_FEATURES = {
    * against one the phone shows no mic.
    */
   dictation: '0.57.0',
+  /**
+   * Sessions on an agent beside Claude: `GET /api/providers`, and `provider` and `effort` on a
+   * launch (spec 2026-12-29-codex-a-working-session-design § Phone). An older Mac drops both
+   * words and starts Claude, so against it the phone offers no choice of agent.
+   */
+  providers: '0.57.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

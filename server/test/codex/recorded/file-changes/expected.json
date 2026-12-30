@@ -1,0 +1,456 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "apply_patch",
+      {
+        "path": "/work/project/a.txt",
+        "diff": "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -6,2 +6,2 @@\n six\n-seven\n+SEVEN\n"
+      },
+      1767225600229,
+      {
+        "kind": "edit",
+        "change": "patch",
+        "path": "/work/project/a.txt"
+      }
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "apply_patch",
+      {
+        "path": "/work/project/gone.txt",
+        "diff": "@@ -1 +0,0 @@\n-bye\n"
+      },
+      1767225600229,
+      {
+        "kind": "edit",
+        "change": "delete",
+        "path": "/work/project/gone.txt"
+      }
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "apply_patch",
+      {
+        "path": "/work/project/new.txt",
+        "diff": "@@ -0,0 +1,2 @@\n+new\n+file\n"
+      },
+      1767225600229,
+      {
+        "kind": "edit",
+        "change": "create",
+        "path": "/work/project/new.txt"
+      }
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "apply_patch",
+      {
+        "path": "/work/project/moved.txt",
+        "from": "/work/project/old.txt",
+        "diff": "@@ -1,2 +1,2 @@\n x\n-y\n+z\n"
+      },
+      1767225600229,
+      {
+        "kind": "edit",
+        "change": "move",
+        "path": "/work/project/moved.txt"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0",
+        "role": "tool_use",
+        "toolName": "apply_patch",
+        "toolInput": {
+          "path": "/work/project/a.txt",
+          "diff": "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -6,2 +6,2 @@\n six\n-seven\n+SEVEN\n"
+        },
+        "action": {
+          "kind": "edit",
+          "change": "patch",
+          "path": "/work/project/a.txt"
+        },
+        "toolUseId": "call_1_0",
+        "timestamp": "2026-01-01T00:00:00.228Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:1",
+        "role": "tool_use",
+        "toolName": "apply_patch",
+        "toolInput": {
+          "path": "/work/project/gone.txt",
+          "diff": "@@ -1 +0,0 @@\n-bye\n"
+        },
+        "action": {
+          "kind": "edit",
+          "change": "delete",
+          "path": "/work/project/gone.txt"
+        },
+        "toolUseId": "call_1_0:1",
+        "timestamp": "2026-01-01T00:00:00.228Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:2",
+        "role": "tool_use",
+        "toolName": "apply_patch",
+        "toolInput": {
+          "path": "/work/project/new.txt",
+          "diff": "@@ -0,0 +1,2 @@\n+new\n+file\n"
+        },
+        "action": {
+          "kind": "edit",
+          "change": "create",
+          "path": "/work/project/new.txt"
+        },
+        "toolUseId": "call_1_0:2",
+        "timestamp": "2026-01-01T00:00:00.228Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:3",
+        "role": "tool_use",
+        "toolName": "apply_patch",
+        "toolInput": {
+          "path": "/work/project/moved.txt",
+          "from": "/work/project/old.txt",
+          "diff": "@@ -1,2 +1,2 @@\n x\n-y\n+z\n"
+        },
+        "action": {
+          "kind": "edit",
+          "change": "move",
+          "path": "/work/project/moved.txt"
+        },
+        "toolUseId": "call_1_0:3",
+        "timestamp": "2026-01-01T00:00:00.228Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.351Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:1:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0:1",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.351Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:2:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0:2",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.351Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:3:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0:3",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.351Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.377Z",
+        "model": "gpt-6-luna",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "change several files",
+          "timestamp": "2026-01-01T00:00:00.219Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "call_1_0",
+          "role": "tool_use",
+          "toolName": "apply_patch",
+          "toolInput": {
+            "path": "/work/project/a.txt",
+            "diff": "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -6,2 +6,2 @@\n six\n-seven\n+SEVEN\n"
+          },
+          "action": {
+            "kind": "edit",
+            "change": "patch",
+            "path": "/work/project/a.txt"
+          },
+          "toolUseId": "call_1_0",
+          "timestamp": "2026-01-01T00:00:00.228Z"
+        },
+        {
+          "id": "call_1_0:1",
+          "role": "tool_use",
+          "toolName": "apply_patch",
+          "toolInput": {
+            "path": "/work/project/gone.txt",
+            "diff": "@@ -1 +0,0 @@\n-bye\n"
+          },
+          "action": {
+            "kind": "edit",
+            "change": "delete",
+            "path": "/work/project/gone.txt"
+          },
+          "toolUseId": "call_1_0:1",
+          "timestamp": "2026-01-01T00:00:00.228Z"
+        },
+        {
+          "id": "call_1_0:2",
+          "role": "tool_use",
+          "toolName": "apply_patch",
+          "toolInput": {
+            "path": "/work/project/new.txt",
+            "diff": "@@ -0,0 +1,2 @@\n+new\n+file\n"
+          },
+          "action": {
+            "kind": "edit",
+            "change": "create",
+            "path": "/work/project/new.txt"
+          },
+          "toolUseId": "call_1_0:2",
+          "timestamp": "2026-01-01T00:00:00.228Z"
+        },
+        {
+          "id": "call_1_0:3",
+          "role": "tool_use",
+          "toolName": "apply_patch",
+          "toolInput": {
+            "path": "/work/project/moved.txt",
+            "from": "/work/project/old.txt",
+            "diff": "@@ -1,2 +1,2 @@\n x\n-y\n+z\n"
+          },
+          "action": {
+            "kind": "edit",
+            "change": "move",
+            "path": "/work/project/moved.txt"
+          },
+          "toolUseId": "call_1_0:3",
+          "timestamp": "2026-01-01T00:00:00.228Z"
+        },
+        {
+          "id": "call_1_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.351Z"
+        },
+        {
+          "id": "call_1_0:1:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0:1",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.351Z"
+        },
+        {
+          "id": "call_1_0:2:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0:2",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.351Z"
+        },
+        {
+          "id": "call_1_0:3:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0:3",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.351Z"
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.377Z",
+          "model": "gpt-6-luna"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

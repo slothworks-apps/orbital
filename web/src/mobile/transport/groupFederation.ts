@@ -35,6 +35,12 @@ export type FederationOptions = {
    * that does not is never asked, so its refusal is no answer.
    */
   readsLimits?: (version: string | null) => boolean
+  /**
+   * Whether a member that runs `version` lists its providers
+   * (`MAC_FEATURES.providers`); absent, every member does. One that does not
+   * knows only Claude, and is answered for with an empty list.
+   */
+  servesProviders?: (version: string | null) => boolean
 }
 
 /** What the federation needs of the group: its peers, their channels, and what it delegates. */
@@ -155,6 +161,7 @@ export class GroupFederation implements SwappableClient {
   private readonly onNotifications: (settings: NotificationSettings) => void
   private readonly servesLimits: (version: string | null) => boolean
   private readonly readsLimits: (version: string | null) => boolean
+  private readonly servesProviders: (version: string | null) => boolean
 
   // Plain fields, not parameter properties: `erasableSyntaxOnly`.
   constructor(group: FederatedGroup, opts: FederationOptions = {}) {
@@ -164,6 +171,7 @@ export class GroupFederation implements SwappableClient {
     this.onNotifications = opts.onNotifications ?? (() => {})
     this.servesLimits = opts.servesLimits ?? (() => false)
     this.readsLimits = opts.readsLimits ?? (() => true)
+    this.servesProviders = opts.servesProviders ?? (() => true)
     group.on((event) => this.onGroup(event))
     this.refresh()
   }
@@ -240,6 +248,9 @@ export class GroupFederation implements SwappableClient {
     const target = routed.source
     const channel = this.channelOf(target.id)
     if (!channel) throw new TunnelError('offline')
+    if (method === 'GET' && url.pathname === '/api/providers' && !this.servesProviders(helloVersion(this.helloOf(target.id)))) {
+      return { status: 200, body: { providers: [] } }
+    }
 
     // Routed by `settingsSource`, not named by the caller.
     const settingsRead = method === 'GET' && url.pathname === '/api/settings' && !url.searchParams.has('machine')

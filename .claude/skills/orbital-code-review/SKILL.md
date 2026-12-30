@@ -1,6 +1,6 @@
 ---
 name: orbital-code-review
-description: Review a change in the Orbital repo — the local branch against main, or a GitHub PR by number or URL — by fanning it out to focused review agents (feature, reuse, security, phone, platforms, sessions, robustness, ui, performance, ship), then verifying and merging what they find; the feature review is posted to the PR.
+description: Review a change in the Orbital repo — the local branch against main, or a GitHub PR by number or URL — by fanning it out to focused review agents (feature, reuse, security, phone, platforms, sessions, providers, robustness, ui, performance, ship), then verifying and merging what they find; the feature review is posted to the PR.
 argument-hint: "[pr-number-or-url]"
 ---
 
@@ -44,6 +44,7 @@ paragraph rather than inventing one.
 | `review-ship` | always |
 | `review-security` | `server/` (`api/`, `remote/`, `files/`, `auth/`, `runner/`, `terminal/`, `git/`, `mcp/`, `media/`, `images/`), `relay/`, `shared/src/remote`, `desktop/`, `web/src/mobile` |
 | `review-sessions` | `server/src/` `transcript/`, `watcher/`, `indexer/`, `runner/`, `harness/`, `rewind/`, `claudeDirs/`, `limits/`, `models/`, `media/`, `walkthrough/` — any server code that reads a transcript — or the message types they feed to `web/` |
+| `review-providers` | `server/src/` `providers/`, `runner/`, `api/`, `harness/`, `limits/`, `models/`, `stats/`, `titler/`, `walkthrough/`, `fork/`, `claudeDirs/`; `shared/src/` `providers.ts`, `toolActions.ts`; anything in `web/src` that acts on a session or reads a tool call; any new code that starts, asks or describes an agent |
 | `review-robustness` | non-trivial logic in `server/`, `relay/`, `desktop/`, or stateful code in `web/` (stores, socket, transport); any migration under `server/drizzle` or the relay store |
 | `review-ui` | `web/src` (including `web/src/mobile`), `site/` |
 | `review-platforms` | `desktop/`, `linux/`, `scripts/build-deb.mjs`, `.github/workflows/release.yml`, `web/src/lib/keymap.ts` or other shortcut and terminal-key code, server code that spawns processes, resolves shells or paths, or reads the environment |
@@ -78,8 +79,8 @@ Each agent returns findings in this shape, and nothing else:
 `review-ship` returns a checklist instead (see its definition).
 `review-feature` returns a `verdict:` line before its findings; give it the
 PR description and the feature's spec as well.
-`review-platforms` also returns a `not run:` line; carry it into the
-report under Ready to ship.
+`review-platforms` and `review-providers` also return a `not run:` line;
+carry both into the report under Ready to ship.
 `review-phone` also returns its OTA-or-native verdict; pass it to
 `review-ship` only if `review-ship` has not run yet — otherwise reconcile
 the two yourself in step 5.
@@ -129,7 +130,7 @@ they can be referred to.
 - [ ] documents: …
 - [ ] tests: …
 - [ ] PR: …
-- [ ] not run: <review-platforms' line, if it ran>
+- [ ] not run: <review-platforms' and review-providers' lines, if they ran>
 
 Agents run: <list>; findings dropped in verification: <count>.
 ```

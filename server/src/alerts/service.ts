@@ -20,11 +20,10 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  ALERT_REASON_MAX, PROPOSE_ALERT_TOOL, PROPOSE_ALERT_TOOL_NAME, alertTexts, droppedRowText, momentKey,
+  ALERT_REASON_MAX, PROPOSE_ALERT_TOOL_NAME, alertTexts, droppedRowText, momentKey,
   parseMomentKey, proposalResultText, sortMoments, stepNumbersOf,
   type AlertDropCause, type AlertLogEntry, type AlertMoment, type AlertProposal, type AlertReason,
   type AlertStopKind, type ArmedMoment, type FiredAlert, type SessionAlert, type StepNumbers,
@@ -33,7 +32,7 @@ import { SessionNotifier, type SessionNotification } from '@orbital/shared/notif
 import type { OrbitalDb } from '../db/database.js';
 import { alertLog, alertProposals, armedAlerts } from '../db/schema.js';
 import type { SessionHarness } from '../harness/types.js';
-import type { SessionTools } from '../runner/runner.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { mergeAtTime } from '../transcript/compaction.js';
 import type { ChatMessage, SessionSource, SessionStatus } from '../types.js';
@@ -58,6 +57,8 @@ export interface AlertsDeps {
   db: OrbitalDb;
   /** The `ARMED_ALERTS_ENABLED_KEY` setting, read at the point of use. */
   isEnabled(): boolean;
+  /** Whether the session is shown nowhere now (`HiddenSessions`): what is armed on it waits. */
+  isHidden?(sessionId: string): boolean;
   /** The session's facts, or null for a session Orbital does not know. */
   session(sessionId: string): AlertSessionFacts | null;
   /** The session's live harness, and the one it removed (to number the steps a removal drops). */
@@ -457,11 +458,9 @@ export class AlertsService {
               : { ok: false, text: 'A `step` moment needs `step_id`. Nothing was shown.' };
             return Promise.resolve(textAnswer(answer));
           },
-          { alwaysLoad: true },
+          { asks: false, alwaysLoad: true, beforeCall: refuseSubagents(SUBAGENT_REFUSAL) },
         ),
       ],
-      allowedTools: [PROPOSE_ALERT_TOOL],
-      preToolUse: [{ matcher: PROPOSE_ALERT_TOOL, hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
     };
   }
 
@@ -504,7 +503,13 @@ export class AlertsService {
     if (status === 'ended' && before !== undefined && before !== 'ended') this.endedQuietly(id);
   }
 
+  /** Nobody could be told of a moment, or see that it is gone: it stays armed, and `recover` finds what came. */
+  private isHeld(sessionId: string): boolean {
+    return !this.live || this.deps.isHidden?.(sessionId) === true;
+  }
+
   private endedQuietly(sessionId: string): void {
+    if (this.deps.isHidden?.(sessionId)) return;
     const keys = this.armedRows(sessionId).map((r) => r.momentKey);
     if (keys.length === 0) return;
     this.drop(sessionId, keys, 'session_ended');
@@ -529,7 +534,7 @@ export class AlertsService {
     if (!sessionId || !this.deps.isEnabled()) return;
     const keys = this.armedRows(sessionId).map((r) => r.momentKey);
     if (keys.length === 0) return;
-    if (!this.live) return;
+    if (this.isHeld(sessionId)) return;
     if (this.leftOrbital(sessionId, keys)) return;
     const stop: AlertStopKind = n.kind;
     if (stop === 'ended' || stop === 'failed') {
@@ -568,7 +573,7 @@ export class AlertsService {
     if (!this.deps.isEnabled()) return;
     const keys = this.armedRows(sessionId).map((r) => r.momentKey);
     const waiting = keys.filter((k) => k !== 'stop');
-    if (waiting.length === 0 || !this.live) return;
+    if (waiting.length === 0 || this.isHeld(sessionId)) return;
     if (this.leftOrbital(sessionId, keys)) return;
     if (!h) {
       this.drop(sessionId, waiting, 'checklist_removed', this.deps.harness.removed(sessionId) ?? undefined);
@@ -609,9 +614,24 @@ export class AlertsService {
    */
   recover(): void {
     this.live = true;
+    this.catchUp(() => true, 'away');
+  }
+
+  /**
+   * Sessions that were hidden are shown: what came on them meanwhile rings
+   * now. They ran on under this server, so one that does not work is known to
+   * wait for the user.
+   */
+  shownAgain(isBack: (sessionId: string) => boolean): void {
+    if (this.live) this.catchUp(isBack, 'needs_input');
+  }
+
+  /** `stopped`: what is said of a session found not working. */
+  private catchUp(about: (sessionId: string) => boolean, stopped: AlertStopKind): void {
     if (!this.deps.isEnabled()) return;
     const sessions = [...new Set(this.deps.db.select({ id: armedAlerts.sessionId }).from(armedAlerts).all().map((r) => r.id))];
     for (const sessionId of sessions) {
+      if (!about(sessionId) || this.isHeld(sessionId)) continue;
       const rows = this.armedRows(sessionId);
       if (this.leftOrbital(sessionId, rows.map((r) => r.momentKey))) continue;
       const waiting = rows.map((r) => r.momentKey).filter((k) => k !== 'stop');
@@ -623,8 +643,8 @@ export class AlertsService {
       const stop = rows.find((r) => r.momentKey === 'stop');
       const facts = this.deps.session(sessionId);
       if (stop && facts && facts.status !== 'working' && facts.lastAt !== null && facts.lastAt > stop.armedAt) {
-        // Stopped while the server was down: done or cut off by the shutdown, nothing here can tell.
-        this.fire(sessionId, ['stop'], { kind: 'stop', stop: facts.status === 'ended' ? 'ended' : 'away' });
+        // Of one that stopped while the server was down nothing here can tell whether it was done or cut off by the shutdown.
+        this.fire(sessionId, ['stop'], { kind: 'stop', stop: facts.status === 'ended' ? 'ended' : stopped });
       }
     }
   }

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { sql, getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import {
   sqliteTable,
   text,
@@ -21,6 +23,7 @@ import type {
   TagRule,
   TitleSource,
 } from '../types.js';
+import type { TakenCost } from '../stats/taken.js';
 import type { PermissionOutcome, SubagentModelUsage, ToolStat } from '../stats/compute.js';
 import type {
   HarnessEventKind, HarnessInput, HarnessMessageKind, HarnessOptions, HarnessStep, PauseKind, StepState,
@@ -175,11 +178,33 @@ export const sessions = sqliteTable(
      * for the same reason as `runnerStatus`.
      */
     pendingMove: text('pending_move'),
+    /**
+     * The provider whose agent runs the session (spec
+     * 2026-12-29-more-than-one-ai-provider-design § 2c): kept for its whole
+     * life, and handed to a fork or a Clear's successor. A plain string on
+     * the way out: a newer Orbital may have written one this one has no
+     * driver for. Declared last for the same reason as `runnerStatus`.
+     */
+    provider: text('provider').notNull().default(DEFAULT_PROVIDER),
+    /**
+     * The provider's own id of the conversation, null when it equals `id`,
+     * as every Claude session's does. Declared last for the same reason as
+     * `runnerStatus`.
+     */
+    providerSessionId: text('provider_session_id'),
+    /**
+     * How hard the model was asked to think, in the provider's own word, null
+     * when nobody chose or the provider has no levels. Declared last for the
+     * same reason as `runnerStatus`.
+     */
+    effort: text('effort'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),
     // `GET /api/models`' recent models: one directory's sessions, newest first.
     index('idx_sessions_claude_dir_last_at').on(table.claudeDirId, table.lastAt),
+    // Which session a conversation of a provider is, asked for each one it lists.
+    index('idx_sessions_provider_session').on(table.provider, table.providerSessionId),
   ],
 );
 
@@ -202,6 +227,11 @@ export const claudeDirs = sqliteTable('claude_dirs', {
   path: text('path').notNull().unique(),
   /** Epoch ms. */
   createdAt: integer('created_at').notNull(),
+  /**
+   * The provider whose sessions run under this directory. Declared last, as
+   * a column added to an existing table is.
+   */
+  provider: text('provider').notNull().default(DEFAULT_PROVIDER),
 });
 
 /**
@@ -386,6 +416,12 @@ export const sessionStats = sqliteTable('session_stats', {
     .notNull()
     .default({}),
   statsVersion: integer('stats_version').notNull().default(0),
+  /**
+   * When the conversation was read for this, epoch ms: a session that did
+   * something later is counted again. Null for one whose conversation is in a
+   * file, which the indexer watches.
+   */
+  countedAt: integer('counted_at'),
   /** Waiting on the user inside tool calls — never part of the four work columns above. */
   humanWaitMs: integer('human_wait_ms').notNull().default(0),
   /** `AskUserQuestion` and `ExitPlanMode` runs, kept out of `toolBreakdown`. */
@@ -398,6 +434,11 @@ export const sessionStats = sqliteTable('session_stats', {
     .$type<Record<string, ToolStat>>()
     .notNull()
     .default({}),
+  /**
+   * What the session's driver counted its answers to cost. Null for Claude's,
+   * whose tokens are priced at read time, and where it was not told.
+   */
+  takenCost: text('taken_cost', { mode: 'json' }).$type<TakenCost>(),
 });
 
 /**
@@ -545,7 +586,7 @@ export const settings = sqliteTable('settings', {
  * hidden.
  */
 export const sweptSessions = sqliteTable('swept_sessions', {
-  /** The session id, which is also its transcript's filename stem. */
+  /** The session id, which is also its transcript's filename stem, or the provider's own id of the conversation where that is another. */
   id: text('id').primaryKey(),
   /** Epoch ms of the sweep that removed it. Compared against file mtime. */
   sweptAt: integer('swept_at').notNull(),
@@ -681,7 +722,7 @@ export const narrations = sqliteTable(
   {
     sessionId: text('session_id').primaryKey(),
     status: text('status').$type<'running' | 'done' | 'failed'>().notNull(),
-    /** The model the query was asked on, as the setting named it. */
+    /** The model the query was asked on, as the setting named it; empty for a provider's own default. */
     model: text('model').notNull(),
     /** `NarrationIntent[]` as JSON text. Read it through `NarrationStore`, never raw. */
     intents: text('intents'),
@@ -935,6 +976,23 @@ export const harnessMessages = sqliteTable(
     at: integer('at').notNull(),
   },
   (table) => [index('idx_harness_messages_session').on(table.sessionId)],
+);
+
+/**
+ * The messages other sessions sent into a session, by the uuid of the user
+ * entry each became, with the sender as it was then (adr
+ * a-message-from-another-session-is-known-by-orbitals-own-record).
+ */
+export const messageSenders = sqliteTable(
+  'message_senders',
+  {
+    sessionId: text('session_id').notNull(),
+    uuid: text('uuid').notNull(),
+    sender: text('sender', { mode: 'json' }).$type<SenderSession>().notNull(),
+    /** Epoch ms. */
+    at: integer('at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.uuid] })],
 );
 
 /**

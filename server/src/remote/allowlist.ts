@@ -50,6 +50,8 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['GET', '/api/sessions', 'sessions'],
   ['GET', '/api/sessions/count', 'sessions'],
   ['GET', '/api/sessions/defaults', 'sessions'],
+  // The agents sessions run on, with the models and modes a session is switched between. Starting one is `POST /api/sessions`.
+  ['GET', '/api/providers', 'sessions'],
   ['GET', '/api/sessions/:id', 'sessions'],
   // The session a tapped relay push stands for (spec 2026-11-26-push-tap-opens-the-session-design).
   ['GET', '/api/wake/:tag', 'sessions'],
@@ -226,6 +228,7 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // Logging a profile of this device in from another one, through the
   // pasted code (spec 2026-10-21-log-in-from-orbital-design § 6). The code
   // travels in the request body, encrypted end to end like every other.
+  // Logging one out is left to the device itself.
   ['GET', '/api/claude-dirs/:id/login', 'manage'],
   ['POST', '/api/claude-dirs/:id/login', 'manage'],
   ['POST', '/api/claude-dirs/:id/login/code', 'manage'],

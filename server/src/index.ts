@@ -8,16 +8,18 @@ import { fileURLToPath } from 'node:url';
 import { statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
 import { startupLines } from './startupLog.js';
 import { FIRST_CLAUDE_DIR_ID, cliDefaultDir } from './claudeDirs/paths.js';
-import { ClaudeDirsService, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
+import { ClaudeDirsService, isClaudes, seedClaudeDirs, type ClaudeDir } from './claudeDirs/service.js';
+import type { ProviderDriver, TerminalSession, TerminalSessions } from './providers/types.js';
 import {
   countSweepable,
   parseRetentionDays,
@@ -29,9 +31,13 @@ import { openDb } from './db/database.js';
 import { compactionFailures, pendingRewinds, sessionColumns, sessions, settings as settingsTable, tags as tagsTable } from './db/schema.js';
 import { indexPaths, indexProjectsSliced, type IndexOwner } from './indexer/indexer.js';
 import { batchSessionIds, watchProjects } from './watcher/projects.js';
+import { ProviderTerminals } from './watcher/providerTerminals.js';
+import { indexProviderSessions, orphansOf } from './indexer/providerSessions.js';
 import { LiveRegistries, SessionRegistry, type LiveSession } from './watcher/registry.js';
 import { TranscriptTail } from './watcher/tail.js';
 import { LiveSessionStats } from './watcher/liveStats.js';
+import { ProviderConversations, conversationSources } from './conversation/provider.js';
+import { KeptSessionStats } from './stats/keptStats.js';
 import { recordPermissionWait } from './stats/store.js';
 import { Hub } from './api/hub.js';
 import { Runner, type QueryFn } from './runner/runner.js';
@@ -47,6 +53,7 @@ import { BranchStatusStore } from './git/branchStatusStore.js';
 import { IdeStore } from './ide/store.js';
 import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
+import { sessionRefusal } from './api/providerGuard.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
@@ -57,8 +64,10 @@ import { AssetStore } from './dictation/download.js';
 import { DictationEngine, KILL_GRACE_MS, killOnExit } from './dictation/engine.js';
 import { createDictation, dictationUnavailableReason, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
-import { mergeSessionTools } from './runner/spawnTool.js';
-import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
+import { CODEX_PROVIDER, CodexDriver } from './providers/codex/driver.js';
+import { mergeSessionTools } from './providers/tools.js';
+import { ToolServers } from './providers/toolServer.js';
+import { listedBackgroundTasks, listedSubagents, shapingMany, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';
 import { BackgroundTaskStore } from './transcript/backgroundTasks.js';
@@ -83,12 +92,14 @@ import { AlertsService } from './alerts/service.js';
 import { RewindStore } from './rewind/store.js';
 import { askWatcher } from './harness/watcher.js';
 import { askOnce } from './harness/ask.js';
+import { ownQuestions, type AskProvider } from './providers/ownQuestions.js';
 import { checkDuplicates, DUPLICATE_CHECK_TIMEOUT_MS, DUPLICATE_SYSTEM_PROMPT, listIssues } from './issues/duplicates.js';
 import { DRAFT_SYSTEM_PROMPT } from './harness/drafter.js';
 import { askReviewer } from './harness/reviewer.js';
 import { gateOf } from './harness/logic.js';
 import type { HarnessGate, SessionHarness } from './harness/types.js';
 import { Narrator, type NarrateQueryFn } from './walkthrough/narrator.js';
+import { launchOnMember, refusalToRun } from './federation/launch.js';
 import { composeAppendix } from './runner/sessionInstructions.js';
 import { ModelCatalog, catalogKeyFor, readContextWindows, recordContextWindows } from './models/catalog.js';
 import { LimitsService } from './limits/service.js';
@@ -109,7 +120,10 @@ import { memberHasGrant, parseGrants } from './remote/grants.js';
 import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import { MemberSnapshotStore } from './federation/store.js';
-import { remoteInjectOptions } from './remote/inject.js';
+import { MessageSenders } from './messages/senders.js';
+import { registerUnknownProviderGuard } from './api/providerGuard.js';
+import { HiddenSessions } from './providers/hidden.js';
+import { callerSession, isControlRequest, remoteInjectOptions } from './remote/inject.js';
 import { registerServerUpdateRoutes } from './api/serverUpdate.js';
 import {
   AptUpdateBackend, chooseUpdateBackend, DesktopUpdateBackend, NoUpdateBackend, PACKAGE_ROOT, runningVersion,
@@ -126,6 +140,17 @@ import {
 } from './auth/token.js';
 import { createFileStore } from './files/store.js';
 import type { SessionRow } from './types.js';
+
+/** How many sessions of a provider switched on again go out at once, the open ones first; the lists hold the rest. */
+const SESSIONS_BACK_MAX = 200;
+
+/** How often a conversation another program writes into is read again, at most, by whoever has it open. */
+const REREAD_EVERY_MS = 1_500;
+
+/** How long a session of a script writes nothing before its stats are written though it is not known to be over. */
+const SCRIPT_QUIET_MS = 60_000;
+
+const UNKNOWN_DEVICE = { status: 404, body: { error: 'unknown_device' } };
 
 /** How long a server with no window of its own waits before it rings what came while it was down. */
 const ALERT_RECOVERY_WAIT_MS = 30_000;
@@ -169,6 +194,10 @@ function rowlessSession(ctx: PublishContext, live: LiveSession) {
     backgroundTaskCount: tasks.length,
     recentTools: ctx.recentTools.all(live.sessionId),
     claudeDirId: live.claudeDirId ?? FIRST_CLAUDE_DIR_ID,
+    // The live registry is Claude Code's own.
+    provider: DEFAULT_PROVIDER,
+    providerName: ctx.runner.providers.nameOf(DEFAULT_PROVIDER),
+    capabilities: ctx.runner.providers.capabilitiesOf(DEFAULT_PROVIDER),
   };
 }
 
@@ -328,6 +357,8 @@ export async function buildServer(overrides: {
   exposeHub?: (hub: Hub) => void;
   /** Where an update comes from; tests inject one. Unset, `chooseUpdateBackend` picks it from the environment. */
   updateBackend?: UpdateBackend;
+  /** Drivers beside Claude's. Tests only. */
+  drivers?: readonly ProviderDriver[];
 } = {}): Promise<FastifyInstance> {
   const apiToken = overrides.apiToken;
   if (apiToken === undefined && !process.env.VITEST) {
@@ -447,14 +478,40 @@ export async function buildServer(overrides: {
     db.select({ id: sessions.claudeDirId }).from(sessions).where(eq(sessions.id, sessionId)).get()?.id ??
     registry.dirOf(sessionId) ??
     claudeDirs.defaultId();
+  /** A session without a row yet is a terminal's, and so Claude's. */
+  const providerOf = (sessionId: string): string =>
+    db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider ?? DEFAULT_PROVIDER;
+  /** The account of a profile that is another provider's; null for Claude's, and where the driver has no accounts. */
+  const otherAccount = (claudeDirId: number, dir = claudeDirs.get(claudeDirId)) => {
+    const account = dir && !isClaudes(dir) ? runner.providers.list().find(({ id }) => id === dir.provider)?.account : undefined;
+    return account ? { provider: dir!.provider, account } : null;
+  };
   /**
-   * The environment for a CLI under this directory. One no longer configured
-   * runs under the default's: the env is always built, so the server's own
-   * `CLAUDE_CONFIG_DIR` can never reach a spawn.
+   * The environment for Claude's CLI under this directory, or under the
+   * directory of Claude's that stands in for one no longer configured and for
+   * another provider's.
    */
-  const envForDir = (claudeDirId: number): Record<string, string> | undefined =>
-    claudeDirs.envFor(claudeDirId) ?? claudeDirs.envFor(claudeDirs.defaultId());
-  const envForSession = (sessionId: string) => envForDir(dirOfSession(sessionId));
+  const envForDir = (claudeDirId: number): Record<string, string> => claudeDirs.envFor(claudeDirId);
+  /**
+   * The environment of Orbital's own question about a session. The question
+   * carries the session's content and is asked of Claude, so for a session
+   * on another provider this throws, and `askOwn` is the way: its content goes
+   * to no other provider (adr orbitals-own-questions-go-to-the-sessions-provider).
+   */
+  const envForHelper = (sessionId: string) => {
+    const refusal = helperRefusal(sessionId);
+    if (refusal) throw refusal;
+    if (askOwn(sessionId)) throw new Error('A question about this session is its own provider\'s to answer.');
+    return envForDir(dirOfSession(sessionId));
+  };
+  /** Asks a session's own provider where that is not Claude; null where `envForHelper` says how. */
+  const askOwn = (sessionId: string) => ownQuestions(db, runner.providers)(sessionId);
+  const askedUnder = (sessionId: string): { own: AskProvider } | { env: Record<string, string> } => {
+    const own = askOwn(sessionId);
+    return own ? { own } : { env: envForHelper(sessionId) };
+  };
+  const helperRefusal = (sessionId: string) =>
+    sessionRefusal(db, runner.providers, sessionId, { operation: 'A question of Orbital\'s own', capability: 'helperQueries' });
 
   // Usage limits (spec 2026-10-03-usage-limits-design): the probe behind the
   // limits view, and the waits that continue a session after a reset. With an
@@ -470,9 +527,19 @@ export async function buildServer(overrides: {
     claudeExecutablePath: claudeCli.path,
     // One plan per directory: each is probed under its own login.
     claudeDirs: {
-      list: () => claudeDirs.list().map(({ id, name }) => ({ id, name })),
+      list: () => claudeDirs.list().filter((dir) => isClaudes(dir) || otherAccount(dir.id)).map(({ id, name, provider }) => ({ id, name, provider })),
       envFor: envForDir,
-      dirOf: dirOfSession,
+      dirOf: (sessionId) => {
+        const id = dirOfSession(sessionId);
+        // One whose provider was switched off goes on, and can still run into its limit.
+        if (!isClaudes({ provider: providerOf(sessionId) })) return otherAccount(id, claudeDirs.known(id)) ? id : null;
+        const dir = claudeDirs.get(id);
+        return dir && !isClaudes(dir) ? null : id;
+      },
+      readerOf: (claudeDirId) => {
+        const account = otherAccount(claudeDirId)?.account;
+        return account ? { account: () => logins.readStatus(claudeDirId), limits: () => account.limits(claudeDirId) } : null;
+      },
       // Directories of one account share one plan, and one probe reads it.
       accountOf: (claudeDirId) => claudeDirs.accountOf(claudeDirId),
     },
@@ -516,7 +583,7 @@ export async function buildServer(overrides: {
   // `docs/domains/subagents-in-transcripts.md` and
   // `docs/decisions/subagent-liveness-from-sdk-task-events.md`.
   const subagents = new SubagentStore();
-  // Every subagent's own transcript, buffered off the frames `pump()` routes
+  // Every subagent's own transcript, buffered off the rows the Runner routes
   // by `parent_tool_use_id` instead of onto `session:<id>` — the panel's
   // read model, catch-up for one opened mid-run, and freeze target once the
   // agent ends. Deliberately its own store rather than living inside
@@ -638,7 +705,9 @@ export async function buildServer(overrides: {
   const titler = new SessionTitler({
     queryFn: overrides.titleQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
-    envFor: envForSession,
+    envFor: envForHelper,
+    askOwn,
+    mayAsk: (sessionId) => helperRefusal(sessionId) === null,
     userRules: () => settingsStore.get(NAME_RULES_KEY),
     readSession: (sessionId) =>
       db
@@ -699,6 +768,7 @@ export async function buildServer(overrides: {
   const harness: HarnessService = new HarnessService({
     db,
     isEnabled: () => settingsStore.get('harness_enabled') === 'true',
+    hiddenProviders: () => hidden.providers(),
     cwdOf: (sessionId) =>
       db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, sessionId)).get()?.cwd,
     decisionPending: (sessionId): boolean => runner.pendingDecision(sessionId) !== null,
@@ -708,12 +778,11 @@ export async function buildServer(overrides: {
     // Both read the session's work, so both run under its directory (adr
     // helper-queries-run-under-the-sessions-account).
     askWatcher: (prompt, sessionId) =>
-      askWatcher(overrides.titleQueryFn ?? query, prompt, {
-        claudeExecutablePath: claudeCli.path, env: envForSession(sessionId),
-      }),
+      askWatcher(overrides.titleQueryFn ?? query, prompt, { claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId) }),
+    canAskWatcher: (sessionId) => helperRefusal(sessionId) === null,
     askReviewer: (prompt, cwd, { model, abortController, sessionId }) =>
       askReviewer(overrides.titleQueryFn ?? query, prompt, {
-        cwd, model, abortController, claudeExecutablePath: claudeCli.path, env: envForSession(sessionId),
+        cwd, model, abortController, claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId),
       }),
     // The reviewer's default: the model the session asked for, else the one that ran.
     modelOf: (sessionId) => {
@@ -721,13 +790,17 @@ export async function buildServer(overrides: {
         .from(sessions).where(eq(sessions.id, sessionId)).get();
       return row?.model ?? row?.resolvedModel ?? null;
     },
+    runsOnClaude: (sessionId) => isClaudes({ provider: providerOf(sessionId) }),
     // The user picks the model per draft (spec 2026-10-02-harness-redesign-design § Drafting model).
-    // A template is about no session: the default directory's account.
-    askDrafter: (prompt, model) =>
-      askOnce(overrides.titleQueryFn ?? query, prompt, {
+    // A template about no session: the default directory's account.
+    askDrafter: async (prompt, model, sessionId) => {
+      const own = sessionId ? askOwn(sessionId) : null;
+      if (own) return own({ prompt, systemPrompt: DRAFT_SYSTEM_PROMPT });
+      return askOnce(overrides.titleQueryFn ?? query, prompt, {
         systemPrompt: DRAFT_SYSTEM_PROMPT, model, claudeExecutablePath: claudeCli.path,
         env: envForDir(claudeDirs.defaultId()),
-      }),
+      });
+    },
     publish: (sessionId, h) => {
       hub.publish(`session:${sessionId}`, { event: 'harness', harness: h });
       // A step ticked, the checklist done or gone: the armed alerts decide.
@@ -772,7 +845,8 @@ export async function buildServer(overrides: {
     db,
     queryFn: overrides.narrateQueryFn ?? query,
     claudeExecutablePath: claudeCli.path,
-    envFor: envForSession,
+    envFor: envForHelper,
+    askOwn,
     model: () => settingsStore.get('narrate_model'),
     onFinish: (sessionId) => hub.publish(`session:${sessionId}`, { event: 'walkthrough_narration' }),
     onError: (sessionId, err) =>
@@ -839,6 +913,7 @@ export async function buildServer(overrides: {
     // 2026-09-20-session-stats-design § Evaluation cadence). `liveStats`
     // is declared below, like `runner` in `publishCtx`.
     liveStats.end(sessionId);
+    void keptStats.ended(sessionId);
     harness.forget(sessionId);
     // Both topics: the selected session's panel listens on `session:<id>`,
     // the map on `sessions`.
@@ -859,10 +934,9 @@ export async function buildServer(overrides: {
   // 2026-10-04-multiple-claude-directories-design § 4).
   const mcpCliPath = claudeCli.path ?? (claudeCli.source === 'bundled' ? sdkBundledCliPath() : null);
   const mcpFor = (claudeDirId: number): McpConfig => {
-    const dir = claudeDirs.get(claudeDirId) ?? claudeDirs.get(claudeDirs.defaultId());
     return new McpConfig({
       cliPath: mcpCliPath,
-      claudeJsonPath: claudeJsonPath(dir?.path ?? cliDefaultDir()),
+      claudeJsonPath: claudeJsonPath(claudeDirs.claudesFor(claudeDirId)?.path ?? cliDefaultDir()),
       env: envForDir(claudeDirId),
     });
   };
@@ -872,7 +946,16 @@ export async function buildServer(overrides: {
   // `claudeDirs` is declared below; nothing here calls it before then.
   const logins: LoginService = new LoginService({
     cliPath: mcpCliPath,
-    dirPath: (claudeDirId) => claudeDirs.get(claudeDirId)?.path,
+    // Another provider's directory has none here: its driver logs it in.
+    dirPath: (claudeDirId) => {
+      const dir = claudeDirs.get(claudeDirId);
+      return dir && isClaudes(dir) ? dir.path : undefined;
+    },
+    otherAccount,
+    accountChanged: (claudeDirId) => {
+      runner.availability.forget();
+      void limits.refresh(claudeDirId);
+    },
     dirName: (claudeDirId) => claudeDirs.get(claudeDirId)?.name,
     accountEmail: (claudeDirId) => claudeDirs.accountOf(claudeDirId)?.email ?? null,
     publish: (login) => hub.publish(PROFILE_LOGINS_TOPIC, { event: 'login', login }),
@@ -904,9 +987,23 @@ export async function buildServer(overrides: {
 
   // Fork and handoff (spec 2026-11-29-fork-and-handoff-design).
   const forkStaging = new TranscriptStaging(join(dataDir, 'fork-in'));
-  const runner = new Runner({
+  const toolServers = new ToolServers(CONFIG.port);
+  const codex: CodexDriver = new CodexDriver({
+    isOn: () => settingsStore.get(CODEX_ENABLED_KEY) === 'true',
+    codexPath: () => settingsStore.get(CODEX_PATH_KEY),
+    codexHome: (claudeDirId) => {
+      const path = claudeDirs.profileOf(CODEX_PROVIDER, claudeDirId)?.path;
+      // Codex makes its own directory where it is not there yet, and refuses to work in any other that is not.
+      return path === codex.defaultProfilePath() ? undefined : path;
+    },
+    outputDir: join(dataDir, 'codex-output'),
+    images,
+  });
+  const runner: Runner = new Runner({
     hub,
+    issueToolServer: toolServers.issue,
     queryFn: overrides.queryFn,
+    drivers: [codex, ...(overrides.drivers ?? [])],
     folderExists: overrides.folderExists,
     claudeExecutablePath: claudeCli.path,
     images,
@@ -931,8 +1028,8 @@ export async function buildServer(overrides: {
     // 2026-10-04-multiple-claude-directories-design § 3).
     envFor: envForDir,
     // And under its directory's `.mcp.json` decisions, with the same
-    // fallback to the default directory `envForDir` makes.
-    claudeDirPath: (claudeDirId) => (claudeDirs.get(claudeDirId) ?? claudeDirs.get(claudeDirs.defaultId()))?.path,
+    // directory standing in as `envForDir` has.
+    claudeDirPath: (claudeDirId) => claudeDirs.claudesFor(claudeDirId)?.path,
     mcpjsonFingerprints: dbFingerprints(db),
     // Read per start, never captured: every switch and the text hold for a
     // session from its next spawn or revive (spec
@@ -944,9 +1041,11 @@ export async function buildServer(overrides: {
     // resumes included, so nothing about it is stored (spec
     // 2026-11-02-work-in-a-worktree-design § What the session is told). A
     // session without a row yet is in the directory it starts in.
-    appendix: ({ sessionId, cwd, progressList }) => {
+    appendix: ({ sessionId, provider, cwd, progressList }) => {
       const row = rowOf(sessionId);
       return composeAppendix({
+        claudes: isClaudes({ provider }),
+        questionTool: runner.providers.questionToolOf(provider),
         progressList: progress.instructs(sessionId, progressList),
         sessionNotes: notes.isEnabled(),
         tipsOn: settingsStore.get('session_instructions_tips') !== 'false',
@@ -991,6 +1090,9 @@ export async function buildServer(overrides: {
       else if (hub.subscriberCount(topic) > 0) startTail(topic);
     },
     onTurnUsage: (modelUsage) => recordContextWindows(settingsStore, modelUsage),
+    contextWindows,
+    // Told once a turn is over and all of it can be read.
+    onUsage: (sessionId) => { void keptStats.turnEnded(sessionId); },
     // How full the session's context is, stored on the row and republished on
     // the `sessions` topic — the map subscribes to `session:<id>` only for the
     // selected session, so a map-wide indicator has to ride the `ApiSession`
@@ -1016,6 +1118,9 @@ export async function buildServer(overrides: {
       db.update(sessions).set({ resolvedModel: model }).where(eq(sessions.id, sessionId)).run();
       republish(sessionId);
     },
+    onProviderSession: (sessionId, providerSessionId) => {
+      db.update(sessions).set({ providerSessionId }).where(eq(sessions.id, sessionId)).run();
+    },
     // The one feeder. The SDK reports a task's start and end as `system`
     // messages; the tool blocks cannot, because `Agent` runs in the
     // background and its tool_result comes back at launch
@@ -1035,8 +1140,8 @@ export async function buildServer(overrides: {
     },
     // Record tool calls for the recent-tools list. Fed from tool_use blocks
     // in the main loop (not subagent frames, only the session's own).
-    onToolUse: (sessionId, toolName, toolInput, at) => {
-      recentTools.record(sessionId, toolName, toolInput, at);
+    onToolUse: (sessionId, toolName, toolInput, at, action) => {
+      recentTools.record(sessionId, toolName, toolInput, at, action);
       republish(sessionId);
     },
     // The same stores, read back: a session whose turn ended with agents or
@@ -1090,7 +1195,7 @@ export async function buildServer(overrides: {
     },
     // Usage limits: every event reads the limits again, a turn ended on the
     // limit may become a wait, and a waiting session settles to `idle`.
-    onRateLimit: (sessionId, info) => limits.rateLimitEvent(sessionId, info),
+    onRateLimit: (sessionId, usage) => limits.rateLimitEvent(sessionId, usage),
     onLimitHit: (sessionId, rejected, turnError) => limits.limitHit(sessionId, rejected, turnError),
     isLimitWaiting: (sessionId) => limits.isWaiting(sessionId),
     // A lost login: the session's latest main turn decides whether it waits
@@ -1116,7 +1221,7 @@ export async function buildServer(overrides: {
     onEntries: (sessionId, entries) => {
       harness.feed(sessionId, entriesToMessages(entries));
     },
-    // A session that dies on its own used to say nothing at all: `pump()`
+    // A session that dies on its own used to say nothing at all: the Runner
     // logged to the server's terminal and `finish()` greyed the planet out,
     // so a crashed launch and a finished conversation looked identical from
     // the browser. Recording it here is what puts the real reason somewhere
@@ -1190,8 +1295,63 @@ export async function buildServer(overrides: {
     labsOn: (key: string) => settingsStore.get(key) === 'true',
   });
 
+  // Before `federation` is built, no other device's session is known.
+  let memberProviderOf: (sessionId: string) => string | null = () => null;
+  const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
+  hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
+  errors.isHidden = (sessionId) => hidden.has(sessionId);
+  limits.isHidden = (sessionId) => hidden.has(sessionId);
+
+  /** The profile everybody has of a provider that is switched on; one never switched on leaves no trace. */
+  const seedProfiles = (): void => {
+    for (const driver of runner.providers.list()) {
+      if (driver.defaultProfilePath && (driver.off?.() ?? null) === null) claudeDirs.seedProfile(driver.id, driver.defaultProfilePath());
+    }
+  };
+
+  /**
+   * A provider was switched on or off, or runs another executable now. The
+   * sessions of one switched off leave every client and go on; switched on
+   * again, they come back as they stand by then.
+   */
+  const providersChanged = (): void => {
+    runner.availability.forget();
+    for (const driver of runner.providers.list()) driver.dispose?.();
+    const unread = errors.unseen();
+    const changed = hidden.refresh();
+    seedProfiles();
+    claudeDirs.offeredChanged();
+    if (changed.hidden.length > 0 || changed.shown.length > 0) {
+      if (errors.unseen() !== unread) errors.hiddenChanged();
+      limits.dirsChanged();
+      // Another device's plans of the provider come and go with it.
+      limits.membersChanged();
+    }
+    for (const provider of changed.hidden) {
+      for (const { id } of db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, provider)).all()) {
+        hub.publish('sessions', { event: 'remove', sessionId: id });
+      }
+      federation.providerShown(provider, false);
+    }
+    for (const provider of changed.shown) {
+      const back = db.select(sessionColumns).from(sessions).where(eq(sessions.provider, provider))
+        .orderBy(sql`${sessions.endedAt} IS NOT NULL`, desc(sessions.lastAt)).limit(SESSIONS_BACK_MAX).all() as SessionRow[];
+      const ctx = shapingMany(publishCtx());
+      for (const row of back) if (claudeDirs.shows(provider, row.claude_dir_id)) hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
+      federation.providerShown(provider, true);
+    }
+    if (changed.shown.length > 0) {
+      void keptStats.fill();
+      limits.shownAgain();
+      alerts.shownAgain((sessionId) => changed.shown.includes(rowOf(sessionId)?.provider ?? ''));
+    }
+  };
+
+  /** Whether a provider keeps its sessions' conversations itself: there is no transcript file to read. */
+  const keepsHistory = (provider: string): boolean => runner.providers.historyOf(provider) !== null;
+
   // Transcript path for a session, once the indexer knows which project
-  // directory it belongs to. Null until then.
+  // directory it belongs to. Null until then, and for one that has none.
   // It sits under the session's own Claude directory; one no longer
   // configured reads as the default's, where its file will not be.
   const transcriptPath = (id: string, projectDir: string, claudeDirId: number): string => {
@@ -1200,11 +1360,11 @@ export async function buildServer(overrides: {
   };
   const transcriptPathOf = (id: string): string | null => {
     const row = db
-      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId })
+      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId, provider: sessions.provider })
       .from(sessions)
       .where(eq(sessions.id, id))
       .get();
-    return row ? transcriptPath(id, row.project_dir, row.claude_dir_id) : null;
+    return row && !keepsHistory(row.provider) ? transcriptPath(id, row.project_dir, row.claude_dir_id) : null;
   };
 
   // The progress lists of the sessions started with one (spec
@@ -1251,6 +1411,7 @@ export async function buildServer(overrides: {
   const alerts = new AlertsService({
     db,
     isEnabled: () => settingsStore.get(ARMED_ALERTS_ENABLED_KEY) === 'true',
+    isHidden: (sessionId) => hidden.has(sessionId),
     session: (sessionId) => {
       const row = rowOf(sessionId);
       if (!row) return null;
@@ -1315,6 +1476,7 @@ export async function buildServer(overrides: {
       });
     });
     views.forget(swept);
+    codex.forget(swept);
     // Their setup rows went with them; a queue still being handed over stops.
     setups.forget(swept);
     for (const id of swept) hub.publish('sessions', { event: 'remove', sessionId: id });
@@ -1336,6 +1498,20 @@ export async function buildServer(overrides: {
   // counts turns off what the tail reads and reparses on the cadence, and
   // writes a final rollup when a session ends.
   const liveStats = new LiveSessionStats({ db, transcriptPathOf, onStats: statsWritten });
+  const conversations = new ProviderConversations(conversationSources(db, runner.providers));
+  // The same for the sessions whose provider keeps the conversation.
+  const keptStats: KeptSessionStats = new KeptSessionStats({
+    db, onStats: statsWritten,
+    keeps: (id) => conversations.keeps(id),
+    read: (id) => conversations.kept(id, { uncut: true }),
+    // Orbital counts the messages it sends itself; those of a terminal's session only the conversation has.
+    onRead: (id, rows) => {
+      const messageCount = rows.filter(({ role }) => role === 'user' || role === 'assistant').length;
+      db.update(sessions).set({ messageCount }).where(and(eq(sessions.id, id), eq(sessions.source, 'terminal'))).run();
+    },
+    providers: () => runner.providers.list().filter((driver) => driver.history && (driver.off?.() ?? null) === null).map(({ id }) => id),
+  });
+  void keptStats.fill();
 
   // The live feed for a session the Runner does not own: a transcript tail
   // per subscribed `session:<id>` topic, publishing whatever a CLI appends to
@@ -1604,6 +1780,108 @@ export async function buildServer(overrides: {
     };
   };
 
+  /** The sessions whose readers were told to read again, and whether more was written since. */
+  const rereads = new Map<string, { again: boolean; timer: NodeJS.Timeout }>();
+  /**
+   * What another program writes into a conversation is told of by no stream:
+   * whoever has the session open reads it again, not more often than
+   * `REREAD_EVERY_MS` while it is being written.
+   */
+  const reread = (id: string): void => {
+    conversations.changed(id);
+    const told = rereads.get(id);
+    if (told) {
+      told.again = true;
+      return;
+    }
+    hub.publish(`session:${id}`, { event: 'transcript_reset' });
+    const timer = setTimeout(() => {
+      const again = rereads.get(id)?.again;
+      rereads.delete(id);
+      if (again) reread(id);
+    }, REREAD_EVERY_MS);
+    timer.unref();
+    rereads.set(id, { again: false, timer });
+  };
+
+  /** What runs for a profile of another provider: the sessions people have in its own programs are found and followed. */
+  const startProfile = ({ id: claudeDirId, provider }: ClaudeDir): { stop(): void } => {
+    void logins.readStatus(claudeDirId);
+    const stopped = new AbortController();
+    /** The sessions a turn of was running when they were last listed, and the scripts' whose stats wait. */
+    const atWork = new Set<string>();
+    const quiet = new Map<string, NodeJS.Timeout>();
+    const found = runner.providers.list().find(({ id }) => id === provider)?.terminalSessions;
+    if (found) {
+      const index = (listed: TerminalSession[]) =>
+        indexProviderSessions(db, listed, { provider, claudeDirId, isConfigured: (id) => claudeDirs.has(id), signal: stopped.signal });
+      // Indexed as it is listed, a slice at a time; what came of it is waiting when it is asked for.
+      const indexed = new WeakMap<TerminalSession[], Map<string, string>>();
+      const list: TerminalSessions['list'] = async (of) => {
+        const listed = await found.list(of);
+        const known = await index(listed);
+        indexed.set(listed, known);
+        for (const { providerSessionId, state } of listed) {
+          const id = known.get(providerSessionId);
+          if (id !== undefined && state === 'working') atWork.add(id);
+          else if (id !== undefined) atWork.delete(id);
+        }
+        return listed;
+      };
+      const recount = (id: string) => {
+        clearTimeout(quiet.get(id));
+        quiet.delete(id);
+        void keptStats.ended(id).then(() => republish(id));
+      };
+      let failed = false;
+      registry.add(claudeDirId, new ProviderTerminals({
+        sessions: { list, watch: (id, onChange) => found.watch(id, onChange), stillOpen: (of) => found.stillOpen(of) },
+        claudeDirId, index: (listed) => indexed.get(listed) ?? new Map<string, string>(),
+        changed: (ids) => {
+          for (const id of ids) {
+            reread(id);
+            const live = registry.get(id);
+            if (live?.status === 'working') continue;
+            if (live) void keptStats.turnEnded(id).then(() => republish(id));
+            else if (!atWork.has(id)) recount(id);
+            else {
+              // A script's: it is nowhere as live, and may be killed without a word. Counted once it is over, or silent.
+              clearTimeout(quiet.get(id));
+              const timer = setTimeout(() => recount(id), SCRIPT_QUIET_MS);
+              timer.unref();
+              quiet.set(id, timer);
+            }
+          }
+          const rows = db.select(sessionColumns).from(sessions).where(inArray(sessions.id, ids)).all() as SessionRow[];
+          branchStatus.transcriptActivity(rows.map((row) => trees.workingDir(row)));
+        },
+        // Those found for the first time have no stats yet.
+        onComplete: () => { void keptStats.fill(claudeDirId); },
+        // Said once: Codex that is not installed yet is asked again with every change.
+        onError: (err) => {
+          if (!failed) console.warn(`orbital: the sessions of ${provider} could not be listed:`, err);
+          failed = true;
+        },
+      }));
+      // Those of a profile that was removed, or moved, and is here now.
+      const orphans = orphansOf(db, provider, claudeDirs.list().map(({ id }) => id));
+      if (orphans.length > 0) {
+        found.list({ claudeDirId, ids: orphans }).then(index).then((known) => {
+          for (const id of known.values()) republish(id);
+        }).catch(() => {});
+      }
+    }
+    return {
+      stop: () => {
+        stopped.abort();
+        for (const timer of quiet.values()) clearTimeout(timer);
+        registry.remove(claudeDirId);
+        limits.forgetDir(claudeDirId);
+        logins.forgetDir(claudeDirId);
+      },
+    };
+  };
+
   // Live registry → 'sessions' topic, REST-shaped (final-review ruling).
   registry.on('upsert', (s) => {
     // A terminal took the session: the CLI there resumes the file's newest
@@ -1632,11 +1910,21 @@ export async function buildServer(overrides: {
     settings: settingsStore,
     override: overrides.claudeDir ?? process.env.ORBITAL_CLAUDE_DIR,
     startContext: startClaudeDir,
+    startProfile,
     // A removed directory's sessions leave the map; their rows stay.
     onHidden: (ids) => {
       for (const id of ids) hub.publish('sessions', { event: 'remove', sessionId: id });
     },
+    offered: (provider) => !hidden.hides(provider),
+    accountOf: ({ id, provider }) => {
+      const account = logins.knownAccount(id);
+      if (!account) return null;
+      const { email, orgName } = account;
+      // One e-mail can be in two organizations, and at two providers.
+      return { email, id: email === null ? null : [provider, email.toLowerCase(), ...(orgName ? [orgName] : [])].join(':') };
+    },
   });
+  seedProfiles();
   claudeDirs.start();
 
   // Let go of what the previous server was still running. Nothing is resumed:
@@ -1771,6 +2059,9 @@ export async function buildServer(overrides: {
     },
     (socket) => browser.handleSocket(socket),
   );
+  // Outside `/api`, so the guard above leaves it alone: it takes tokens of its
+  // own and not the API's.
+  toolServers.register(app, (origin) => isAllowedWsOrigin(origin, CONFIG.port));
   // The packaged app's window loads this server's origin, so the frontend has
   // to come from here too (spec § 1). `wildcard: false` leaves unmatched GETs
   // to the not-found handler below, which is what makes the SPA's real path
@@ -1821,12 +2112,13 @@ export async function buildServer(overrides: {
   const presence = new Presence({ publish: (topic, payload) => hub.publish(topic, payload) });
   // `federation` is built right below; a channel, the only caller, cannot exist before `remote.start()`.
   const foreign = (id: string): boolean => federation.linkOf(id) !== null;
-  const remote = new RemoteService({
+  const remote: RemoteService = new RemoteService({
     db, hub, dataDir, images, imagesDir, transcriptPath, trees, presence,
     serverVersion: version ?? 'dev',
     osVersion,
-    inject: async (req) => {
-      const res = await app.inject(remoteInjectOptions(req, apiToken));
+    // What another device's session asks is a session's here too.
+    inject: async ({ bySession, ...req }) => {
+      const res = await app.inject(remoteInjectOptions({ ...req, ...(bySession ? { control: controlKey } : {}) }, apiToken));
       return { statusCode: res.statusCode, body: res.body };
     },
     settings: settingsStore,
@@ -1836,11 +2128,16 @@ export async function buildServer(overrides: {
     forkIn: forkStaging,
     // `dictation` is built further down, before `remote.start()`, which is when a channel can first ask.
     dictation: { transcribeForMember: (wav) => dictation.transcribeForMember(wav) },
+    hidden: (id) => hidden.has(id),
+    providerOf: (id) => {
+      const provider = rowOf(id)?.provider;
+      return provider === undefined || hidden.hides(provider) ? null : { provider, providerName: runner.providers.nameOf(provider) };
+    },
   });
   // A connected phone rings from the `sessions` event itself; one that is
   // not connected is woken by the relay, with the armed-alert flag.
   alerts.onFired((alert) => {
-    remote.wakeForAlert(alert.sessionId);
+    if (!hidden.has(alert.sessionId)) remote.wakeForAlert(alert.sessionId);
   });
   // A moment that came while the server was down, or while it was starting,
   // rings once someone can hear it: when this device's first window listens,
@@ -1864,7 +2161,9 @@ export async function buildServer(overrides: {
     hub, remote, localTags: () => db.select().from(tagsTable).all(), snapshots: new MemberSnapshotStore(db),
     localSession: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
     onLimits: () => limits.membersChanged(),
+    hides: (provider) => hidden.hides(provider),
   });
+  memberProviderOf = (id) => federation.senderOf(id)?.provider ?? null;
   // Every member's limits beside this device's own (spec 2026-10-20-limit-suns-design § 1).
   limits.members = federation;
   overrides.exposeFederation?.(federation);
@@ -1916,7 +2215,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -1927,8 +2226,6 @@ export async function buildServer(overrides: {
       hub.publish(TAGS_TOPIC, { event: 'changed' } satisfies TagsChangedFrame);
     },
   });
-  // Before the routes: a request for a member's session must never reach a
-  // local handler, which would answer it as an unknown session of this device.
   // A newer Claude Code than the one this server spawns (spec
   // 2026-12-29-claude-code-update-notice-design). Only for the user's own
   // CLI: with none there is nothing to compare, and the SDK's bundled one
@@ -1950,7 +2247,18 @@ export async function buildServer(overrides: {
       : null;
   if (claudeCodeUpdate) claudeCodeUpdate.start();
   else clearClaudeCodeUpdate(settingsStore);
-  registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images);
+  // Before the routes: a request for a member's session must never reach a
+  // local handler, which would answer it as an unknown session of this device.
+  const senders = new MessageSenders(db, {
+    sessionOf: (id) => federation.senderOf(id),
+    memberName: (id) => federation.memberName(id),
+  });
+  hidden.guard(app);
+  registerUnknownProviderGuard(app, { providerOf: (id) => memberProviderOf(id), providers: runner.providers });
+  registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
+    const caller = callerSession(req.headers, controlKey);
+    return caller === null ? null : senders.describe(caller);
+  }, (req) => isControlRequest(req.headers, controlKey));
   // Updating this server from the group (spec 2026-10-19-headless-server-design § Updating from the group).
   const updates = new UpdateService({
     backend: updateBackend,
@@ -1966,7 +2274,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows, dictation,
+    views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
@@ -2000,6 +2308,8 @@ export async function buildServer(overrides: {
     settings: settingsStore,
     sharedSettings,
     updateChannelChanged,
+    providersChanged,
+    conversations, keptStats,
     mcpFor,
     limits,
     logins,
@@ -2015,8 +2325,8 @@ export async function buildServer(overrides: {
     },
     // Names a worktree's branch at launch, under the account the session will run under.
     // A failure is recorded; the user gets the temporary name and no word of it.
-    nameBranch: ({ sessionId, prompt, recentNames, claudeDirId }) =>
-      nameBranch(
+    nameBranch: async ({ sessionId, prompt, recentNames }) =>
+      helperRefusal(sessionId) ? null : nameBranch(
         {
           queryFn: overrides.titleQueryFn ?? query, claudeExecutablePath: claudeCli.path, maxPromptChars: MAX_PROMPT_CHARS,
           userRules: () => settingsStore.get(NAME_RULES_KEY),
@@ -2025,21 +2335,24 @@ export async function buildServer(overrides: {
             message: failure.message, detail: failure.detail, context: { reason: failure.reason },
           }),
         },
-        { prompt, recentNames, env: envForDir(claudeDirId ?? claudeDirs.defaultId()) },
+        { prompt, recentNames, ...askedUnder(sessionId) },
       ),
     spawnOnMember: async (machine, body) => {
       const link = federation.link(machine);
-      if (!link) return { status: 404, body: { error: 'unknown_device' } };
-      const res = await federation.request(link, 'POST', '/api/sessions', body);
-      return res;
+      if (!link) return UNKNOWN_DEVICE;
+      return launchOnMember((method, path, sent) => federation.request(link, method, path, sent), body);
     },
     fork: {
       // Under the session's own account (adr helper-queries-run-under-the-sessions-account).
       writeHandoff: (sessionId, opts) =>
         writeHandoff(overrides.titleQueryFn ?? query, {
           sessionId, cwd: opts.cwd, model: opts.model, instructions: opts.instructions,
-          claudeExecutablePath: claudeCli.path, env: envForDir(opts.claudeDirId),
+          claudeExecutablePath: claudeCli.path, ...askedUnder(sessionId),
         }),
+      memberRefuses: async (machine, provider) => {
+        const link = federation.link(machine);
+        return link ? refusalToRun((method, path, sent) => federation.request(link, method, path, sent), provider) : UNKNOWN_DEVICE;
+      },
       forkOnMember: (machine, transcript, body) => federation.forkOnMember(machine, transcript, body),
       staging: forkStaging,
     },
@@ -2062,6 +2375,7 @@ export async function buildServer(overrides: {
     // First, while the db is still open — and guarded, so nothing it throws
     // can skip the runner and the db below and leave close hanging.
     sharedSettings.stop();
+    keptStats.close();
     try {
       federation.stop();
     } catch (err) {
@@ -2079,6 +2393,7 @@ export async function buildServer(overrides: {
     claudeCodeUpdate?.stop();
     presence.dispose();
     runner.dispose();
+    for (const driver of runner.providers.list()) driver.dispose?.();
     registry.close();
     branchStatus.close();
     git.close();

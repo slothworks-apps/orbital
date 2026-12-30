@@ -6,6 +6,7 @@ import { STATE_TONE, stateColor, stateDot } from '../lib/stateStyle'
 import { tagColor, type SessionStateKey } from '../lib/types'
 import { KindGlyph } from '../ui/KindGlyph'
 import { MemberDot } from '../ui/MemberDot'
+import { ProviderLine } from '../ui/ProviderMark'
 import { StateDot } from '../ui/StateDot'
 
 /**
@@ -190,14 +191,14 @@ export function MentionRowContent({
     case 'session': {
       glyph = <SessionGlyph state={entry.item.state} desk={desk} />
       // 79c: the device in muted ink only when it is not this one.
-      if (entry.item.elsewhere) {
-        sub = (
-          <span className="inline-flex items-center gap-[5px]">
-            <DeviceGlyph />
-            {entry.item.elsewhere.name}
-          </span>
-        )
-      }
+      const { elsewhere, provider } = entry.item
+      const device = elsewhere && (
+        <span className="inline-flex items-center gap-[5px]">
+          <DeviceGlyph />
+          {elsewhere.name}
+        </span>
+      )
+      sub = provider ? <ProviderLine name={provider}>{device}</ProviderLine> : device
       aside = <Aside className="" style={{ color: stateColor(entry.item.state) }}>{entry.item.word}</Aside>
       break
     }

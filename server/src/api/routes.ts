@@ -3,13 +3,19 @@ import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
 import { UPDATE_CHANNEL_KEY } from '@orbital/shared/updateChannel';
 import { PROGRESS_TOOL } from '@orbital/shared/progress';
+import {
+  CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER, HISTORY_UNAVAILABLE, INVALID_EFFORT, PROVIDER_UNAVAILABLE, STILL_OPEN,
+  type Capabilities, type Capability, type LastUsed,
+} from '@orbital/shared/providers';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { parseTranscript } from '../transcript/parser.js';
-import { presentBranch, readTranscriptBranch, type BranchRead } from '../transcript/rewind.js';
+import { derivedTitle, parseTranscript } from '../transcript/parser.js';
+import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
+import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
 import { registerForkRoutes } from '../fork/routes.js';
@@ -58,7 +64,7 @@ import {
   type SimulatedCompactionOutcome,
 } from '../runner/runner.js';
 import type { ArchiveOutcome, ListedSession } from '../runner/sessionsTools.js';
-import { memberSpawnNote, unknownTagMessage, type SpawnApplied } from '../runner/spawnTool.js';
+import { memberSpawnNote, unknownTagMessage, type SpawnApplied, type Spawner } from '../runner/spawnTool.js';
 import { beforeCut, mergeCompactionFailures, type CompactionFailureRecord } from '../transcript/compaction.js';
 import { RETENTION_KEY, deleteSessions } from '../retention.js';
 import { keepContextReport, keptContextReport } from '../contextReport/store.js';
@@ -74,15 +80,17 @@ import type { BackgroundTaskStore } from '../transcript/backgroundTasks.js';
 import { OUTPUT_TAIL_BYTES, readOutputTail } from '../files/taskOutput.js';
 import { SESSION_TIPS } from '../runner/sessionInstructions.js';
 import type { ChatMessage, ErrorKind, PermissionMode, SessionPurpose, SessionRow, TagRule } from '../types.js';
-import { isPermissionMode } from '../types.js';
 import type { ModelCatalog, SettingsStore } from '../models/catalog.js';
 import type { ErrorLog } from '../errors/log.js';
 import type { ImageStore } from '../images/store.js';
 import type { FileStore } from '../files/store.js';
 import { NAME_SESSIONS_KEY, type SessionTitler } from '../titler/titler.js';
 import type { HarnessService } from '../harness/service.js';
+import { MessageSenders } from '../messages/senders.js';
+import type { HiddenSessions } from '../providers/hidden.js';
 import { PROGRESS_LIST_ENABLED_KEY, type ProgressService } from '../progress/service.js';
-import { registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
+import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarness } from './harness.js';
+import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerTerminalRoutes } from './terminals.js';
@@ -102,7 +110,7 @@ import { dbFingerprints } from '../mcp/approvals.js';
 import type { McpConfig } from '../mcp/config.js';
 import { registerRemoteRoutes } from './remoteRoutes.js';
 import { memberRefusal } from '../remote/grants.js';
-import { DEVICE_HEADER, isControlRequest } from '../remote/inject.js';
+import { DEVICE_HEADER, callerSession, isControlRequest } from '../remote/inject.js';
 import type { DeliveryOutcome } from './delivery.js';
 import type { Presence } from '../remote/presence.js';
 import type { RemoteService } from '../remote/service.js';
@@ -128,14 +136,30 @@ import type { Dictation } from '../dictation/routes.js';
 import {
   NOTIFICATION_SETTING_KEYS, NOTIFICATIONS_TIP_ENDED, NOTIFICATIONS_TIP_KEY,
 } from '@orbital/shared/notifications';
+import { keepBooks } from '../conversation/bookkeeping.js';
+import { ProviderConversations, conversationSources } from '../conversation/provider.js';
+import { choiceRefusal, effortOn } from './launchChoice.js';
+import { childMode } from '../providers/modes.js';
+import { launchMode, resumeOn } from './launchMode.js';
+import { refusalBody, registerProviderGuard, sessionRefusal, turnNeed } from './providerGuard.js';
 import {
-  DEFAULT_CLAUDE_DIR_KEY,
   LAST_CLAUDE_DIR_KEY,
+  lastProfileKey,
+  providerOfDefaultKey,
+  isClaudes,
   type ClaudeDirContext,
   type ClaudeDirsService,
 } from '../claudeDirs/service.js';
 
 export interface RouteContext {
+  /** Who sent the messages other sessions wrote; absent, this device is in no group. */
+  senders?: MessageSenders;
+  /** The sessions no client is shown; absent, there are none. */
+  hidden?: Pick<HiddenSessions, 'providers'>;
+  /** The conversations providers keep; absent, the routes' own. */
+  conversations?: ProviderConversations;
+  /** Counts what the stats of their sessions still lack. */
+  keptStats?: Pick<KeptSessionStats, 'catchUp'>;
   db: OrbitalDb;
   /** The learned model → context-window map, as `ShapeContext` takes it. */
   contextWindows?: () => Record<string, number>;
@@ -169,6 +193,8 @@ export interface RouteContext {
   branchStatus: BranchStatusStore;
   /** `update_channel` changed: a headless server writes it for the root updater; absent elsewhere. */
   updateChannelChanged?: () => void;
+  /** The providers' settings changed: a switch, a path. */
+  providersChanged?: () => void;
   /** The editors open on this machine, per workspace (spec
    * 2026-09-23-ide-bridge-design). Read through `toApiSession`, and directly
    * by the open-files route. */
@@ -322,7 +348,9 @@ export interface RouteContext {
    * member's transcript is staged.
    */
   fork?: {
-    writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; claudeDirId: number; instructions: string }) => Promise<HandoffOutcome>;
+    writeHandoff: (sessionId: string, opts: { cwd: string; model: string | null; instructions: string }) => Promise<HandoffOutcome>;
+    /** Why a member cannot start a session on a provider; null when it can. */
+    memberRefuses?: (machine: string, provider: string) => Promise<{ status: number; body: unknown } | null>;
     forkOnMember?: (machine: string, transcript: Uint8Array, body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
     staging: TranscriptStaging;
   };
@@ -346,6 +374,7 @@ export function settingsChangedEffects(
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
     alerts?: Pick<AlertsService, 'settingsChanged'>;
     dictation?: Pick<Dictation, 'settingsChanged'>;
+    providersChanged?: () => void;
   },
 ): void {
   const changed = new Set(keys);
@@ -362,6 +391,7 @@ export function settingsChangedEffects(
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
+  if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
 }
 
 /** Whether a `views_cdn_hosts` value is a list `readCdnHosts` reads back unchanged; empty is none. */
@@ -465,10 +495,13 @@ function rememberedBuiltIns(settings: SettingsStore): CatalogCommand[] {
 /** The commands Orbital answers itself. */
 const ORBITAL_COMMANDS = [REWIND_COMMAND, MCP_COMMAND];
 
-/** A session's command list with Orbital's own commands in it, Orbital's descriptions winning. */
-function withOrbitalCommands<T extends { name: string }>(commands: T[]): Array<T | CatalogCommand> {
+/** What a session needs for each of Orbital's own commands to be listed. */
+const ORBITAL_COMMAND_NEEDS: Record<string, Capability> = { [REWIND_COMMAND.name]: 'rewind', [MCP_COMMAND.name]: 'mcp' };
+
+/** A session's command list with Orbital's own commands it can take, Orbital's descriptions winning. */
+function withOrbitalCommands<T extends { name: string }>(commands: T[], capabilities: Capabilities): Array<T | CatalogCommand> {
   const own = new Set(ORBITAL_COMMANDS.map((c) => c.name));
-  return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS]
+  return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS.filter((c) => capabilities[ORBITAL_COMMAND_NEEDS[c.name]])]
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -636,6 +669,7 @@ class RewindStopError extends Error {}
 
 export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db } = ctx;
+  registerProviderGuard(app, { db, providers: () => ctx.runner.providers });
   const mcpjsonFingerprints = dbFingerprints(db);
   if (ctx.devTools) registerDevRoutes(app, ctx);
   registerRemoteRoutes(app, ctx.remote, ctx.presence, ctx.settings, (id) => ctx.sharedSettings?.grantsChanged(id));
@@ -685,11 +719,57 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const workingDirOf = (row: SessionRow): string => ctx.trees?.workingDir(row) ?? row.cwd;
   /** The ids of the Claude directories configured now; a session of any other is hidden. */
   const configuredDirIds = () => ctx.claudeDirs.list().map((d) => d.id);
-  /** A directory's path; one no longer configured reads as the default's. */
-  const claudeDirPathOf = (id: number): string =>
-    (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.get(ctx.claudeDirs.defaultId()))?.path ?? '';
-  /** A session's own directory while it is configured, else the default — what a launch runs under. */
-  const launchDirOf = (id: number): number => (ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.defaultId());
+  /** A directory's path; one no longer configured reads as the one of Claude's that stands in for it. */
+  const claudeDirPathOf = (id: number): string => (ctx.claudeDirs.get(id) ?? ctx.claudeDirs.claudesFor(id))?.path ?? '';
+  /** A session's own directory while it is configured, else the one of Claude's that stands in for it — what a launch runs under. */
+  const launchDirOf = (id: number): number =>
+    ctx.claudeDirs.has(id) ? id : ctx.claudeDirs.claudesFor(id)?.id ?? ctx.claudeDirs.defaultId();
+  /** Where a Claude session of no directory of its own goes: the default one, while that is Claude's. */
+  const claudesDefaultId = (): number => ctx.claudeDirs.claudesFor(ctx.claudeDirs.defaultId())?.id ?? ctx.claudeDirs.defaultId();
+  /** The provider of a session with a row. */
+  const providerOf = (id: string | undefined): string | undefined =>
+    id === undefined ? undefined : db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, id)).get()?.provider;
+  /** The provider a new session under this directory runs on. */
+  const providerOfDir = (id: number): string => ctx.claudeDirs.get(id)?.provider ?? DEFAULT_PROVIDER;
+  /** The mode a sleeping session goes on in: its row's word, which the Runner checks and corrects on the row. */
+  const modeOfRow = (row: SessionRow): PermissionMode => row.permission_mode ?? launchMode(ctx, row.provider, null);
+  /** Whether a provider keeps its sessions' conversations itself, and so belongs to no directory of Claude's kind. */
+  const keepsHistory = (provider: string): boolean => ctx.runner.providers.historyOf(provider) !== null;
+  /**
+   * The directory a new session of `provider` belongs to: `id` where that is
+   * one of its own, else its default, else none, which a provider that keeps
+   * its conversations itself can do without.
+   */
+  const dirFor = (provider: string, id: number): number =>
+    ctx.claudeDirs.profileOf(provider, id)?.id ?? (keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : id);
+  /** The sessions of a provider that is not switched off. */
+  const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
+  /**
+   * The sessions that are shown (`ClaudeDirsService.shows`): those of a
+   * configured directory, and those that belong to none where their provider
+   * has no profiles, one this Orbital does not know included.
+   */
+  const isShown = () => {
+    const withProfiles = [...new Set([DEFAULT_PROVIDER, ...ctx.claudeDirs.list().map((d) => d.provider)])];
+    return and(ofShownProvider(), or(
+      inArray(sessions.claudeDirId, configuredDirIds()),
+      and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), notInArray(sessions.provider, withProfiles)),
+    ));
+  };
+  /**
+   * Whether a session can be started on `provider` with this model and
+   * effort, or the refusal. Asked before anything is written or made.
+   */
+  const launchRefusal = async (provider: string, choice: { model?: string; effort?: string }):
+    Promise<{ status: number; error: string; message: string } | null> => {
+    const known = await ctx.runner.availability.of(provider);
+    if (!known) return { status: 422, error: PROVIDER_UNAVAILABLE, message: `This version of Orbital does not know the provider "${provider}".` };
+    if (known.status !== 'ready') {
+      return { status: 422, error: PROVIDER_UNAVAILABLE, message: known.message ?? `${known.name} is not available.` };
+    }
+    const refusal = choiceRefusal(known, choice);
+    return refusal && { status: 400, ...refusal };
+  };
   /** Tags by their exact names, or the first name no tag has. */
   const tagsByName = (names: string[]):
     { ok: true; ids: number[]; names: string[] } | { ok: false; unknown: string } => {
@@ -701,9 +781,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (unknown !== undefined) return { ok: false, unknown };
     return { ok: true, ids: wanted.map((n) => byName.get(n)!), names: wanted };
   };
-  /** A configured profile by its exact name; `id` is absent when none has it. */
-  const profileByName = (name: string): { id?: number } => {
-    const dir = ctx.claudeDirs.list().find((d) => d.name === name);
+  /**
+   * A configured profile by its exact name; `id` is absent when none has it.
+   * Two providers can each have one of the name: `provider`'s comes first.
+   */
+  const profileByName = (name: string, provider: string = DEFAULT_PROVIDER): { id?: number } => {
+    const named = ctx.claudeDirs.list().filter((d) => d.name === name);
+    const dir = named.find((d) => d.provider === provider) ?? named[0];
     return dir ? { id: dir.id } : {};
   };
   /**
@@ -735,9 +819,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // Set on the context, so every session shape built over it carries `setup`.
   const setupStore = ctx.setups ??= new SetupStore(db);
   setupStore.onChange = publishSession;
+  const senders = ctx.senders ?? new MessageSenders(db);
   const worktrees = ctx.worktrees ?? new WorktreeService({
     ctx, trees: ctx.trees, settings: ctx.settings, nameBranch: ctx.nameBranch, errors: ctx.errors,
     inSetup: (id) => setupStore.pending(id),
+    isHidden: (row) => ctx.hidden?.providers().includes(row.provider) === true,
   });
   // A removal End left running finishes before the server goes: `preClose`,
   // since `onClose` hooks run last-registered-first, after the db is closed.
@@ -758,8 +844,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         }
       }
       // The mode and model as the row has them now: either can be changed while the worktree is made.
-      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model })
+      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model, effort: sessions.effort })
         .from(sessions).where(eq(sessions.id, rec.sessionId)).get();
+      const effort = row?.effort ?? rec.launch.effort;
       // A harness launch's first turn is its kickoff, attached at the launch;
       // one the user removed during the setup is not run, and the session
       // starts on their own words instead.
@@ -768,11 +855,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       try {
         await launchSession({
           cwd, prompt: rec.prompt,
-          permissionMode: (row?.permissionMode ?? rec.launch.permissionMode) as PermissionMode,
-          model: row?.model ?? rec.launch.model, sessionId: rec.sessionId, claudeDirId: rec.launch.claudeDirId,
+          permissionMode: row?.permissionMode ?? rec.launch.permissionMode,
+          model: row?.model ?? rec.launch.model, ...(effort ? { effort } : {}), sessionId: rec.sessionId, claudeDirId: rec.launch.claudeDirId,
           ...(rec.attachments.length ? { attachments: rec.attachments } : {}),
           ...(rec.title ? { title: rec.title } : {}),
           ...(harness ? { harness: { plan: harness, text: harness.text } } : {}),
+          ...(rec.launch.from ? { from: rec.launch.from } : {}),
           progressList, progressListChoice,
           launched: true,
         });
@@ -784,8 +872,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     deliver: async (id, message) => {
       const attachments = message.attachments?.length ? message.attachments : undefined;
       // Past the setup guard: this is the queue the guard keeps, going in.
-      const delivery = await deliverNow(id, message.text, attachments);
-      if (delivery.uuid) publishSentTurn(id, delivery.uuid, message.text, attachments);
+      const delivery = await deliverNow(id, message.text, attachments, message.from);
+      if (delivery.uuid) publishSentTurn(id, delivery.uuid, message.text, attachments, message.from);
       return delivery.outcome;
     },
     turnOf: (id) => {
@@ -798,7 +886,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (ctx.harness.get(id)) return 'over';
       return ctx.runner.busy(id) ? 'running' : 'over';
     },
-    toLimitWait: (id, message) => ctx.limits?.queue(id, message.text, message.attachments) ?? false,
+    toLimitWait: (id, message) => ctx.limits?.queue(id, message.text, message.attachments, message.from) ?? false,
     stop: (id) => ctx.runner.stop(id),
   });
   setups.recover();
@@ -838,7 +926,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .from(sessions)
       // A removed directory's sessions are hidden, not deleted (spec
       // 2026-10-04-multiple-claude-directories-design § 1).
-      .where(inArray(sessions.claudeDirId, configuredDirIds()))
+      .where(isShown())
       // Pinned rows first, in pin order, then the rest by recency. In the SQL
       // rather than a re-sort afterwards because this route over-fetches and
       // then slices a page out: a pinned row that sorted below the fetch
@@ -883,7 +971,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // (spec 2026-09-18-tag-clusters-design § 4).
   app.get('/api/sessions/count', () => {
     const row = db.select({ total: sql<number>`COUNT(*)` }).from(sessions)
-      .where(inArray(sessions.claudeDirId, configuredDirIds())).get() as {
+      .where(isShown()).get() as {
       total: number;
     };
     return { total: row.total };
@@ -906,6 +994,39 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return { session: toApiSession(ctx, row, undefined, { history: true }) };
   });
 
+  /** The conversations with no transcript file: their provider is asked for them. */
+  const conversations = ctx.conversations ?? new ProviderConversations(conversationSources(db, ctx.runner.providers));
+  const keptBooks = keepBooks({
+    db, hub: ctx.hub,
+    keeps: (id) => conversations.keeps(id),
+    onChange: (id) => conversations.changed(id),
+    onRows: (id, rows) => ctx.harness.feed(id, rows),
+    republish: (id) => {
+      const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
+      if (row) ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
+    },
+  });
+  // Before the database closes, which is in `onClose`.
+  app.addHook('preClose', (done) => { keptBooks(); done(); });
+
+  /** A provider that did not hand over a conversation: not an empty one. */
+  const historyUnavailable = (err: unknown) => ({
+    error: HISTORY_UNAVAILABLE,
+    message: `The conversation could not be read: ${err instanceof Error ? err.message : String(err)}`,
+  });
+
+  /**
+   * Of a route that reads the whole conversation at once: has a provider that
+   * keeps it asked first, since that takes a while and the reading does not.
+   */
+  const readFirst = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    try {
+      await conversations.load((req.params as { id: string }).id);
+    } catch (err) {
+      await reply.code(503).send(historyUnavailable(err));
+    }
+  };
+
   /**
    * A session's transcript as messages, or `null` when the id itself is
    * unknown — the one case that is a 404.
@@ -923,11 +1044,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   function readBranchOf(id: string): BranchRead | null {
     const row = db
-      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId })
+      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId, provider: sessions.provider })
       .from(sessions)
       .where(eq(sessions.id, id))
       .get();
     if (!row) return null;
+    // As `readFirst` read it for this request: the provider is asked, not a file.
+    if (keepsHistory(row.provider)) {
+      return { messages: conversations.whole(id).messages, targets: new Map(), order: new Map(), forks: [] };
+    }
     const path = ctx.transcriptPath(id, row.project_dir, row.claude_dir_id);
     const stamp = fileStamp(path);
     // Cached as finished wire messages rather than raw entries, so a page
@@ -947,6 +1072,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     });
   }
 
+  const compactionFailuresOf = (id: string) =>
+    db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[];
+
   /**
    * Failed compactions live in the database, not the file, so they are
    * merged in at their timestamp on every read rather than cached with it
@@ -954,15 +1082,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * a rewind's cut went with the turns it hid.
    */
   function withCompactionFailures(id: string, messages: ChatMessage[], cutAt: string | null): ChatMessage[] {
-    const failures = beforeCut(
-      db.select().from(compactionFailures).where(eq(compactionFailures.sessionId, id)).all() as CompactionFailureRecord[],
-      cutAt,
-    );
+    const failures = beforeCut(compactionFailuresOf(id), cutAt);
     return failures.length ? mergeCompactionFailures(messages, failures) : messages;
   }
 
   // A view's calls are read off the same parsed transcript.
-  ctx.views?.readMessagesWith((id) => readBranchOf(id)?.messages ?? null);
+  ctx.views?.readMessagesWith((id) => readBranchOf(id)?.messages ?? null, (id) => conversations.load(id));
 
   function readTranscriptMessages(id: string): ChatMessage[] | null {
     const read = readBranchOf(id);
@@ -977,11 +1102,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function presentTranscript(id: string): ChatMessage[] | null {
     const read = readBranchOf(id);
     if (!read) return null;
+    if (conversations.keeps(id)) {
+      const shown = withSentRewinds(read.messages, rewindStore.sent(id), { from: -Infinity, until: Infinity });
+      return marked(id, withAlertRows(id, withCompactionFailures(id, shown, null), null));
+    }
     const { messages, cutAt } = presentBranch(read, {
       pendingTarget: rewindStore.pending(id)?.targetUuid ?? null,
       sent: rewindStore.sent(id),
     });
-    return withHarnessMessages(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
+    return marked(id, withAlertRows(id, withCompactionFailures(id, messages, cutAt), cutAt));
   }
 
   /**
@@ -1010,12 +1139,46 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     });
   }
 
-  app.get('/api/sessions/:id/messages', (req, reply) => {
+  /** The user entries that are not the user's: a harness's, and other sessions'. */
+  const marked = (id: string, messages: ChatMessage[]): ChatMessage[] => senders.attach(id, withHarnessMessages(id, messages));
+
+  /**
+   * One page of a conversation its provider keeps, and Orbital's own rows of
+   * the time it covers. A page never begins with one of those, since the page
+   * before it is asked for by its first row; the newest carries what the
+   * other kind of page does.
+   */
+  async function providerPage(id: string, before: string | undefined, limit: number) {
+    const page = await conversations.page(id, { ...(before ? { before } : {}), limit });
+    const from = page.start ? -Infinity : Date.parse(page.messages.find((m) => m.timestamp)?.timestamp ?? '');
+    const until = page.until === null ? Infinity : Date.parse(page.until);
+    const ofPage = <T extends { at: number }>(kept: T[]) => (page.messages.length ? kept.filter(({ at }) => at >= from && at < until) : []);
+    const rewound = withSentRewinds(page.messages, page.messages.length ? rewindStore.sent(id) : [], { from, until });
+    const failures = ofPage(compactionFailuresOf(id));
+    const rows = failures.length ? mergeCompactionFailures(rewound, failures) : rewound;
+    const rung = ofPage(ctx.alerts?.log(id) ?? []);
+    const messages = marked(id, rung.length ? mergeAlertRows(rows, rung) : rows);
+    if (before) return { messages };
+    return {
+      messages,
+      queued: marked(id, ctx.runner.sentTurns(id, (uuid) => page.uuids.has(uuid))),
+      liveNotice: ctx.runner.liveNotice(id),
+    };
+  }
+
+  app.get('/api/sessions/:id/messages', async (req, reply) => {
     const { id } = req.params as { id: string };
     const q = req.query as Record<string, string>;
+    const limit = Math.min(Number(q.limit ?? 100), 500);
+    if (conversations.keeps(id)) {
+      try {
+        return await providerPage(id, q.before, limit);
+      } catch (err) {
+        return reply.code(503).send(historyUnavailable(err));
+      }
+    }
     const messages = presentTranscript(id);
     if (!messages) return reply.code(404).send({ error: 'not found' });
-    const limit = Math.min(Number(q.limit ?? 100), 500);
     // A `before` cursor this transcript does not contain is answered with an
     // empty page, never with the tail. The cursor is whatever the client holds
     // oldest, and for a session Orbital launched that is a message the file
@@ -1043,7 +1206,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     };
     return {
       messages: page,
-      queued: withHarnessMessages(id, ctx.runner.sentTurns(id, holds)),
+      queued: marked(id, ctx.runner.sentTurns(id, holds)),
       liveNotice: ctx.runner.liveNotice(id),
     };
   });
@@ -1056,7 +1219,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * here is the same message, under the same id, that a page carries, and
    * the read is the one that route caches per file stamp.
    */
-  app.get('/api/sessions/:id/progress-calls', (req, reply) => {
+  app.get('/api/sessions/:id/progress-calls', { preHandler: readFirst }, (req, reply) => {
     const { id } = req.params as { id: string };
     const messages = presentTranscript(id);
     if (!messages) return reply.code(404).send({ error: 'not found' });
@@ -1090,7 +1253,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // `?views=1`: the client reads view items (spec 2026-11-18-generated-views-design
   // § Phone) — a shipped phone would take one for an image. Listed only while
   // the Labs switch is on, as the transcript draws them only then.
-  app.get('/api/sessions/:id/media', (req, reply) => {
+  app.get('/api/sessions/:id/media', { preHandler: readFirst }, (req, reply) => {
     const { id } = req.params as { id: string };
     const views = (req.query as { views?: unknown }).views === '1' && ctx.views !== undefined
       && ctx.settings.get(VIEWS_ENABLED_KEY) === 'true';
@@ -1417,22 +1580,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   /**
    * The Claude directory whose user and plugin commands are listed: a
    * session's own, else `?claudeDir=<id>` — the New Session dialog's choice —
-   * else the default. Its path, or the error to answer with.
+   * else the default. Its path and the provider asked about, or the error to answer with.
    */
   function catalogCwd(q: Record<string, string>):
-    { cwd: string; sessionId: string | null; claudeDir: string } | 'not_found' | 'missing_params' | 'unknown_claude_dir' {
+    { cwd: string; sessionId: string | null; claudeDir: string; provider: string } | 'not_found' | 'missing_params' | 'unknown_claude_dir' {
     if (q.session) {
       const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, q.session)).get() as
         | SessionRow
         | undefined;
       if (!row) return 'not_found';
-      return { cwd: row.cwd, sessionId: q.session, claudeDir: claudeDirPathOf(row.claude_dir_id) };
+      return { cwd: row.cwd, sessionId: q.session, claudeDir: claudeDirPathOf(row.claude_dir_id), provider: row.provider };
     }
     const dirId = ctx.claudeDirs.resolveId(q.claudeDir);
     if (dirId === null) return 'unknown_claude_dir';
     // The one door an unexpanded path comes through here, same as
     // `POST /api/sessions`: the dialog's directory field is hand-typed.
-    if (q.cwd) return { cwd: expandHome(q.cwd), sessionId: null, claudeDir: claudeDirPathOf(dirId) };
+    if (q.cwd) return { cwd: expandHome(q.cwd), sessionId: null, claudeDir: claudeDirPathOf(dirId), provider: providerOfDir(dirId) };
     return 'missing_params';
   }
 
@@ -1440,15 +1603,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const where = catalogCwd(req.query as Record<string, string>);
     if (where === 'not_found') return reply.code(404).send({ error: 'not_found' });
     if (where === 'missing_params' || where === 'unknown_claude_dir') return reply.code(400).send({ error: where });
-    const { cwd, sessionId, claudeDir } = where;
-
-    const scanned = collectCommands({ claudeDir, cwd });
-    const live = sessionId ? await ctx.runner.commands(sessionId) : null;
+    const { cwd, sessionId, claudeDir, provider } = where;
+    const capabilities = ctx.runner.providers.capabilitiesOf(provider);
+    // The files and the remembered built-ins are Claude Code's, so they stand
+    // in for nobody else's list: another provider's is what a live session says.
+    const claudes = isClaudes({ provider });
+    const scanned = claudes ? collectCommands({ claudeDir, cwd }) : [];
+    const live = sessionId && capabilities.commands ? await ctx.runner.commands(sessionId) : null;
     if (!live) {
       const known = new Set(scanned.map((c) => c.name));
-      const merged = [...scanned, ...rememberedBuiltIns(ctx.settings).filter((c) => !known.has(c.name))]
+      const merged = [...scanned, ...(claudes ? rememberedBuiltIns(ctx.settings) : []).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { commands: sessionId ? withOrbitalCommands(merged) : merged };
+      return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
     }
     const byName = new Map(scanned.map((c) => [c.name, c]));
     const commands = live
@@ -1459,7 +1625,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The CLI answers `''` for plenty of commands it knows only by name;
           // the file it came from usually says more.
           description: c.description || match?.description || '',
-          source: match?.source ?? 'built-in',
+          source: match?.source ?? c.source ?? 'built-in',
           // Same for the hint the composer ghosts after the slug.
           ...(c.argumentHint || match?.argumentHint
             ? { argumentHint: c.argumentHint || match?.argumentHint }
@@ -1468,8 +1634,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-    rememberBuiltIns(ctx.settings, commands);
-    return { commands: withOrbitalCommands(commands) };
+    if (claudes) rememberBuiltIns(ctx.settings, commands);
+    return { commands: withOrbitalCommands(commands, capabilities) };
   });
 
   /**
@@ -1484,7 +1650,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (where === 'not_found') return reply.code(404).send({ error: 'not_found' });
     if (where === 'unknown_claude_dir') return reply.code(400).send({ error: where });
     if (where === 'missing_params' || !q.name) return reply.code(400).send({ error: 'missing_params' });
-    const found = findCommandFile({ claudeDir: where.claudeDir, cwd: where.cwd }, q.name.replace(/^\//, ''));
+    const found = !isClaudes(where) ? null : findCommandFile({ claudeDir: where.claudeDir, cwd: where.cwd }, q.name.replace(/^\//, ''));
     if (!found) return reply.code(404).send({ error: 'not_found' });
     return {
       name: found.name,
@@ -1748,14 +1914,33 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       tags?: unknown;
       profile?: unknown;
+      /**
+       * The provider to run on (`GET /api/providers`); absent, the one of the
+       * directory, which is Claude. A resume keeps its session's.
+       */
+      provider?: unknown;
+      /** How hard the model is to think, one of its `efforts`; absent, its default. */
+      effort?: unknown;
     };
     if (invalidAttachments(body.attachments)) {
       return reply.code(400).send({ error: 'invalid_attachment' });
     }
     const {
       mcpjson: rawMcpjson, worktree: rawWorktree, harness: rawHarness, progressList: rawProgressList,
-      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps, ...launch
+      tags: rawTags, profile: rawProfile, tagId: pickedTag, ringSteps: rawRingSteps,
+      provider: rawProvider, effort: rawEffort,
+      prompt, model, resume, attachments,
     } = body;
+    const askedProvider = rawProvider ?? undefined;
+    if (askedProvider !== undefined && (typeof askedProvider !== 'string' || !askedProvider)) {
+      return reply.code(400).send({ error: 'invalid_provider' });
+    }
+    const effort = rawEffort ?? undefined;
+    if (effort !== undefined && (typeof effort !== 'string' || !effort)) {
+      return reply.code(400).send({ error: INVALID_EFFORT });
+    }
+    // Named one by one: `launchSession` takes more than a client may ask for (a fork, a rewind).
+    const launch = { prompt, model, resume, attachments, ...(effort !== undefined ? { effort } : {}) };
     if (rawTags !== undefined && (!Array.isArray(rawTags) || !rawTags.every((t) => typeof t === 'string'))) {
       return reply.code(400).send({ error: 'invalid_tags' });
     }
@@ -1788,21 +1973,38 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (progressList && ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) !== 'true') {
       return reply.code(403).send({ error: 'progress_list_disabled' });
     }
-    const mcpjson = parseMcpjsonDecisions(rawMcpjson);
-    if (mcpjson === null) return reply.code(400).send({ error: 'invalid_mcpjson' });
+    const mcpjsonAnswers = parseMcpjsonDecisions(rawMcpjson);
+    if (mcpjsonAnswers === null) return reply.code(400).send({ error: 'invalid_mcpjson' });
     const worktree = parseWorktreeRequest(rawWorktree);
     // A resume keeps the directory its transcript ran in.
     if (worktree === null || (worktree && body.resume)) return reply.code(400).send({ error: 'invalid_worktree' });
     // A resume runs under the session's own directory, whatever was sent: its
     // transcript and its login are there (spec § 3).
     const resumed = body.resume
-      ? db.select({ claudeDirId: sessions.claudeDirId }).from(sessions).where(eq(sessions.id, body.resume)).get()
+      ? db.select({ claudeDirId: sessions.claudeDirId, provider: sessions.provider }).from(sessions).where(eq(sessions.id, body.resume)).get()
       : undefined;
-    const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile);
-    const claudeDirId = resumed
+    const profile = rawProfile === undefined || resumed ? undefined : profileByName(rawProfile, askedProvider);
+    const askedDirId = resumed
       ? launchDirOf(resumed.claudeDirId)
       : profile ? profile.id ?? ctx.claudeDirs.defaultId() : ctx.claudeDirs.resolveId(body.claudeDirId);
-    if (claudeDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    if (askedDirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    // Asked before anything is written or made for the launch.
+    const provider = resumed?.provider ?? askedProvider ?? providerOfDir(askedDirId);
+    const claudeDirId = resumed ? askedDirId : dirFor(provider, askedDirId);
+    if (body.resume || askedProvider === undefined) {
+      const need = body.resume ? turnNeed(prompt) : { operation: 'Starting a session' };
+      const refusal = ctx.runner.providers.refusal(provider, need.operation, need.capability);
+      if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+    }
+    const notNow = await launchRefusal(provider, { model: model || undefined, effort });
+    if (notNow) return reply.code(notNow.status).send({ error: notNow.error, message: notNow.message });
+    if (progressList) {
+      const refusal = ctx.runner.providers.refusal(provider, 'A progress list', 'progressList');
+      if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+    }
+    // The question is Claude's: another agent does not read the answers.
+    const mcpjson = isClaudes({ provider }) ? mcpjsonAnswers : undefined;
+    const permissionMode = launchMode(ctx, provider, body.permissionMode);
     // The hand-picked tags of the launch: the one the dialog picked, the ones a spawn named.
     const tagIds = [...(pickedTag != null ? [pickedTag] : []), ...(named?.ids ?? [])];
     // What the caller asked by name, confirmed: an older Orbital answers without it.
@@ -1850,11 +2052,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (rawHarness !== undefined && rawHarness !== null) {
       // A resumed session has a conversation already; its panel attaches one.
       if (body.resume) return reply.code(400).send({ error: 'a resumed session cannot start on a harness' });
-      const checked = harnessLaunch?.check(rawHarness, cwd) ?? { ok: false as const, status: 501, error: 'not available' };
-      if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
+      const checked = harnessLaunch?.check(rawHarness, cwd, provider) ?? { ok: false as const, status: 501, error: 'not available' };
+      if (!checked.ok) return reply.code(checked.status).send(refusedBody(checked));
       harnessPlan = checked.plan;
     }
     const userPrompt = typeof body.prompt === 'string' ? body.prompt : '';
+    // A kickoff is the harness's own, whoever asked for it.
+    const from = harnessPlan ? undefined : senderOf(req, (req.body as { from?: unknown }).from);
     const run = async (): Promise<LaunchAnswer> => {
       // What the dialog can still fix is answered now; the worktree itself
       // is made after the answer (spec 2026-11-09-worktree-setup-in-background-design).
@@ -1894,10 +2098,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           // The setup keeps the user's own words, which name the branch and
           // prefill Without a worktree; the harness's first turn goes with it.
           ? beginWorktreeLaunch(check, {
-            ...launch, cwd, sessionId: launchId!, claudeDirId, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
+            ...launch, permissionMode, cwd, sessionId: launchId!, claudeDirId, provider, from, mcpjson: mcpjson ?? null, progressList, progressListChoice, tagIds,
             ...(harness ? { harness: { ...harness.plan, text: harness.text } } : {}),
           })
-          : await launchSession({ ...launch, cwd, sessionId: launchId, claudeDirId, progressList, progressListChoice, harness, tagIds });
+          : await launchSession({ ...launch, permissionMode, cwd, sessionId: launchId, claudeDirId, provider, progressList, progressListChoice, harness, from, tagIds });
       } catch (err) {
         // Not once the setup is written: it runs on in the background, and
         // starts the session on the harness when the worktree is ready.
@@ -1909,8 +2113,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored
       // here rather than by the client, because the phone cannot write settings.
-      if (body.claudeDirId !== undefined && body.claudeDirId !== null) {
-        ctx.settings.set(LAST_CLAUDE_DIR_KEY, String(claudeDirId));
+      if (body.claudeDirId !== undefined && body.claudeDirId !== null && claudeDirId === askedDirId) {
+        ctx.settings.set(isClaudes({ provider }) ? LAST_CLAUDE_DIR_KEY : lastProfileKey(provider), String(claudeDirId));
       }
       return { status: 201, body: { sessionId, ...(applied ? { applied } : {}) } };
     };
@@ -1962,8 +2166,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const q = req.query as { cwd?: string; claudeDirId?: string };
     const cwd = q.cwd ? expandHome(q.cwd) : '';
     if (!cwd || !isAbsolute(cwd)) return reply.code(400).send({ error: 'cwd_required' });
-    const dirId = ctx.claudeDirs.resolveId(q.claudeDirId);
+    const dirId = q.claudeDirId === undefined ? claudesDefaultId() : ctx.claudeDirs.resolveId(q.claudeDirId);
     if (dirId === null) return reply.code(400).send({ error: 'unknown_claude_dir' });
+    // The answers are Claude's to keep: under another provider's directory there is nothing to ask.
+    if (!isClaudes({ provider: providerOfDir(dirId) })) return { undecided: [] };
     return { undecided: undecidedServers(cwd, claudeDirPathOf(dirId), { fingerprints: mcpjsonFingerprints }) };
   });
 
@@ -2021,26 +2227,49 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * profile asked by name (spec
    * 2026-12-16-orbital-mentions-in-the-composer-design § `spawn_session`)
    * take the place of the parent's; here, an unknown one of either is
-   * refused before anything starts.
+   * refused before anything starts. Another provider than the parent's gets
+   * neither its model nor its mode: a word of one means nothing to the
+   * other, even where both have it, so the child starts in that one's
+   * usual mode, or in its planning one under a parent that may change nothing unasked
+   * (`childMode`).
    */
-  ctx.runner.spawner = async (parentId, input) => {
+  const spawn: Spawner = async (parentId, input) => {
     const permissionMode = ctx.runner.permissionModeOf(parentId);
     const parent = db.select(sessionColumns).from(sessions).where(eq(sessions.id, parentId)).get() as
       | SessionRow
       | undefined;
     if (!permissionMode || !parent) throw new Error('this session is no longer running');
+    const asked = input.provider?.trim() || undefined;
+    if (asked !== undefined && !ctx.runner.providers.modesOf(asked)) throw new Error(`this version of Orbital does not know the provider "${asked}"`);
+    const modeOn = (provider: string) => {
+      const modes = ctx.runner.providers.modesOf(provider);
+      return provider === parent.provider ? permissionMode : modes ? childMode(ctx.runner.providers.modesOf(parent.provider), permissionMode, modes) : undefined;
+    };
+    /** What the child takes from its parent and the call, once its provider is known. */
+    const startsOn = (provider: string) => {
+      const same = provider === parent.provider;
+      const model = input.model?.trim() || (same ? parent.model : null) || undefined;
+      // The parent's effort goes with the parent's model: another one can lack it.
+      const effort = input.effort?.trim() || (same && model === (parent.model ?? undefined) ? parent.effort : null) || undefined;
+      return {
+        permissionMode: modeOn(provider),
+        ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
+      };
+    };
     if (input.machine) {
       // The other member checks the directory and keeps the session; this one only asks.
       if (!input.cwd) throw new Error('cwd is required on another device: a path on that device');
       if (!ctx.spawnOnMember) throw new Error('this device is not in a group, or spawning on other devices is not available');
-      const model = input.model?.trim() || parent.model || undefined;
+      const provider = asked ?? parent.provider;
       // The names go as they are: the member has its own tags and profiles.
       const res = await ctx.spawnOnMember(input.machine, {
-        cwd: input.cwd, prompt: input.prompt, permissionMode, requireDirectory: true, ...(model ? { model } : {}),
+        cwd: input.cwd, prompt: input.prompt, requireDirectory: true, ...startsOn(provider), from: senders.describe(parentId),
+        // Said where the member would not take it for granted.
+        ...(asked !== undefined || !isClaudes({ provider }) ? { provider } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
         ...(input.profile !== undefined ? { profile: input.profile } : {}),
       });
-      const answer = res.body as { sessionId?: unknown; error?: unknown; grant?: unknown; tag?: unknown; applied?: unknown } | null;
+      const answer = res.body as { sessionId?: unknown; error?: unknown; message?: unknown; grant?: unknown; tag?: unknown; applied?: unknown } | null;
       if (res.status >= 300 || typeof answer?.sessionId !== 'string') {
         const name = ctx.remote.status().group.members.find((m) => m.id === input.machine)?.name ?? null;
         const refusal = memberRefusal(res.status, answer, name, input.machine);
@@ -2048,6 +2277,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (answer?.error === 'unknown_tag' && typeof answer.tag === 'string') {
           throw new Error(`${unknownTagMessage(answer.tag)} on that device`);
         }
+        if (typeof answer?.message === 'string') throw new Error(answer.message);
         throw new Error(`the other device did not start it: ${typeof answer?.error === 'string' ? answer.error : `HTTP ${res.status}`}`);
       }
       const note = memberSpawnNote(input, answer.applied);
@@ -2058,10 +2288,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`no such directory: ${cwd}`);
     }
-    const model = input.model?.trim() || parent.model || undefined;
     const named = input.tags === undefined ? undefined : tagsByName(input.tags);
     if (named && !named.ok) throw new Error(unknownTagMessage(named.unknown));
-    const profile = input.profile === undefined ? undefined : profileByName(input.profile);
+    const profile = input.profile === undefined ? undefined : profileByName(input.profile, asked ?? parent.provider);
     if (profile && profile.id === undefined) throw new Error(`no profile named "${input.profile}" on this device`);
     // Without tags named, the child joins the parent's hand-picked tag: a
     // session spawned from one under a tag belongs to the same work. A
@@ -2072,16 +2301,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .where(and(eq(sessionTags.sessionId, parentId), eq(sessionTags.origin, 'manual')))
       .orderBy(sessionTags.tagId)
       .get();
+    const profiles = profile?.id === undefined ? undefined : providerOfDir(profile.id);
+    const provider = asked ?? profiles ?? parent.provider;
+    if (profiles !== undefined && provider !== profiles) throw new Error(`the profile "${input.profile}" is not one of ${provider}'s`);
+    const start = startsOn(provider);
+    const refusal = await launchRefusal(provider, start);
+    if (refusal) throw new Error(refusal.message);
     const sessionId = await launchSession({
-      cwd, prompt: input.prompt, permissionMode, model, spawnedBy: parentId,
+      cwd, prompt: input.prompt, ...start, spawnedBy: parentId, from: senders.describe(parentId) ?? undefined,
       tagIds: named ? named.ids : parentTag ? [parentTag.tagId] : [],
       // Unless one was named, the child runs under the parent's account (spec
       // 2026-10-04-multiple-claude-directories-design § 3): its work belongs
       // to the same employer, plan and transcripts.
-      claudeDirId: profile?.id ?? launchDirOf(parent.claude_dir_id),
+      claudeDirId: dirFor(provider, profile?.id ?? launchDirOf(parent.claude_dir_id)),
+      provider,
     });
     return { sessionId, cwd };
   };
+  ctx.runner.spawner = Object.assign(spawn, { providers: () => ctx.runner.availability.startable() });
 
   /**
    * The back end of `list_sessions` and `archive_session` (spec
@@ -2095,7 +2332,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const under = input.cwd ? expandHome(input.cwd).replace(/\/+$/, '') : null;
       if (under !== null && !isAbsolute(under)) throw new Error(`cwd must be an absolute path: ${input.cwd}`);
       const rows = (db.select(sessionColumns).from(sessions)
-        .where(inArray(sessions.claudeDirId, configuredDirIds()))
+        .where(isShown())
         .orderBy(desc(sessions.lastAt))
         .all() as SessionRow[])
         .filter((r) => r.purpose !== 'harness_draft')
@@ -2159,8 +2396,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * `launchSession` once the worktree is ready.
    */
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
-    cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string;
-    sessionId: string; attachments?: string[]; claudeDirId: number; mcpjson: McpjsonDecisions | null;
+    cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string; effort?: string;
+    sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null; from?: SenderSession;
     progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
   }): string {
     const { sessionId: id, tagIds = [] } = opts;
@@ -2171,8 +2408,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       cwd: opts.cwd, base: check.base, ...(check.branch ? { branch: check.branch } : {}),
       permissionMode: opts.permissionMode,
       ...(opts.model ? { model: opts.model } : {}),
+      ...(opts.effort ? { effort: opts.effort } : {}),
       ...(tagId != null ? { tagId } : {}),
       claudeDirId: opts.claudeDirId,
+      ...(opts.from ? { from: opts.from } : {}),
       progressList: opts.progressList, progressListChoice: opts.progressListChoice, harness: opts.harness,
     };
     // One transaction: a session row without its setup record would be an
@@ -2180,8 +2419,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     db.transaction((tx) => {
       tx.insert(sessions)
         .values({
-          id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId,
-          permissionMode: opts.permissionMode, model: opts.model ?? null, lastAt: now,
+          id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId, provider: opts.provider,
+          permissionMode: opts.permissionMode, model: opts.model ?? null, effort: opts.effort ?? null, lastAt: now,
+          ...bornWith(opts.provider, opts.prompt, id),
         })
         .run();
       for (const one of tagIds) {
@@ -2221,13 +2461,32 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   }
 
   /**
+   * What a new row says from the start where no transcript file will tell it:
+   * the first message names the session, as the indexer has it for a file, or
+   * the harness that writes it.
+   */
+  function bornWith(provider: string, prompt: string, id: string): { firstAt?: number; title?: string; messageCount?: number } {
+    if (!keepsHistory(provider)) return {};
+    const harness = ctx.harness.get(id);
+    return {
+      firstAt: Date.now(), title: derivedTitle(prompt) || harness?.name || '',
+      // The first message is the launch's own; those after it are counted as they are sent.
+      messageCount: prompt || harness ? 1 : 0,
+    };
+  }
+
+  /**
    * Starts a web session and announces it: the run, the row born already
    * claimed, the optional manual tag, the `upsert` the map draws the planet
    * from. Shared by the new-session dialog's route and `spawn_session`.
    */
   async function launchSession(opts: {
-    cwd: string; prompt: string; permissionMode: PermissionMode;
+    cwd: string; prompt: string;
+    /** Absent: the user's default, or the provider's. One the provider lacks starts it in its most careful mode. */
+    permissionMode?: PermissionMode;
     model?: string; resume?: string;
+    /** With `resume`, absent is the session's own. */
+    effort?: string;
     /** The session's hand-picked tags: the dialog's one, a spawn's named ones, the parent's. */
     tagIds?: number[];
     sessionId?: string; attachments?: string[]; spawnedBy?: string; purpose?: SessionPurpose;
@@ -2237,8 +2496,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
      * recorded as the harness's once the session exists.
      */
     harness?: { plan: LaunchHarnessPlan; text: string };
+    /** The session that wrote `prompt`, when the user did not. */
+    from?: SenderSession;
     /** Absent: `default_claude_dir`. */
     claudeDirId?: number;
+    /** Absent: the one of the session it resumes or was launched as, else its directory's. */
+    provider?: string;
     /** A name already made for the session — the worktree's naming call's —, which takes the place of naming it from its first message. */
     title?: string;
     /** Start with a progress list. A resume keeps its row's, whatever this says. */
@@ -2249,21 +2512,29 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     launched?: boolean;
     /** With `resume`: a new session from a copy of that conversation (spec 2026-11-29-fork-and-handoff-design). */
     forkSession?: boolean;
+    /** With `forkSession`: the copy ends before this place, a `PickedMessage.forkUuid`. */
+    resumeSessionAt?: string;
+    /** Told when the agent did or did not take it. */
+    rewind?: Parameters<Runner['start']>[0]['rewind'];
   }): Promise<string> {
-    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, ...start } = opts;
-    const claudeDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
-    // The uuid the kickoff's entry is written under, which the harness records it by.
-    const promptUuid = harness ? randomUUID() : undefined;
+    const { cwd, spawnedBy, tagIds = [], purpose, title, launched, progressListChoice, harness, from, permissionMode: askedMode, ...start } = opts;
+    const askedDirId = opts.claudeDirId ?? ctx.claudeDirs.defaultId();
+    const provider = opts.provider ?? providerOf(opts.resume ?? (launched ? opts.sessionId : undefined)) ?? providerOfDir(askedDirId);
+    // A session of its own directory stays there, and a new one of none goes to its provider's.
+    const claudeDirId = keepsHistory(provider) ? dirFor(provider, askedDirId) : askedDirId;
+    const permissionMode = launchMode(ctx, provider, askedMode);
+    // The uuid the first prompt's entry is written under, by which it is recorded as the harness's or the sender's.
+    const promptUuid = harness || from ? randomUUID() : undefined;
     if (harness) {
       Object.assign(start, { prompt: harness.text, promptUuid });
       // Just before every spawn of it, a restart's or a Try again's included,
       // so the session's echo of the kickoff never reads as the user's.
       ctx.harness.noteSent(opts.sessionId!, harness.text);
-    }
+    } else if (promptUuid) Object.assign(start, { promptUuid });
     const resumed = opts.resume
-      ? db.select({ progressList: sessions.progressList }).from(sessions).where(eq(sessions.id, opts.resume)).get()
+      ? db.select(sessionColumns).from(sessions).where(eq(sessions.id, opts.resume)).get() as SessionRow | undefined
       : undefined;
-    const progressList = resumed ? resumed.progressList : opts.progressList === true;
+    const progressList = resumed ? resumed.progress_list : opts.progressList === true;
     // A setup's row moves to the worktree before the start, which reads
     // where the session works from it; back again when the start throws.
     const before = launched && opts.sessionId
@@ -2272,11 +2543,15 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (before) db.update(sessions).set({ cwd }).where(eq(sessions.id, opts.sessionId!)).run();
     let sessionId: string;
     try {
-      sessionId = await ctx.runner.start({ ...start, cwd, claudeDirId, progressList });
+      if (opts.resume && !opts.forkSession) await waitForExit(opts.resume);
+      sessionId = await ctx.runner.start({
+        ...(resumed ? resumeOn(resumed) : {}), ...start, cwd, permissionMode, claudeDirId, provider, progressList,
+      });
     } catch (err) {
       if (before) db.update(sessions).set({ cwd: before.cwd }).where(eq(sessions.id, opts.sessionId!)).run();
       throw err;
     }
+    if (from && promptUuid && !harness) senders.record(sessionId, promptUuid, from);
     if (launched) {
       db.update(sessions)
         .set({
@@ -2287,8 +2562,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .run();
     } else db.insert(sessions)
       .values({
-        id: sessionId, projectDir: '', cwd, source: 'web', claudeDirId,
-        permissionMode: opts.permissionMode, model: opts.model ?? null,
+        id: sessionId, projectDir: '', cwd, source: 'web', claudeDirId, provider,
+        permissionMode, model: opts.model ?? null, effort: opts.effort ?? null,
+        ...bornWith(provider, opts.prompt, sessionId),
         spawnedBy: spawnedBy ?? null,
         purpose: purpose ?? null,
         progressList,
@@ -2406,13 +2682,30 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * checkout: a revive would start it there. It takes nothing — `in_setup`;
    * the composer's messages are queued for it before they get here.
    */
-  async function deliverToSession(id: string, text: string, attachments?: string[]): Promise<Delivery> {
+  async function deliverToSession(id: string, text: string, attachments?: string[], from?: SenderSession): Promise<Delivery> {
     if (setupStore.pending(id)) return { outcome: 'in_setup', uuid: null };
-    return deliverNow(id, text, attachments);
+    return deliverNow(id, text, attachments, from);
   }
 
   /** `deliverToSession` past its setup guard: the setup's own queue goes in through here. */
-  async function deliverNow(id: string, text: string, attachments?: string[]): Promise<Delivery> {
+  async function deliverNow(id: string, text: string, attachments?: string[], from?: SenderSession): Promise<Delivery> {
+    if (!from) return deliverAs(id, text, attachments);
+    const uuid = randomUUID();
+    senders.record(id, uuid, from);
+    let delivery: Delivery | null = null;
+    try {
+      delivery = await deliverAs(id, text, attachments, { uuid, from });
+      return delivery;
+    } finally {
+      // Not delivered, or taken as the answer to what the session was asking: no entry is written under it.
+      if (delivery?.uuid !== uuid) senders.forget(id, uuid);
+    }
+  }
+
+  /** The sessions of a provider that keeps its conversations that a message is starting again. */
+  const reviving = new Map<string, Promise<unknown>>();
+
+  async function deliverAs(id: string, text: string, attachments?: string[], by?: { uuid: string; from: SenderSession }): Promise<Delivery> {
     // Writing to an ended session reopens it, whichever path below delivers
     // the message — a session someone is typing into is evidently not over
     // (spec 2026-09-24-sessions-end-only-by-hand-design § 1). Only once it
@@ -2422,9 +2715,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // newest leaf is still the old branch, and a plain send or revive would
     // carry on from it (spec 2026-09-29-rewind-design § Runner).
     const pending = rewindStore.pending(id);
-    if (pending) return sendRewind(id, pending, text, attachments, reopen);
+    if (pending) return sendRewind(id, pending, text, attachments, reopen, by?.uuid);
     try {
-      const uuid = ctx.runner.send(id, text, attachments);
+      const uuid = by ? ctx.runner.send(id, text, attachments, by) : ctx.runner.send(id, text, attachments);
       reopen();
       return { outcome: 'sent', uuid };
     } catch {
@@ -2439,10 +2732,31 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // not lost: the client keeps it and offers where to continue (spec
       // 2026-12-08-move-a-session-to-another-folder-design § The check).
       if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
-      const uuid = randomUUID();
-      await revive(row, text, attachments, reopen, { promptUuid: uuid });
+      const uuid = by?.uuid ?? randomUUID();
+      const start = () => revive(row, text, attachments, reopen, { promptUuid: uuid });
+      if (!conversations.keeps(id)) await start();
+      else {
+        // One that came while another message waited to start it is sent to what that one started.
+        const under = reviving.get(id);
+        if (under) {
+          await under.catch(() => {});
+          return deliverAs(id, text, attachments, by);
+        }
+        const mine = waitForExit(id).then(start).finally(() => reviving.delete(id));
+        reviving.set(id, mine);
+        await mine;
+      }
       return { outcome: 'revived', uuid };
     }
+  }
+
+  /**
+   * Waits out a process that was let go and is still ending, where the
+   * provider keeps the conversation: it holds the conversation until it is
+   * gone, and refuses a second one. Claude's holds nothing.
+   */
+  async function waitForExit(id: string): Promise<void> {
+    if (conversations.keeps(id) && ctx.runner.isExiting(id)) await ctx.runner.stopAndWait(id, ctx.rewindStopTimeoutMs);
   }
 
   // ---- Usage limits (spec: 2026-10-03-usage-limits-design) ---------------
@@ -2451,7 +2765,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const limits = ctx.limits;
     // A wait firing goes into the session the way the composer's text does:
     // sent if the Runner holds it, revived by resuming if not.
-    limits.deliver = (id, text, attachments) => deliverToSession(id, text, attachments.length ? attachments : undefined);
+    limits.deliver = (id, text, attachments, from) => deliverToSession(id, text, attachments.length ? attachments : undefined, from);
 
     // The other members' directories are merged in for this device's own
     // windows; a request that came over a channel gets this device's alone
@@ -2487,8 +2801,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     extra: Pick<Parameters<Runner['start']>[0], 'promptUuid' | 'resumeSessionAt' | 'resumeDropsTurn' | 'rewind'>,
   ): Promise<void> {
     const id = row.id;
-    const permissionMode = (row.permission_mode ??
-      ctx.settings.get('default_permission_mode')) as PermissionMode;
+    const permissionMode = modeOfRow(row);
     // Reopened ahead of the start, not after it: the Runner announces the
     // revived session as it starts, and it reads the row for that.
     reopen();
@@ -2497,6 +2810,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         cwd: row.cwd, prompt: text, permissionMode, resume: id,
         // Its own directory, never a choice: the transcript and the login are there.
         claudeDirId: launchDirOf(row.claude_dir_id),
+        ...resumeOn(row),
         // Without this, reviving silently moved the session onto the CLI's
         // default model.
         model: row.model ?? undefined,
@@ -2529,6 +2843,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   async function sendRewind(
     id: string, pending: PendingRewind, text: string, attachments: string[] | undefined, reopen: () => void,
+    uuid: string = randomUUID(),
   ): Promise<Delivery> {
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
@@ -2537,7 +2852,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (ctx.registry.get(id)) return { outcome: 'terminal', uuid: null };
     if (!ctx.runner.folderExists(row.cwd)) return { outcome: 'folder_missing', uuid: null, path: row.cwd };
     await stopForRewind(id);
-    const uuid = randomUUID();
     await revive(row, text, attachments, reopen, {
       promptUuid: uuid,
       resumeSessionAt: pending.forkUuid,
@@ -2574,6 +2888,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   /** Tells every window on the session to read its transcript again. */
   function publishReset(id: string): void {
+    conversations.changed(id);
     ctx.hub.publish(`session:${id}`, { event: 'transcript_reset' });
   }
 
@@ -2619,7 +2934,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       source: 'server',
       kind: 'rewind_refused',
       sessionId: id,
-      message: `The CLI refused the rewind; ${restored}`,
+      message: `${conversations.keeps(id) ? ctx.runner.providers.nameOf(providerOf(id)!) : 'The CLI'} refused the rewind; ${restored}`,
       detail: message,
       context: pending
         ? {
@@ -2634,12 +2949,27 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     publishRewindEdge(id);
   }
 
+  /**
+   * The session that wrote a request's message, or undefined for the user: by
+   * the tool call the request comes from, or by the channel of the device it
+   * comes from (`MessageSenders`). `claimed`, the body's `from`, is read from
+   * another device alone; no agent's words reach it, since the device it
+   * runs on writes it.
+   */
+  function senderOf(req: FastifyRequest, claimed: unknown): SenderSession | undefined {
+    const caller = callerSession(req.headers, ctx.controlKey);
+    if (caller !== null) return senders.describe(caller) ?? undefined;
+    const device = req.headers[DEVICE_HEADER];
+    return (typeof device === 'string' ? senders.fromMember(device, claimed) : null) ?? undefined;
+  }
+
   /** What only Orbital answers: sent as a message, it would reach the agent as text. */
   const LOCAL_COMMANDS = new Set(ORBITAL_COMMANDS.map((c) => `/${c.name}`));
 
   app.post('/api/sessions/:id/messages', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { text, attachments } = req.body as { text: string; attachments?: string[] };
+    const { text, attachments, from: claimed } = req.body as { text: string; attachments?: string[]; from?: unknown };
+    const from = senderOf(req, claimed);
     if (invalidAttachments(attachments)) {
       return reply.code(400).send({ error: 'invalid_attachment' });
     }
@@ -2651,13 +2981,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A session waiting for a limit reset does not take the message now: it
     // is held and sent at the reset, in place of the continuation text (spec
     // 2026-10-03-usage-limits-design § Writing to a waiting session).
-    if (ctx.limits?.queue(id, typeof text === 'string' ? text : '', attachments)) {
+    if (ctx.limits?.queue(id, typeof text === 'string' ? text : '', attachments, from)) {
       return { ok: true, queued: true };
     }
     // Nor does a session whose worktree is being set up, or could not be:
     // it goes in after the first prompt, once the session starts (spec
     // 2026-11-09-worktree-setup-in-background-design § Messages).
-    if (setupStore.queue(id, { text: typeof text === 'string' ? text : '', ...(attachments?.length ? { attachments } : {}) })) {
+    if (setupStore.queue(id, { text: typeof text === 'string' ? text : '', ...(attachments?.length ? { attachments } : {}), ...(from ? { from } : {}) })) {
       // A started session's queue a restart left waits for this: it goes in now, ahead of this one.
       setups.resume(id);
       return { ok: true, queued: true };
@@ -2668,12 +2998,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       .from(sessions).where(eq(sessions.id, id)).get();
     let delivery: Delivery;
     try {
-      delivery = await deliverToSession(id, text, attachments);
+      delivery = await deliverToSession(id, text, attachments, from);
     } catch (err) {
       if (err instanceof RewindStopError) return reply.code(504).send({ error: 'stop_timeout', message: err.message });
       throw err;
     }
-    if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments);
+    if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments, from);
     if ((delivery.outcome === 'sent' || delivery.outcome === 'revived')
       && launched?.source === 'web' && !launched.purpose) nameFromFirstMessage(id, text);
     return deliveryReply(delivery, reply, 'session is live in a terminal');
@@ -2686,7 +3016,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * was read again. The sender's copy takes this one's place by text and
    * images, so both carry the image entries the same way.
    */
-  function publishSentTurn(id: string, uuid: string, text: string, attachments?: string[]) {
+  function publishSentTurn(id: string, uuid: string, text: string, attachments?: string[], from?: SenderSession) {
     const images = (attachments ?? []).flatMap((ref) => ctx.images.entry(ref) ?? []);
     const turn: ChatMessage = {
       id: `${SENT_TURN_PREFIX}${uuid}`,
@@ -2694,6 +3024,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       text,
       timestamp: new Date().toISOString(),
       uuid,
+      ...(from ? { fromSession: from } : {}),
       ...(images.length > 0 ? { images } : {}),
     };
     ctx.hub.publish(`session:${id}`, { event: 'message', message: turn });
@@ -2721,6 +3052,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   // ---- Rewind (spec: 2026-09-29-rewind-design) ---------------------------
 
+  /** A user's message as a place to go back to: where the conversation is cut, in the words of its provider. */
+  interface PickedMessage {
+    forkUuid: string;
+    /** The turn that is all a rewind here drops; null when more goes with it. */
+    dropsTurn: string | null;
+    text: string;
+  }
+
+  /** Null for a message that cannot be picked. Rejects where the provider cannot be asked. */
+  async function pickMessage(id: string, uuid: string): Promise<PickedMessage | null> {
+    if (conversations.keeps(id)) {
+      const place = await conversations.rewindPlace(id, uuid);
+      return place && { forkUuid: place.at, dropsTurn: place.newest ? place.at : null, text: place.text };
+    }
+    const target = readBranchOf(id)?.targets.get(uuid);
+    return target ? { forkUuid: target.forkUuid, dropsTurn: target.newest ? uuid : null, text: target.text } : null;
+  }
+
   /**
    * Picks a rewind: the conversation goes back to just before one of the
    * user's messages, pending until the next send. The client has already
@@ -2745,17 +3094,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return reply.code(400).send({ error: 'draft must be a string' });
     }
     const uuid = body.uuid;
-    const refused = () => {
-      if (ctx.registry.get(id)) return reply.code(409).send({ error: 'terminal_session' });
-      if (rewindStore.pending(id)) return reply.code(409).send({ error: 'rewind_pending' });
-      if (!readBranchOf(id)?.targets.has(uuid)) return reply.code(409).send({ error: 'not_rewindable' });
-      return null;
+    /** The place to cut at, or why there is none. */
+    const pick = async (): Promise<PickedMessage | { status: number; body: object }> => {
+      const conflict = (error: string) => ({ status: 409, body: { error } });
+      if (ctx.registry.get(id)) return conflict('terminal_session');
+      if (rewindStore.pending(id)) return conflict('rewind_pending');
+      try {
+        return await pickMessage(id, uuid) ?? conflict('not_rewindable');
+      } catch (err) {
+        return { status: 503, body: historyUnavailable(err) };
+      }
     };
     if (!db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get()) {
       return reply.code(404).send({ error: 'not found' });
     }
-    const early = refused();
-    if (early) return early;
+    const early = await pick();
+    if ('status' in early) return reply.code(early.status).send(early.body);
     try {
       await stopForRewind(id);
     } catch (err) {
@@ -2764,14 +3118,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // Asked again: the stopped turn may have written on, and another window
     // may have picked while this one waited.
-    const late = refused();
-    if (late) return late;
-    const target = readBranchOf(id)!.targets.get(uuid)!;
+    const target = await pick();
+    if ('status' in target) return reply.code(target.status).send(target.body);
     rewindStore.createPending({
       sessionId: id,
       targetUuid: uuid,
       forkUuid: target.forkUuid,
-      dropsTurn: target.newest ? uuid : null,
+      dropsTurn: target.dropsTurn,
       hiddenCount: body.hiddenCount,
       text: target.text,
       priorDraft: typeof body.draft === 'string' ? body.draft : '',
@@ -2805,7 +3158,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // The subagents' files feed the walkthrough too, so they are part of the
     // stamp: an agent that writes on changes it while the parent file sits
     // still.
-    const stamp = `${fileStamp(transcriptPath) ?? '-'}#${dirStamp(subagentDirOf(transcriptPath))}`;
+    const stamp = `${fileStamp(transcriptPath) ?? conversations.whole(id).stamp}#${dirStamp(subagentDirOf(transcriptPath))}`;
     const spine = spines.get(transcriptPath, stamp, () =>
       buildWalkthrough(readTranscriptMessages(id) ?? [], readSubagentMessages(transcriptPath, ctx.images)),
     );
@@ -2822,7 +3175,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return { ...spine, ...narrationFields(ctx.narrator.state(id), spine.steps.map((s) => s.id)) };
   }
 
-  app.get('/api/sessions/:id/walkthrough', (req, reply) => {
+  app.get('/api/sessions/:id/walkthrough', { preHandler: readFirst }, (req, reply) => {
     const { id } = req.params as { id: string };
     const found = spineFor(id);
     if (!found) return reply.code(404).send({ error: 'not found' });
@@ -2830,7 +3183,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   });
 
   /** The header's entry control asks this; it is the same parse, smaller answer. */
-  app.get('/api/sessions/:id/walkthrough/summary', (req, reply) => {
+  app.get('/api/sessions/:id/walkthrough/summary', { preHandler: readFirst }, (req, reply) => {
     const { id } = req.params as { id: string };
     const found = spineFor(id);
     if (!found) return reply.code(404).send({ error: 'not found' });
@@ -2851,7 +3204,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * flight for it. The page hears the row change on `session:<id>` — now,
    * as it goes pending, and again when the narrator finishes.
    */
-  app.post('/api/sessions/:id/walkthrough/narrate', (req, reply) => {
+  app.post('/api/sessions/:id/walkthrough/narrate', { preHandler: readFirst }, (req, reply) => {
     const { id } = req.params as { id: string };
     const found = spineFor(id);
     if (!found) return reply.code(404).send({ error: 'not found' });
@@ -2886,7 +3239,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    *   takes it in. What each answer *says* is the client's business; only its
    *   presence is checked here.
    * - `permission` and `plan` take `{approved, message?}`. `message` is what
-   *   the model reads back from a refusal.
+   *   the model reads back from a refusal. A yes with `forSession` holds for
+   *   the rest of the session where the ask `offersSession`.
    */
   app.post('/api/sessions/:id/decision/:decisionId', (req, reply) => {
     const { id, decisionId } = req.params as { id: string; decisionId: string };
@@ -2897,7 +3251,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A waiting view is answered by its own id while a decision is shown in front of it.
     if (pending && pending.id !== decisionId) pending = ctx.runner.waitingView(id);
     if (!pending || pending.id !== decisionId) return reply.code(404).send({ error: 'not found' });
-    const body = (req.body ?? {}) as { answers?: unknown; approved?: unknown; message?: unknown; value?: unknown };
+    const body = (req.body ?? {}) as { answers?: unknown; approved?: unknown; message?: unknown; value?: unknown; forSession?: unknown };
 
     let answer: DecisionAnswer;
     if (pending.kind === 'view') {
@@ -2948,8 +3302,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (body.message !== undefined && typeof body.message !== 'string') {
         return reply.code(400).send({ error: 'message must be a string' });
       }
+      if (body.forSession !== undefined && typeof body.forSession !== 'boolean') {
+        return reply.code(400).send({ error: 'forSession must be a boolean' });
+      }
       answer = {
         approved: body.approved,
+        ...(body.forSession ? { forSession: true } : {}),
         ...(typeof body.message === 'string' ? { message: body.message } : {}),
       };
     }
@@ -2976,9 +3334,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   app.post('/api/sessions/:id/model', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { model } = (req.body ?? {}) as { model?: unknown };
+    const { model, effort: rawEffort } = (req.body ?? {}) as { model?: unknown; effort?: unknown };
     if (typeof model !== 'string' || !model) {
       return reply.code(400).send({ error: 'model is required' });
+    }
+    const asked = rawEffort ?? undefined;
+    if (asked !== undefined && (typeof asked !== 'string' || !asked)) {
+      return reply.code(400).send({ error: INVALID_EFFORT });
     }
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
@@ -2989,11 +3351,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (ctx.registry.get(id)) {
       return reply.code(409).send({ error: 'session is live in a terminal' });
     }
+    // Its models are known only where the provider lists them; one that cannot
+    // be asked now keeps whatever it is told, and says so when it starts.
+    const provider = await ctx.runner.availability.of(row.provider);
+    const refusal = provider?.status === 'ready' ? choiceRefusal(provider, { model, effort: asked }) : null;
+    if (refusal) return reply.code(400).send(refusal);
+    const effort = provider ? effortOn(provider, model, asked, row.effort) : undefined;
     if (ctx.runner.status(id)) {
-      await ctx.runner.setModel(id, model);
+      await ctx.runner.setModel(id, model, effort);
     }
     // An ended session keeps the choice too: it is what the revive resumes on.
-    db.update(sessions).set({ model }).where(eq(sessions.id, id)).run();
+    db.update(sessions).set({ model, effort: effort ?? null }).where(eq(sessions.id, id)).run();
     const updated = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, updated) });
     return { ok: true };
@@ -3002,13 +3370,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   app.post('/api/sessions/:id/permission-mode', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { mode } = (req.body ?? {}) as { mode?: unknown };
-    if (!isPermissionMode(mode)) {
-      return reply.code(400).send({ error: 'mode must be a permission mode' });
-    }
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as
       | SessionRow
       | undefined;
     if (!row) return reply.code(404).send({ error: 'not found' });
+    if (!ctx.runner.providers.hasMode(row.provider, mode)) {
+      return reply.code(400).send({ error: 'mode must be a permission mode' });
+    }
     // Same rule as the model switch: a terminal-owned session is not ours.
     if (ctx.registry.get(id)) {
       return reply.code(409).send({ error: 'session is live in a terminal' });
@@ -3203,10 +3571,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const row = db.select({ source: sessions.source, endedAt: sessions.endedAt })
       .from(sessions).where(eq(sessions.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not found' });
+    // Another provider's program is not Orbital's to end: the user closes it.
+    if (ctx.registry.get(id)?.pid === null) {
+      await ctx.registry.refresh?.(id);
+      if (ctx.registry.get(id)) {
+        return reply.code(409).send({ error: STILL_OPEN, message: 'The session is still open in another program. Close it there first.' });
+      }
+    }
     db.update(sessions).set({ source: 'web', endedAt: null }).where(eq(sessions.id, id)).run();
     const restore = () => db.update(sessions).set(row).where(eq(sessions.id, id)).run();
     const live = ctx.registry.get(id);
-    if (live) {
+    if (live && live.pid !== null) {
       const reused = ctx.registry.all().some((other) => other.pid === live.pid && other.sessionId !== id);
       const outcome = reused ? 'not_claude' : await (ctx.endCli ?? endCli)(live.pid);
       if (outcome === 'still_running') {
@@ -3253,10 +3628,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // § 4 Server, Decision 7). A session that ran on the default model stays
     // on it; one with no mode recorded gets the default mode, as a new
     // session would.
-    const permissionMode = (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as any;
+    const permissionMode = launchMode(ctx, row.provider, row.permission_mode);
     const model = row.model ?? undefined;
     // The fresh session stays under the cleared one's directory.
-    const claudeDirId = launchDirOf(row.claude_dir_id);
+    const claudeDirId = dirFor(row.provider, launchDirOf(row.claude_dir_id));
+    const effort = row.effort ?? undefined;
     // A progress list too, while Labs offers one — unless the harness goes
     // on in the new session: a session follows one or the other (spec
     // 2026-11-09-progress-list-design § Turning it on).
@@ -3266,12 +3642,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // handoff's do (spec 2026-12-12-session-notes-design § Lifecycle).
     const newId = await withNotesOf(id, (sessionId) => ctx.runner.start({
       cwd: row.cwd, prompt: '', sessionId,
-      permissionMode, model, claudeDirId, progressList,
+      permissionMode, model, effort, claudeDirId, progressList, provider: row.provider,
     }));
     db.insert(sessions)
       .values({
         id: newId, projectDir: '', cwd: row.cwd, source: 'web', claudeDirId,
-        permissionMode, model: model ?? null, progressList, lastAt: Date.now(),
+        permissionMode, model: model ?? null, effort: effort ?? null, progressList, provider: row.provider, lastAt: Date.now(),
       })
       .onConflictDoNothing()
       .run();
@@ -3301,6 +3677,16 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .where(eq(sessions.id, id))
         .run();
     };
+    /** Who hears that the copy could not be cut: the new session ended before it began. */
+    const forkFromMessage = (from: string) => ({
+      started: () => {},
+      refused: (message: string) => {
+        ctx.errors.record({
+          source: 'server', kind: 'session_failed', sessionId: from,
+          message: 'The fork from a message could not be started.', detail: message,
+        });
+      },
+    });
     registerForkRoutes(app, {
       settings: ctx.settings,
       selfId: () => ctx.remote.selfId(),
@@ -3309,22 +3695,37 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (!row) return null;
         return {
           cwd: row.cwd, title: row.title ?? '', model: row.model ?? null,
-          permissionMode: (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as PermissionMode,
-          claudeDirId: launchDirOf(row.claude_dir_id), source: row.source,
+          permissionMode: launchMode(ctx, row.provider, row.permission_mode),
+          claudeDirId: launchDirOf(row.claude_dir_id), source: row.source, provider: row.provider, effort: row.effort,
         };
       },
       inSetup: (id) => !!setupStore.pending(id),
-      launch: async ({ from, ...opts }) => {
+      forkPlace: async (id, uuid) => {
+        try {
+          return (await pickMessage(id, uuid))?.forkUuid ?? null;
+        } catch (err) {
+          throw Object.assign(new Error(historyUnavailable(err).message), { statusCode: 503 });
+        }
+      },
+      launch: async ({ from, before, ...opts }) => {
         // A fork or a handoff on this device takes the notes along, there
         // before its first turn runs (spec 2026-12-12-session-notes-design § Lifecycle).
-        const sessionId = await withNotesOf(from, (pinned) => launchSession({ ...opts, sessionId: pinned }));
+        const sessionId = await withNotesOf(from, (pinned) => launchSession({
+          ...opts, sessionId: pinned, provider: providerOf(from),
+          ...(before !== undefined ? { resumeSessionAt: before, rewind: forkFromMessage(from) } : {}),
+        }));
         claimRow(sessionId, opts);
         copyManualTags(from, sessionId);
+        senders.copy(from, sessionId);
         publishSession(sessionId);
         return sessionId;
       },
+      isImportedMode: (mode): mode is string => ctx.runner.providers.hasMode(DEFAULT_PROVIDER, mode),
       launchImported: async ({ sessionId, ...opts }) => {
-        const started = await launchSession({ ...opts, resume: sessionId, claudeDirId: ctx.claudeDirs.defaultId() });
+        // What a member stages is a Claude Code transcript.
+        const started = await launchSession({
+          ...opts, resume: sessionId, claudeDirId: claudesDefaultId(), provider: DEFAULT_PROVIDER,
+        });
         claimRow(started, opts);
         publishSession(started);
         return started;
@@ -3346,12 +3747,19 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         return findTranscript(join(claudeDirPathOf(launchDirOf(row.claudeDirId)), 'projects'), id);
       },
       writeHandoff: (id, source, instructions) =>
-        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, claudeDirId: source.claudeDirId, instructions }),
+        fork.writeHandoff(id, { cwd: source.cwd, model: source.model, instructions }),
       uncommittedFiles: (cwd) => gitCommands.uncommittedFiles(cwd),
       ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
+      ...(fork.memberRefuses ? { memberRefuses: fork.memberRefuses } : {}),
       ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
+      elsewhereRefusal: (id) => {
+        const refusal = sessionRefusal(db, ctx.runner.providers, id, { operation: 'Forking the session to another device', capability: 'forkElsewhere' });
+        if (!refusal) return null;
+        const { error, message } = refusalBody(refusal);
+        return { status: refusal.statusCode, body: { error, message: `${message} Fork it on its own device, or hand it off.` } };
+      },
       staging: fork.staging,
-      importProjectsDir: () => join(claudeDirPathOf(ctx.claudeDirs.defaultId()), 'projects'),
+      importProjectsDir: () => join(claudeDirPathOf(claudesDefaultId()), 'projects'),
     });
   }
 
@@ -3379,7 +3787,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    *
    * Works for a terminal session too: the content comes off disk.
    */
-  app.post('/api/sessions/:id/retitle', async (req, reply) => {
+  app.post('/api/sessions/:id/retitle', { preHandler: readFirst }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const messages = readTranscriptMessages(id);
     if (!messages) return reply.code(404).send({ error: 'not found' });
@@ -3597,15 +4005,29 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         cwd: sessions.cwd,
         model: sessions.model,
         resolvedModel: sessions.resolvedModel,
+        provider: sessions.provider,
+        effort: sessions.effort,
         lastAt: sessions.lastAt,
+        permissionMode: sessions.permissionMode,
         progressListChoice: sessions.progressListChoice,
       })
       .from(sessions)
-      .where(ne(sessions.cwd, ''))
+      .where(and(ne(sessions.cwd, ''), ofShownProvider()))
       .orderBy(desc(sessions.lastAt))
       .limit(PROJECTS_SCAN_ROWS)
       .all();
-    const projects: Array<{ cwd: string; lastModel: string | null; lastAt: number | null; lastProgressList: boolean }> = [];
+    const projects: Array<{
+      cwd: string;
+      /** The model of the newest session here that ran on Claude. */
+      lastModel: string | null;
+      /** What the newest session here ran on. */
+      last: { provider: string; model: string | null; effort: string | null };
+      /** What the newest session here of each provider ran with, by the provider's id. */
+      lastUsed: Record<string, LastUsed>;
+      lastAt: number | null; lastProgressList: boolean;
+    }> = [];
+    const lastModels = new Map<string, string | null>();
+    const lastUsed = new Map<string, Record<string, LastUsed>>();
     // The New session dialog's progress list switch, remembered per
     // directory as the model is (spec 2026-11-09-progress-list-design §
     // Scope): what the switch said for the newest session the dialog started
@@ -3615,6 +4037,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     for (const row of rows) {
       const cwd = repoOfWorktreeDir(row.cwd);
       if (row.progressListChoice !== null && !progressLists.has(cwd)) progressLists.set(cwd, row.progressListChoice);
+      const model = row.model ?? row.resolvedModel ?? null;
+      if (isClaudes(row) && !lastModels.has(cwd)) lastModels.set(cwd, model);
+      const used = lastUsed.get(cwd) ?? {};
+      lastUsed.set(cwd, used);
+      if (!Object.hasOwn(used, row.provider)) used[row.provider] = { model, effort: row.effort, permissionMode: row.permissionMode };
     }
     const seen = new Set<string>();
     for (const row of rows) {
@@ -3625,7 +4052,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       seen.add(cwd);
       projects.push({
         cwd,
-        lastModel: row.model ?? row.resolvedModel ?? null,
+        lastModel: lastModels.get(cwd) ?? null,
+        last: { provider: row.provider, model: row.model ?? row.resolvedModel ?? null, effort: row.effort },
+        lastUsed: lastUsed.get(cwd) ?? {},
         lastAt: row.lastAt ?? null,
         lastProgressList: progressLists.get(cwd) ?? false,
       });
@@ -3649,15 +4078,24 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // named is gone, so the prefill falls through to `defaultClaudeDir`.
   app.get('/api/sessions/defaults', () => {
     const last = Number(ctx.settings.get(LAST_CLAUDE_DIR_KEY) || NaN);
+    const claudeDirs = ctx.claudeDirs.info();
+    const byProvider = (idOf: (provider: string) => number | undefined) => Object.fromEntries(
+      [...new Set(claudeDirs.map((d) => d.provider))].flatMap((provider) => { const id = idOf(provider); return id === undefined ? [] : [[provider, id]]; }),
+    );
     return {
-      permissionMode: (ctx.settings.get('default_permission_mode') || 'acceptEdits') as PermissionMode,
+      permissionMode: launchMode(ctx, DEFAULT_PROVIDER, null),
       model: ctx.settings.get('default_model') || null,
       rememberModelPerProject: ctx.settings.get('remember_model_per_project') !== 'false',
       // Whether New session offers the progress list switch: the phone cannot read the setting.
       progressListEnabled: ctx.settings.get(PROGRESS_LIST_ENABLED_KEY) === 'true',
-      claudeDirs: ctx.claudeDirs.info().map(({ id, name, path, account, exists }) => ({ id, name, path, account, exists })),
+      claudeDirs: claudeDirs.map(({ id, name, path, account, exists, provider }) => ({ id, name, path, account, exists, provider })),
       defaultClaudeDir: ctx.claudeDirs.defaultId(),
-      lastClaudeDir: Number.isInteger(last) && ctx.claudeDirs.has(last) ? last : null,
+      lastClaudeDir: ctx.claudeDirs.isProfileOf(DEFAULT_PROVIDER, last) ? last : null,
+      defaultProfiles: byProvider((provider) => claudeDirs.find((d) => d.provider === provider && d.isDefault)?.id),
+      lastProfiles: byProvider((provider) => {
+        const id = Number(ctx.settings.get(isClaudes({ provider }) ? LAST_CLAUDE_DIR_KEY : lastProfileKey(provider)) || NaN);
+        return claudeDirs.find((d) => d.id === id && d.provider === provider)?.id;
+      }),
     };
   });
 
@@ -3690,6 +4128,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     return recent;
   }
+
+  // Each provider: whether a session can be started on it now, or why not, and
+  // with what, in its own words. `?refresh=1` asks it again: the user has just
+  // installed it, or logged in. How many sessions of a hidden one run on is
+  // for this device's Settings alone (adr switching-a-provider-off-hides-its-sessions).
+  app.get('/api/providers', async (req) => {
+    const providers = await ctx.runner.availability.list({ refresh: (req.query as Record<string, string>).refresh === '1' });
+    if (req.headers[DEVICE_HEADER] !== undefined || isControlRequest(req.headers, ctx.controlKey)) return { providers };
+    const runningOf = (provider: string) => ctx.runner.busyCount((id) => providerOf(id) === provider);
+    return { providers: providers.map((p) => (p.status === 'off' ? { ...p, running: runningOf(p.id) } : p)) };
+  });
 
   app.get('/api/models', async (req, reply) => {
     const dirId = ctx.claudeDirs.resolveId((req.query as Record<string, string>).claudeDir);
@@ -3845,23 +4294,48 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   app.get('/api/claude-dirs', () => ({ claudeDirs: ctx.claudeDirs.info() }));
 
+  /**
+   * Whether the request may do this to a profile of `provider`, or the
+   * refusal. The accounts of a provider other than Claude are the user's own
+   * to arrange: not a session's tools', and where one is kept is said on the
+   * device itself.
+   */
+  const profileChangeRefused = (req: FastifyRequest, reply: FastifyReply, provider: string, path: unknown): boolean => {
+    if (isClaudes({ provider })) return false;
+    if (isControlRequest(req.headers, ctx.controlKey)) {
+      void reply.code(403).send({ error: 'not_for_a_session', message: 'Only the user can change the profiles of this provider.' });
+      return true;
+    }
+    if (path === undefined || req.headers[DEVICE_HEADER] === undefined) return false;
+    void reply.code(403).send({ error: 'not_allowed' });
+    return true;
+  };
+
+  /** `provider`, Claude where it is absent, is one that has profiles and is switched on. */
   app.post('/api/claude-dirs', (req, reply) => {
-    const body = (req.body ?? {}) as { name?: unknown; path?: unknown };
-    const result = ctx.claudeDirs.add(body);
+    const body = (req.body ?? {}) as { name?: unknown; path?: unknown; provider?: unknown };
+    const provider = body.provider ?? DEFAULT_PROVIDER;
+    if (typeof provider !== 'string' || ctx.claudeDirs.profileOf(provider) === undefined) return reply.code(400).send({ error: 'invalid_provider' });
+    if (profileChangeRefused(req, reply, provider, body.path ?? null)) return reply;
+    const result = ctx.claudeDirs.add({ name: body.name, path: body.path, provider });
     if (!result.ok) return claudeDirFailure(reply, result.error);
     return reply.code(201).send({ claudeDir: claudeDirInfo(result.dir.id) });
   });
 
   app.patch('/api/claude-dirs/:id', (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const body = (req.body ?? {}) as { name?: unknown; path?: unknown };
+    const body = (req.body ?? {}) as { name?: unknown; path?: unknown; isDefault?: unknown };
+    if (body.isDefault !== undefined && body.isDefault !== true) return reply.code(400).send({ error: 'invalid_default' });
+    if (profileChangeRefused(req, reply, providerOfDir(id), body.path)) return reply;
     const result = ctx.claudeDirs.update(id, { name: body.name, path: body.path });
     if (!result.ok) return claudeDirFailure(reply, result.error);
+    if (body.isDefault === true) ctx.claudeDirs.setDefault(id);
     return { claudeDir: claudeDirInfo(id) };
   });
 
   app.delete('/api/claude-dirs/:id', (req, reply) => {
     const id = Number((req.params as { id: string }).id);
+    if (profileChangeRefused(req, reply, providerOfDir(id), undefined)) return reply;
     const result = ctx.claudeDirs.remove(id);
     if (!result.ok) return claudeDirFailure(reply, result.error);
     return reply.code(204).send();
@@ -3907,16 +4381,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body)) {
       return reply.code(400).send({ error: 'invalid_body' });
     }
-    // The default must name a configured directory; nothing is saved when it does not.
+    // A provider's default must name a configured profile of its own; nothing is saved when it does not.
     const patch = req.body as Record<string, string>;
     // The views' CDN hosts are stored only as `readCdnHosts` reads them back:
     // a list it would quietly shorten or rewrite is refused instead.
     if (VIEWS_CDN_HOSTS_KEY in patch && !cdnHostsRoundTrip(patch[VIEWS_CDN_HOSTS_KEY])) {
       return reply.code(400).send({ error: 'invalid_cdn_hosts' });
     }
-    if (DEFAULT_CLAUDE_DIR_KEY in patch && ctx.claudeDirs.resolveId(patch[DEFAULT_CLAUDE_DIR_KEY]) === null) {
-      return reply.code(400).send({ error: 'unknown_claude_dir' });
-    }
+    const isNoDefault = ([key, id]: [string, unknown]) => {
+      const provider = providerOfDefaultKey(key);
+      return provider !== null && !ctx.claudeDirs.isProfileOf(provider, id);
+    };
+    if (Object.entries(patch).some(isNoDefault)) return reply.code(400).send({ error: 'unknown_claude_dir' });
     // One relay per group: while this device is in one the URL and secret
     // stay, and moving a whole group is not built yet (idea move-a-group-to-another-relay).
     const relayChange = ['remote_relay_url', 'remote_relay_secret']
@@ -4002,7 +4478,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return { count: ctx.retention.preview(String(days ?? '')) };
   });
 
-  if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings });
+  if (ctx.views) registerViewRoutes(app, { db, hub: ctx.hub, views: ctx.views, settings: ctx.settings, readFirst });
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
   if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);

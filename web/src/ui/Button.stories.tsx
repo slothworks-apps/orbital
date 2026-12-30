@@ -108,6 +108,7 @@ const SIZES: NonNullable<ButtonProps['size']>[] = [
   'view-touch',
   'answer',
   'answer-touch',
+  'ask-touch',
   'sound-play',
   'foot',
 ]

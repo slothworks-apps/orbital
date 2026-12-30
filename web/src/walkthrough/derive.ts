@@ -1,3 +1,4 @@
+import { actionOf, editedPathOf, toolActionOf } from '@orbital/shared/toolActions'
 import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import type { ApiSession, Gap, NarrationIntent, StepCall, Walkthrough, WalkthroughStep } from '../lib/types'
 
@@ -40,8 +41,6 @@ export function trailingGap(w: Walkthrough): Gap | null {
   return last && last.kind === 'gap' ? last : null
 }
 
-const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch'])
-
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** The one-line fold of a step's or gap's non-writing calls (canvas 21b/21c). */
@@ -52,13 +51,16 @@ export function foldedLine(folded: Record<string, number>): string {
 /** `foldedLine`'s parts, for a surface that sets each in its own ink (canvas 21c). */
 export function foldedParts(folded: Record<string, number>): string[] {
   const parts: string[] = []
-  const reads = folded.Read ?? 0
-  const commands = folded.Bash ?? 0
+  let reads = 0
+  let commands = 0
   let searches = 0
   let other = 0
   for (const [tool, n] of Object.entries(folded)) {
-    if (tool === 'Read' || tool === 'Bash') continue
-    if (SEARCH_TOOLS.has(tool)) searches += n
+    // The server counts by tool name, so the kind is read from the name.
+    const action = toolActionOf(tool)
+    if (action.kind === 'read') reads += n
+    else if (action.kind === 'shell') commands += n
+    else if (action.kind === 'search' || (action.kind === 'web' && action.does === 'search')) searches += n
     else other += n
   }
   if (reads) parts.push(`read ${plural(reads, 'file', 'files')}`)
@@ -80,7 +82,7 @@ export function callCounts(calls: StepCall[]): { added: number; removed: number 
   let removed = 0
   let any = false
   for (const c of calls) {
-    const change = describeFileChange(c.call.toolName, c.call.toolInput, c.result?.text, c.result?.isError === true)
+    const change = describeFileChange(actionOf(c.call), c.call.toolInput, c.result?.text, c.result?.isError === true)
     const counts = change ? changeCounts(change) : null
     if (!counts) continue
     any = true
@@ -97,9 +99,7 @@ export function callsOf(step: WalkthroughStep): StepCall[] {
 
 /** The file a writing call names, or null when its input carries none. */
 export function pathOf(c: StepCall): string | null {
-  const input = c.call.toolInput as Record<string, unknown> | null | undefined
-  const p = input?.file_path ?? input?.notebook_path
-  return typeof p === 'string' ? p : null
+  return editedPathOf(c.call)
 }
 
 /** Sum of `changeCounts` over every countable call on `path`; null when none is countable. */

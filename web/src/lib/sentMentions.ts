@@ -28,6 +28,8 @@ export interface MentionedSession {
   word: string
   /** The device it runs on, by name, when that is not this one; null here. */
   device: string | null
+  /** Its provider's name, while names show (`providerMarkOf`). */
+  provider?: string | null
 }
 
 /** 79d HOVER: the state in its colour, the device when elsewhere, and what a press does. */
@@ -35,6 +37,7 @@ export interface SentMentionTip {
   state: SessionStateKey
   word: string
   device: string | null
+  provider?: string | null
   action: string
 }
 
@@ -96,7 +99,7 @@ export function sentMentionView(
     id: inner === null ? null : { parts: idParts(inner), whole: inner },
     tip:
       pressable && session
-        ? { state: session.state, word: session.word, device: session.device, action: OPEN_ACTION }
+        ? { state: session.state, word: session.word, device: session.device, provider: session.provider, action: OPEN_ACTION }
         : null,
   }
 }

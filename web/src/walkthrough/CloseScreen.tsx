@@ -4,6 +4,7 @@ import { blindAlleySteps, callsOf, fileCounts, intentFor, midTurn, pathOf, plura
 import { GapLine } from './GapLine'
 import { BlinkDot, JumpLink, WalkButton } from './parts'
 import { mapHref } from './route'
+import { toolWordOf } from '../lib/toolWords'
 
 interface CloseScreenProps {
   id: string
@@ -144,7 +145,7 @@ export function CloseScreen({ id, session, walkthrough, onJump, bar }: CloseScre
               <div key={call.call.id} className="flex flex-col gap-1.5 rounded-[9px] border border-dashed border-line/30 bg-space/40 px-3.5 py-3">
                 <span className="flex items-center gap-2 font-mono fs-11.5 text-ink-900/70">
                   <span className="min-w-0 truncate">
-                    ⚙ {call.call.toolName}: <span className="text-ink-100">{pathOf(call)}</span>
+                    ⚙ {toolWordOf(call.call)}: <span className="text-ink-100">{pathOf(call)}</span>
                   </span>
                   <span className="flex-1" />
                   <span className="shrink-0 fs-9.5 tracking-[.12em] text-ink-100">NOT APPLIED</span>

@@ -6,6 +6,7 @@ import {
   claudeDirPrefill,
   claudeDirTooltip,
   nextClaudeDir,
+  profilePrefills,
 } from '../lib/claudeDirs'
 import type { ClaudeDirName } from '../lib/types'
 
@@ -20,6 +21,27 @@ function monos(...names: string[]): string[] {
   const map = claudeDirMonograms(dirs)
   return dirs.map((d) => map.get(d.id) ?? '')
 }
+
+describe('the profiles of several providers', () => {
+  const dirs: ClaudeDirName[] = [
+    { id: 1, name: 'Personal' }, { id: 2, name: 'Work' },
+    { id: 7, name: 'Personal', provider: 'codex' }, { id: 8, name: 'Work', provider: 'codex' },
+  ]
+
+  it('opens each provider on one of its own, by the planet, the last launch and the default in turn', () => {
+    const last = { claude: 2 }, fallback = { claude: 1, codex: 7 }
+    expect(profilePrefills({ dirs, planet: { claudeDirId: 8, title: 'hero' }, last, fallback })).toEqual({
+      claude: { id: 2, from: 'last' }, codex: { id: 8, from: 'planet', planet: 'hero' },
+    })
+    expect(profilePrefills({ dirs, planet: null, last: { claude: 7 }, fallback })).toEqual({
+      claude: { id: 1, from: 'default' }, codex: { id: 7, from: 'default' },
+    })
+  })
+
+  it('may share a letter across providers', () => {
+    expect([...claudeDirMonograms(dirs).values()]).toEqual(['P', 'W', 'P', 'W'])
+  })
+})
 
 describe('claudeDirMonograms — canvas 44f', () => {
   it('is the first letter, upper-cased, while it is unique', () => {

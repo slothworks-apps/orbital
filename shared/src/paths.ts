@@ -21,6 +21,7 @@
  * keeps the `/` rule, so `Node.js` in a sentence stays text, and the media a
  * reply names (`mediaPathsInReply`) never includes a bare name.
  */
+import { shellCommandOf, type ToolAction } from './toolActions.js';
 
 /**
  * Extensions the viewer can show as text — a whitelist, because "not an
@@ -366,26 +367,22 @@ export function mediaPathsInReply(text: string): string[] {
 /** The input keys a screenshot tool names its file under (Playwright `filename`, Chrome DevTools `filePath`). */
 const SCREENSHOT_PATH_KEYS = ['filename', 'filePath', 'file_path', 'path'];
 
-/** An MCP tool that takes screenshots: `mcp__<server>__<…screenshot…>`. */
-export function isScreenshotTool(toolName: string): boolean {
-  return /^mcp__.+__.*screenshot/i.test(toolName);
-}
-
 /**
- * The image paths a tool call's input says it writes, in order and once
- * each (spec 2026-10-13-session-media-more-design § Written images): `Write`'s
- * `file_path`, a screenshot tool's file argument, and the image paths in a
- * `Bash` command's text. Whether the file is there is the server's question.
+ * The image paths a tool call says it writes, in order and once each (spec
+ * 2026-10-13-session-media-more-design § Written images): a written file, an
+ * image the agent made, a screenshot tool's file argument, and the image
+ * paths in a shell command's text. Whether the file is there is the server's
+ * question.
  */
-export function writtenImagePaths(toolName: string, input: unknown): string[] {
+export function writtenImagePaths(action: ToolAction, input: unknown): string[] {
   if (typeof input !== 'object' || input === null) return [];
   const args = input as Record<string, unknown>;
   const found: string[] = [];
-  if (toolName === 'Write') {
-    if (typeof args.file_path === 'string' && isImagePath(args.file_path)) found.push(args.file_path);
-  } else if (toolName === 'Bash') {
-    if (typeof args.command === 'string') found.push(...scanPaths(args.command, isImagePath).map((m) => m.path));
-  } else if (isScreenshotTool(toolName)) {
+  if ((action.kind === 'edit' && action.change === 'write') || action.kind === 'image') {
+    if (action.path !== undefined && isImagePath(action.path)) found.push(action.path);
+  } else if (action.kind === 'shell') {
+    found.push(...scanPaths(shellCommandOf(input) ?? '', isImagePath).map((m) => m.path));
+  } else if (action.kind === 'mcp' && action.screenshot) {
     for (const key of SCREENSHOT_PATH_KEYS) {
       const value = args[key];
       if (typeof value === 'string' && isImagePath(value.trim())) found.push(value.trim());

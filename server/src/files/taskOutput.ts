@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 
 /**
  * The most of a background task's output file one read hands out — the tail
@@ -70,10 +70,27 @@ function leadingContinuationBytes(buf: Buffer): number {
   return i;
 }
 
+/**
+ * A path the agent's commands may be able to write to must not lead out of
+ * their sandbox: one that has become a link, or anything else that is no
+ * plain file, counts as gone.
+ */
+class NotAFile extends Error {
+  readonly code = 'ENOENT';
+}
+
+function sizeOf(path: string): number {
+  const stat = lstatSync(path);
+  if (!stat.isFile()) throw new NotAFile(path);
+  return stat.size;
+}
+
 function readRange(path: string, start: number, length: number): Buffer {
   const buf = Buffer.alloc(length);
-  const fd = openSync(path, 'r');
+  // It can be swapped after `sizeOf` looked: the open itself refuses a link, and does not wait at a pipe.
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
+    if (!fstatSync(fd).isFile()) throw new NotAFile(path);
     const read = readSync(fd, buf, 0, length, start);
     return read === length ? buf : buf.subarray(0, read);
   } finally {
@@ -83,7 +100,8 @@ function readRange(path: string, start: number, length: number): Buffer {
 
 function isMissing(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException)?.code;
-  return code === 'ENOENT' || code === 'ENOTDIR';
+  // `ELOOP` is what a link answers to `O_NOFOLLOW`.
+  return code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP';
 }
 
 /**
@@ -97,7 +115,7 @@ function isMissing(err: unknown): boolean {
 export function readOutputTail(path: string, maxBytes: number = OUTPUT_TAIL_BYTES): OutputSlice | null {
   let size: number;
   try {
-    size = statSync(path).size;
+    size = sizeOf(path);
   } catch (err) {
     if (isMissing(err)) return null;
     throw err;
@@ -126,7 +144,7 @@ export function readOutputTail(path: string, maxBytes: number = OUTPUT_TAIL_BYTE
  */
 export function readExitCode(path: string): number | undefined {
   try {
-    const size = statSync(path).size;
+    const size = sizeOf(path);
     const start = Math.max(0, size - EXIT_LINE_BYTES);
     return parseExitCode(readRange(path, start, size - start).toString('utf8'));
   } catch {
@@ -161,7 +179,7 @@ export class OutputFollower {
 
   start(): void {
     try {
-      this.pos = statSync(this.path).size;
+      this.pos = sizeOf(this.path);
     } catch (err) {
       if (isMissing(err)) return this.onGone();
     }
@@ -178,7 +196,7 @@ export class OutputFollower {
   tick(): void {
     let size: number;
     try {
-      size = statSync(this.path).size;
+      size = sizeOf(this.path);
     } catch (err) {
       if (isMissing(err)) {
         this.stop();

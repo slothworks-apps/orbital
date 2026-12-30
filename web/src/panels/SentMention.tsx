@@ -1,9 +1,11 @@
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { fileOpenHandlers, useLongPress } from '../lib/fileOpen'
+import { useLongPress } from '../lib/fileOpen'
+import { openSession } from '../lib/openSession'
 import { sessionStateWord } from '../lib/orbitalCatalog'
 import { findOrbitalMentions, mayHoldOrbitalMention, type KnownOrbital } from '../lib/orbitalMentions'
 import { swatch } from '../lib/palette'
+import { providerMarkOf } from '../lib/providers'
 import { isPhone } from '../lib/platform'
 import { sentMentionView, type SentMentionView, type SentMentionTip } from '../lib/sentMentions'
 import { stateColor } from '../lib/stateStyle'
@@ -72,13 +74,6 @@ export function SentMentionsProvider({
   return <SentMentionsContext.Provider value={on ? known : null}>{children}</SentMentionsContext.Provider>
 }
 
-/** Opens the session a mention names: the phone's own navigation, else selection as from the sidebar (an ended one opens in history). */
-function openSession(id: string) {
-  const routed = fileOpenHandlers()?.openSession
-  if (routed) routed(id)
-  else void useOrbital.getState().select(id)
-}
-
 export function SentMention({ text }: { text: string }) {
   const mention = useMemo(() => findOrbitalMentions(text)[0] ?? null, [text])
   const known = useContext(SentMentionsContext)
@@ -93,9 +88,10 @@ export function SentMention({ text }: { text: string }) {
     return session ? sessionStateWord(session) : null
   })
   const device = useOrbital((s) => (sessionId ? (s.sessions[sessionId]?.machine?.name ?? null) : null))
+  const provider = useOrbital((s) => (sessionId && s.sessions[sessionId] ? providerMarkOf(s.sessions[sessionId], s.sessions) : null))
   const view = useMemo(
-    () => (mention ? sentMentionView(mention, known, state && word ? { state, word, device } : null) : null),
-    [mention, known, state, word, device],
+    () => (mention ? sentMentionView(mention, known, state && word ? { state, word, device, provider } : null) : null),
+    [mention, known, state, word, device, provider],
   )
   // The run as written, should it ever not read back as one mention.
   if (!view) return <>{text}</>
@@ -255,7 +251,7 @@ function TipRow({ tip }: { tip: SentMentionTip }) {
     <>
       <StateDot dot={{ shape: 'hollow', motion: 'steady' }} color={color} solidPx={9} hollowPx={9} ringPx={1.6} />
       <span style={{ color }}>{tip.word}</span>
-      {tip.device ? `· on ${tip.device} · ${tip.action}` : `· ${tip.action}`}
+      {`· ${[tip.provider, tip.device && `on ${tip.device}`, tip.action].filter(Boolean).join(' · ')}`}
     </>
   )
 }

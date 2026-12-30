@@ -6,7 +6,8 @@ moons. It shows live terminal sessions (read-only) alongside full session
 history, lets you organize sessions with tags and auto-tag rules, and can
 spawn and drive its own sessions through the Claude Agent SDK — a full chat
 with Claude from the browser, including resuming and continuing historical
-sessions. It runs only on your own machine, binds to `127.0.0.1`, and every request
+sessions. As an experiment, sessions can run on OpenAI's Codex too, on the same
+map. It runs only on your own machine, binds to `127.0.0.1`, and every request
 must carry a token only your user can read (see [SECURITY.md](SECURITY.md)).
 
 Moons appear only around sessions Orbital started itself. A terminal session's
@@ -37,6 +38,8 @@ principles in full.
 - A `~/.claude` directory populated by normal Claude Code CLI use (Orbital
   reads its project/session transcripts from there; see
   [A note on `~/.claude`](#a-note-on-claude) below).
+- Optional: the [Codex CLI](https://github.com/openai/codex) 0.180.0 or newer, for
+  sessions that run on Codex (see [Codex](#codex-experimental) below).
 
 ## Install
 
@@ -75,6 +78,21 @@ npm run dev:web
 ```
 
 Open `http://localhost:4839`.
+
+## Codex (experimental)
+
+Orbital can start and follow sessions on OpenAI's Codex beside your Claude ones.
+It uses the `codex` you installed and does not bundle one.
+
+1. Install Codex on the computer the sessions run on. On Windows that is inside
+   WSL.
+2. Turn on **Settings → Experimental → Providers other than Claude**. If Orbital
+   does not find `codex` by itself, set its path there.
+3. Press **Log in** there, unless Codex is logged in already.
+
+New session then offers the provider. A Codex session offers what Codex offers:
+what it lacks, such as adding MCP servers from Orbital, is not shown. Switched
+off again, Codex sessions leave every screen and keep running.
 
 ## Desktop app
 
@@ -205,6 +223,12 @@ ORBITAL_USE_API_KEY=1 npm run dev:server
 
 Only set that if you actually want spawned sessions billed to an API key
 instead of your subscription.
+
+A session on Codex uses the OpenAI account Codex is logged in to: your ChatGPT
+plan, or an API key if that is how you set Codex up. Orbital's own questions about
+such a session, like its title, go to Codex and count there too. The price Orbital
+shows for it is an estimate from OpenAI's public API price list, not a bill, and
+leaves out the pictures Codex makes.
 
 ## A note on `~/.claude`
 

@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BlobChunk, ChannelReply, ChannelServer } from '@orbital/shared/remote/channel';
 import {
-  TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type NotificationSettings,
+  TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type HelloMessage,
+  type NotificationSettings,
 } from '@orbital/shared/remote/messages';
 import { DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
 import { LIMITS_TOPIC, isOwnLimitsEntry } from '@orbital/shared/limits';
@@ -26,6 +27,7 @@ import type { ImageStore } from '../images/store.js';
 import { thumbnailOf, thumbnailOfBytes } from '../images/thumbs.js';
 import { allowedPath } from './allowlist.js';
 import { memberHasGrant, parseGrants, type GrantGroup } from './grants.js';
+import { OutdatedClient, type SessionProvider } from './outdatedClient.js';
 import type { PhoneFileAnswer, PhoneFileReader } from './phoneFiles.js';
 
 export const BLOB_PUT_MAX_BYTES = ATTACHMENT_MAX_BYTES;
@@ -83,8 +85,8 @@ export function carriesMachine(session: { machine?: unknown }): boolean {
   return session.machine !== undefined && session.machine !== null;
 }
 
-/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. */
-export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string }) => Promise<{ statusCode: number; body: string }>;
+/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. `bySession`: a session of that member's did. */
+export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string; bySession?: boolean }) => Promise<{ statusCode: number; body: string }>;
 
 export type ServingHalfOptions = {
   deviceId: string;
@@ -103,6 +105,10 @@ export type ServingHalfOptions = {
    * passed on to the peer (no chaining, spec 2026-10-16-device-group-design § 7).
    */
   foreign?: (sessionId: string) => boolean;
+  /** Whether a session is hidden, its provider being switched off: a frame of its own (`file_get`) passes no guard of the routes. */
+  hidden?: (sessionId: string) => boolean;
+  /** What a session runs on, for a client that knows only Claude (`OutdatedClient`); absent, every client gets all. */
+  providerOf?: SessionProvider;
   /**
    * Whether the device's pair is ending (`GroupMember.exiting`): it is no
    * member any more, or this device left, and nothing is served to it — no
@@ -142,11 +148,14 @@ export class ServingHalf implements ChannelServer {
   /** The hub's view of this device; a new one for every accepted hello, gone on `reset`. */
   private socket: VirtualSocket | null = null;
   private readonly uploads = new Map<number, Upload>();
+  /** Set while the client on this connection is too old to know of providers. */
+  private outdated: OutdatedClient | null = null;
 
   constructor(private readonly opts: ServingHalfOptions) {}
 
-  open(reply: ChannelReply): void {
+  open(reply: ChannelReply, peer?: HelloMessage): void {
     this.reset();
+    this.outdated = peer ? OutdatedClient.of(peer, this.opts.providerOf) : null;
     this.reply = reply;
     const socket = this.makeSocket();
     this.socket = socket;
@@ -218,7 +227,8 @@ export class ServingHalf implements ChannelServer {
           return; // not JSON: nothing the asker could read
         }
         if (this.withheld(frame) || this.grantWithheld(frame)) return;
-        this.answer({ t: 'ws', frame: ownLimitsFrame(frame) });
+        const shown = this.outdated ? this.outdated.frame(frame) : frame;
+        if (shown !== null) this.answer({ t: 'ws', frame: ownLimitsFrame(shown) });
       },
     });
     return socket;
@@ -341,9 +351,13 @@ export class ServingHalf implements ChannelServer {
       return this.answer({ t: 'http_res', id: msg.id, status: 403, body: { error: 'not_granted', grant: allowed.group } });
     }
 
+    const outdated = this.outdated;
+    const instead = outdated?.answer(msg.method, allowed.path, msg.body);
+    if (instead) return this.answer({ t: 'http_res', id: msg.id, ...instead });
+
     const asked = this.connection;
     try {
-      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId });
+      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId, bySession: msg.bySession === true });
       if (this.connection !== asked) return;
       let body: unknown = res.body;
       try {
@@ -351,7 +365,7 @@ export class ServingHalf implements ChannelServer {
       } catch {
         /* a non-JSON answer travels as text */
       }
-      this.answer({ t: 'http_res', id: msg.id, status: res.statusCode, body });
+      this.answer({ t: 'http_res', id: msg.id, status: res.statusCode, body: outdated ? outdated.body(body) : body });
     } catch (err) {
       if (this.connection !== asked) return;
       this.answer({ t: 'http_res', id: msg.id, status: 500, body: { error: err instanceof Error ? err.message : String(err) } });
@@ -388,6 +402,7 @@ export class ServingHalf implements ChannelServer {
    * keeping the size and pixel size of the file itself.
    */
   private onFileGet(msg: Extract<AskMessage, { t: 'file_get' }>): void {
+    if (this.opts.hidden?.(msg.session) || (this.outdated && this.outdated.notice(msg.session) !== null)) return this.sendFile(msg.id, { status: 404 });
     const answer = this.opts.files(msg.session, msg.path, msg.as, msg.cwd);
     if (answer.status !== 200 || !answer.bytes || msg.as !== 'image' || msg.edge === undefined) return this.sendFile(msg.id, answer);
     const asked = this.connection;

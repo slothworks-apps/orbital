@@ -9,12 +9,11 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   PROGRESS_TOOL, applyProgressCall, progressFigure, readProgressCall, type ProgressCall, type ProgressItem,
 } from '@orbital/shared/progress';
-import type { SessionTools } from '../runner/runner.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { liveBranch } from '../transcript/liveBranch.js';
 import { parseTranscript, type TranscriptEntry } from '../transcript/parser.js';
@@ -258,12 +257,10 @@ export class ProgressService {
     this.lists.delete(sessionId);
     if (!progressList || !this.deps.isEnabled()) return undefined;
     const disallowedTools = [...CLI_TASK_TOOLS];
-    if (this.frozen(sessionId)) return { tools: [], allowedTools: [], disallowedTools };
+    if (this.frozen(sessionId)) return { tools: [], disallowedTools };
     return {
       tools: [this.writeTool(sessionId)],
-      allowedTools: [PROGRESS_TOOL],
       disallowedTools,
-      preToolUse: [{ matcher: PROGRESS_TOOL, hooks: [refuseSubagents(SUBAGENT_REFUSAL)] }],
     };
   }
 
@@ -305,7 +302,7 @@ export class ProgressService {
         return Promise.resolve(textAnswer(this.write(sessionId, args)));
       },
       // Deferred behind ToolSearch, the agent would have to go looking for it first.
-      { alwaysLoad: true },
+      { asks: false, alwaysLoad: true, beforeCall: refuseSubagents(SUBAGENT_REFUSAL) },
     );
   }
 }

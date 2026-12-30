@@ -1,4 +1,5 @@
-import { accountViews, estimateWords, type EstimateWords } from '../../limits/accounts'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { accountViews, estimateWords, noLimitsLine, type EstimateWords } from '../../limits/accounts'
 import {
   estimateLine, extraUsageValue, formatResetAt, formatResetCell, limitSeverity, severityWord,
 } from '../../lib/limits'
@@ -33,6 +34,8 @@ export interface PhoneLimitGroup {
   key: string
   /** The directories' monograms; none with a single account on the screen. */
   tiles: string[]
+  /** The provider's name (canvas 84f), once an account of another than Claude is listed; null before. */
+  provider: string | null
   /** The account's e-mail, else the directory's name. */
   title: string
   plan: string | null
@@ -41,6 +44,8 @@ export interface PhoneLimitGroup {
   stale: boolean
   /** False under an API key, or for an account with no plan windows. */
   tracked: boolean
+  /** The one line in place of windows, for an account of another provider than Claude; null for Claude's, which has its own words. */
+  noLimits: string | null
   rows: PhoneLimitRow[]
 }
 
@@ -93,12 +98,14 @@ export function phoneLimitsView(dirs: readonly ClaudeDirLimits[], now: number): 
         : names(view.dirs)
     return {
       key: view.group.key,
-      tiles: several ? unique(view.dirs.map((d) => d.mono)) : [],
+      tiles: several && view.tiled ? unique(view.dirs.map((d) => d.mono)) : [],
+      provider: view.providerName === view.title ? null : view.providerName,
       title: view.title,
       plan: view.plan,
       meta,
       stale: view.stale,
       tracked: reading.tracked,
+      noLimits: view.provider === DEFAULT_PROVIDER ? null : noLimitsLine(view),
       rows,
     }
   })
@@ -121,7 +128,9 @@ export function phoneLimitsView(dirs: readonly ClaudeDirLimits[], now: number): 
     oldest !== undefined ? `last read ${clock(oldest, now)}` : 'never read',
     ...(offline.length > 0 ? [`${offline.join(', ')} offline`] : []),
   ]
-  return { groups, read: null, stale: parts.join(' · ') }
+  // Of several providers, whose reading it is, while another's is current.
+  const whose = staleViews.length < views.length ? unique(staleViews.flatMap((v) => v.providerName ?? [])).join(', ') : ''
+  return { groups, read: null, stale: `${whose ? `${whose}: ` : ''}${parts.join(' · ')}` }
 }
 
 /** The readings' times, oldest first; a group never read has none. */

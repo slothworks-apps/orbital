@@ -174,6 +174,8 @@ export interface ComposerProps {
   placement: 'above' | 'below'
   /** Well geometry: 12/12/10 in the panel, 12/14/10 over a 96px floor in the dialog (9e). */
   variant: 'panel' | 'dialog'
+  /** Whether the agent has slash commands to list; without, `/` is only text. */
+  commandsOffered?: boolean
   /** Resting hint copy. The popup and the unknown-command note swap in over it. */
   hint: string
   /**
@@ -305,6 +307,7 @@ export function Composer({
   actOnAccept,
   placement,
   variant,
+  commandsOffered = true,
   hint,
   answering = false,
   locked: lockedProp = false,
@@ -519,7 +522,8 @@ export function Composer({
   /** Whether the device the message runs on understands `#` mentions; only an older Mac seen from the phone does not. */
   const mentionsServed = useMentionsServed(sessionKey)
   const popupOpen =
-    context !== null && !dismissed && viewingSkill === null && (context.kind !== 'mention' || mentionsServed)
+    context !== null && !dismissed && viewingSkill === null &&
+    (context.kind !== 'mention' || mentionsServed) && (context.kind !== 'command' || commandsOffered)
   useEffect(() => {
     if (context === null && dismissed) setDismissed(false)
   }, [context, dismissed])
@@ -530,7 +534,7 @@ export function Composer({
    * `/code-review the diff` never opens a popup and must still be tinted (and
    * must not draw a "no command" note just because nothing had been fetched).
    */
-  const wantsCommands = value.startsWith('/') || context?.kind === 'command'
+  const wantsCommands = commandsOffered && (value.startsWith('/') || context?.kind === 'command')
   useEffect(() => {
     if (!wantsCommands || commands !== null) return
     let cancelled = false

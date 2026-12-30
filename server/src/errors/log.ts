@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, isNotNull, inArray, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { OrbitalDb } from '../db/database.js';
 import { errors, type ErrorRow } from '../db/schema.js';
 import type { ErrorKind, ErrorRecord, ErrorSource } from '../types.js';
@@ -83,6 +83,12 @@ function toRecord(row: ErrorRow): ErrorRecord {
  * for as long as its interval.
  */
 export class ErrorLog {
+  /**
+   * Whether a session is hidden, its provider being switched off: its errors
+   * stay unread and are neither listed nor counted until it is shown again.
+   * Assigned once that is known.
+   */
+  isHidden: ((sessionId: string) => boolean) | null = null;
   private db: OrbitalDb;
   private hub: Hub;
 
@@ -130,11 +136,7 @@ export class ErrorLog {
     const rows = this.db
       .select()
       .from(errors)
-      .where(
-        paged
-          ? and(isNull(errors.seenAt), lt(errors.id, Number(opts.before)))
-          : isNull(errors.seenAt),
-      )
+      .where(and(this.unread(), paged ? lt(errors.id, Number(opts.before)) : undefined))
       .orderBy(desc(errors.id))
       .limit(limit)
       .all() as ErrorRow[];
@@ -149,7 +151,7 @@ export class ErrorLog {
   markSeen(target: number[] | 'all'): { unseen: number } {
     const ids = target === 'all' ? null : target.filter((id) => Number.isFinite(id));
     if (ids && ids.length === 0) return { unseen: this.unseen() };
-    const where = ids ? and(isNull(errors.seenAt), inArray(errors.id, ids)) : isNull(errors.seenAt);
+    const where = and(this.unread(), ids ? inArray(errors.id, ids) : undefined);
     this.db.update(errors).set({ seenAt: Date.now() }).where(where).run();
     const unseen = this.unseen();
     this.hub.publish(ERRORS_TOPIC, { event: 'seen', ids, unseen });
@@ -168,14 +170,28 @@ export class ErrorLog {
     return true;
   }
 
-  /** Unseen rows across the whole table. */
+  /** Unseen rows across the whole table, but for those of hidden sessions. */
   unseen(): number {
     const row = this.db
       .select({ n: sql<number>`COUNT(*)` })
       .from(errors)
-      .where(isNull(errors.seenAt))
+      .where(this.unread())
       .get();
     return Number(row?.n ?? 0);
+  }
+
+  /** Sessions were hidden or are back: how many errors there are to read is told again. */
+  hiddenChanged(): void {
+    this.hub.publish(ERRORS_TOPIC, { event: 'seen', ids: [], unseen: this.unseen() });
+  }
+
+  /** The unread rows of what is shown. */
+  private unread() {
+    const all = isNull(errors.seenAt);
+    if (!this.isHidden) return all;
+    const hidden = this.db.selectDistinct({ id: errors.sessionId }).from(errors).where(and(all, isNotNull(errors.sessionId))).all()
+      .flatMap(({ id }) => (id !== null && this.isHidden!(id) ? [id] : []));
+    return hidden.length === 0 ? all : and(all, or(isNull(errors.sessionId), notInArray(errors.sessionId, hidden)));
   }
 
   /** Deletes everything older than the newest `MAX_ROWS` rows. */

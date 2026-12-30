@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { fn } from 'storybook/test'
+import { CODEX_PROVIDER } from '../../../site/demo/fake/fixtures'
 import { ModeCards, type ModeCardsProps } from './ModeCards'
 
 /** The cards hold their own mode, so a click moves the selection. */
@@ -56,4 +57,17 @@ export const Variants: Story = {
 
 export const Disabled: Story = {
   args: { disabled: true },
+}
+
+/** The other family (canvas 84c): a sandbox decides, not each action. */
+export const Sandbox: Story = { args: { modes: CODEX_PROVIDER.modes.list, value: ':workspace' } }
+
+/** The same on the phone (canvas 84g). */
+export const SandboxTouch: Story = {
+  args: { ...Sandbox.args, touch: true },
+  render: (args) => (
+    <div className="w-[358px]">
+      <ModeCardsDemo {...args} />
+    </div>
+  ),
 }

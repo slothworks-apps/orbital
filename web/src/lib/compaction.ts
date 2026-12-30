@@ -1,3 +1,4 @@
+import { isCompactCommand } from '@orbital/shared/compaction'
 import type { ApiSession, ChatMessage, CompactionMark, ErrorRecord } from './types'
 import { sessionStateKey } from './types'
 import { chipSegments } from './subagentList'
@@ -18,9 +19,6 @@ export const COMPACTED_CAPTION_MS = 6_000
 export const COMPACTING_SWITCH_MS = 300
 /** 26c's locked composer: what its field says while the session compacts. */
 export const COMPACTING_PLACEHOLDER = 'Compacting. You can write again when it\u2019s done.'
-
-/** The command a manual compaction is. Matched with or without arguments. */
-const COMPACT_COMMAND_RE = /^\/compact(\s|$)/
 
 /**
  * The compaction a session's planet, sidebar row and header show, or null.
@@ -66,7 +64,7 @@ export function formatCompactTokens(n: number): string {
  * subagents are running). The count is the header chip's running count.
  */
 export function compactConfirmCount(text: string, session: Pick<ApiSession, 'subagents'> | undefined): number {
-  if (!session || !COMPACT_COMMAND_RE.test(text.trim())) return 0
+  if (!session || !isCompactCommand(text)) return 0
   return chipSegments(session.subagents).find((segment) => segment.kind === 'running')?.count ?? 0
 }
 

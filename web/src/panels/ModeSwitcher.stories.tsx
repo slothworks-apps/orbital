@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { BILLING } from '../../../site/demo/fake/fixtures'
+import { BILLING, CODEX_PROVIDER, ON_CODEX } from '../../../site/demo/fake/fixtures'
 import { useOrbital } from '../store/store'
 import { ModeSwitcher } from './ModeSwitcher'
 
 /** The session in the store, where a pick writes its new mode. */
 function seedStore(): () => void {
   const before = useOrbital.getState()
-  useOrbital.setState({ sessions: { [BILLING.id]: BILLING } })
+  useOrbital.setState({ sessions: { [BILLING.id]: BILLING }, providers: [CODEX_PROVIDER] })
   return () => useOrbital.setState(before, true)
 }
 
@@ -47,3 +47,6 @@ export const Bypass: Story = { args: { session: { ...BILLING, permissionMode: 'b
 
 /** A session Orbital cannot drive (live in a terminal, or on a device that cannot be reached): the readout alone. */
 export const Disabled: Story = { args: { disabled: true } }
+
+/** Another provider's own modes, where a sandbox decides: squares, not dots (canvas 84c). */
+export const Sandbox: Story = { args: { session: ON_CODEX }, play: openOnMount }

@@ -316,15 +316,17 @@ export class Channel {
     this.emit({ type: 'closed' });
   }
 
-  request(method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {
+  /** `bySession`: one of this device's sessions asks, not the user. */
+  request(method: HttpMethod, path: string, body?: unknown, { bySession = false } = {}): Promise<TunnelResponse> {
     if (!this.ready || !this.serves) return Promise.reject(new TunnelError('offline'));
     const id = this.nextId++;
     return new Promise<TunnelResponse>((resolve, reject) => {
       const timeoutMs = slowRequestTimeoutMs(method, path, body) ?? this.requestTimeoutMs;
       const timer = setTimeout(() => this.fail(this.requests, id, new TunnelError('timeout')), timeoutMs);
       this.requests.set(id, { resolve, reject, timer });
-      const msg: AskMessage =
-        body === undefined ? { t: 'http', id, method, path } : { t: 'http', id, method, path, body };
+      const msg: AskMessage = {
+        t: 'http', id, method, path, ...(body === undefined ? {} : { body }), ...(bySession ? { bySession } : {}),
+      };
       if (!this.sendJson(msg)) this.fail(this.requests, id, new TunnelError('lost'));
     });
   }

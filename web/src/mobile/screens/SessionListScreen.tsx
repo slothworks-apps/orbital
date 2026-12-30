@@ -9,9 +9,14 @@ import { sessionViewTransitionName, withViewTransition } from '../../lib/viewTra
 import { isReadOnly, pendingSetup, tagColor, type ApiSession, type Tag } from '../../lib/types'
 import { useNow } from '../../lib/useNow'
 import { ClaudeDirMark, useClaudeDirMark } from '../../ui/ClaudeDirMark'
+import { isKnownProvider } from '@orbital/shared/providers'
+import { sessionProviderName } from '../../lib/providers'
+import { ProviderLine } from '../../ui/ProviderMark'
+import { useProviderMark } from '../../store/useProviders'
 import { useOrbital } from '../../store/store'
 import { KindGlyph } from '../../ui/KindGlyph'
 import { LimitsGlyph } from '../../ui/LimitsGlyph'
+import { TagDot } from '../../ui/TagDot'
 import { devicesOn, namesShown, showDeviceRow, toggleDevice } from '../../lib/devices'
 import { asleepCards, onDevices, phoneChips, useDeviceFilter, type AsleepCard, type PhoneChip } from '../deviceList'
 import { recheckMac } from '../connect'
@@ -398,7 +403,7 @@ function Chip({
             : 'border-line/14 text-ink-500/75',
       ].join(' ')}
     >
-      {hue !== undefined && <span aria-hidden className="block h-1.5 w-1.5 rounded-full" style={{ background: tagColor(hue) }} />}
+      {hue !== undefined && <TagDot hue={hue} />}
       <span>{label}</span>
       {count !== undefined && <span className="font-mono fs-10.5 font-normal text-ink-900/60">{count}</span>}
     </button>
@@ -535,10 +540,12 @@ function SessionRow({
   onOpenTask: (ref: { sessionId: string; taskId: string }) => void
 }) {
   const [moonsOpen, setMoonsOpen] = useState(false)
+  const provider = useProviderMark(session)
+  const known = isKnownProvider(session.provider)
   const input = group === 'input'
-  const reason = input ? inputReason(session) : null
+  const reason = input && known ? inputReason(session) : null
   const dirMark = useClaudeDirMark(session.claudeDirId)
-  const waitLine = group === 'limit' ? limitLine(session, offline || asleep, mac, now) : null
+  const waitLine = group === 'limit' && known ? limitLine(session, offline || asleep, mac, now) : null
   // Canvas 66d: which step a worktree launch is at, or that it did not start.
   const notStarted = pendingSetup(session)
   const setupLine = notStarted ? setupRowNote(notStarted) : null
@@ -560,11 +567,11 @@ function SessionRow({
   const progress =
     session.progress && !session.progress.frozen && sessionSupports('progressList', session.id) ? figureOf(session.progress) : null
   const summary = moonsSummary(session)
-  const hasMoons = summary.subagents !== null || summary.tasks !== null
+  const hasMoons = known && (summary.subagents !== null || summary.tasks !== null)
   // Canvas 10a asleep: a row with moons trades its where line for the counts, and the
   // NEEDS INPUT and limit rows keep only their reason.
   const asleepCounts = offline && hasMoons ? moonsSummaryAsleep(session) : null
-  const showWhere = !(offline && (input || group === 'limit' || asleepCounts !== null))
+  const showWhere = known && !(offline && (input || group === 'limit' || asleepCounts !== null))
   const moonColor = tag ? tagColor(tag.hue) : 'var(--state-neutral)'
   const runningMoons = session.subagents.filter((agent) => agent.state !== 'ended')
   // Expanded, the row lists what runs; the finished ones live behind the session's header chip.
@@ -617,14 +624,20 @@ function SessionRow({
           {/* 9a's cwd · branch line; 2h adds the worktree count. Canvas 44d:
               the Claude directory's mark opens it, before the tag dot, at the
               same x on every row. */}
+          {!known && (
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap font-mono fs-11 text-ink-900/70">
+              <TagDot hue={tag?.hue} />
+              <NeedsNewerApp session={session} />
+            </span>
+          )}
           {showWhere &&
             (dirMark ? (
               <span className="flex min-w-0 items-center gap-1.5">
                 <ClaudeDirMark mono={dirMark.mono} size="phone" />
-                <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} device={device} />
+                <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
               </span>
             ) : (
-              <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} device={device} />
+              <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
             ))}
           {asleepCounts !== null && <span className="font-mono fs-11 text-ink-900/60">{asleepCounts}</span>}
           {reason && (
@@ -759,6 +772,11 @@ function SessionRow({
   )
 }
 
+/** The second line of a session on a provider this app does not know (canvas 84g): what to do, and nothing guessed. */
+function NeedsNewerApp({ session }: { session: ApiSession }) {
+  return <ProviderLine name={sessionProviderName(session)}>needs a newer app</ProviderLine>
+}
+
 /** The › that ends an openable moons row (canvas 10a). */
 function Chevron() {
   return (
@@ -807,6 +825,7 @@ function EndedRow({
   onOpen: (id: string) => void
   pinned?: boolean
 }) {
+  const provider = useProviderMark(session)
   return (
     <button
       type="button"
@@ -826,12 +845,16 @@ function EndedRow({
           {pinned && <PinMark ink={PIN_INK_ENDED} />}
         </span>
         <span className="flex items-center gap-1.5 font-mono fs-10.5 text-ink-900/55">
-          <span aria-hidden className="block h-1.5 w-1.5 shrink-0 rounded-full opacity-70" style={{ background: tag ? tagColor(tag.hue) : 'var(--state-neutral)' }} />
-          <span className="truncate">
-            {device && `${device} · `}
-            {basename(session.cwd)}
-            {pinned && ' · ended, pinned'}
-          </span>
+          <TagDot hue={tag?.hue} dim />
+          {isKnownProvider(session.provider) ? (
+            <ProviderLine name={provider}>
+              {device && `${device} · `}
+              {basename(session.cwd)}
+              {pinned && ' · ended, pinned'}
+            </ProviderLine>
+          ) : (
+            <NeedsNewerApp session={session} />
+          )}
         </span>
       </span>
       {session.lastAt !== null && <span className="shrink-0 font-mono fs-11 text-ink-900/60">{timeAgo(session.lastAt, now)}</span>}
