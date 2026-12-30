@@ -7,7 +7,7 @@ import { CodexReader } from '../../src/providers/codex/history.js';
 import { codexEnv, connect, findCodex, greet, type AppServer, type StartAppServer } from '../../src/providers/codex/process.js';
 import { DisconnectedError, RpcClient, RpcError, lineSplitter } from '../../src/providers/codex/rpc.js';
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 describe('lines from Codex', () => {
   it('end at a newline alone, wherever the chunks do', () => {
@@ -76,6 +76,8 @@ describe('the codex to run', () => {
 
   it('is found where nvm puts it, the newest Node first, and gets that Node', () => {
     const home = mkdtempSync(join(tmpdir(), 'codex-nvm-'));
+    // A machine with nvm names its own directory here.
+    vi.stubEnv('NVM_DIR', '');
     const bin = (version: string) => join(home, '.nvm', 'versions', 'node', version, 'bin');
     for (const version of ['v9.1.0', 'v22.3.0']) mkdirSync(bin(version), { recursive: true });
     const found = findCodex({ pathVar: '/usr/bin', home, isExecutable: there(...['v9.1.0', 'v22.3.0'].map((v) => join(bin(v), 'codex'))) });
