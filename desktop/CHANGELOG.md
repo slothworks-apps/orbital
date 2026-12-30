@@ -4,7 +4,9 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Changed
-- Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation and Browser bridge have their own sections, the hosts Views may load scripts from are in Permissions, and the fork and handoff instructions are in Sessions.
+- Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation, Views and Browser bridge have their own sections, and the fork and handoff instructions are in Sessions.
+- Settings uses the height of the window, and closes with a click outside it.
+- In Settings' sidebar, a line separates Send feedback from the list of sections that scrolls above it.
 ### Fixed
 - The buttons in Dictation's settings are the same size as everywhere else in Settings.
 

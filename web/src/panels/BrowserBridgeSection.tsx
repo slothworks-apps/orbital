@@ -14,7 +14,7 @@ import { homePath } from '../lib/format'
 import { onBrowserStatus } from '../lib/useBrowserBridge'
 import { Button } from '../ui/Button'
 import { Toggle } from '../ui/Checkbox'
-import { Kicker, Row, SettingsInLink } from './settingsRows'
+import { Kicker, Row, SettingsInLink, type PatchAndSet, type Settings } from './settingsRows'
 
 /**
  * The browser bridge in Settings (spec 2026-11-05-browser-bridge-design
@@ -27,8 +27,8 @@ export function BrowserBridgeLabsRow({
   patchAndSet,
   onOpenSettings,
 }: {
-  settings: Record<string, string | undefined>
-  patchAndSet: (patch: Record<string, string>) => Promise<boolean>
+  settings: Settings
+  patchAndSet: PatchAndSet
   onOpenSettings: () => void
 }) {
   const enabled = browserBridgeEnabled(settings)
@@ -80,7 +80,8 @@ export function BrowserBridgeSection() {
     <>
       <BrowserPairings status={status} onStatus={setStatus} />
       {status && (
-        // 64f-2: where Orbital listens — the port the extension's Advanced field takes.
+        // 64f-2's line under the switch, at the section's end since the switch is in Labs:
+        // where Orbital listens — the port the extension's Advanced field takes.
         <span className="pt-3 font-mono fs-11 leading-[1.5] text-ink-500/82">listening on localhost:{status.port}</span>
       )}
     </>

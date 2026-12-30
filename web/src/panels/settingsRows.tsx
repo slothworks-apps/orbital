@@ -18,6 +18,10 @@ import { QuietLabel } from '../ui/PrimaryLabel'
  * sections that live in their own files (`DevicesSection.tsx`).
  */
 
+/** The settings as the dialog holds them, and its save: false when it failed, which it has already reported. */
+export type Settings = Record<string, string | undefined>
+export type PatchAndSet = (patch: Record<string, string>) => Promise<boolean>
+
 /** Debounce for the free-text fields — the rest of this panel's controls
  * (cards, segmented steps, toggles, selects) are discrete clicks and PATCH
  * immediately. */
@@ -244,7 +248,7 @@ export function Kicker({ children }: { children: string }) {
   return <span className="font-mono fs-10 tracking-[0.18em] text-ink-900/68">{children}</span>
 }
 
-/** Under a Labs switch that is on: where the feature's own settings are. Labs holds only the switches. */
+/** Under a Labs switch that is on: where the feature's own settings are. Labs holds only the switches. Not on the canvas: a row's description type (1h) and `GroupLine`'s link. */
 export function SettingsInLink({ section, onOpen }: { section: string; onOpen: () => void }) {
   return (
     <span className="fs-12 text-ink-900/70">

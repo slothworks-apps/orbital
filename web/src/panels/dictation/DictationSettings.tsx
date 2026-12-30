@@ -17,7 +17,7 @@ import { Button } from '../../ui/Button'
 import { Toggle } from '../../ui/Checkbox'
 import { Segmented } from '../../ui/Segmented'
 import { TextArea } from '../../ui/Input'
-import { Row, RowTitle, SettingsInLink, useDeviceOnlyMark, useDraftSave } from '../settingsRows'
+import { Row, RowTitle, SettingsInLink, useDeviceOnlyMark, useDraftSave, type PatchAndSet, type Settings } from '../settingsRows'
 import { SEND_WINDOW_MS } from './useDictation'
 import { MicGlyph } from './DictationControl'
 
@@ -30,13 +30,13 @@ import { MicGlyph } from './DictationControl'
  * with no switch, and there is no section.
  */
 
-type Settings = Record<string, string | undefined>
-type PatchAndSet = (patch: Record<string, string>) => Promise<boolean>
-
 /** What each model asks of the disk, as 83g words it. */
 const MODEL_SIZE: Record<DictationModel, string> = { 'large-v3-turbo-q5_0': '0.6 GB', 'large-v3-turbo': '1.6 GB' }
 
 const MB = 1024 * 1024
+
+/** How often the section asks again while it has no status at all. */
+const UNREAD_RETRY_MS = 2000
 
 function got(status: DictationStatus): string {
   const { received, total } = status.assets
@@ -134,6 +134,7 @@ export function DictationLabsRow({
       }
     >
       {onMac && <Toggle aria-label="Dictation" checked={on} onChange={(checked) => void toggle(checked)} />}
+      {/* The type of Views' state line (69f). */}
       {onMac && on && state && <span className="font-mono fs-11 text-ink-200/80">{state}</span>}
       {onMac && on && <SettingsInLink section="Dictation" onOpen={onOpenSettings} />}
     </Row>
@@ -147,6 +148,13 @@ export function DictationSection({ open, settings, patchAndSet }: { open: boolea
   useEffect(() => {
     void refreshDictationStatus()
   }, [s.model])
+  // A first read that failed (a server restarting) is tried again, or the section would stay empty.
+  const unread = status === null
+  useEffect(() => {
+    if (!unread) return
+    const timer = setInterval(() => void refreshDictationStatus(), UNREAD_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [unread])
   if (!status?.available) return null
   return (
     <>

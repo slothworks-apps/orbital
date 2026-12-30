@@ -274,7 +274,7 @@ export function usePhoneDictation(mount: PhoneDictationMount): PhoneDictation | 
       case 'dropped':
         return { text: 'The recording was discarded when you switched.' }
       case 'nomodel':
-        return { text: `The speech model isn’t on ${name}.`, act: `Download the model on ${name}: Settings → Labs` }
+        return { text: `The speech model isn’t on ${name}.`, act: `Download the model on ${name}: Dictation in Settings` }
       case 'failed':
         // A session's kept recording has its card. Otherwise: a refusal sending again cannot
         // mend, or New session's recording, held in memory for Try again.

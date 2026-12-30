@@ -464,7 +464,7 @@ describe('browser_screenshot', () => {
     const none = await browserScreenshotTool({ capture: async () => ({ ok: false, reason: 'no-extension' }) }).handler({}, {});
     // Not a failure: nothing went wrong, there is just no browser to look at.
     expect(none.isError).toBeUndefined();
-    expect(none.content).toEqual([{ type: 'text', text: 'No browser is connected to Orbital. The user can open the Orbital extension in their browser, or pair one in Settings → Labs → Browser bridge.' }]);
+    expect(none.content).toEqual([{ type: 'text', text: 'No browser is connected to Orbital. The user can open the Orbital extension in their browser, or pair one in Settings → Browser bridge.' }]);
   });
 
   // Spec § browser_screenshot: a tab that cannot be captured is said in words, not an error that ends the turn.

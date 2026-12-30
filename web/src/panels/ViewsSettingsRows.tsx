@@ -6,19 +6,16 @@ import { Toggle } from '../ui/Checkbox'
 import { Input } from '../ui/Input'
 import { LockGlyph } from './ViewsGlyphs'
 import { ViewGlyph } from './ViewParts'
-import { Row, ScopeSection, SectionLabel, SettingsInLink } from './settingsRows'
+import { Row, ScopeSection, SectionLabel, SettingsInLink, type PatchAndSet, type Settings } from './settingsRows'
 
 /**
  * Views in Settings (canvas `Feature - Views` 69f; spec
  * 2026-11-18-generated-views-design § CDN hosts): its switch in Labs, and
- * while it is on, in Permissions, the CDN hosts a view's scripts load from
+ * while it is on its own section with the CDN hosts a view's scripts load from
  * without asking — the built-in ones locked, the user's with Remove, and a
  * field to add one. The list is this Mac's (`views_cdn_hosts` is per device);
  * turning Views off keeps it.
  */
-
-type Settings = Record<string, string | undefined>
-type PatchAndSet = (patch: Record<string, string>) => Promise<boolean>
 
 export function ViewsLabsRow({
   settings,
@@ -49,17 +46,16 @@ export function ViewsLabsRow({
         onChange={(checked) => void patchAndSet({ [VIEWS_ENABLED_KEY]: checked ? 'true' : 'false' })}
       />
       {state && <span className="font-mono fs-11 text-ink-200/80">{state}</span>}
-      {on && <SettingsInLink section="Permissions" onOpen={onOpenSettings} />}
+      {on && <SettingsInLink section="Views" onOpen={onOpenSettings} />}
     </Row>
   )
 }
 
-/** Permissions → VIEWS. */
-export function ViewsHostsGroup({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
-  if (!viewsEnabled(settings)) return null
+/** Settings → Views, listed only while its Labs switch is on. */
+export function ViewsSection({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
   return (
     <ScopeSection keys={[VIEWS_CDN_HOSTS_KEY]}>
-      <SectionLabel>VIEWS · SCRIPTS LOAD FROM THESE HOSTS WITHOUT ASKING</SectionLabel>
+      <SectionLabel first>CDN HOSTS · SCRIPTS LOAD FROM THESE WITHOUT ASKING</SectionLabel>
       <CdnHosts stored={settings[VIEWS_CDN_HOSTS_KEY]} patchAndSet={patchAndSet} />
     </ScopeSection>
   )
@@ -70,7 +66,7 @@ function CdnHosts({
   patchAndSet,
 }: {
   stored: string | undefined
-  patchAndSet: (patch: Record<string, string>) => Promise<boolean>
+  patchAndSet: PatchAndSet
 }) {
   const [typed, setTyped] = useState('')
   const field = cdnHostField(typed, stored)

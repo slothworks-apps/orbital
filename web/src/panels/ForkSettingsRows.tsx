@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, forkEnabled } from '../lib/experimental'
 import { Toggle } from '../ui/Checkbox'
 import { TextArea } from '../ui/Input'
-import { Row, ScopeSection, SectionLabel, SettingsInLink } from './settingsRows'
+import { Row, ScopeSection, SectionLabel, SettingsInLink, type PatchAndSet, type Settings } from './settingsRows'
 
 /**
  * Fork and handoff in Settings (spec 2026-11-29-fork-and-handoff-design
@@ -10,9 +10,6 @@ import { Row, ScopeSection, SectionLabel, SettingsInLink } from './settingsRows'
  * in Sessions, each empty for the built-in one. A text is saved when its
  * field loses focus.
  */
-
-type Settings = Record<string, string | undefined>
-type PatchAndSet = (patch: Record<string, string>) => Promise<boolean>
 
 export function ForkLabsRow({
   settings,

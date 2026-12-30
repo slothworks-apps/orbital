@@ -121,7 +121,7 @@ policy.
 - **Views** (Labs). A view is a small page a session writes and Orbital
   shows in its transcript, on the Mac and on your phone. A view that loads
   a library fetches it from a public code host: cdnjs, jsDelivr, unpkg,
-  esm.sh, or a host you add in Settings → Labs → Views. A view that shows
+  esm.sh, or a host you add in the settings of Views. A view that shows
   live data fetches it only from the domains it names, and only after you
   allow them for that session. Those hosts see the request, as any web
   page's would, including your IP address. The view's code and data stay

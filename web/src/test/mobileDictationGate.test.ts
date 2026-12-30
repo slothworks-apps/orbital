@@ -38,7 +38,7 @@ describe('the phone mic', () => {
     expect(mic).toEqual({
       kind: 'off',
       line: 'The speech model isn’t on studio-mbp.',
-      act: 'Download the model on studio-mbp: Settings → Labs',
+      act: 'Download the model on studio-mbp: Dictation in Settings',
     })
   })
 

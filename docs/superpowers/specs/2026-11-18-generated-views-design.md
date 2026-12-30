@@ -37,7 +37,7 @@ media, and can send what the user does in it back to the session.
   until they turn the Labs feature on. After that, Orbital sessions have the
   `show_view` tool and use it when a view helps.
 - **What can be set:** the Labs switch, and extra CDN hosts allowed beside
-  the built-in ones (Settings → Permissions, shown while Views is on). Domains a view may
+  the built-in ones (Settings → Views, shown while Views is on). Domains a view may
   fetch from are approved per session, by a click on the view.
 
 The design is "Feature - Views" in the Claude Design artifact, artboards
@@ -161,7 +161,7 @@ best and Tailwind gives it Orbital's own vocabulary:
 
 ### CDN hosts
 
-Settings → Permissions → VIEWS, shown only while the Labs switch is on (the
+Settings → Views, a section of its own shown only while the Labs switch is on (the
 list as 69f draws it). cdnjs, jsDelivr, unpkg and esm.sh are listed first, locked, with no
 Remove. The user adds a host only (no scheme, no path; a bad entry says what
 to type instead) and removes it without a confirm. There is one list for
