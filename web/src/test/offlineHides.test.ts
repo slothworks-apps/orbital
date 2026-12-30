@@ -64,9 +64,12 @@ describe('a hide', () => {
     expect(hidesByDevice(some, offlineHides(stored(withHidden({}, some, { device: 'air' }, 5_000))))).toEqual({ air: { count: 2, all: true } })
   })
 
-  it('that is over is dropped at the next write', () => {
+  it('that is over is dropped at the next write; one whose session is not here stays for a while', () => {
     const old = stored(JSON.stringify({ sessions: { a: 500, gone: 500 }, devices: { other: 500 } }))
-    expect(JSON.parse(withHidden(old, all, { session: 'b' }, 5_000))).toEqual({ sessions: { b: 5_000 }, devices: {} })
+    expect(JSON.parse(withHidden(old, all, { session: 'b' }, 5_000)))
+      .toEqual({ sessions: { b: 5_000, gone: 500 }, devices: { other: 500 } })
+    const later = 365 * 24 * 60 * 60 * 1000
+    expect(JSON.parse(withHidden(old, all, { session: 'b' }, later))).toEqual({ sessions: { b: later }, devices: {} })
   })
 })
 
@@ -83,7 +86,8 @@ describe('offersHide', () => {
 describe('hiding from the map and the sidebar', () => {
   const initial = useOrbital.getState()
   beforeEach(() => {
-    vi.spyOn(api, 'patchSettings').mockResolvedValue({ ok: true })
+    vi.spyOn(api, 'getSettings').mockResolvedValue({})
+    vi.spyOn(api, 'patchSettings').mockReset().mockResolvedValue({ ok: true })
     useOrbital.setState({
       ...initial,
       sessions: byId(session('a'), session('b'), session('old', { status: 'ended' }), session('mine', { machine: undefined })),
@@ -140,6 +144,14 @@ describe('hiding from the map and the sidebar', () => {
     useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: 'mine' } }))
     useOrbital.getState().toast?.action?.run()
     expect(useOrbital.getState().ui.selectedId).toBe('mine')
+  })
+
+  it('saves onto what another window hid meanwhile, and shows that too', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue(stored(withHidden({}, useOrbital.getState().sessions, { session: 'b' }, 5_000)))
+    hideSession('a')
+    await vi.waitFor(() => expect(listed()).toEqual(['mine', 'old']))
+    const saved = vi.mocked(api.patchSettings).mock.calls[0][0][OFFLINE_HIDES_KEY]
+    expect(Object.keys(JSON.parse(saved).sessions).sort()).toEqual(['a', 'b'])
   })
 
   it('shows it again when the save fails', async () => {

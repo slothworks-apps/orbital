@@ -36,6 +36,8 @@ export function HideDialog({ open, sessionId, onClose, standalone = false }: Hid
     if (!open || !sessionId) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!matches(command('dialogs.confirm').chords[0], e)) return
+      // The ⏎ that ran the menu's row and opened this is still on its way up here; held, it repeats.
+      if (e.defaultPrevented || e.repeat) return
       // ⏎ on a focused button of the dialog is that button's: two of them hide, and not the same.
       if ((e.target as Element | null)?.closest('[role="dialog"] button')) return
       e.preventDefault()

@@ -1,5 +1,6 @@
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { broadcastSettings } from '../lib/settingsBroadcast'
 import {
   OFFLINE_HIDES_KEY, hideableOn, isHiddenOffline, offersHide, offlineHides, withDeviceShown, withHidden, withHideUndone, type HideTarget,
 } from '../lib/offlineHides'
@@ -12,15 +13,39 @@ import { holdsMapPlace, useOrbital, type Toast } from './store'
  * header, the dialog and the sidebar's device chips.
  */
 
-/** Writes the hides at once and saves them; a failed save puts the old value back, unless another came since. */
-function save(value: string): void {
-  const before = useOrbital.getState().settings[OFFLINE_HIDES_KEY] ?? '{}'
+type Settings = Record<string, string>
+
+/** Sets the hides here and in this app's other windows. */
+function put(value: string): void {
   useOrbital.setState((s) => ({ settings: { ...s.settings, [OFFLINE_HIDES_KEY]: value } }))
-  api.patchSettings({ [OFFLINE_HIDES_KEY]: value }).catch((err) => {
-    useOrbital.setState((s) =>
-      s.settings[OFFLINE_HIDES_KEY] === value ? { settings: { ...s.settings, [OFFLINE_HIDES_KEY]: before } } : s,
-    )
-    reportError(err, 'Failed to save what is hidden')
+  broadcastSettings({ [OFFLINE_HIDES_KEY]: value })
+}
+
+let writing: Promise<void> = Promise.resolve()
+
+/**
+ * Changes the hides at once and saves them. What is saved is the change made to
+ * the server's own value, read just before: a browser beside the desktop app
+ * never hears of the other's hides, and would otherwise write over them. One
+ * write at a time, in order. A failed one puts the old value back, unless
+ * another change came since.
+ */
+function save(change: (settings: Settings) => string): void {
+  const before = useOrbital.getState().settings[OFFLINE_HIDES_KEY] ?? '{}'
+  const value = change(useOrbital.getState().settings)
+  put(value)
+  const settle = (next: string) => {
+    if (next !== value && useOrbital.getState().settings[OFFLINE_HIDES_KEY] === value) put(next)
+  }
+  writing = writing.then(async () => {
+    try {
+      const merged = change(await api.getSettings())
+      await api.patchSettings({ [OFFLINE_HIDES_KEY]: merged })
+      settle(merged)
+    } catch (err) {
+      settle(before)
+      reportError(err, 'Failed to save what is hidden')
+    }
   })
 }
 
@@ -32,7 +57,6 @@ function save(value: string): void {
 function hide(target: HideTarget, taken: ApiSession[], parts: NonNullable<Toast['parts']>, standalone: boolean): void {
   const { settings, sessions, ui } = useOrbital.getState()
   const now = Date.now()
-  const value = withHidden(settings, sessions, target, now)
   const ids = taken.map((s) => s.id)
   const closed = !standalone && ui.selectedId !== null && ids.includes(ui.selectedId) ? ui.selectedId : null
   // What stands on the map fades out where it is, as an ended one does, before
@@ -50,13 +74,13 @@ function hide(target: HideTarget, taken: ApiSession[], parts: NonNullable<Toast[
         label: 'Undo',
         run: () => {
           const state = useOrbital.getState()
-          save(withHideUndone(state.settings, state.sessions, target))
+          save((stored) => withHideUndone(stored, state.sessions, target))
           if (closed !== null && state.ui.selectedId === null) void state.select(closed)
         },
       },
     },
   }))
-  save(value)
+  save((stored) => withHidden(stored, sessions, target, now))
 }
 
 /** Hides one session until its device is back. */
@@ -96,12 +120,13 @@ export function askToHide(id: string, opts: { standalone?: boolean } = {}): void
   const state = useOrbital.getState()
   const session = state.sessions[id]
   if (!session || !offersHide(session, state.remote?.group?.members)) return
+  if (isHiddenOffline(session, offlineHides(state.settings))) return
   if (hideableWith(state, id) > 1) state.setDialog('hide', id)
   else hideSession(id, opts)
 }
 
 /** Shows everything of a device again, before it is back (its chip). */
 export function showDevice(deviceId: string): void {
-  const { settings, sessions } = useOrbital.getState()
-  save(withDeviceShown(settings, sessions, deviceId))
+  const { sessions } = useOrbital.getState()
+  save((stored) => withDeviceShown(stored, sessions, deviceId))
 }

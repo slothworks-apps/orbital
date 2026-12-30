@@ -1,4 +1,4 @@
-import { deviceChips, deviceOf } from './devices'
+import { deviceChips, deviceOf, machineOffline } from './devices'
 import { isListable } from './harnessSession'
 import type { ApiSession, GroupMember } from './types'
 
@@ -53,8 +53,7 @@ export function offlineHides(settings: Settings | undefined): OfflineHides {
 
 /** Whether a hide made `at` still holds for the session: its device has not been back since. */
 function holds(session: Hideable, at: number | undefined): boolean {
-  const machine = session.machine
-  return at !== undefined && machine !== undefined && !machine.online && (machine.asOf ?? 0) <= at
+  return at !== undefined && machineOffline(session) && (session.machine?.asOf ?? 0) <= at
 }
 
 /** Whether the session is hidden now, on its own or with its whole device. */
@@ -78,14 +77,14 @@ export function offersHide(
   members: GroupMember[] | undefined,
 ): boolean {
   const machine = session.machine
-  if (!machine || machine.online || session.status === 'ended') return false
+  if (!machine || !machineOffline(session) || session.status === 'ended') return false
   return deviceChips(members).some((chip) => chip.id === machine.id)
 }
 
 /** The sessions of a device Hide could still take away: what the dialog counts. */
 export function hideableOn(sessions: Sessions, deviceId: string, hides: OfflineHides): ApiSession[] {
   return Object.values(sessions).filter(
-    (s) => s.machine?.id === deviceId && !s.machine.online && s.status !== 'ended' && isListable(s) && !isHiddenOffline(s, hides),
+    (s) => s.machine?.id === deviceId && machineOffline(s) && s.status !== 'ended' && isListable(s) && !isHiddenOffline(s, hides),
   )
 }
 
@@ -109,15 +108,24 @@ export function hidesByDevice(sessions: Sessions, hides: OfflineHides): Record<s
   return out
 }
 
-/** The hides that still hide something; the rest are over and are dropped at the next write. */
-function current(hides: OfflineHides, sessions: Sessions): OfflineHides {
+/** How long a hide is kept whose session this window does not know. */
+const UNKNOWN_KEPT_MS = 90 * 24 * 60 * 60 * 1000
+
+/**
+ * The hides that are not over; the rest are dropped at the next write. A
+ * session missing here says nothing of its device (its provider may be switched
+ * off), so its hide stays, until it is `UNKNOWN_KEPT_MS` old.
+ */
+function current(hides: OfflineHides, sessions: Sessions, now: number): OfflineHides {
+  const keep = (at: number, known: ApiSession[]) =>
+    known.length > 0 ? known.some((s) => holds(s, at)) : now - at < UNKNOWN_KEPT_MS
   const all = Object.values(sessions)
   return {
     sessions: Object.fromEntries(
-      Object.entries(hides.sessions).filter(([id, at]) => sessions[id] !== undefined && holds(sessions[id], at)),
+      Object.entries(hides.sessions).filter(([id, at]) => keep(at, sessions[id] ? [sessions[id]] : [])),
     ),
     devices: Object.fromEntries(
-      Object.entries(hides.devices).filter(([id, at]) => all.some((s) => s.machine?.id === id && holds(s, at))),
+      Object.entries(hides.devices).filter(([id, at]) => keep(at, all.filter((s) => s.machine?.id === id))),
     ),
   }
 }
@@ -127,7 +135,7 @@ export type HideTarget = { session: string } | { device: string }
 
 /** The setting's value with `target` hidden `now`. */
 export function withHidden(settings: Settings, sessions: Sessions, target: HideTarget, now: number): string {
-  const { sessions: ids, devices } = current(offlineHides(settings), sessions)
+  const { sessions: ids, devices } = current(offlineHides(settings), sessions, now)
   // Never before the device was last heard from, or the hide would not hold.
   const heard = Object.values(sessions)
     .filter((s) => ('session' in target ? s.id === target.session : s.machine?.id === target.device))
@@ -139,16 +147,16 @@ export function withHidden(settings: Settings, sessions: Sessions, target: HideT
 }
 
 /** The setting's value with one hide taken back; sessions of the device hidden on their own stay so. */
-export function withHideUndone(settings: Settings, sessions: Sessions, target: HideTarget): string {
-  const hides = current(offlineHides(settings), sessions)
+export function withHideUndone(settings: Settings, sessions: Sessions, target: HideTarget, now = Date.now()): string {
+  const hides = current(offlineHides(settings), sessions, now)
   if ('session' in target) delete hides.sessions[target.session]
   else delete hides.devices[target.device]
   return JSON.stringify(hides)
 }
 
 /** The setting's value with everything of a device shown again, however it was hidden. */
-export function withDeviceShown(settings: Settings, sessions: Sessions, deviceId: string): string {
-  const hides = current(offlineHides(settings), sessions)
+export function withDeviceShown(settings: Settings, sessions: Sessions, deviceId: string, now = Date.now()): string {
+  const hides = current(offlineHides(settings), sessions, now)
   delete hides.devices[deviceId]
   for (const id of Object.keys(hides.sessions)) if (sessions[id]?.machine?.id === deviceId) delete hides.sessions[id]
   return JSON.stringify(hides)

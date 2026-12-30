@@ -32,6 +32,9 @@ anyone having ended it. Hides that are over are dropped at the next write.
   about something only the screen uses, and publish the change.
 - **Keeping it in the window's memory, as the chips are.** A restart would bring
   every hidden session back.
+- **Making the chip itself last until the device is back.** The chip is a filter:
+  it works on devices that are online too, keeps the places on the map, and stays
+  as it was left. It also knows only whole devices, not one session.
 
 ## Consequence
 

@@ -297,7 +297,9 @@ export interface UtilityStripProps {
   onTogglePin: () => void
   onClear: () => void
   onEnd: () => void
-  /** Hide until its offline device is back, in the place of Clear and End; absent while not on offer (`offersHide`). */
+  /** Its device is offline (`offersHide`): Hide stands in for Clear and End. */
+  hides?: boolean
+  /** Hides it until that device is back; absent once it is hidden. */
   onHide?: () => void
   onCollapse: () => void
   walkthroughEntry: WalkthroughSummary | null
@@ -326,6 +328,7 @@ export function UtilityStrip({
   onTogglePin,
   onClear,
   onEnd,
+  hides = false,
   onHide,
   onCollapse,
   walkthroughEntry,
@@ -358,8 +361,8 @@ export function UtilityStrip({
     pin: Boolean(session),
     // Clear and End are Orbital's own: it does not own a terminal's process.
     // On an offline device neither can be done, and Hide takes their place.
-    clear: known && session?.source === 'web' && !setup && !onHide,
-    end: known && session?.source === 'web' && session.status !== 'ended' && !onHide,
+    clear: known && session?.source === 'web' && !setup && !hides,
+    end: known && session?.source === 'web' && session.status !== 'ended' && !hides,
     hide: onHide !== undefined,
     // Desktop only — a browser cannot focus or close the window it would open.
     detach: Boolean(session) && !standalone && hasDesktopBridge(),

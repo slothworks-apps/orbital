@@ -2,7 +2,7 @@
 id: 2026-12-30-hide-offline-sessions-design
 title: Hide the sessions of an offline device until it is back
 type: spec
-status: active
+status: done
 domain: remote
 related:
   - a-hide-of-an-offline-device-is-a-timestamp
@@ -29,11 +29,15 @@ again.
   carry out. Their shortcuts are off meanwhile.
 - When it is the device's only session that is not ended, it is hidden at once.
   With more, a dialog offers **Hide this one** (⏎) and **Hide all N**.
+- History alone has no Hide. An ended session takes no place on the map, so it
+  goes only along with Hide all. Whoever wants a device's whole list gone while
+  one or none of its sessions is live turns its chip off.
 - What is hidden leaves the map and the whole sidebar: PINNED, ACTIVE and
   HISTORY. Hide all takes the device's ended sessions too. On the map it fades
   out where it stands and the other bodies then close up. This differs from a
   chip turned off, which keeps the places.
-- A panel open on a hidden session closes. A detached window stays.
+- A panel open on a hidden session closes. A detached window stays, without the
+  Hide button.
 - Nothing is done to the session itself.
 
 ## How it comes back
@@ -57,8 +61,13 @@ is accepted: it was online.
 - **For whom:** anyone with more than one device in a group.
 - **Where it lives:** on by default. It is an action that does nothing until used.
 - **What an existing user notices:** on an offline device's session, Hide where
-  the greyed-out Clear and End were.
+  the greyed-out Clear and End were. A terminal session, which never had those
+  two, gets Hide as well.
 - **What can be set:** nothing.
+
+Every window of the app follows a hide at once. A browser beside the desktop app
+shows it after a reload, and neither writes over the other's: each change is made
+to the value the server holds.
 
 The hides are kept per device, in the setting `hidden_offline_sessions`. They
 survive a restart and are not shared with the group.

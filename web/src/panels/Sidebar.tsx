@@ -52,6 +52,7 @@ import {
 } from '../lib/devices'
 import { hidesByDevice, offlineHides, type DeviceHides } from '../lib/offlineHides'
 import { showDevice } from '../store/offlineHides'
+import { plural } from './harness/templates'
 import type { DeviceChip } from '../lib/devices'
 
 /** How many sessions `loadMore` asks for per infinite-scroll page. */
@@ -477,8 +478,7 @@ function SessionRow({
 /** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`), or what it hides and how to show it (87e). */
 function deviceChipTitle(chip: DeviceChip, hides: DeviceHides | undefined): string {
   if (hides) {
-    const one = hides.count === 1
-    return `${hides.count} ${one ? 'session' : 'sessions'} hidden until ${chip.name} is back. Click to show ${one ? 'it' : 'them'}.`
+    return `${plural(hides.count, 'session')} hidden until ${chip.name} is back. Click to show ${hides.count === 1 ? 'it' : 'them'}.`
   }
   const state = chip.update ? 'update' : chip.offline ? 'offline' : 'online'
   return `${chip.name} · ${chip.kind} · ${state}`

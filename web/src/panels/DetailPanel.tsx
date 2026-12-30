@@ -92,7 +92,7 @@ import {
   deviceChips, deviceLock, ideHere, localClaudeDirId, machineOffline, namesShown, stateAsOf,
   type DeviceLock,
 } from '../lib/devices'
-import { offersHide } from '../lib/offlineHides'
+import { isHiddenOffline, offersHide, offlineHides } from '../lib/offlineHides'
 import { askToHide } from '../store/offlineHides'
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
@@ -281,6 +281,11 @@ export function DetailPanel({
   const hides = useOrbital((s) => {
     const x = id ? s.sessions[id] : undefined
     return x ? offersHide(x, s.remote?.group?.members) : false
+  })
+  // Still open in a detached window after its hide: nothing more to hide.
+  const alreadyHidden = useOrbital((s) => {
+    const x = id ? s.sessions[id] : undefined
+    return x ? isHiddenOffline(x, offlineHides(s.settings)) : false
   })
   const lock: DeviceLock | null = useOrbital(
     useShallow((s) => {
@@ -998,7 +1003,8 @@ export function DetailPanel({
             }}
             onClear={() => askToClear(id)}
             onEnd={() => setDialog('end')}
-            onHide={hides && session ? () => askToHide(session.id, { standalone }) : undefined}
+            hides={hides}
+            onHide={hides && !alreadyHidden ? () => askToHide(id, { standalone }) : undefined}
             onCollapse={() => useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: null } }))}
             walkthroughEntry={walkthroughEntry}
             pathBudgetPx={standalone ? standaloneWidth : detailWidth}
