@@ -26,16 +26,12 @@ const WHISPER_CPP_TAG = 'v1.7.6';
 
 /**
  * whisper.cpp's `whisper-server` for macOS arm64.
- *
- * Open item: `sha256` and `bytes` are a local build's with the workflow's
- * flags, not the published asset's. Replace both with the values the
- * workflow's run reports before this reaches `main`.
  */
 export const TRANSCRIBER: DictationAsset = {
   name: 'whisper-server',
   url: `https://apt.slothworks.io/dictation/whisper-server-${WHISPER_CPP_TAG}-darwin-arm64`,
-  sha256: 'a4352214dbc1e586245c2a426b35e94b6a7dc1d4da3c16815e260b30c87149f2',
-  bytes: 2527072,
+  sha256: '86f185e6f8e53147d73bde7cb44f70c2c5d505f7047799a15afbb7c71946fee3',
+  bytes: 2528592,
   executable: true,
 };
 
