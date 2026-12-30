@@ -1,0 +1,296 @@
+---
+id: 2026-12-29-crew-design
+title: Crew — one body on the map, a team of sessions behind it
+status: draft
+type: spec
+domain: sessions
+related:
+  - 2026-12-29-galaxy-design
+  - a-crew-is-a-tree-of-sessions-with-one-contact
+  - crew-members-share-a-worktree-by-territory
+  - 2026-09-30-a-session-spawns-sessions-design
+  - 2026-09-30-session-harness-design
+  - a-session-ends-only-when-the-user-ends-it
+  - a-subagents-question-is-refused-not-relayed
+  - a-phone-feature-waits-for-the-mac-that-serves-it
+tags:
+  - crew
+  - runner
+  - map
+  - experimental
+---
+# Crew
+
+## Why
+
+A session can start other sessions and write to them, but each one is
+another planet. A larger task split that way fills the map, and the user
+becomes the one who carries work between sessions and remembers which of
+them is waiting. Subagents keep the map clean, but they live inside one
+session.
+
+A **crew** is a group of sessions that works on one task and is one body
+on the map. The user talks to one session, the **lead**. The lead splits
+the work, hands it to **members** with roles and puts the results
+together.
+
+## Words
+
+| word | meaning |
+|---|---|
+| crew | the lead, its members and their assignments; one body on the map |
+| lead | the session the user talks to |
+| member | an Orbital session with a role, working for the lead |
+| helper | a subagent of a member |
+| role | what a member is for: instructions, model, rights, territory |
+| assignment | one piece of work the lead gave a member, with its result |
+| board | the crew's list of assignments, readable by all of it |
+| territory | the paths an assignment may write to |
+| crew template | a saved set of roles and limits |
+
+A crew is a galaxy ([[2026-12-29-galaxy-design]]) with a lead and rules.
+A galaxy without a crew only folds ordinary sessions into one body, and the
+user writes to each of them. The galaxy is built first; the crew uses its
+body on the map and its grouping.
+
+## Agreed
+
+### Shape
+
+- Lead → members (Orbital sessions) → helpers (their subagents). A member
+  does not start sessions. The data is a tree, so a deeper crew can come
+  later without a migration of what exists.
+- Work and results travel only between a parent and its child. Members do
+  not write to each other, and nothing skips a level
+  ([[a-crew-is-a-tree-of-sessions-with-one-contact]]).
+- Members see the board: who has which assignment, where, in which state,
+  and its short result. They cannot write to it beyond their own report.
+
+### Starting
+
+- **A new session** can be launched with a crew, from a template or with
+  the lead proposing one.
+- **A running session** can be made the lead of a crew. It keeps its
+  conversation, so a finished design discussion can go straight to work.
+- The lead may propose a crew or changes to the picked template. The
+  proposal is a card: roles, their rights, and the most members the crew
+  may have. The user edits, approves or refuses it, and may save it as a
+  template. Nobody starts before the approval.
+- Within the approved limit the lead adds members on its own. Above it,
+  the card is asked again.
+
+### The user and the crew
+
+- The user writes to the lead only. A member can be opened, read and
+  stopped, as a subagent can. There is no setting that allows writing to a
+  member.
+- **A member's question** goes to the lead, which answers it or asks the
+  user.
+- **A member's permission request** goes to the user. It is shown in the
+  lead's panel with the member's role and what it wants, and on the crew's
+  body as waiting. The lead can never answer it.
+- When the work is done, members fall asleep and stay readable. The user
+  ends the crew, which ends all of it at once.
+
+### Templates and the editor
+
+- Orbital stores crew templates, global or per project, with the scope
+  rules of harness templates.
+- A template has a name, a description, the lead's extra instructions, the
+  limit on members, and roles.
+- A role has a name, instructions, a model, a permission mode, whether it
+  **writes or only reads**, and an optional default territory and place
+  (the crew's worktree or its own).
+- A role can be started from an agent in `~/.claude/agents` or the
+  project's `.claude/agents`. It is a copy: a later change to the file does
+  not reach the role.
+- A crew takes a snapshot of its template. Editing a template does not
+  change a running crew.
+- Two examples come with it: **Large feature** (design, implementation,
+  review, tests) and **Brainstorming** (read-only roles with different
+  views, the lead moderating). Both can be edited and deleted.
+
+### Files
+
+The assignment names its place and territory; the template or the lead
+decides them. When neither says otherwise, members share the lead's
+worktree and each writes only in its territory
+([[crew-members-share-a-worktree-by-territory]]).
+
+### Harness
+
+Only the lead can have a harness. Its steps are the crew's gates; members
+get assignments, not checklists.
+
+## Proposed while writing this spec
+
+These follow from what was agreed but were not discussed. They hold unless
+the review of this spec changes them.
+
+### Assignments and reports
+
+- The lead's tools: `crew_propose`, `crew_assign`, `crew_send` (an answer
+  or a correction to an open assignment), `crew_stop`, `crew_status`.
+- A member's tools: `crew_status` and `crew_report`, whose kind is `done`,
+  `question` or `blocked`. A report is short and names files instead of
+  repeating them.
+- A member has one open assignment at a time. A new one after it goes to
+  the same conversation, so the member keeps its context.
+- `crew_assign` returns at once; the lead does not wait. The report comes
+  as a message from Orbital once the lead's turn is over. Reports that
+  arrive meanwhile are delivered together, as one turn.
+- A member whose turn ends without a report is handled by Orbital: the
+  lead gets the end of its last message, marked as sent without a report.
+- Messages between the lead and members are recorded as Orbital's, as the
+  harness's are, and the transcript shows whose they are. They never look
+  like the user's.
+
+### Staying inside the crew
+
+Today any Orbital session can call `spawn_session` and, through
+`orbital_act`, `send_message`, `answer_decision` or `set_permission_mode`
+on any other. Inside a crew that would go around the hierarchy and let a
+model approve another's permission. So:
+
+- members do not get `spawn_session` or `orbital_act`;
+- `orbital_act` refuses an operation on a crew member whoever calls it,
+  the lead included;
+- `AskUserQuestion` from a member is refused with a message that points it
+  to `crew_report`, as a subagent's question is refused today;
+- the server refuses a user's message to a member, not only the composer.
+
+### Rights
+
+- From narrow to wide: `plan`, `acceptEdits`, `auto`,
+  `bypassPermissions`. A role is not offered `plan`: its approval would be
+  another thing to ask the user. A lead in `plan` can propose a crew but
+  not start one.
+- A member's mode is the narrower of its role's and the lead's. When the
+  user narrows the lead's mode, running members are narrowed too.
+
+### State
+
+The crew's body shows one state, the first that holds:
+
+1. **waiting** — the lead asks the user, a harness gate waits, or any
+   member has a permission request;
+2. **working** — the lead or any member works;
+3. the lead's own state otherwise.
+
+A finished turn of the lead while members work is not Done and notifies
+nobody. Members never notify on their own.
+
+### Lists, search and statistics
+
+- Members are left out of the map, the session list and its counts. The
+  server leaves them out, so an older client does not show them either.
+- Search finds a member's conversation and opens it inside its crew.
+- Statistics count members as the sessions they are. The crew shows the
+  usage of all of it together, because every member pays for its own
+  context.
+
+### Limits and loops
+
+- When the plan's limit is reached, the crew waits as a whole: one notice
+  on the lead, one continuation.
+- Orbital counts the messages it delivers to the lead since the user last
+  wrote. At a cap the crew pauses and says why. The number is chosen in the
+  prototype.
+
+### Restart and the end
+
+- The crew, its assignments and undelivered reports are in the database.
+  A member cut off mid-turn is marked interrupted, and the lead is told
+  when it next runs.
+- The user's Stop on the lead stops its turn, and offers to stop the
+  members too.
+- End on the crew ends the lead and every member; Undo brings all of them
+  back. This keeps
+  [[a-session-ends-only-when-the-user-ends-it]] as it is.
+- Clear, Hand off, Rewind and Move on the lead are refused while it has a
+  crew, with a message to end the crew first. A Fork of the lead is an
+  ordinary session without the crew.
+
+### Storage
+
+New tables: `crew_templates`, `crews` (lead, template snapshot, limit,
+paused), `crew_members` (crew, session, role snapshot, parent) and
+`crew_assignments` (member, text, place, territory, state, report, whether
+it was delivered). Conversations stay in the CLI's transcripts; Orbital
+stores only what ties them together.
+
+## Out of the first version
+
+- Members on other devices of the group.
+- Terminal sessions as members.
+- Adding a session that already runs to a crew. It can be put in a galaxy.
+- Members with members of their own.
+- Releasing a member from its crew to become an ordinary planet. This is
+  the way to go if reading and stopping a member turns out not to be
+  enough, rather than letting the user write into a crew.
+
+## Risks
+
+- **The lead.** A crew whose lead splits work badly costs more than one
+  session and does worse. Nothing in the interface can repair that.
+- **Territory is not a wall.** See the ADR.
+- **Cost.** Several full contexts run at once.
+
+## Order of work
+
+Galaxies come first, with their own spec. Then:
+
+1. **Prototype without an interface**: the crew tools, assignments and
+   reports, tried on real tasks and compared with one session using
+   subagents. It answers whether the lead splits work well, how long
+   reports should be and where the cap belongs. If a crew does not do
+   better, stop here.
+2. Server: storage, rights, territories, state, restart.
+3. The crew on the galaxy's body, the lead's panel and starting a crew.
+4. The template editor and importing agents.
+5. The phone.
+
+## Scope
+
+- **Who it is for:** developers whose task is too large for one session
+  and who do not want to run several by hand. It is inside what Orbital is
+  for: following several pieces of work at once, with less to track.
+- **Where it lives:** Settings → Experimental → Crew, off by default.
+- **What someone updating notices:** nothing until they turn it on.
+- **What can be set:** the switch and the crew templates.
+- **Turning it off:** a running crew stops handing out work. Its members
+  are then listed as ordinary sessions, so nothing is hidden with no way to
+  reach it.
+
+## Phone
+
+Built for the phone in part. A crew is one row in the list. The user
+writes to the lead, answers members' permission requests and reads the
+list of members with their state. The template editor and starting a crew
+stay on the computer: setting one up is desk work, and the feature is an
+experiment.
+
+It needs a read route for the crew on the allowlist and an entry in
+`MAC_FEATURES`. Against an older Mac the phone shows nothing of it. An
+older phone against a newer Mac sees the lead waiting but not the member's
+request, which has to be answered on the computer.
+
+## Platforms
+
+Nothing in the shell or the keymap. Paths of territories are compared on
+the server, which runs on macOS or Linux (WSL on Windows).
+
+## Design
+
+Not designed yet. How a crew looks on the map in Planets and Desk, the
+lead's panel, the proposal card, the member view and the editor belong to
+Claude Design.
+
+## Testing
+
+- The crew's state from the states of its sessions.
+- Territories: overlap, paths outside the worktree, symlinks, release.
+- The rights a member gets from its role and lead.
+- The refusals under "Staying inside the crew".
+- Delivery of reports: together, after a restart, never twice.
+- Ending and undoing a whole crew.
