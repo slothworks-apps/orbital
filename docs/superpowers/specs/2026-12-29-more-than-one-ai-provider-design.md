@@ -65,7 +65,7 @@ MCP control, pinned ids and terminal sessions.
 tried with a real account ([[try-codex-sessions-before-a-release]]). Steps 4 and 5 are
 not begun.
 
-Steps 1 and 2 are one PR, reviewed together; each later step is its own. Steps 3
+Steps 1 to 3 are one PR, reviewed together. Steps 3
 to 5 each get their own spec first; this one fixes what they share.
 
 1. **Safety net:** recorded Claude sessions, replayed in tests.
@@ -310,7 +310,8 @@ do. Whatever is missing is missing in Codex, not left for later.
 
 ### What it gets, in this order
 
-Each part is its own PR, and all of them stay in Experimental until the last.
+All parts are in the same PR as steps 1 and 2, and stay in Experimental until the
+last.
 
 | part | contents |
 |---|---|
