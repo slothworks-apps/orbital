@@ -41,7 +41,7 @@ beforeEach(async () => {
   dbPath = join(claudeDir, 'index.db');
   const db = openDb(dbPath);
   db.insert(sessions).values(
-    (['claude', 'acme', 'full', 'later'] as const).map((provider) => ({
+    (['claude', 'acme', 'full', 'stays', 'later'] as const).map((provider) => ({
       ...RUNS, id: provider, cwd: claudeDir, title: `on ${provider}`, provider,
       // A name Claude's price list would match, on every one of them.
       resolvedModel: 'claude-opus-5',
@@ -57,7 +57,7 @@ beforeEach(async () => {
   full = fakeDriver('full');
   claude = vi.fn(() => { throw new Error('Claude was asked'); });
   app = await buildServer({
-    claudeDir, dbPath, apiToken: 't0ken', drivers: [acme, full], queryFn: claude as any, titleQueryFn: claude as any,
+    claudeDir, dbPath, apiToken: 't0ken', drivers: [acme, full, fakeDriver('stays', ['forkElsewhere'])], queryFn: claude as any, titleQueryFn: claude as any,
   });
 });
 
@@ -104,6 +104,13 @@ describe('an operation the session\'s provider lacks', () => {
 
     const allowed = await call(method, `/api/sessions/full/${path}`, body);
     expect(allowed.body).not.toContain('unsupported_by_provider');
+  });
+
+  it('is a fork onto another device, where the provider only forks here', async () => {
+    const res = await call('POST', '/api/sessions/stays/fork', { mode: 'fork', to: 'studio' });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toEqual({ error: 'unsupported_by_provider', message: expect.stringMatching(/^Forking the session to another device .*hand it off\.$/) });
+    expect((await call('POST', '/api/sessions/stays/fork', { mode: 'fork' })).statusCode).toBe(200);
   });
 
   it('is refused to a HEAD, which runs the handler of the GET', async () => {

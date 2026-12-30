@@ -137,6 +137,9 @@ it('a session goes only where its provider is ready; Claude’s goes anywhere', 
   const codex = session({ provider: 'codex' })
   expect(cannotRunOn(codex, [claude, provider('codex')])).toBeNull()
   expect(cannotRunOn(codex, [claude, provider('codex', 'not_logged_in')])).toBe('Codex: not signed in')
-  expect(cannotRunOn(codex, undefined)).toBe('Not known to run Codex')
+  expect(cannotRunOn(codex, [])).toBe('Not known to run Codex')
+  // Not read yet, or not to be read, says nothing of what it runs.
+  expect(cannotRunOn(codex, undefined)).toBe('Checking…')
+  expect(cannotRunOn(codex, undefined, true)).toBe('Could not be asked about Codex')
   expect(cannotRunOn(session({}), undefined)).toBeNull()
 })

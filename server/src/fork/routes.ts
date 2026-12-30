@@ -61,6 +61,8 @@ export interface ForkRouteDeps {
   spawnOnMember?(machine: string, body: Record<string, unknown>): Promise<MemberAnswer>;
   /** Why a member cannot start a session on the provider, as `spawnOnMember` would answer; null when it can. */
   memberRefuses?(machine: string, provider: string): Promise<MemberAnswer | null>;
+  /** Why the session cannot be forked onto another device, as a sentence in `message`; null when it can. */
+  elsewhereRefusal(id: string): MemberAnswer | null;
   forkOnMember?(machine: string, transcript: Uint8Array, body: Record<string, unknown>): Promise<MemberAnswer>;
   staging: TranscriptStaging;
   /** `projects/` of the directory a fork from a member is written under: this device's default. */
@@ -145,6 +147,8 @@ export function registerForkRoutes(app: FastifyInstance, deps: ForkRouteDeps): v
         });
         return { ok: true, sessionId };
       }
+      const refusal = deps.elsewhereRefusal(id);
+      if (refusal) return reply.code(refusal.status).send(refusal.body);
       if (!deps.forkOnMember) return reply.code(409).send({ error: 'not_in_group' });
       const path = deps.transcriptPathOf(id);
       let bytes: Buffer;

@@ -111,7 +111,8 @@ Tags do not travel: the member's own tag rules tag the new session.
   takes its file with it. Nothing is copied under the
   original's id, so no second session with that id appears anywhere.
 - The member must announce the `fork-in` capability in its hello; one that
-  does not is not offered for a fork (handoff only needs `sessions`).
+  does not is not offered for a fork (handoff only needs `sessions`). Nor is any
+  other device for a session whose provider lacks `forkElsewhere`.
 - **Code does not travel.** When the session's folder has uncommitted changes
   the dialog says so before a move to another device, and the first message
   says the session now runs on another machine whose files may differ.

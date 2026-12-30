@@ -139,7 +139,7 @@ import { ProviderConversations, conversationSources } from '../conversation/prov
 import { choiceRefusal, effortOn } from './launchChoice.js';
 import { childMode } from '../providers/modes.js';
 import { launchMode, resumeOn } from './launchMode.js';
-import { refusalBody, registerProviderGuard, turnNeed } from './providerGuard.js';
+import { refusalBody, registerProviderGuard, sessionRefusal, turnNeed } from './providerGuard.js';
 import {
   LAST_CLAUDE_DIR_KEY,
   lastProfileKey,
@@ -3745,6 +3745,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       ...(ctx.spawnOnMember ? { spawnOnMember: ctx.spawnOnMember } : {}),
       ...(fork.memberRefuses ? { memberRefuses: fork.memberRefuses } : {}),
       ...(fork.forkOnMember ? { forkOnMember: fork.forkOnMember } : {}),
+      elsewhereRefusal: (id) => {
+        const refusal = sessionRefusal(db, ctx.runner.providers, id, { operation: 'Forking the session to another device', capability: 'forkElsewhere' });
+        if (!refusal) return null;
+        const { error, message } = refusalBody(refusal);
+        return { status: refusal.statusCode, body: { error, message: `${message} Fork it on its own device, or hand it off.` } };
+      },
       staging: fork.staging,
       importProjectsDir: () => join(claudeDirPathOf(claudesDefaultId()), 'projects'),
     });

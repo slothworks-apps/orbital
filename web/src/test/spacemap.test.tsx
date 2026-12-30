@@ -99,6 +99,7 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     claudeDirs: [],
     providers: [],
     machineProviders: {},
+    providersFailed: {},
     defaultClaudeDir: null,
     lastClaudeDir: null,
     defaultProfiles: {},

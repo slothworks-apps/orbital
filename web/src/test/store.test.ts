@@ -84,6 +84,7 @@ const initialSnapshot: OrbitalState = {
   claudeDirs: [],
   providers: [],
   machineProviders: {},
+  providersFailed: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
   defaultProfiles: {},
@@ -3246,6 +3247,19 @@ describe('refreshRemote', () => {
 })
 
 describe('a session on a provider its device does not list', () => {
+  it('has a device that could not be asked told apart from one that knows none, until it is asked again', async () => {
+    const { loadProviders } = useOrbital.getState()
+    const there = () => [useOrbital.getState().providersFailed.studio, useOrbital.getState().machineProviders.studio]
+    vi.mocked(api.listProviders).mockRejectedValue(new ApiError('timed out', 504))
+    await loadProviders({ machine: 'studio' })
+    expect(there()).toEqual([true, undefined])
+    vi.mocked(api.listProviders).mockRejectedValue(new ApiError('not_allowed', 403))
+    const asking = loadProviders({ machine: 'studio' })
+    expect(there()).toEqual([undefined, undefined])
+    await asking
+    expect(there()).toEqual([undefined, []])
+  })
+
   it('has the device asked once, and once more each time the provider went and came back', async () => {
     vi.useFakeTimers()
     try {

@@ -50,7 +50,7 @@ import { isContextCommand } from '../lib/contextReport'
 import { isContextAnswer, useContextReport } from './contextReport'
 import type { MachineEvent } from '@orbital/shared/remote/device'
 import { VIEW_DOMAINS_EVENT, type ViewDomainsEvent, type ViewResult } from '@orbital/shared/views'
-import { deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
+import { LOCAL_DEVICE, deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
 import type {
   ApiSession,
   AttachmentSource,
@@ -409,6 +409,8 @@ export interface OrbitalState {
   providers: ApiProvider[]
   /** The same of another device, by its id, once something asked (`useProviders`). */
   machineProviders: Record<string, ApiProvider[]>
+  /** The devices whose providers could not be read and are not known from before, `LOCAL_DEVICE` for this one. */
+  providersFailed: Record<string, true>
   defaultClaudeDir: number | null
   lastClaudeDir: number | null
   /** The same two of every provider, by its id. */
@@ -1645,6 +1647,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   claudeDirs: [],
   providers: [],
   machineProviders: {},
+  providersFailed: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
   defaultProfiles: {},
@@ -1856,8 +1859,18 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     const ticket = (providerReads.get(key)?.ticket ?? 0) + 1
     clearTimeout(providerReads.get(key)?.again)
     providerReads.set(key, { ticket })
+    const device = machine ?? LOCAL_DEVICE
+    const markFailed = (failed: boolean) => {
+      if ((device in get().providersFailed) === failed) return
+      set(({ providersFailed: { [device]: _, ...rest } }) => ({ providersFailed: failed ? { ...rest, [device]: true } : rest }))
+    }
+    markFailed(false)
     try {
-      const providers = await api.listProviders({ machine, refresh })
+      const providers = await api.listProviders({ machine, refresh }).catch((err: unknown) => {
+        // A device from before providers does not serve the question.
+        if (machine !== undefined && err instanceof ApiError && err.status === 403) return []
+        throw err
+      })
       if (!Array.isArray(providers) || providerReads.get(key)?.ticket !== ticket) return
       for (const { id, status } of providers) if (status !== 'off') stillUnlisted.get(key)?.delete(id)
       const held = machine === undefined ? get().providers : get().machineProviders[machine]
@@ -1878,6 +1891,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       }
     } catch {
       // The next read asks again; until then sessions keep the names they came with.
+      const known = machine === undefined ? get().providers.length > 0 : get().machineProviders[machine] !== undefined
+      if (!known && providerReads.get(key)?.ticket === ticket) markFailed(true)
     }
   },
 

@@ -68,6 +68,8 @@ export const CAPABILITIES = [
   'rewind',
   /** A new session from a copy of the conversation. */
   'fork',
+  /** The same on another device: the whole conversation is a file Orbital can send there. */
+  'forkElsewhere',
   /** Shrinking the context on request. */
   'compact',
   /**

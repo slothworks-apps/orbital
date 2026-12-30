@@ -233,13 +233,14 @@ export function offeredProviders(providers: readonly ApiProvider[]): ApiProvider
 
 /**
  * Why a session's provider cannot run on a device with these providers; null
- * when it can. `listed` undefined: the device has not said, as one from
- * before providers never does.
+ * when it can. `listed` undefined: the device has not said yet, or could not
+ * be asked (`failed`). One from before providers has none.
  */
-export function cannotRunOn(session: OfProvider, listed: readonly ApiProvider[] | undefined): string | null {
+export function cannotRunOn(session: OfProvider, listed: readonly ApiProvider[] | undefined, failed = false): string | null {
   if (sessionProvider(session) === DEFAULT_PROVIDER) return null
   const name = sessionProviderName(session)
-  const status = providerById(session.provider, listed ?? [])?.status
+  if (listed === undefined) return failed ? `Could not be asked about ${name}` : 'Checking…'
+  const status = providerById(session.provider, listed)?.status
   if (status === undefined) return `Not known to run ${name}`
   const word = providerStateWord(status)
   return word === null ? null : `${name}: ${word}`

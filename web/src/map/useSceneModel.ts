@@ -100,6 +100,7 @@ export function useSceneModel(): SceneModel {
           claudeDirs,
           providers,
           machineProviders,
+          providersFailed: {},
           defaultClaudeDir: null,
           lastClaudeDir: null,
           defaultProfiles: {},

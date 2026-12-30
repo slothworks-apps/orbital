@@ -24,16 +24,23 @@ export interface ForkTarget extends DeviceOption {
 }
 
 /**
+ * A terminal's CLI is not Orbital's to end: it only forks. A handoff's
+ * summary is written by the session's own provider.
+ */
+const handsOff = (session: Pick<ApiSession, 'capabilities'> & Partial<Pick<ApiSession, 'source'>>): boolean =>
+  session.source !== 'terminal' && sessionHas(session, 'helperQueries')
+
+/**
  * Where a session's fork or handoff may start (spec
  * 2026-11-29-fork-and-handoff-design § On another device): the devices New
  * session offers. A session of another member asks that member, which may
- * only start it there or back here; a fork needs a member that takes a
- * transcript (`forkIn`), and either one where the session's provider can run
- * (`cannotRunOn`).
+ * only start it there or back here; a fork needs a session that can leave its
+ * device (`forkElsewhere`) and a member that takes a transcript (`forkIn`), and
+ * either one where the session's provider can run (`cannotRunOn`).
  */
 export function forkTargets(
   mode: ForkMode,
-  session: Pick<ApiSession, 'machine'>,
+  session: Pick<ApiSession, 'machine' | 'capabilities'> & Partial<Pick<ApiSession, 'source'>>,
   members: GroupMember[] | undefined,
   now: number,
   /** Why the session's provider cannot run on a device; null where it can. */
@@ -41,12 +48,15 @@ export function forkTargets(
 ): ForkTarget[] {
   const selfId = members?.find((m) => m.self)?.id ?? null
   const home = deviceOf(session)
+  const stays = mode === 'fork' && !sessionHas(session, 'forkElsewhere')
+    ? `A fork stays on its device${handsOff(session) ? '. Hand off instead' : ''}`
+    : null
   return deviceOptions(members, now)
     .filter((o) => home === LOCAL_DEVICE || o.id === LOCAL_DEVICE || o.id === home)
     .map((o) => {
       const member = members?.find((m) => m.id === o.id)
       const cannotFork = mode === 'fork' && o.id !== LOCAL_DEVICE && o.id !== home && member?.forkIn !== true
-      const why = o.inert || o.id === home ? null : cannotFork ? 'Update Orbital there to fork to it' : cannotRun(o.id)
+      const why = o.inert || o.id === home ? null : stays ?? (cannotFork ? 'Update Orbital there to fork to it' : cannotRun(o.id))
       return {
         ...o,
         inert: o.inert || why !== null,
@@ -85,12 +95,11 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
   const session = useOrbital((s) => (targetId ? s.sessions[targetId] : undefined))
   const members = useOrbital((s) => (open ? s.remote?.group?.members : undefined))
   const canFork = session === undefined || sessionHas(session, 'fork')
-  // A terminal's CLI is not Orbital's to end: it only forks. A handoff's
-  // summary is written by the session's own provider.
-  const handsOff = session === undefined || (session.source !== 'terminal' && sessionHas(session, 'helperQueries'))
-  const effectiveMode: ForkMode = !handsOff ? 'fork' : canFork ? mode : 'handoff'
+  const canHandOff = session === undefined || handsOff(session)
+  const effectiveMode: ForkMode = !canHandOff ? 'fork' : canFork ? mode : 'handoff'
   const providers = useOrbital((s) => s.providers)
   const machineProviders = useOrbital((s) => s.machineProviders)
+  const providersFailed = useOrbital((s) => s.providersFailed)
   const loadProviders = useOrbital((s) => s.loadProviders)
   const others = open && session !== undefined && sessionProvider(session) !== DEFAULT_PROVIDER
   useEffect(() => {
@@ -101,10 +110,12 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
   }, [others])
   const targets = useMemo(
     () => (session
-      ? forkTargets(effectiveMode, session, members, Date.now(), (id) => cannotRunOn(session, id === LOCAL_DEVICE ? providers : machineProviders[id]))
+      ? forkTargets(effectiveMode, session, members, Date.now(), (id) => cannotRunOn(
+        session, id !== LOCAL_DEVICE ? machineProviders[id] : providersFailed[id] ? undefined : providers, providersFailed[id],
+      ))
       : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [effectiveMode, session?.machine, session?.provider, members, open, providers, machineProviders],
+    [effectiveMode, session?.machine, session?.provider, session?.capabilities, session?.source, members, open, providers, machineProviders, providersFailed],
   )
   const home = session ? deviceOf(session) : LOCAL_DEVICE
   const [device, setDevice] = useState(home)
@@ -210,7 +221,7 @@ export function ForkDialog({ open, mode: openedAs, sessionId, onClose }: ForkDia
       }
     >
       <div className="flex flex-col gap-4">
-        {handsOff && canFork && (
+        {canHandOff && canFork && (
           <Segmented
             label="Fork or hand off"
             size="field"

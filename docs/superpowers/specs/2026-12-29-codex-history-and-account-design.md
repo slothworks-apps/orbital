@@ -165,7 +165,8 @@ window is used.
 - **Custom prompts** of the terminal in the `/` list.
 - **Files** on a rewind. A place inside a turn.
 - **A fork onto another device:** Codex can resume a thread from a file at a given path, but
-  marks that unstable. Not used; a written handoff works.
+  marks that unstable. Not used; a written handoff works. A provider says so by lacking
+  `forkElsewhere`: the dialog has other devices inert with the reason, the server refuses.
 - **A terminal session that waits for an approval** reads as working.
 
 ## Not tried
