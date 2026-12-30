@@ -6,7 +6,7 @@ import {
   resolvePanelPairWidths,
   PANEL_GUTTER_PX,
 } from '../../store/store'
-import { readoutSegments } from '../readout'
+import { readoutPlanets, readoutSegments } from '../readout'
 import type { SceneModel } from '../sceneModel'
 import { stateColor, stateDot } from '../../lib/stateStyle'
 import { StateDot } from '../../ui/StateDot'
@@ -104,7 +104,7 @@ export function MapShell(props: {
     : 'transition-[left] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]'
 
   const { model } = props
-  const aggregateSegments = useMemo(() => readoutSegments(model.counts, model.planets), [model.counts, model.planets])
+  const aggregateSegments = useMemo(() => readoutSegments(model.counts, readoutPlanets(model)), [model])
 
   const zoomPercent = Math.round(props.camera.zoom)
   const camX = Math.round(props.camera.x)

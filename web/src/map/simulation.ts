@@ -23,7 +23,7 @@
  * React: the driver holds it in a ref and applies positions imperatively.
  */
 
-import type { ApiSession } from '../lib/types'
+import type { ApiSession, SessionStateKey } from '../lib/types'
 import { statePill } from '../lib/types'
 import { limitPillText } from '../lib/limits'
 import { stateDot, type MapStatePills } from '../lib/stateStyle'
@@ -38,6 +38,8 @@ import {
   BRACKET_INSET,
   COMPACT_BADGE_OFFSET_X,
   COMPACT_BADGE_OFFSET_Y,
+  GROUP_LABEL_Y,
+  GROUP_PILL_Y,
   HOLE_LABEL_GAP,
   HOLE_RADIUS,
   labelRestY,
@@ -767,6 +769,31 @@ export function planetOutline(
     pillY: planet.gauged ? COMPACT_BADGE_OFFSET_Y : BADGE_OFFSET_Y,
     pillWidthPx: pill.width,
     pillHeightPx: pill.height,
+  }
+}
+
+/**
+ * What a group's body draws around itself, for `bodyExtent`: its name under
+ * the ellipse and its pill centred over it (canvas `Feature - Galaxy` 85b).
+ */
+export function groupOutline(
+  name: string,
+  pill: { label: string; key: SessionStateKey } | null,
+  planetScale: number,
+  labelFont: { title: number; family: number },
+  pillMode: MapStatePills,
+): PlanetOutline {
+  const label = restingLabelSizePx(name, null, labelFont)
+  const size = pill ? statePillSizePx(pill.label, stateDot(pill.key, pillMode).shape, pillMode) : { width: 0, height: 0 }
+  return {
+    scale: planetScale,
+    labelTop: -GROUP_LABEL_Y,
+    labelWidthPx: label.width,
+    labelHeightPx: label.height,
+    pillX: 0,
+    pillY: GROUP_PILL_Y + (size.height * OUTLINE_PER_PX) / (planetScale * OUTLINE_BODY_FACTOR),
+    pillWidthPx: size.width / 2,
+    pillHeightPx: size.height,
   }
 }
 

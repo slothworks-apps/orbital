@@ -48,6 +48,7 @@ const VARIANTS: NonNullable<ButtonProps['variant']>[] = [
   'primary-choice',
   'outline-choice',
   'foot-chip',
+  'over-map',
 ]
 
 export const Variants: Story = {

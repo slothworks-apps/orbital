@@ -1,4 +1,5 @@
 import { sessionStateKey, shownStatus, type ApiSession, type SessionStateKey, type SessionStatus } from '../lib/types'
+import type { SceneModel } from './sceneModel'
 
 /** One `N WORD` segment of the map's aggregate readout. */
 interface ReadoutSegment {
@@ -12,6 +13,12 @@ interface ReadoutPlanet {
   deviceOff?: boolean
   session: ApiSession
 }
+
+/** Every session the scene draws, the ones folded into a group's body with it: folding changes no count. */
+export const readoutPlanets = (model: Pick<SceneModel, 'planets' | 'groups'>): ReadoutPlanet[] => [
+  ...model.planets,
+  ...model.groups.flatMap((g) => g.members.map((m) => ({ ...m, deviceOff: g.deviceOff }))),
+]
 
 /**
  * The map's aggregate readout (canvas 1a, 24b; 66b for the setup words),

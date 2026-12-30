@@ -1,8 +1,9 @@
 import { create } from 'zustand'
+import { GALAXY_MIN_SESSIONS } from '@orbital/shared/galaxies'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { canGroup, galaxiesEnabled, groupsOf, type SessionGroup } from '../lib/galaxies'
-import { useOrbital } from './store'
+import { mapTheme, useOrbital } from './store'
 
 /**
  * What the user is doing with groups right now, and the actions every
@@ -12,8 +13,6 @@ import { useOrbital } from './store'
 interface GalaxyUi {
   /** The group the map or the desk shows the inside of; null for the whole of it. */
   openId: string | null
-  /** Where on the page it was opened from: the jump starts there (85c). Null opens from the middle. */
-  origin: { x: number; y: number } | null
   /** The jump under way, and how to be done with it at once. */
   finishJump: (() => void) | null
   /** Sessions picked with ⇧-click, in the order they were (85d). */
@@ -26,15 +25,14 @@ interface GalaxyUi {
   gathering: readonly string[]
   /** End group asks about this one (85j). */
   endingId: string | null
-  /** The open context menu of a group. */
-  menu: { id: string; x: number; y: number } | null
+  /** A group's open menu: at the pointer, or under the ⋯ of the bar inside, which leaves out what the bar has. */
+  menu: { id: string; at: { x: number; y: number } | Element } | null
   /** Rows of the sidebar left unfolded. */
   unfolded: readonly string[]
 }
 
 export const useGalaxyUi = create<GalaxyUi>(() => ({
   openId: null,
-  origin: null,
   finishJump: null,
   picked: [],
   addingTo: null,
@@ -54,12 +52,14 @@ export function groupNow(id: string): SessionGroup | undefined {
   return groupsOf(sessions, settings).get(id)
 }
 
-export function openGroup(id: string, origin: { x: number; y: number } | null = null): void {
-  if (groupNow(id)) set({ openId: id, origin, menu: null, picked: [], addingTo: null, namingId: null })
+/** Goes into a group, where the map's theme draws groups at all. */
+export function openGroup(id: string): void {
+  if (mapTheme(useOrbital.getState().settings) === 'archipelago') return
+  if (groupNow(id)) set({ openId: id, menu: null, picked: [], addingTo: null, namingId: null })
 }
 
 export function closeGroup(): void {
-  set({ openId: null, origin: null })
+  set({ openId: null })
 }
 
 /**
@@ -103,7 +103,25 @@ export function clickPicks(sessionId: string, shift: boolean): boolean {
 
 /** *Add sessions…*: back to the map, where the next clicks pick what goes in. */
 export function pickForGroup(id: string): void {
-  set({ openId: null, origin: null, menu: null, picked: [], addingTo: id })
+  set({ openId: null, menu: null, picked: [], addingTo: id })
+}
+
+/**
+ * *Group* on the picking bar: what was picked becomes a group, or goes into
+ * the one sessions are being added to. On the planet map the planets drift
+ * together first (`gathering`, 85d MAKE 2), and the map makes the group.
+ */
+export function groupPicked(): void {
+  const { picked, addingTo, openId } = get()
+  if (addingTo !== null) {
+    void addToGroup(addingTo, picked)
+    dropPicked()
+    return
+  }
+  if (picked.length < GALAXY_MIN_SESSIONS) return
+  if (openId === null && mapTheme(useOrbital.getState().settings) === 'planets') {
+    set({ gathering: picked, picked: [] })
+  } else void makeGroup(picked)
 }
 
 /** Makes a group and leaves its name open for typing. */

@@ -1413,6 +1413,25 @@ body {
   animation: orbital-shimmer 2.4s ease-in-out infinite;
 }
 
+/* The light of a jump into a group (canvas `Feature - Galaxy` 85c `jrays`). */
+@keyframes orbital-jump-rays {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.orbital-jump-rays {
+  animation: orbital-jump-rays 1.05s ease-in both;
+}
+
 /* The phone list's compacting planet: a grey ring drawn in from the tick
    ring onto the body's edge, as the map's condensing rings (26b
    `orb-condense`). The caller sets where it ends, `--condense-end`, and
