@@ -61,6 +61,12 @@ describe('menuFor', () => {
     const unknown = session({ provider: 'grok', status: 'working' })
     expect(menuFor(unknown, false, true, true, true).items).toEqual(['rename', 'tag', 'pin'])
     expect(menuFor({ ...unknown, source: 'terminal' }, false, true).items).toEqual(['rename', 'tag', 'pin'])
+    // Nor to begin at last, or to be given up, where its worktree is still set up or failed.
+    for (const phase of ['worktree', 'failed'] as const) {
+      const setup = { phase } as ApiSession['setup']
+      expect(menuFor(session({ status: 'working', setup }), false).items).toContain('discard')
+      expect(menuFor({ ...unknown, setup }, false).items).toEqual(['rename', 'tag', 'pin'])
+    }
   })
 
   it('keeps the same items asleep, all inert', () => {

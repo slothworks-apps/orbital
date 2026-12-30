@@ -81,6 +81,9 @@ export function menuFor(
    */
   inWorktree = false,
 ): MenuShape {
+  // Canvas 84g: nothing is asked of an agent this Orbital does not know, a launch
+  // that has not started included; its labels are Orbital's own.
+  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], terminalNote: false, inert: asleep }
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
   if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], terminalNote: false, inert: asleep }
@@ -89,8 +92,6 @@ export function menuFor(
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
-  // Canvas 84g: nothing is asked of an agent this Orbital does not know; its labels are Orbital's own.
-  if (!isKnownProvider(session.provider)) return { items, terminalNote: false, inert: asleep }
   if (forks && sessionHas(session, 'fork')) items.push('fork')
   if (!terminal) {
     // The handoff's summary is written by the session's own provider.
