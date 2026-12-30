@@ -1,4 +1,4 @@
-/** The lock of a built-in CDN host in Settings → Labs → Views (canvas `Feature - Views` 69f), on the desktop and the phone. */
+/** The lock of a built-in CDN host in Settings → Views (canvas `Feature - Views` 69f), on the desktop and the phone. */
 
 /** 69f's lock on a built-in host: a 9×11 padlock. */
 export function LockGlyph() {

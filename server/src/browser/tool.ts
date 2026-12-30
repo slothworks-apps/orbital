@@ -28,7 +28,7 @@ const DESCRIPTION = [
 
 const FAILURE_TEXT: Record<Exclude<CaptureResult, { ok: true }>['reason'], string> = {
   // Word for word what the transcript shows (canvas 64d.5): it names where to fix it.
-  'no-extension': 'No browser is connected to Orbital. The user can open the Orbital extension in their browser, or pair one in Settings → Labs → Browser bridge.',
+  'no-extension': 'No browser is connected to Orbital. The user can open the Orbital extension in their browser, or pair one in Settings → Browser bridge.',
   disabled: 'The browser bridge is turned off in Orbital\'s Settings.',
   timeout: 'The browser did not answer in time.',
   failed: 'The browser could not take the screenshot',

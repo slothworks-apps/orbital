@@ -53,7 +53,9 @@ const SIZES = {
    * canvas `Feature - Text size` 6a — steps that each show a value under
    * their name: equal segments, each its own rounded chip with a 3px gap and
    * no divider, the selected one the chip active fill. The label is the
-   * caller's two lines; `group-aria-pressed:` reaches the second.
+   * caller's two lines, each with its own type size — a bare string has none
+   * and comes out at the page's 16px, so plain names take `row`;
+   * `group-aria-pressed:` reaches the second.
    */
   steps: {
     shell: 'flex gap-[3px] rounded-[10px] border-line/14 p-[3px]',

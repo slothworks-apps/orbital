@@ -101,7 +101,7 @@ const sideChrome: Record<NonNullable<PanelProps['side']>, string> = {
     'border border-line/10',
     'shadow-[inset_24px_0_40px_-28px_color-mix(in_oklab,_var(--color-shadow)_90%,_transparent),inset_0_1px_0_color-mix(in_oklab,_var(--color-highlight)_3%,_transparent)]',
   ].join(' '),
-  // `float` is the centred 1120×740 modal panel of 1e/1h — it sits over a
+  // `float` is the centred 1120px-wide modal panel of 1e/1h — it sits over a
   // scrim rather than over the map, so it is the densest and most opaque of
   // the three, with a much deeper shadow.
   float: [

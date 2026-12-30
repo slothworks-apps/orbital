@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode, RefObject } from 'react'
 
 type Layer = { depth: number; seq: number; dismiss: () => void }
 
@@ -95,6 +95,31 @@ export function useEscapeLayer(active: boolean, dismiss: () => void): void {
       if (i !== -1) stack.splice(i, 1)
     }
   }, [active, depth])
+}
+
+/**
+ * A click on the scrim around a dialog does what Escape would: it peels the
+ * innermost layer. The layer is the one on top when the button went down — a
+ * popup that closes itself on that press has had its click, and the dialog
+ * stays. A press that began inside the dialog (a text selection let go
+ * outside) is not a click on the scrim.
+ */
+export function useScrimDismiss(active: boolean, scrim: RefObject<HTMLElement | null>): (e: MouseEvent) => void {
+  const pressed = useRef<Layer | undefined>(undefined)
+  useEffect(() => {
+    if (!active) return
+    // On the window, in capture: before any popup's own outside-press listener.
+    function onPointerDown(e: PointerEvent) {
+      pressed.current = e.button === 0 && e.target === scrim.current ? topLayer() : undefined
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [active, scrim])
+  return (e) => {
+    const layer = pressed.current
+    pressed.current = undefined
+    if (layer && e.target === scrim.current && stack.includes(layer)) layer.dismiss()
+  }
 }
 
 /** Test-only: the current number of registered layers. */

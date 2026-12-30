@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { useOrbital, type OrbitalState, type OrbitalUiState } from '../store/store'
 import type { OrbitalModel } from '../lib/types'
+import { DICTATION_SETTING, type DictationStatus } from '@orbital/shared/dictation'
+import { useDictationStatusStore } from '../lib/dictation/status'
 
 // Same shape as `web/src/test/modelcards.test.tsx`'s fixture, so the two
 // suites' assumptions about `OrbitalModel` never drift apart.
@@ -676,6 +678,55 @@ describe('Settings — remembered section', () => {
   // Labs holds the progress list everywhere.
   it('resumes Labs', () => {
     expect(initialSection({ settings_last_section: 'labs' })).toBe('labs')
+  })
+
+  it('closes on a click outside, but not on a press that began inside', () => {
+    resetStore()
+    const onClose = vi.fn()
+    const { container } = render(<Settings open onClose={onClose} />)
+    const scrim = container.querySelector('[data-state]')!
+    fireEvent.pointerDown(screen.getByRole('navigation', { name: 'Settings sections', hidden: true }), { button: 0 })
+    fireEvent.click(scrim)
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.pointerDown(scrim, { button: 0 })
+    fireEvent.click(scrim)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('a click outside closes an open menu first, and Settings with the next one', async () => {
+    resetStore()
+    const onClose = vi.fn()
+    const { container } = render(<Settings open onClose={onClose} />)
+    const scrim = container.querySelector('[data-state]')!
+    const press = async () => {
+      await act(async () => {
+        fireEvent.pointerDown(scrim, { button: 0 })
+      })
+      await act(async () => {
+        fireEvent.mouseDown(scrim)
+      })
+      fireEvent.click(scrim)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback', hidden: true }))
+    expect(await screen.findByText('Something broke')).toBeTruthy()
+    await press()
+    await waitFor(() => expect(screen.queryByText('Something broke')).toBeNull())
+    expect(onClose).not.toHaveBeenCalled()
+    await press()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  // Labs features with their own section: gone with the switch, so a stored visit is not left on it.
+  it('resumes Dictation only while it is on and this Mac can dictate', () => {
+    const stored = { settings_last_section: 'dictation', [DICTATION_SETTING.enabled]: 'true' }
+    expect(initialSection({ settings_last_section: 'dictation' })).toBe('general')
+    expect(initialSection(stored)).toBe('dictation')
+    useDictationStatusStore.setState({ status: { available: false } as DictationStatus })
+    try {
+      expect(initialSection(stored)).toBe('general')
+    } finally {
+      useDictationStatusStore.setState({ status: null })
+    }
   })
 
   it('resumes Experimental only while it is unlocked', () => {

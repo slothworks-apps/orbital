@@ -6,54 +6,58 @@ import { Toggle } from '../ui/Checkbox'
 import { Input } from '../ui/Input'
 import { LockGlyph } from './ViewsGlyphs'
 import { ViewGlyph } from './ViewParts'
+import { Row, ScopeSection, SectionLabel, SettingsInLink, type PatchAndSet, type Settings } from './settingsRows'
 
 /**
- * Settings → Labs → Views (canvas `Feature - Views` 69f; spec
- * 2026-11-18-generated-views-design § CDN hosts): the switch, and while it
- * is on the CDN hosts a view's scripts load from without asking — the
- * built-in ones locked, the user's with Remove, and a field to add one.
- * The list is this Mac's (`views_cdn_hosts` is per device); turning Views
- * off keeps it.
+ * Views in Settings (canvas `Feature - Views` 69f; spec
+ * 2026-11-18-generated-views-design § CDN hosts): its switch in Labs, and
+ * while it is on its own section with the CDN hosts a view's scripts load from
+ * without asking — the built-in ones locked, the user's with Remove, and a
+ * field to add one. The list is this Mac's (`views_cdn_hosts` is per device);
+ * turning Views off keeps it.
  */
-export function ViewsSettingsRows({
+
+export function ViewsLabsRow({
   settings,
   patchAndSet,
+  onOpenSettings,
 }: {
-  settings: Record<string, string | undefined>
-  patchAndSet: (patch: Record<string, string>) => Promise<boolean>
+  settings: Settings
+  patchAndSet: PatchAndSet
+  onOpenSettings: () => void
 }) {
   const on = viewsEnabled(settings)
-  const stored = settings[VIEWS_CDN_HOSTS_KEY]
-  const state = viewsStateLine(on, stored)
+  const state = viewsStateLine(on, settings[VIEWS_CDN_HOSTS_KEY])
   return (
-    <>
-      {/* 69f: the Labs entry's grid, words left and the switch with its state line right. The
-          control column is `Row labs`'s 280px (64f), not 69f's 240px, so it lines up with the
-          Browser bridge row under it. */}
-      <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 border-t border-line/8 py-[13px]">
-        <div>
-          <div className="flex items-center gap-2 fs-13.5 font-semibold text-ink-100">
-            <span className="flex text-ink-200/80">
-              <ViewGlyph />
-            </span>
-            Views
-          </div>
-          <div className="mt-1 fs-12 leading-[1.5] text-ink-900/70 [text-wrap:pretty]">
-            A session can show its answer as a small page in the transcript: a chart, a table, a picker or a form. It
-            runs isolated and in your colours.
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-col items-start gap-2">
-          <Toggle
-            aria-label="Views"
-            checked={on}
-            onChange={(checked) => void patchAndSet({ [VIEWS_ENABLED_KEY]: checked ? 'true' : 'false' })}
-          />
-          {state && <span className="font-mono fs-11 text-ink-200/80">{state}</span>}
-        </div>
-      </div>
-      {on && <CdnHosts stored={stored} patchAndSet={patchAndSet} />}
-    </>
+    <Row
+      labs
+      title="Views"
+      icon={
+        <span className="flex text-ink-200/80">
+          <ViewGlyph />
+        </span>
+      }
+      setting={VIEWS_ENABLED_KEY}
+      desc="A session can show its answer as a small page in the transcript: a chart, a table, a picker or a form. It runs isolated and in your colours."
+    >
+      <Toggle
+        aria-label="Views"
+        checked={on}
+        onChange={(checked) => void patchAndSet({ [VIEWS_ENABLED_KEY]: checked ? 'true' : 'false' })}
+      />
+      {state && <span className="font-mono fs-11 text-ink-200/80">{state}</span>}
+      {on && <SettingsInLink section="Views" onOpen={onOpenSettings} />}
+    </Row>
+  )
+}
+
+/** Settings → Views, listed only while its Labs switch is on. */
+export function ViewsSection({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
+  return (
+    <ScopeSection keys={[VIEWS_CDN_HOSTS_KEY]}>
+      <SectionLabel first>CDN HOSTS · SCRIPTS LOAD FROM THESE WITHOUT ASKING</SectionLabel>
+      <CdnHosts stored={settings[VIEWS_CDN_HOSTS_KEY]} patchAndSet={patchAndSet} />
+    </ScopeSection>
   )
 }
 
@@ -62,7 +66,7 @@ function CdnHosts({
   patchAndSet,
 }: {
   stored: string | undefined
-  patchAndSet: (patch: Record<string, string>) => Promise<boolean>
+  patchAndSet: PatchAndSet
 }) {
   const [typed, setTyped] = useState('')
   const field = cdnHostField(typed, stored)
@@ -76,10 +80,6 @@ function CdnHosts({
 
   return (
     <>
-      {/* 69f: the kicker, 14px above and 6px under. */}
-      <div className="pb-1.5 pt-3.5 font-mono fs-10 tracking-[0.18em] text-ink-900/60">
-        CDN HOSTS · SCRIPTS LOAD FROM THESE WITHOUT ASKING
-      </div>
       {cdnHostRows(stored).map((row) => (
         <div
           key={row.host}

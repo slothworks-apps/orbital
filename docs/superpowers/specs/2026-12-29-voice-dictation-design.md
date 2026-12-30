@@ -76,15 +76,16 @@ The idea and its trial are in [[voice-dictation]]. What the trial settled:
 ### Turning it on
 
 Settings → Labs → **Dictation**, off by default. Turning it on starts the
-download and shows its progress in the row: the model, the VAD model and the
+download and shows its progress in the row and, with a bar, in Settings →
+Dictation: the model, the VAD model and the
 transcriber as one size and one progress bar, the size stated before the
 download in the row's description. The download can be cancelled, and
-the model deleted again from the same row; turning dictation off, on any
+the model deleted again in that section; turning dictation off, on any
 device of the group, cancels a download under way but does not delete the
 model (it says so), deleting is its own action.
 
 While the model is not there, the mic is shown inert, and the hint line
-says there is no speech model on this Mac, with a link to Labs (83c). A
+says there is no speech model on this Mac, with a link to Settings → Dictation (83c). A
 failed download says why and offers to try again.
 
 ### Recording
@@ -154,13 +155,15 @@ the Mac not reachable (phone). Nothing is retried on its own.
 
 ## Settings
 
-In the Labs row's own group once dictation is on. The Labs switch is a
+In their own section, Settings → Dictation, listed once dictation is on (the
+Labs row holds the switch, the download's state and a link there; see
+[[settings-sections-split-by-kind]]). The Labs switch is a
 **shared setting** like every other Labs switch (`SHARED_SETTING_KEYS`), so
 the phone and every Mac of the group follow it; so are language and
 vocabulary. The model choice is **this Mac's**, as are After speaking, Ends
 with and the pause length (83g). **The downloaded model is each Mac's own**: turning
 dictation on downloads it on the Mac where it was turned on; another Mac of
-the group shows the switch on and offers "Download the model" in its row,
+the group shows the switch on and offers "Download the model" in that section,
 and never starts a download by itself. How a recording ends, what happens
 after it and the vibration are **per device**: the phone keeps its own copy,
 in its own settings screen.

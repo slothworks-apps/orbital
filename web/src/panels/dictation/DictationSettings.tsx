@@ -17,25 +17,26 @@ import { Button } from '../../ui/Button'
 import { Toggle } from '../../ui/Checkbox'
 import { Segmented } from '../../ui/Segmented'
 import { TextArea } from '../../ui/Input'
-import { Row, RowTitle, useDeviceOnlyMark, useDraftSave } from '../settingsRows'
+import { Row, RowTitle, SettingsInLink, useDeviceOnlyMark, useDraftSave, type PatchAndSet, type Settings } from '../settingsRows'
 import { SEND_WINDOW_MS } from './useDictation'
 import { MicGlyph } from './DictationControl'
 
 /**
- * Settings → Labs → Dictation (artboard 83g; spec
- * 2026-12-29-voice-dictation-design → Turning it on, Settings). The switch,
- * Language and Vocabulary are the group's; the model, its choice, After
- * speaking, Ends with and the pause are this Mac's — `Row`'s `setting` marks
- * those. Off the Mac the row says dictation is for a Mac, with no switch.
+ * Dictation in Settings (artboard 83g; spec 2026-12-29-voice-dictation-design
+ * → Turning it on, Settings): its switch in Labs, and while it is on its own
+ * section. The switch, Language and Vocabulary are the group's; the model, its
+ * choice, After speaking, Ends with and the pause are this Mac's — `Row`'s
+ * `setting` marks those. Off the Mac the Labs row says dictation is for a Mac,
+ * with no switch, and there is no section.
  */
-
-type Settings = Record<string, string | undefined>
-type PatchAndSet = (patch: Record<string, string>) => Promise<boolean>
 
 /** What each model asks of the disk, as 83g words it. */
 const MODEL_SIZE: Record<DictationModel, string> = { 'large-v3-turbo-q5_0': '0.6 GB', 'large-v3-turbo': '1.6 GB' }
 
 const MB = 1024 * 1024
+
+/** How often the section asks again while it has no status at all. */
+const UNREAD_RETRY_MS = 2000
 
 function got(status: DictationStatus): string {
   const { received, total } = status.assets
@@ -67,18 +68,37 @@ function act(call: () => Promise<DictationStatus>) {
   void call().then(takeDictationStatus, () => void refreshDictationStatus())
 }
 
-export function DictationLabs({ open, settings, patchAndSet }: { open: boolean; settings: Settings; patchAndSet: PatchAndSet }) {
+/** The model's state in a few words, for the Labs row; nothing to say once it is here. */
+function modelState(status: DictationStatus): string | null {
+  switch (status.assets.state) {
+    case 'downloading':
+      return `downloading the model · ${got(status)}`
+    case 'failed':
+      return 'the model didn’t download'
+    case 'present':
+      return null
+    default:
+      return 'no speech model on this Mac'
+  }
+}
+
+export function DictationLabsRow({
+  settings,
+  patchAndSet,
+  onOpenSettings,
+}: {
+  settings: Settings
+  patchAndSet: PatchAndSet
+  onOpenSettings: () => void
+}) {
   const status = useDictationStatus(true)
   const s = parseDictationSettings(settings)
-  useEffect(() => {
-    void refreshDictationStatus()
-  }, [s.enabled, s.model])
   // Nothing is said before the Mac has answered: an older server has no dictation at all.
   if (!status) return null
 
   const onMac = status.available
   const on = s.enabled
-  const size = MODEL_SIZE[s.model]
+  const state = modelState(status)
 
   async function toggle(next: boolean) {
     if (!(await patchAndSet({ [DICTATION_SETTING.enabled]: next ? 'true' : 'false' }))) return
@@ -88,35 +108,58 @@ export function DictationLabs({ open, settings, patchAndSet }: { open: boolean; 
   }
 
   return (
+    <Row
+      labs
+      title="Dictation"
+      icon={
+        <span className="flex text-ink-200/80">
+          <MicGlyph />
+        </span>
+      }
+      setting={DICTATION_SETTING.enabled}
+      desc={
+        onMac ? (
+          <>
+            A mic in the composer and in New session, here and on your phones. Speech is turned into text on your Mac,
+            not by an online service.
+            {!on && (
+              <span className="mt-2 block font-mono fs-10.5 text-ink-500/80">
+                Turning it on downloads about {MODEL_SIZE[s.model]} to this Mac, once.
+              </span>
+            )}
+          </>
+        ) : (
+          unavailableWords(status)
+        )
+      }
+    >
+      {onMac && <Toggle aria-label="Dictation" checked={on} onChange={(checked) => void toggle(checked)} />}
+      {/* The type of Views' state line (69f). */}
+      {onMac && on && state && <span className="font-mono fs-11 text-ink-200/80">{state}</span>}
+      {onMac && on && <SettingsInLink section="Dictation" onOpen={onOpenSettings} />}
+    </Row>
+  )
+}
+
+/** Settings → Dictation, listed only while its Labs switch is on and this Mac can dictate. */
+export function DictationSection({ open, settings, patchAndSet }: { open: boolean; settings: Settings; patchAndSet: PatchAndSet }) {
+  const status = useDictationStatus(true)
+  const s = parseDictationSettings(settings)
+  useEffect(() => {
+    void refreshDictationStatus()
+  }, [s.model])
+  // A first read that failed (a server restarting) is tried again, or the section would stay empty.
+  const unread = status === null
+  useEffect(() => {
+    if (!unread) return
+    const timer = setInterval(() => void refreshDictationStatus(), UNREAD_RETRY_MS)
+    return () => clearInterval(timer)
+  }, [unread])
+  if (!status?.available) return null
+  return (
     <>
-      {/* 83g: the Labs entry, words left and the switch right, as the Views row draws it. */}
-      <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 border-t border-line/8 py-[13px]">
-        <div>
-          <div className="flex items-center gap-2 fs-13.5 font-semibold text-ink-100">
-            <span className="flex text-ink-200/80">
-              <MicGlyph />
-            </span>
-            Dictation
-          </div>
-          <div className="mt-1 fs-12 leading-[1.5] text-ink-900/70 [text-wrap:pretty]">
-            {onMac
-              ? 'A mic in the composer and in New session, here and on your phones. Speech is turned into text on your Mac, not by an online service.'
-              : unavailableWords(status)}
-          </div>
-          {onMac && !on && (
-            <div className="mt-2 font-mono fs-10.5 text-ink-500/80">Turning it on downloads about {size} to this Mac, once.</div>
-          )}
-        </div>
-        {onMac && (
-          <div className="flex min-w-0 flex-col items-start gap-2">
-            <Toggle aria-label="Dictation" checked={on} onChange={(checked) => void toggle(checked)} />
-          </div>
-        )}
-      </div>
-      {onMac && on && <SpeechModel status={status} />}
-      {onMac && on && status.assets.state === 'present' && (
-        <DictationOptions open={open} settings={s} patchAndSet={patchAndSet} />
-      )}
+      <SpeechModel status={status} />
+      {status.assets.state === 'present' && <DictationOptions open={open} settings={s} patchAndSet={patchAndSet} />}
     </>
   )
 }
@@ -194,7 +237,6 @@ function DictationOptions({
   return (
     <>
       <Row
-        labs
         title="Model"
         setting={DICTATION_SETTING.model}
         desc={
@@ -205,7 +247,6 @@ function DictationOptions({
       >
         <Segmented<DictationModel>
           label="Model"
-          size="steps"
           options={[
             { value: 'large-v3-turbo-q5_0', label: 'Turbo quantized' },
             { value: 'large-v3-turbo', label: 'Turbo full' },
@@ -220,14 +261,12 @@ function DictationOptions({
         />
       </Row>
       <Row
-        labs
         title="Language"
         setting={DICTATION_SETTING.language}
         desc="Auto hears the language in the first seconds; choose one if short messages come out in the wrong one."
       >
         <Segmented<DictationLanguage>
           label="Language"
-          size="steps"
           options={[
             { value: 'auto', label: 'Auto' },
             { value: 'cs', label: 'Czech' },
@@ -237,10 +276,9 @@ function DictationOptions({
           onChange={(language) => void patchAndSet({ [DICTATION_SETTING.language]: language })}
         />
       </Row>
-      <Row labs title="After speaking" setting={DICTATION_SETTING.after} desc={`Send when done leaves about ${SEND_WINDOW_MS / 1000} s to cancel.`}>
+      <Row title="After speaking" setting={DICTATION_SETTING.after} desc={`Send when done leaves about ${SEND_WINDOW_MS / 1000} s to cancel.`}>
         <Segmented<DictationAfter>
           label="After speaking"
-          size="steps"
           options={[
             { value: 'insert', label: 'Into the composer' },
             { value: 'send', label: 'Send when done' },
@@ -249,10 +287,9 @@ function DictationOptions({
           onChange={(after) => void patchAndSet({ [DICTATION_SETTING.after]: after })}
         />
       </Row>
-      <Row labs title="Ends with" setting={DICTATION_SETTING.endsWith} desc="A pause counts only after you have said something.">
+      <Row title="Ends with" setting={DICTATION_SETTING.endsWith} desc="A pause counts only after you have said something.">
         <Segmented<DictationEndsWith>
           label="Ends with"
-          size="steps"
           options={[
             { value: 'tap', label: 'A tap' },
             { value: 'pause', label: 'A pause' },
@@ -263,8 +300,7 @@ function DictationOptions({
       </Row>
       {s.endsWith === 'pause' && (
         <Row
-          labs
-          title="Pause length"
+            title="Pause length"
           setting={DICTATION_SETTING.pauseMs}
           desc={`${(DICTATION_PAUSE_MS_MIN / 1000).toFixed(1)} to ${(DICTATION_PAUSE_MS_MAX / 1000).toFixed(1)} s.`}
         >

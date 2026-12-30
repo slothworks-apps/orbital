@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { useState } from 'react'
 import { DEMO_EPOCH } from '../../../site/demo/fake/fixtures'
 import { api } from '../lib/api'
-import { BROWSER_BRIDGE_SETTING, type BrowserStatus } from '../lib/browserBridge'
-import { BrowserBridgeRows } from './BrowserBridgeSection'
+import { type BrowserStatus } from '../lib/browserBridge'
+import { BrowserBridgeSection } from './BrowserBridgeSection'
 
 const DAY = 24 * 60 * 60_000
 
@@ -33,19 +32,11 @@ function stubBridge(status: BrowserStatus): () => () => void {
   }
 }
 
-/** Holds the switch the rows write, as Settings' own `patchAndSet` does. */
-function BrowserBridgeDemo({ enabled }: { enabled: boolean }) {
-  const [settings, setSettings] = useState<Record<string, string>>({ [BROWSER_BRIDGE_SETTING]: enabled ? 'true' : 'false' })
+function BrowserBridgeDemo() {
   return (
-    // Settings → Labs' content column.
+    // Settings' content column.
     <div className="flex flex-col px-8" style={{ width: 824 }}>
-      <BrowserBridgeRows
-        settings={settings}
-        patchAndSet={(patch) => {
-          setSettings((s) => ({ ...s, ...patch }))
-          return Promise.resolve(true)
-        }}
-      />
+      <BrowserBridgeSection />
     </div>
   )
 }
@@ -54,7 +45,6 @@ const meta = {
   title: 'Panels/BrowserBridgeSection',
   component: BrowserBridgeDemo,
   beforeEach: stubBridge(PAIRED),
-  args: { enabled: true },
 } satisfies Meta<typeof BrowserBridgeDemo>
 export default meta
 
@@ -80,6 +70,3 @@ export const PairingCode: Story = {
     pair.click()
   },
 }
-
-/** Off: the switch alone. */
-export const Off: Story = { args: { enabled: false } }

@@ -57,7 +57,8 @@ export function phoneMic(input: {
     return { kind: 'off', line: 'Dictation needs a Mac.', act: what ? `This session ${runs} on ${name}, ${what}.` : `This session ${runs} on ${name}.` }
   }
   if (!status.ready) {
-    return { kind: 'off', line: `The speech model isn’t on ${name}.`, act: `Download the model on ${name}: Settings → Labs` }
+    // Words true of a Mac that keeps it in Labs → Dictation too: the phone updates first.
+    return { kind: 'off', line: `The speech model isn’t on ${name}.`, act: `Download the model on ${name}: Dictation in Settings` }
   }
   if (input.kept !== null) return { kind: 'resting' }
   return { kind: 'ready' }

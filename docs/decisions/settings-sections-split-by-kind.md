@@ -78,6 +78,17 @@ viewport.
 me", which is the user's question, not the session's, and it has room to
 grow (per-tag scoping, quiet hours) that a kicker does not.
 
+**A Labs feature leaves only its switch in Labs** (2026-12-30). Labs is a
+list of things to try, and rows of options under one entry buried the next
+switch. While a feature is on, its settings are where this rule puts them:
+the armed alert's sound in *Notifications*, the fork and handoff
+instructions in *Sessions*. One with enough of them has a section of its own,
+listed only while it is on: *Dictation*, *Views*, *Browser bridge*. The hosts
+a view loads scripts from were tried in *Permissions* and moved out: that
+section is about approving what a session does. The Labs row links there, because the switch
+alone would not say where the settings went. On the phone, Settings is one
+page with a group per feature already, so nothing moves there.
+
 ## Consequences
 
 - *Sessions* drops from thirteen rows to eight and contains nothing about
