@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Fixed
+- Dictation follows your vocabulary from the next recording on, and a word misheard once no longer keeps coming back in the recordings after it.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed

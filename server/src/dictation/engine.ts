@@ -236,6 +236,9 @@ export class DictationEngine {
     // Always sent, even empty: a request that fails early leaves its own values behind for the next.
     form.append('language', opts.language);
     form.append('prompt', opts.prompt);
+    // Otherwise whisper-server feeds the text of earlier recordings to this one: a changed
+    // vocabulary would hardly show, and one misheard word would keep coming back.
+    form.append('no_context', 'true');
     try {
       let res: Response;
       try {
