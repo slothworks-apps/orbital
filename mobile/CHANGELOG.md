@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Fixed
+- What's new after an update no longer runs off the bottom of the screen when its lines are long: each is cut to two lines, and See all changes, always in reach, opens the whole text.
 
 ## [0.33.0] — 2026-12-30
 ### Added
