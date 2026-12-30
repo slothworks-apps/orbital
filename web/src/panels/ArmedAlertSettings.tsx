@@ -5,7 +5,7 @@ import { BellGlyph } from '../ui/BellGlyph'
 import { Button } from '../ui/Button'
 import { Toggle } from '../ui/Checkbox'
 import { Select } from '../ui/Select'
-import { Row, ScopeSection, SectionLabel } from './settingsRows'
+import { Row, ScopeSection, SectionLabel, SettingsInLink } from './settingsRows'
 
 /**
  * The armed alert in Settings (spec 2026-12-21-armed-alert-design § 8, § 11;
@@ -23,9 +23,18 @@ const DEFAULT_SOUND = 'Glass'
 const bell = <BellGlyph armed={false} size={13} />
 
 /** 81i's Labs row. */
-export function ArmedAlertLabsRow({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
+export function ArmedAlertLabsRow({
+  settings,
+  patchAndSet,
+  onOpenSettings,
+}: {
+  settings: Settings
+  patchAndSet: PatchAndSet
+  onOpenSettings: () => void
+}) {
   return (
     <Row
+      labs
       title="Armed alert"
       icon={bell}
       setting={ARMED_ALERTS_ENABLED_KEY}
@@ -36,6 +45,7 @@ export function ArmedAlertLabsRow({ settings, patchAndSet }: { settings: Setting
         checked={armedAlertsEnabled(settings)}
         onChange={(checked) => void patchAndSet({ [ARMED_ALERTS_ENABLED_KEY]: checked ? 'true' : 'false' })}
       />
+      {armedAlertsEnabled(settings) && <SettingsInLink section="Notifications" onOpen={onOpenSettings} />}
     </Row>
   )
 }

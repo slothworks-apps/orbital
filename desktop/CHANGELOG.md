@@ -3,6 +3,10 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation and Browser bridge have their own sections, the hosts Views may load scripts from are in Permissions, and the fork and handoff instructions are in Sessions.
+### Fixed
+- The buttons in Dictation's settings are the same size as everywhere else in Settings.
 
 ## [0.57.0] — 2026-12-30
 ### Added

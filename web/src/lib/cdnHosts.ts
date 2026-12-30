@@ -1,7 +1,7 @@
 import { VIEW_BUILTIN_CDN_HOSTS, checkCdnHost, readCdnHosts, type CdnHost } from '@orbital/shared/views'
 
 /**
- * Settings → Labs → Views' CDN HOSTS list (canvas `Feature - Views` 69f;
+ * Settings → Permissions → Views' CDN HOSTS list (canvas `Feature - Views` 69f;
  * spec 2026-11-18-generated-views-design § CDN hosts), on the desktop and
  * the phone alike: the rows, what the field under them says, and the stored
  * value an Add or a Remove writes. The Mac validates the stored value again

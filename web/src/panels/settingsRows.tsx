@@ -244,6 +244,18 @@ export function Kicker({ children }: { children: string }) {
   return <span className="font-mono fs-10 tracking-[0.18em] text-ink-900/68">{children}</span>
 }
 
+/** Under a Labs switch that is on: where the feature's own settings are. Labs holds only the switches. */
+export function SettingsInLink({ section, onOpen }: { section: string; onOpen: () => void }) {
+  return (
+    <span className="fs-12 text-ink-900/70">
+      Settings in{' '}
+      <Button variant="dashed-link" size="inline" onClick={onOpen}>
+        {section}
+      </Button>
+    </span>
+  )
+}
+
 export function Row({
   title,
   desc,

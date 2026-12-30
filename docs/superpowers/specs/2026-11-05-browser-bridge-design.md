@@ -260,7 +260,8 @@ place to keep it than the Mac's own processes, and it would open every
 route. The extension gets a **browser token** of its own instead, which
 opens `/ws/browser` and nothing else.
 
-1. Turning the switch on shows a short pairing code in Settings.
+1. Turning the switch on lists Settings → Browser bridge, where *Pair a
+   browser* shows a short pairing code.
 2. The user installs the extension (below), opens its popup and types the
    code.
 3. The extension sends the code over `/ws/browser`; the server checks it

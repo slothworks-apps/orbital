@@ -70,12 +70,9 @@ import {
   LIMIT_SUNS_ENABLED_KEY,
   PROGRESS_LIST_ENABLED_KEY,
   FORK_ENABLED_KEY,
-  FORK_INSTRUCTIONS_KEY,
-  HANDOFF_INSTRUCTIONS_KEY,
   progressListEnabled,
   SESSION_NOTES_ENABLED_KEY,
   sessionNotesEnabled,
-  VIEWS_CDN_HOSTS_KEY,
   VIEWS_ENABLED_KEY,
   LIMIT_SUN_COLORS_KEY,
   LIMIT_SUN_POSITIONS_KEY,
@@ -123,13 +120,14 @@ import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
-import { BrowserBridgeRows } from './BrowserBridgeSection'
-import { ForkSettingsRows } from './ForkSettingsRows'
+import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
+import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
-import { DictationLabs } from './dictation/DictationLabs'
+import { DictationLabsRow, DictationSection } from './dictation/DictationSettings'
 import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING } from '../lib/experimental'
-import { ViewsSettingsRows } from './ViewsSettingsRows'
-import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
+import { ViewsHostsGroup, ViewsLabsRow } from './ViewsSettingsRows'
+import { BROWSER_BRIDGE_SETTING, browserBridgeEnabled } from '../lib/browserBridge'
+import { useDictationStatusStore } from '../lib/dictation/status'
 import { EditorsRow } from './EditorsRow'
 import { browserBridgeOfferedHere } from '../lib/useBrowserBridge'
 import { UpdatesSection } from './UpdatesSection'
@@ -361,7 +359,13 @@ const NAV_ITEMS = [
   // The desktop app's own updates (canvas `Feature - App update`): listed
   // only where the update bridge is, so never in a browser or on the phone.
   { key: 'updates', label: 'Updates', disabled: false },
-  // Finished features to try, each off until turned on (docs/why-orbital.md
+  // Labs features with enough settings for a section of their own, each listed
+  // only while its Labs switch is on.
+  { key: 'dictation', label: 'Dictation', disabled: false },
+  { key: 'browser', label: 'Browser bridge', disabled: false },
+  // Finished features to try, each off until turned on, and only their
+  // switches: what a feature lets you set is in the section it belongs to or
+  // in its own (docs/why-orbital.md
   // → Experimental, Labs, and out). Listed only while it holds a feature
   // (`SECTION_KEYS.labs`): everything it held has moved into the regular
   // settings, and an empty section would read as broken.
@@ -391,11 +395,9 @@ const SECTION_KEYS = {
   delivery: [NOTIFICATION_SETTING_KEYS.sound, NOTIFICATION_SETTING_KEYS.onlyWhenBackground],
   approving: ['permission_guard_gesture', 'questions_review_before_send'],
   reports: [ISSUE_CHECK_ENABLED_KEY],
-  // The browser bridge, offered only where it can work (`browserBridgeOfferedHere`),
-  // the progress list (spec 2026-11-09-progress-list-design) and views with
-  // their CDN hosts (spec 2026-11-18-generated-views-design), and session
-  // notes (spec 2026-12-12-session-notes-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING, ...Object.values(DICTATION_SETTING)] as string[],
+  // The switches alone; each feature's other keys go with the section that shows them.
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled] as string[],
+  dictation: Object.values(DICTATION_SETTING).filter((key) => key !== DICTATION_SETTING.enabled),
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -469,7 +471,9 @@ export function initialSection(
 
 /**
  * The nav as drawn: Experimental stays out until unlocked, Labs while it
- * holds nothing, Updates outside the desktop app.
+ * holds nothing, Updates outside the desktop app, Dictation and Browser
+ * bridge while they are off in Labs or cannot work here. Dictation is listed
+ * until the server has said that it cannot.
  */
 function visibleNavItems(settings: Record<string, string | undefined>, hasUpdates: boolean) {
   return NAV_ITEMS.filter(
@@ -478,6 +482,10 @@ function visibleNavItems(settings: Record<string, string | undefined>, hasUpdate
       // Labs holds the progress list everywhere, and the browser bridge
       // where it is offered (`browserBridgeOfferedHere`).
       (item.key !== 'labs' || SECTION_KEYS.labs.length > 0) &&
+      (item.key !== 'dictation' ||
+        (settings[DICTATION_SETTING.enabled] === 'true' &&
+          useDictationStatusStore.getState().status?.available !== false)) &&
+      (item.key !== 'browser' || (browserBridgeEnabled(settings) && browserBridgeOfferedHere())) &&
       (item.key !== 'updates' || hasUpdates),
   )
 }
@@ -619,7 +627,14 @@ export function Settings({ open, onClose }: SettingsProps) {
     null,
   )
   const [saved, setSaved] = useState(false)
-  const [section, setSection] = useState<SectionKey>(() => initialSection(settings))
+  const [chosenSection, setSection] = useState<SectionKey>(() => initialSection(settings))
+  // Read again when the server says whether it can dictate (`visibleNavItems`).
+  useDictationStatusStore((s) => s.status?.available)
+  // A section can leave the nav while it is on screen: its Labs switch turned
+  // off on another device, or a server that cannot dictate.
+  const section = visibleNavItems(settings, hasUpdates).some((item) => item.key === chosenSection)
+    ? chosenSection
+    : NAV_ITEMS[0].key
   // Harness templates' editor takes the whole panel, header and nav included (canvas 30k).
   const [harnessEditing, setHarnessEditing] = useState(false)
   const editorTakesPanel = section === 'harness' && harnessEditing
@@ -1592,6 +1607,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                         />
                       </Row>
                       </ScopeSection>
+                      <ViewsHostsGroup settings={settings} patchAndSet={patchAndSet} />
                     </>
                   )}
 
@@ -1601,6 +1617,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <ScopeSection keys={SECTION_KEYS.labs}>
                       <SectionLabel first aside="Finished features, each off until you turn it on.">LABS</SectionLabel>
                       <Row
+                        labs
                         title="Progress list"
                         setting={PROGRESS_LIST_ENABLED_KEY}
                         desc="New session offers a switch for it: the agent keeps a list of what it is going to do and how far it has got, beside the session panel and in the transcript. You only read it."
@@ -1613,6 +1630,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       </Row>
                       {/* `Feature - Session notes` 77f. */}
                       <Row
+                        labs
                         title="Session notes"
                         setting={SESSION_NOTES_ENABLED_KEY}
                         desc="The agent can keep short notes with a session: a procedure, a command for later, where something lives. You read, copy and delete them; only the agent writes them. Sessions Orbital starts only, from the next one started or resumed after it is turned on."
@@ -1624,17 +1642,28 @@ export function Settings({ open, onClose }: SettingsProps) {
                         />
                       </Row>
                       {/* `Feature - Armed alert` 81i. */}
-                      <ArmedAlertLabsRow settings={settings} patchAndSet={patchAndSet} />
+                      <ArmedAlertLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('notifications')} />
                       {/* `Feature - Views` 69f: above the Browser bridge. */}
-                      <ViewsSettingsRows settings={settings} patchAndSet={patchAndSet} />
+                      <ViewsLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('permissions')} />
                       {/* Spec 2026-11-29-fork-and-handoff-design § Scope: above the Browser bridge, after Views. */}
-                      <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
-                      {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
+                      <ForkLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('sessions')} />
+                      {browserBridgeOfferedHere() && (
+                        <BrowserBridgeLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('browser')} />
+                      )}
                       {/* `Feature - Voice dictation` 83g. */}
-                      <DictationLabs open={open} settings={settings} patchAndSet={patchAndSet} />
+                      <DictationLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('dictation')} />
                       </ScopeSection>
                     </>
                   )}
+
+                  {section === 'dictation' && (
+                    <ScopeSection keys={SECTION_KEYS.dictation}>
+                      <SectionLabel first>DICTATION</SectionLabel>
+                      <DictationSection open={open} settings={settings} patchAndSet={patchAndSet} />
+                    </ScopeSection>
+                  )}
+
+                  {section === 'browser' && <BrowserBridgeSection />}
 
                   {section === 'experimental' && (
                     <>
@@ -2484,6 +2513,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                         />
                       </div>
                       </ScopeSection>
+                      <ForkInstructionsGroup settings={settings} patchAndSet={patchAndSet} />
                       {/* `Feature - Plan limits` 31c (spec
                           2026-10-03-usage-limits-design § 1 "Settings"). */}
                       <ScopeSection keys={SECTION_KEYS.limits}>
