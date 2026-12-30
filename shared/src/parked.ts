@@ -10,7 +10,7 @@
  */
 
 /** The fields a session is judged on; anything else it carries is ignored. */
-export type ParkedSession = { pendingDecision?: unknown; harnessGate?: unknown; loginWait?: unknown };
+export type ParkedSession = { pendingDecision?: unknown; harnessGate?: unknown; loginWait?: unknown; crew?: unknown };
 
 /**
  * A harness gate waits for the user's OK (spec 2026-10-02-harness-redesign-design
@@ -32,12 +32,18 @@ export function loginLost(session: Pick<ParkedSession, 'loginWait'>): boolean {
   return Boolean(wait && typeof wait === 'object' && wait.running !== true);
 }
 
+/** A member of the crew the session leads waits for the user, or a proposal of its lead does. */
+export function crewWaits(session: Pick<ParkedSession, 'crew'>): boolean {
+  const waiting = (session.crew as { waiting?: unknown } | null | undefined)?.waiting;
+  return typeof waiting === 'number' && waiting > 0;
+}
+
 /**
  * Whether a parked session is actually blocked on the human: a decision
  * parked on them (a permission request or an `AskUserQuestion`), a harness
- * gate waiting for their OK, or a lost login. A session that is none of
+ * gate waiting for their OK, a lost login, or someone in its crew. A session that is none of
  * these merely finished its turn.
  */
 export function asksForHuman(session: ParkedSession): boolean {
-  return Boolean(session.pendingDecision) || gateWaits(session) || loginLost(session);
+  return Boolean(session.pendingDecision) || gateWaits(session) || loginLost(session) || crewWaits(session);
 }

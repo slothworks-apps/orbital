@@ -73,6 +73,8 @@ export interface AppendixSession extends StartFacts {
 export interface StartFacts {
   /** Started with a progress list (spec 2026-11-09-progress-list-design). */
   progressList: boolean;
+  /** The provider whose agent starts. */
+  provider: string;
 }
 
 /**
@@ -1171,7 +1173,7 @@ export class Runner {
     // The row must not go on claiming a mode the session does not run in.
     if (permissionMode !== opts.permissionMode) this.onPermissionMode?.(sessionId, permissionMode);
 
-    const facts: StartFacts = { progressList: opts.progressList === true };
+    const facts: StartFacts = { progressList: opts.progressList === true, provider: driver.id };
     state.agent = driver.start({
       sessionId, cwd: opts.cwd, permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
@@ -1181,7 +1183,7 @@ export class Runner {
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
         : {}),
       claudeDirId: opts.claudeDirId,
-      appendix: this.appendix?.({ sessionId, provider: driver.id, cwd: opts.cwd, ...facts }) ?? null,
+      appendix: this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null,
       tools: {
         spawn: this.spawner, keeper: this.sessionKeeper, control: this.control,
         extra: this.sessionTools?.(sessionId, facts),

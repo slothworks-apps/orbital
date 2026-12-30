@@ -1,6 +1,9 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { effectiveTagIds } from '../tags/rules.js';
 import { galaxyOf } from '../galaxies/service.js';
+import type { CrewService } from '../crew/service.js';
+import { crewStatus, type CrewSummary } from '@orbital/shared/crew';
+import { asksForHuman } from '@orbital/shared/parked';
 import type { SessionGalaxy } from '@orbital/shared/galaxies';
 import { contextReportAt } from '../contextReport/store.js';
 import { learnedContextWindow } from '../models/catalog.js';
@@ -68,6 +71,8 @@ export interface ShapeContext {
   notes?: Pick<NotesService, 'countOf'>;
   /** Armed alerts. Optional so a context built without them shapes every session without a bell. */
   alerts?: Pick<AlertsService, 'alertOf'>;
+  /** Crews. Optional so a context built without them shapes every session as leading none. */
+  crew?: Pick<CrewService, 'summaryOf' | 'hides' | 'leadOf'>;
   /**
    * The model → context-window map this device learned from its turns.
    * Optional so a context built without one shapes every session with a
@@ -301,6 +306,15 @@ export interface ApiSession {
    * groups counts only the sessions that have not ended.
    */
   galaxy: SessionGalaxy | null;
+  /**
+   * The crew the session leads, as its body on the map shows it; absent for
+   * one that leads none (spec 2026-12-29-crew-design). `status` is then the
+   * whole crew's, and `crew.leadStatus` the session's own. A member is not in
+   * any list; it is read from its lead's crew.
+   */
+  crew?: CrewSummary;
+  /** The lead of the crew the session is a member of: where it is read. Absent for any other. */
+  crewLeadId?: string;
   /** The session that started this one, or null: where it appears from inside its group (canvas 85e). */
   spawnedBy: string | null;
   /**
@@ -503,8 +517,10 @@ export function toApiSession(
 ): ApiSession {
   const agents = ctx.subagents.all(row.id);
   const tasks = ctx.backgroundTasks.all(row.id);
-  const resolved = status ?? statusOf(ctx, row);
-  const { workingDir, otherTrees } = placesOf(ctx, row, agents, resolved);
+  const own = status ?? statusOf(ctx, row);
+  const crew = ctx.crew?.summaryOf(row) ?? null;
+  const resolved = crew ? crewStatus(own, asksOf(ctx, row), crew) : own;
+  const { workingDir, otherTrees } = placesOf(ctx, row, agents, own);
   return {
     id: row.id, cwd: row.cwd, workingDir, otherTrees, title: row.title,
     firstAt: row.first_at, lastAt: row.last_at,
@@ -541,6 +557,8 @@ export function toApiSession(
     noteCount: ctx.notes?.countOf(row.id) ?? null,
     alert: ctx.alerts?.alertOf(row.id, sourceOf(ctx, row)) ?? null,
     limitWait: ctx.limits?.waitFor(row.id) ?? null,
+    ...(crew ? { crew: { ...crew, leadStatus: own } } : {}),
+    ...(ctx.crew?.hides(row.id) ? { crewLeadId: ctx.crew.leadOf(row.id)! } : {}),
     loginWait: ctx.logins?.waitFor(row.id) ?? null,
     claudeDirId: row.claude_dir_id,
     provider: row.provider, effort: row.effort,
@@ -550,6 +568,13 @@ export function toApiSession(
     spawnedBy: row.spawned_by,
     ...setupOf(ctx, row.id),
   };
+}
+
+/** Whether the session asks the user for something itself, its crew aside. */
+export function asksOf(ctx: ShapeContext, row: SessionRow): boolean {
+  return asksForHuman({
+    pendingDecision: ctx.runner.pendingDecision(row.id), harnessGate: harnessGateOf(ctx.db, row.id), loginWait: ctx.logins?.waitFor(row.id) ?? null,
+  });
 }
 
 /** `{ setup }` for a worktree launch's session, `{}` otherwise — the key is omitted, not null. */

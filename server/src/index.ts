@@ -54,6 +54,10 @@ import { IdeStore } from './ide/store.js';
 import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
 import { sessionRefusal } from './api/providerGuard.js';
+import { guardCrews } from './api/crew.js';
+import { CrewService } from './crew/service.js';
+import { CrewTemplates } from './crew/templates.js';
+import { leadTools, memberTools } from './crew/tools.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
@@ -67,7 +71,7 @@ import { browserSessionTools } from './browser/tool.js';
 import { CODEX_PROVIDER, CodexDriver } from './providers/codex/driver.js';
 import { mergeSessionTools } from './providers/tools.js';
 import { ToolServers } from './providers/toolServer.js';
-import { listedBackgroundTasks, listedSubagents, shapingMany, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
+import { listedBackgroundTasks, listedSubagents, asksOf, shapingMany, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
 import { entriesToMessages } from './transcript/parser.js';
 import { SubagentStore, SubagentTranscripts } from './transcript/subagents.js';
 import { BackgroundTaskStore } from './transcript/backgroundTasks.js';
@@ -638,7 +642,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, alerts, setups, contextWindows });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, alerts, setups, contextWindows, crew });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -765,6 +769,38 @@ export async function buildServer(overrides: {
       .where(and(eq(sessions.id, sessionId), eq(sessions.progressFrozenAt, at)))
       .run();
   };
+  // Crews (spec 2026-12-29-crew-design): the board, who works for whom, and
+  // what they write each other.
+  const crewTemplates = new CrewTemplates(db);
+  const crew: CrewService = new CrewService({
+    db, setting: (key) => settingsStore.get(key), templates: crewTemplates,
+    runner: {
+      status: (id) => runner.status(id), pendingDecision: (id) => runner.pendingDecision(id),
+      interrupt: (id) => runner.interrupt(id), setPermissionMode: (id, mode) => runner.setPermissionMode(id, mode),
+    },
+    statusOf: (row): ReturnType<typeof statusOf> => statusOf(publishCtx(), row),
+    asks: (row): boolean => asksOf(publishCtx(), row),
+    describe: (id) => senders.describe(id),
+    workingDirOf: (row) => trees.workingDir(row),
+    modesOf: (provider) => runner.providers.modesOf(provider),
+    supports: (provider) => runner.providers.capabilitiesOf(provider).crew,
+    isLimitWaiting: (id) => limits.isWaiting(id),
+    setupOf: (id) => {
+      const phase = setups.pending(id) ? setups.get(id)?.phase : undefined;
+      return phase === undefined ? null : phase === 'failed' ? 'failed' : 'running';
+    },
+    refOf: (cwd) => git.locate(cwd)?.ref ?? null,
+    hasBackgroundWork: (id) => holdsWorking(id),
+    publish: (id) => republish(id),
+    failed: (sessionId, doing, err) => {
+      errors.record({
+        source: 'server', kind: 'api_request', sessionId,
+        message: err instanceof Error ? err.message : String(err),
+        detail: err instanceof Error ? (err.stack ?? null) : null,
+        context: { while: doing },
+      });
+    },
+  });
   const harness: HarnessService = new HarnessService({
     db,
     isEnabled: () => settingsStore.get('harness_enabled') === 'true',
@@ -1043,7 +1079,8 @@ export async function buildServer(overrides: {
     // session without a row yet is in the directory it starts in.
     appendix: ({ sessionId, provider, cwd, progressList }) => {
       const row = rowOf(sessionId);
-      return composeAppendix({
+      const crewLead = crew.appendixOf(sessionId);
+      const appendix = composeAppendix({
         claudes: isClaudes({ provider }),
         questionTool: runner.providers.questionToolOf(provider),
         progressList: progress.instructs(sessionId, progressList),
@@ -1054,6 +1091,7 @@ export async function buildServer(overrides: {
         customText: settingsStore.get('session_instructions_custom_text'),
         worktree: worktreeContextOf(row ? trees.workingDir(row) : cwd),
       });
+      return [appendix, crewLead].filter(Boolean).join('\n\n') || null;
     },
     onStatus: (sessionId, status) => {
       // A turn actually starting is what retires the interrupted mark — the
@@ -1065,7 +1103,10 @@ export async function buildServer(overrides: {
         // The same edge retires a failed compaction as the session's state.
         if (clearCompactionFailure(sessionId)) republish(sessionId);
       }
-      hub.publish('sessions', { event: 'status', sessionId, status });
+      const statusRow = crew.isEnabled() ? rowOf(sessionId) : undefined;
+      // A lead shows how its whole crew stands.
+      hub.publish('sessions', { event: 'status', sessionId, status: statusRow ? crew.effectiveStatus(statusRow, status) : status });
+      crew.settled(sessionId);
       // A setup's queue waiting for the first turn to end looks again at every edge.
       setups.settled(sessionId);
       pendingMoves.settled(sessionId);
@@ -1078,6 +1119,8 @@ export async function buildServer(overrides: {
       db.update(sessions).set({ runnerStatus: status }).where(eq(sessions.id, sessionId)).run();
       if (status === null) {
         released(sessionId);
+        crew.startedWithTools(sessionId, false);
+        crew.settled(sessionId);
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
       }
@@ -1151,10 +1194,17 @@ export async function buildServer(overrides: {
     // The harness's checklist tools, `browser_screenshot`, and a progress
     // list's `progress_write`, `show_view` and the note tools, each for as
     // long as its feature is on.
-    sessionTools: (sessionId, { progressList }) => mergeSessionTools(
-      harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
-      views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId),
-    ),
+    // A crew's member has the crew's tools and nothing else of Orbital's.
+    sessionTools: (sessionId, { progressList, provider }) => {
+      const member = memberTools(crew, sessionId);
+      if (member) return member;
+      const leads = leadTools(crew, sessionId, runner.providers.capabilitiesOf(provider).crew);
+      crew.startedWithTools(sessionId, leads !== undefined);
+      return mergeSessionTools(
+        harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
+        views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId), leads,
+      );
+    },
     // The step commits the harness asks for, while commit-per-step is on.
     autoAllow: (sessionId, toolName, input) => harness.allowsWithoutAsking(sessionId, toolName, input),
     hasLiveBackgroundWork: (sessionId) => holdsWorking(sessionId),
@@ -1174,6 +1224,7 @@ export async function buildServer(overrides: {
     onTurnBoundary: (sessionId, ended) => {
       if (ended) {
         harness.onTurnEnd(sessionId);
+        crew.settled(sessionId, true);
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
       }
@@ -1190,6 +1241,7 @@ export async function buildServer(overrides: {
     // the snapshot, and it is what separates NEEDS INPUT from DONE.
     onDecision: (sessionId) => {
       republish(sessionId);
+      crew.settled(sessionId);
       setups.settled(sessionId);
       pendingMoves.settled(sessionId);
     },
@@ -1210,6 +1262,7 @@ export async function buildServer(overrides: {
     onPermissionMode: (sessionId, mode) => {
       db.update(sessions).set({ permissionMode: mode }).where(eq(sessions.id, sessionId)).run();
       republish(sessionId);
+      crew.modeChanged(sessionId).catch((err: unknown) => console.warn('orbital: a crew did not take its lead\'s mode:', err));
     },
     // How long each permission prompt waited on the user, for the stats
     // (ADR `permission-waits-are-measured-by-the-runner-only`). No recompute
@@ -1219,7 +1272,9 @@ export async function buildServer(overrides: {
     // What the session said, for the harness, in the shape the transcript
     // already converts to.
     onEntries: (sessionId, entries) => {
-      harness.feed(sessionId, entriesToMessages(entries));
+      const said = entriesToMessages(entries);
+      harness.feed(sessionId, said);
+      crew.feed(sessionId, said);
     },
     // A session that dies on its own used to say nothing at all: the Runner
     // logged to the server's terminal and `finish()` greyed the planet out,
@@ -1298,7 +1353,31 @@ export async function buildServer(overrides: {
   // Before `federation` is built, no other device's session is known.
   let memberProviderOf: (sessionId: string) => string | null = () => null;
   const hidden: HiddenSessions = new HiddenSessions(db, runner.providers, (id) => memberProviderOf(id));
-  hub.withholds = (topic, payload) => hidden.withholds(topic, payload);
+  /** The session a frame of the `sessions` topic is about. */
+  const frameSession = (payload: Record<string, unknown>): string | null => {
+    const id = (payload.session as { id?: unknown } | undefined)?.id ?? payload.sessionId;
+    return typeof id === 'string' ? id : null;
+  };
+  // A crew's members are read from their lead, so what is told of one is told of the lead.
+  hub.withholds = (topic, payload) => hidden.withholds(topic, payload)
+    || (topic === 'sessions' && payload.event !== 'remove' && crew.hides(frameSession(payload) ?? ''));
+  hub.onPublish((topic, payload) => {
+    if (topic !== 'sessions') return;
+    const id = frameSession(payload);
+    const lead = id === null || !crew.isEnabled() ? null : crew.leadOf(id);
+    if (id === null || lead === null) return;
+    crew.touch(lead);
+    const setup = (payload.session as { setup?: { phase?: string; message?: string | null } } | undefined)?.setup;
+    if (setup?.phase === 'failed') crew.setupFailed(id, setup.message ?? null);
+  });
+  const crewSwitched = (): void => {
+    const { members, leads } = crew.switched();
+    for (const id of members) {
+      if (crew.isEnabled()) hub.publish('sessions', { event: 'remove', sessionId: id });
+      else republish(id);
+    }
+    for (const id of leads) republish(id);
+  };
   errors.isHidden = (sessionId) => hidden.has(sessionId);
   limits.isHidden = (sessionId) => hidden.has(sessionId);
 
@@ -1430,7 +1509,7 @@ export async function buildServer(overrides: {
   });
   alerts.holdUntilRecovered();
   hub.onPublish((topic, payload) => {
-    if (topic === 'sessions' || topic === 'errors') alerts.feed({ topic, ...payload });
+    if ((topic === 'sessions' && !crew.hides(frameSession(payload) ?? '')) || topic === 'errors') alerts.feed({ topic, ...payload });
   });
 
   // Generated views (spec 2026-11-18-generated-views-design): the `show_view`
@@ -1952,6 +2031,7 @@ export async function buildServer(overrides: {
   // The same for a harness review the previous server was running: it died
   // with it, and its gate waits for the user (spec 2026-10-02-harness-redesign-design § 4).
   harness.recover();
+  crew.recover(bootedAt);
 
   const app = Fastify();
   // Every plugin has loaded: the queued index passes may start (see
@@ -2213,7 +2293,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged, crewSwitched });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -2252,6 +2332,7 @@ export async function buildServer(overrides: {
     memberName: (id) => federation.memberName(id),
   });
   hidden.guard(app);
+  guardCrews(app, crew);
   registerUnknownProviderGuard(app, { providerOf: (id) => memberProviderOf(id), providers: runner.providers });
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
     const caller = callerSession(req.headers, controlKey);
@@ -2272,7 +2353,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden,
+    views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden, crew, crewTemplates, crewSwitched,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
@@ -2384,6 +2465,7 @@ export async function buildServer(overrides: {
     } catch (err) {
       console.warn(`[remote] stop failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    crew.dispose();
     limits.dispose();
     // Every login still running is killed: nobody is left to finish it.
     logins.dispose();

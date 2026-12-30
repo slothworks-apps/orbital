@@ -72,6 +72,17 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['PUT', '/api/sessions/:id/alert', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/allow', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/decline', 'sessions'],
+  // A crew, all of it by its lead's id: who is in it, what a member wrote, answering and stopping one, and the lead's
+  // proposal (spec 2026-12-29-crew-design § Phone). Making a session a lead and the templates stay on the computer that runs it.
+  ['GET', '/api/sessions/:id/crew', 'sessions'],
+  ['GET', '/api/sessions/:id/crew/members/:memberId/messages', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/decision/:decisionId', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/stop', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/continue', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/proposals/:proposalId', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/stop-members', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/pause', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/continue', 'sessions'],
   ['GET', '/api/sessions/:id/context-report', 'sessions'],
   ['POST', '/api/sessions/:id/messages', 'sessions'],
   ['GET', '/api/sessions/:id/subagents/:toolUseId/messages', 'sessions'],

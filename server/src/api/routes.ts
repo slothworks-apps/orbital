@@ -9,7 +9,7 @@ import {
 } from '@orbital/shared/providers';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -95,6 +95,10 @@ import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerGalaxyRoutes } from './galaxies.js';
 import { GalaxyService } from '../galaxies/service.js';
+import { CREW_ENABLED_KEY, type CrewTemplateBody } from '@orbital/shared/crew';
+import { CrewRefusal, type CrewService } from '../crew/service.js';
+import { agentFiles, type CrewTemplates } from '../crew/templates.js';
+import { pickedTemplate, registerCrewRoutes } from './crew.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
@@ -154,6 +158,9 @@ import {
 } from '../claudeDirs/service.js';
 
 export interface RouteContext {
+  /** Crews; absent, there are none. */
+  crew?: CrewService;
+  crewTemplates?: CrewTemplates;
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
   senders?: MessageSenders;
   /** The sessions no client is shown; absent, there are none. */
@@ -197,6 +204,8 @@ export interface RouteContext {
   updateChannelChanged?: () => void;
   /** The providers' settings changed: a switch, a path. */
   providersChanged?: () => void;
+  /** Crew was switched on or off: members leave the lists, or come back to them. */
+  crewSwitched?: () => void;
   /** The editors open on this machine, per workspace (spec
    * 2026-09-23-ide-bridge-design). Read through `toApiSession`, and directly
    * by the open-files route. */
@@ -377,6 +386,7 @@ export function settingsChangedEffects(
     alerts?: Pick<AlertsService, 'settingsChanged'>;
     dictation?: Pick<Dictation, 'settingsChanged'>;
     providersChanged?: () => void;
+    crewSwitched?: () => void;
   },
 ): void {
   const changed = new Set(keys);
@@ -393,6 +403,7 @@ export function settingsChangedEffects(
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
+  if (changed.has(CREW_ENABLED_KEY)) ctx.crewSwitched?.();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
 }
 
@@ -757,6 +768,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     ctx.claudeDirs.profileOf(provider, id)?.id ?? (keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : id);
   /** The sessions of a provider that is not switched off. */
   const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
+  /** A crew's members are read from their lead, and listed nowhere. */
+  const outsideCrews = () => ctx.crew?.isEnabled() ? or(isNull(sessions.purpose), ne(sessions.purpose, 'crew_member')) : undefined;
   /**
    * The sessions that are shown (`ClaudeDirsService.shows`): those of a
    * configured directory, and those that belong to none where their provider
@@ -764,7 +777,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   const isShown = () => {
     const withProfiles = [...new Set([DEFAULT_PROVIDER, ...ctx.claudeDirs.list().map((d) => d.provider)])];
-    return and(ofShownProvider(), or(
+    return and(ofShownProvider(), outsideCrews(), or(
       inArray(sessions.claudeDirId, configuredDirIds()),
       and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), notInArray(sessions.provider, withProfiles)),
     ));
@@ -857,7 +870,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         }
       }
       // The mode and model as the row has them now: either can be changed while the worktree is made.
-      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model, effort: sessions.effort })
+      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model, effort: sessions.effort, purpose: sessions.purpose })
         .from(sessions).where(eq(sessions.id, rec.sessionId)).get();
       const effort = row?.effort ?? rec.launch.effort;
       // A harness launch's first turn is its kickoff, attached at the launch;
@@ -875,6 +888,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           ...(harness ? { harness: { plan: harness, text: harness.text } } : {}),
           ...(rec.launch.from ? { from: rec.launch.from } : {}),
           progressList, progressListChoice,
+          ...(row?.purpose ? { purpose: row.purpose } : {}),
           launched: true,
         });
       } catch (err) {
@@ -1913,6 +1927,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       ringSteps?: unknown;
       /**
+       * `{ templateId }` or `{ propose: true }`: the session leads a crew (spec
+       * 2026-12-29-crew-design § Starting). Only the user starts one.
+       */
+      crew?: unknown;
+      /**
        * Start with a progress list (spec 2026-11-09-progress-list-design):
        * only while `progress_list_enabled` is on, and never on a resume — a
        * resume keeps what its session was started with.
@@ -2069,6 +2088,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (!checked.ok) return reply.code(checked.status).send(refusedBody(checked));
       harnessPlan = checked.plan;
     }
+    let crewTemplate: CrewTemplateBody | null = null;
+    const crewAsked = body.crew !== undefined && body.crew !== null;
+    if (crewAsked) {
+      if (body.resume || isControlRequest(req.headers, ctx.controlKey)) return reply.code(400).send({ error: 'invalid_crew' });
+      if (!ctx.crew?.isEnabled() || !ctx.crewTemplates) return reply.code(403).send({ error: 'crew_off' });
+      const refusal = ctx.runner.providers.refusal(provider, 'Leading a crew', 'crew');
+      if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+      const picked = pickedTemplate(body.crew, ctx.crewTemplates);
+      if (!picked.ok) return reply.code(400).send({ error: 'invalid_crew', message: picked.error });
+      crewTemplate = picked.value;
+    }
     const userPrompt = typeof body.prompt === 'string' ? body.prompt : '';
     // A kickoff is the harness's own, whoever asked for it.
     const from = harnessPlan ? undefined : senderOf(req, (req.body as { from?: unknown }).from);
@@ -2097,7 +2127,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // worktree's setup is kept under it. With a harness, the first turn is
       // its kickoff with the prompt as a note after it: one message, so the
       // agent has the checklist before it starts on anything (§ The first message).
-      const launchId = clientId ?? (check || harnessPlan ? randomUUID() : undefined);
+      const launchId = clientId ?? (check || harnessPlan || crewAsked ? randomUUID() : undefined);
       let harness: { plan: LaunchHarnessPlan; text: string } | undefined;
       if (harnessPlan) {
         const attached = harnessLaunch!.attach(launchId!, harnessPlan, userPrompt);
@@ -2105,6 +2135,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         harness = { plan: harnessPlan, text: attached.text };
         if (ringSteps.length > 0) ctx.alerts?.armAtLaunch(launchId!, ringSteps);
       }
+      // Before the start, which tells its agent whom it leads.
+      if (crewAsked) ctx.crew!.beginLaunch(launchId!, crewTemplate);
       let sessionId: string;
       try {
         sessionId = check
@@ -2122,6 +2154,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           ctx.alerts?.forgetLaunch(launchId!);
           harnessLaunch!.discard(launchId!);
         }
+        if (crewAsked && !setupStore.get(launchId!)) ctx.crew!.forgetLaunch(launchId!);
         throw err;
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored
@@ -2411,7 +2444,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string; effort?: string;
     sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null; from?: SenderSession;
-    progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
+    progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness; purpose?: SessionPurpose; spawnedBy?: string;
   }): string {
     const { sessionId: id, tagIds = [] } = opts;
     // The setup remembers one tag, as the launch that follows it re-applies it.
@@ -2434,6 +2467,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .values({
           id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId, provider: opts.provider,
           permissionMode: opts.permissionMode, model: opts.model ?? null, effort: opts.effort ?? null, lastAt: now,
+          purpose: opts.purpose ?? null, spawnedBy: opts.spawnedBy ?? null,
           ...bornWith(opts.provider, opts.prompt, id),
         })
         .run();
@@ -2600,7 +2634,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .onConflictDoNothing()
         .run();
     }
-    if (spawnedBy && galaxies.joinParent(spawnedBy, sessionId)) publishSession(spawnedBy);
+    if (spawnedBy && purpose !== 'crew_member' && galaxies.joinParent(spawnedBy, sessionId)) publishSession(spawnedBy);
     // A browser that minted the id subscribed before this row existed, when
     // its `cwd` could not be looked up yet — so the watch starts here. A
     // setup's session was watched in the main checkout while it was set up:
@@ -2795,14 +2829,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return limits.snapshot(own);
     });
 
+    /** A crew waits as a whole: its lead's Cancel is everybody's. */
+    const cancelWait = (id: string, cancelled: boolean): boolean =>
+      [id, ...(ctx.crew?.isEnabled() ? ctx.crew.members(id).map((m) => m.sessionId) : [])].filter((one) => limits.setCancelled(one, cancelled)).length > 0;
+
     /** Cancel and Undo apply to this wait only; the setting is untouched. */
     app.post('/api/sessions/:id/limit-wait/cancel', (req, reply) => {
       const { id } = req.params as { id: string };
-      return limits.setCancelled(id, true) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
+      return cancelWait(id, true) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
     });
     app.post('/api/sessions/:id/limit-wait/undo', (req, reply) => {
       const { id } = req.params as { id: string };
-      return limits.setCancelled(id, false) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
+      return cancelWait(id, false) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
     });
   }
 
@@ -3018,6 +3056,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       throw err;
     }
     if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments, from);
+    if (delivery.uuid && !from) ctx.crew?.userActed(id);
     if ((delivery.outcome === 'sent' || delivery.outcome === 'revived')
       && launched?.source === 'web' && !launched.purpose) nameFromFirstMessage(id, text);
     return deliveryReply(delivery, reply, 'session is live in a terminal');
@@ -3343,6 +3382,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       (req.params as { id: string }).id,
       typeof stopHookNotice === 'string' ? { stopHookNotice } : {},
     );
+    if (stopHookNotice === undefined) ctx.crew?.leadStopped((req.params as { id: string }).id);
     return { ok: true };
   });
 
@@ -3400,6 +3440,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // An ended session keeps the choice too: the revive resumes in it.
     db.update(sessions).set({ permissionMode: mode }).where(eq(sessions.id, id)).run();
+    await ctx.crew?.modeChanged(id);
     publishRow(id);
     return { ok: true };
   });
@@ -3452,6 +3493,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     ctx.terminals.closeSession(id);
     await ctx.runner.stop(id);
     publishRow(id);
+    await ctx.crew?.leadEnded(id);
     // An ended drafting conversation is gone from everywhere, the map included.
     const ended = db.select({ purpose: sessions.purpose }).from(sessions).where(eq(sessions.id, id)).get();
     if (ended?.purpose === 'harness_draft') ctx.hub.publish('sessions', { event: 'remove', sessionId: id });
@@ -3493,6 +3535,49 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     },
     publish: publishSession,
   });
+
+  if (ctx.crew && ctx.crewTemplates) {
+    const { crew } = ctx;
+    const nameMember = (id: string, title: string) =>
+      db.update(sessions).set({ title, titleSource: 'manual' }).where(eq(sessions.id, id)).run();
+    crew.useHost({
+      launch: async ({ id, leadId, worktree, title, ...launch }) => {
+        const opts = { ...launch, sessionId: id, purpose: 'crew_member' as const, spawnedBy: leadId };
+        if (worktree) {
+          const check = await worktrees.checkLaunch({ cwd: launch.cwd, base: worktree.base, branch: worktree.branch });
+          if (!check.ok) throw new Error(check.message);
+          beginWorktreeLaunch(check, { ...opts, mcpjson: null });
+        } else await launchSession(opts);
+        nameMember(id, title);
+      },
+      deliver: async (id, text, from) => {
+        const delivery = await deliverToSession(id, text, undefined, from);
+        if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, undefined, from);
+        return delivery.uuid !== null;
+      },
+      end: (id) => {
+        const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
+        return row ? endKeepingWorktree(row, endSession) : Promise.resolve();
+      },
+      reopen: (id, cutOff) => {
+        if (cutOff) db.update(sessions).set({ interruptedAt: Date.now() }).where(eq(sessions.id, id)).run();
+        stampEnded(id, null);
+      },
+      discard: discardSession,
+    });
+    registerCrewRoutes(app, {
+      crew, templates: ctx.crewTemplates,
+      shape: (row) => toApiSession(ctx, row),
+      sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+      isAgents: (req) => isControlRequest(req.headers, ctx.controlKey),
+      agentFiles: (cwd) => agentFiles(claudeDirPathOf(claudesDefaultId()), cwd),
+      restartForTools: async (id) => {
+        if (ctx.runner.status(id) === undefined) return;
+        if (ctx.runner.busy(id)) throw new CrewRefusal('The session is working and was started before Crew was switched on. Try again when its turn is over.', 'busy');
+        await ctx.runner.stopAndWait(id, ctx.rewindStopTimeoutMs);
+      },
+    });
+  }
 
   // End session (spec 2026-09-23-end-session-design): the header's plain
   // "close this session" — the same `endSession` that `/clear` makes, under
@@ -3586,6 +3671,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (row.source !== 'web') return reply.code(409).send({ error: 'terminal_session' });
     if (cutOff === true) db.update(sessions).set({ interruptedAt: Date.now() }).where(eq(sessions.id, id)).run();
     stampEnded(id, null);
+    ctx.crew?.leadReopened(id);
     return { ok: true };
   });
 

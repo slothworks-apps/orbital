@@ -6,6 +6,7 @@
  * it. Machine paths, layout and desktop notifications stay on each device.
  */
 
+import { CREW_ENABLED_KEY } from './crew.js';
 import { GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY } from './galaxies.js';
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
@@ -59,6 +60,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   CODEX_ENABLED_KEY,
   // Experimental (spec 2026-12-29-galaxy-design).
   GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY,
+  // Experimental (spec 2026-12-29-crew-design).
+  CREW_ENABLED_KEY,
 ];
 
 /**

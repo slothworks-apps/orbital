@@ -1,0 +1,69 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeTmpDir } from './tmp.js';
+
+const { buildServer } = await import('../src/index.js');
+const { openDb } = await import('../src/db/database.js');
+const { crewAssignments, crewMembers, crews, sessions, settings } = await import('../src/db/schema.js');
+
+let app: FastifyInstance;
+const role = { id: 'r', name: 'Developer', instructions: '', model: null, access: 'write' as const, mode: null, place: 'shared' as const, territory: [], startsMembers: false };
+
+beforeAll(async () => {
+  const claudeDir = makeTmpDir('crew-routes');
+  mkdirSync(join(claudeDir, 'projects'), { recursive: true });
+  const dbPath = join(claudeDir, 'index.db');
+  const db = openDb(dbPath);
+  for (const id of ['lead', 'member', 'other']) {
+    db.insert(sessions).values({ id, projectDir: 'p', cwd: claudeDir, title: id, source: 'web', lastAt: Date.now(), purpose: id === 'member' ? 'crew_member' : null }).run();
+  }
+  db.insert(crews).values({ leadId: 'lead', limit: 3, roles: [role], createdAt: 1 }).run();
+  db.insert(crewMembers).values({ sessionId: 'member', leadId: 'lead', parentId: 'lead', role, label: 'Developer', place: 'shared', createdAt: 1 }).run();
+  db.insert(crewAssignments).values({ leadId: 'lead', memberId: 'member', role: 'Developer', parentId: 'lead', title: 'T', text: 't', place: 'shared', territory: ['src'], state: 'open', createdAt: 1, openedAt: 1 }).run();
+  db.insert(settings).values({ key: 'crew_enabled', value: 'true' }).run();
+  db.$client.close();
+  app = await buildServer({ claudeDir, dbPath });
+});
+afterAll(() => app.close());
+
+const listed = async () => (await app.inject('/api/sessions')).json<{ sessions: { id: string }[] }>().sessions.map((s) => s.id).sort();
+const post = (url: string, payload: object = {}) => app.inject({ method: 'POST', url, payload });
+
+describe('the crew routes', () => {
+  it('list and count no member, and read it from its lead', async () => {
+    expect(await listed()).toEqual(['lead', 'other']);
+    expect((await app.inject('/api/sessions/count')).json()).toEqual({ total: 2 });
+    const view = (await app.inject('/api/sessions/lead/crew')).json<{ members: { label: string; session: { id: string; crewLeadId: string } }[] }>();
+    expect(view.members).toMatchObject([{ label: 'Developer', session: { id: 'member', crewLeadId: 'lead' } }]);
+    expect((await app.inject('/api/sessions/lead/crew/members/member/messages')).statusCode).toBe(200);
+    expect((await app.inject('/api/sessions/other/crew/members/member/messages')).statusCode).toBe(404);
+  });
+
+  it('take nothing for a member but through its lead', async () => {
+    for (const path of ['messages', 'interrupt', 'permission-mode', 'end', 'decision/x', 'clear']) {
+      expect((await post(`/api/sessions/member/${path}`, { text: 'x', mode: 'auto' })).statusCode, path).toBe(409);
+    }
+    expect((await app.inject({ method: 'PATCH', url: '/api/sessions/member', payload: { title: 'x' } })).statusCode).toBe(409);
+    // Past the guard: there is no such decision.
+    expect((await post('/api/sessions/lead/crew/members/member/decision/x', { approved: true })).statusCode).toBe(404);
+  });
+
+  it('keep the lead of a crew where it is', async () => {
+    for (const [path, body] of [['clear', { startNew: true }], ['rewind', { uuid: 'x', hiddenCount: 0 }], ['fork', { mode: 'handoff' }]] as const) {
+      const res = await post(`/api/sessions/lead/${path}`, body);
+      expect([res.statusCode, res.json<{ error: string }>().error], path).toEqual([409, 'crew_lead']);
+    }
+  });
+
+  it('list members as ordinary sessions once Crew is off', async () => {
+    const turn = (value: string) => app.inject({ method: 'PATCH', url: '/api/settings', payload: { crew_enabled: value } });
+    await turn('false');
+    expect(await listed()).toEqual(['lead', 'member', 'other']);
+    expect((await app.inject({ method: 'PATCH', url: '/api/sessions/member', payload: { title: 'x' } })).statusCode).toBe(200);
+    expect((await app.inject('/api/sessions/lead/crew')).statusCode).toBe(404);
+    await turn('true');
+    expect(await listed()).toEqual(['lead', 'other']);
+  });
+});

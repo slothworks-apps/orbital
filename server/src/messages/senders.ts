@@ -98,7 +98,8 @@ export class MessageSenders {
         const now = shown.get(sender.id) ?? this.asNow(sender);
         shown.set(sender.id, now);
         changed = true;
-        return { ...message, fromSession: now };
+        // What was written belongs to this message, not to who the sender is.
+        return { ...message, fromSession: sender.crew ? { ...now, crew: sender.crew } : now };
       }
       const { action } = message;
       if (action?.kind !== 'sessionMessage' || action.target === undefined) return message;
