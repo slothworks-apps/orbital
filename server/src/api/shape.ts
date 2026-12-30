@@ -15,6 +15,8 @@ import type { RecentToolsStore } from '../transcript/recentTools.js';
 import type { GitStore } from '../git/store.js';
 import type { GitLocation } from '../git/gitState.js';
 import type { BranchStatusStore } from '../git/branchStatusStore.js';
+import type { DeliveryStore } from '../git/deliveryStore.js';
+import type { SessionDelivery } from '@orbital/shared/delivery';
 import type { OtherTree, SessionPlaces, WorkingTrees } from '../git/workingTrees.js';
 import type { BranchStatus } from '../git/branchStatus.js';
 import type { IdeStore } from '../ide/store.js';
@@ -49,6 +51,8 @@ export interface ShapeContext {
   git: GitStore;
   ide: IdeStore;
   branchStatus: BranchStatusStore;
+  /** The pull request beside DONE; absent where a test shapes without it. */
+  delivery?: Pick<DeliveryStore, 'get'>;
   /** Usage-limit waits. Optional so a context built without one shapes every session as not waiting. */
   limits?: Pick<LimitsService, 'waitFor'>;
   /** The continuation lists of the logins. Optional so a context built without one shapes every session as waiting on none. */
@@ -243,6 +247,13 @@ export interface ApiSession {
    * null, when there is nothing to show.
    */
   branch?: BranchStatus;
+  /**
+   * The pull request a DONE session handed its work over in, and what that
+   * lacks (spec 2026-12-30-done-says-pull-request-design). Read for every
+   * session that finished its turn, open in a window or not. Absent, not
+   * null: switched off, not DONE, no pull request, or not read yet.
+   */
+  delivery?: SessionDelivery;
   /**
    * The editor open on this session's workspace right now, or null when none
    * is — live state of a directory rather than a fact about the session, the
@@ -525,6 +536,7 @@ export function toApiSession(
     pendingDecision: ctx.runner.pendingDecision(row.id),
     git: ctx.git.locate(workingDir),
     ...branchOf(ctx, workingDir),
+    ...deliveryOf(ctx, row.id, resolved),
     ide: ctx.ide.locate(workingDir),
     ides: ctx.ide.editors(workingDir),
     compacting: ctx.runner.compacting(row.id),
@@ -557,6 +569,12 @@ function setupOf(ctx: ShapeContext, id: string): { setup?: SessionSetup } {
 function placesOf(ctx: ShapeContext, row: SessionRow, agents: SubagentInfo[], status: SessionStatus): SessionPlaces {
   if (!ctx.trees) return { workingDir: row.cwd, otherTrees: [] };
   return ctx.trees.places(row, agents, status === 'ended');
+}
+
+/** `{ delivery }` for a session waiting on the user's next move, `{}` otherwise — the key is omitted, not null. */
+function deliveryOf(ctx: ShapeContext, id: string, status: SessionStatus): { delivery?: SessionDelivery } {
+  const delivery = status === 'needs_input' ? ctx.delivery?.get(id) : undefined;
+  return delivery ? { delivery } : {};
 }
 
 /** `{ branch }` when there is one, `{}` otherwise — the key is omitted, not null. */

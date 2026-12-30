@@ -18,6 +18,7 @@ import {
   headerSessionStats,
   headerLineChanges,
   headerPullRequest,
+  statePullRequest,
   mapStatePills,
   mapTheme,
   expandDiffOnPermission,
@@ -40,6 +41,7 @@ import {
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { AUTO_COMPACT_CLAUDE, AUTO_COMPACT_FULL, AUTO_COMPACT_KEY, parseAutoCompact } from '@orbital/shared/autoCompact'
+import { DELIVERY_SETTING } from '@orbital/shared/delivery'
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
@@ -429,7 +431,7 @@ const SECTION_KEYS = {
   terminal: [TERMINAL_ENABLED_KEY, TERMINAL_PLACEMENT_KEY, TERMINAL_CURSOR_KEY, TERMINAL_CURSOR_BLINK_KEY],
   colours: [COLOUR_THEME_KEY, COLOUR_THEME_FOLLOW_SYSTEM_KEY, COLOUR_THEME_LIGHT_KEY, COLOUR_THEME_DARK_KEY],
   text: [TEXT_SCALE_KEY, TRANSCRIPT_TEXT_SCALE_KEY],
-  detailPanel: ['header_session_stats', 'header_pull_request', 'header_line_changes', 'end_closes_panel'],
+  detailPanel: ['header_session_stats', 'header_pull_request', DELIVERY_SETTING, 'header_line_changes', 'end_closes_panel'],
   map: [
     'map_theme',
     'planet_scale',
@@ -1083,6 +1085,7 @@ export function Settings({ open, onClose }: SettingsProps) {
   // left alone, so it comes back as it was once gh works again.
   const ghBlocked = gh !== null && gh !== 'ready'
   const prInHeader = headerPullRequest(settings) && !ghBlocked
+  const prBesideDone = statePullRequest(settings) && !ghBlocked
   // 61c's Open the session ›: Settings makes way for the session it started.
   const openSession = (id: string) => {
     onClose()
@@ -1985,6 +1988,26 @@ export function Settings({ open, onClose }: SettingsProps) {
                             }
                           />
                           <GhLine status={gh} brew={ghBrew} onOpenSession={openSession} />
+                        </div>
+                      </Row>
+                      {/* No canvas row; it is the switch above, for the state word. */}
+                      <Row
+                        title="Pull request beside DONE"
+                        setting={DELIVERY_SETTING}
+                        desc="A finished session says when its branch has a pull request: DONE · PR, DRAFT or MERGED, and + CHANGES when something in the folder is not in it. On the map (with State on the map set to Dot, when you point at the planet), in the lists, on the phone and in notifications. Uses the gh CLI for every finished session."
+                      >
+                        <div className="flex flex-col items-start">
+                          <Toggle
+                            aria-label="Pull request beside DONE"
+                            checked={prBesideDone}
+                            disabled={ghBlocked}
+                            onChange={(checked) =>
+                              void patchAndSet({ [DELIVERY_SETTING]: checked ? 'true' : 'false' })
+                            }
+                          />
+                          {ghBlocked && (
+                            <span className="mt-2 font-mono fs-10 text-ink-900/50">needs gh, as above</span>
+                          )}
                         </div>
                       </Row>
                       <Row

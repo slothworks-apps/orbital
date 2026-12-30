@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- A finished session can say that its work is in a pull request: DONE · PR, DRAFT or MERGED, with + CHANGES when something in the folder is not in it yet. In the session's header, in the list and in notifications. Needs a Mac that has this too, with Pull request beside DONE switched on there.
 ### Changed
 - When the speech model is missing on your Mac, the phone points to Dictation in the Mac's Settings, where the download now is.
 - The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.

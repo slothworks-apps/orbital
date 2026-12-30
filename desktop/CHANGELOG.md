@@ -8,6 +8,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
 - Going back to a session shows its conversation at once, while the newest messages load. Settings → General → Sessions kept ready sets how many sessions this covers, 10 unless you change it, or turns it off.
 - A conversation that takes a moment to load shows an orbiting moon instead of an empty panel.
+- A finished session can say that its work is in a pull request: DONE · PR, DRAFT or MERGED, with + CHANGES when something in the folder is not in it yet. On the map (with dots, when you point at the planet), in the sidebar, in the session's header and in notifications. Off by default: Settings → Appearance → Pull request beside DONE. Needs the gh CLI.
 ### Changed
 - Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation, Views and Browser bridge have their own sections, and the fork and handoff instructions are in Sessions.
 - Settings uses the height of the window, and closes with a click outside it.

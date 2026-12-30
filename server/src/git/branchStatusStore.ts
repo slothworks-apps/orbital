@@ -54,6 +54,23 @@ interface Root {
   prAgain: boolean;
 }
 
+/**
+ * The checked-out branch against the default one. `onTrunk`: a detached
+ * HEAD or the default branch itself, where there is no parent and no PR.
+ */
+export function trunkOf(
+  git: GitStore,
+  root: string,
+  defaultBranchOfRepo: (commonDir: string) => string | null,
+): { ref: string; defaultBranch: string | null; onTrunk: boolean } | undefined {
+  const tree = git.treeOf(root);
+  const location = tree?.location;
+  if (!tree || !location) return undefined;
+  const defaultBranch = location.detached ? null : defaultBranchOfRepo(tree.dirs.commonDir);
+  const onTrunk = location.detached || (defaultBranch !== null && location.ref === defaultBranch);
+  return { ref: location.ref, defaultBranch, onTrunk };
+}
+
 export interface BranchStatusStoreOptions {
   git: GitStore;
   settings: { get(key: string): string };
@@ -294,28 +311,13 @@ export class BranchStatusStore extends EventEmitter {
    * a worktree checked out on the default branch has no parent either.
    */
   private parentOf(root: string): string | null | undefined {
-    const trunk = this.trunkOf(root);
+    const trunk = trunkOf(this.git, root, this.defaultBranch);
     if (trunk === undefined) return undefined;
     if (trunk.onTrunk) return null;
     const entry = this.roots.get(root);
     const pr = entry ? this.prOf(root, entry) : undefined;
     if (this.prOn() && pr) return pr.base;
     return trunk.defaultBranch;
-  }
-
-  /**
-   * The checked-out branch against the default one. `onTrunk`: a detached
-   * HEAD or the default branch itself, where there is no parent and no PR.
-   */
-  private trunkOf(
-    root: string,
-  ): { ref: string; defaultBranch: string | null; onTrunk: boolean } | undefined {
-    const tree = this.git.treeOf(root);
-    const location = tree?.location;
-    if (!tree || !location) return undefined;
-    const defaultBranch = location.detached ? null : this.defaultBranch(tree.dirs.commonDir);
-    const onTrunk = location.detached || (defaultBranch !== null && location.ref === defaultBranch);
-    return { ref: location.ref, defaultBranch, onTrunk };
   }
 
   /** One read in flight per root; a trigger during it runs one more after. */
@@ -349,7 +351,7 @@ export class BranchStatusStore extends EventEmitter {
       entry.prAgain = true;
       return;
     }
-    const trunk = this.trunkOf(root);
+    const trunk = trunkOf(this.git, root, this.defaultBranch);
     if (!trunk) return;
     // No PR is looked for on a detached HEAD or the default branch, and one
     // cached from the branch before is dropped.
@@ -361,6 +363,7 @@ export class BranchStatusStore extends EventEmitter {
     entry.prInFlight = true;
     try {
       const branch = trunk.ref;
+      const askedAt = Date.now();
       const result = await this.lookupPr(root, branch);
       // The branch moved while gh was out: the answer is for the old one, and
       // the `HEAD` event already asked again.
@@ -371,6 +374,8 @@ export class BranchStatusStore extends EventEmitter {
           entry.prBranch = branch;
         } else if (result.kind !== 'failed') clearPr(entry);
       });
+      // Every answer, news or not: `change` also tells of line counts, beside a PR read long ago.
+      if (!this.closed && result.kind !== 'failed') this.emit('pr', root, branch, result.kind === 'pr' ? result.pr : null, askedAt);
       if (this.parentOf(root) !== parentBefore) void this.recountLines(root);
     } finally {
       entry.prInFlight = false;

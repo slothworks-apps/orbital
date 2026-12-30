@@ -127,6 +127,10 @@ describe('offline', () => {
     const asOf = new Date(2026, 9, 2, 14, 32).getTime()
     expect(stateLine('working', true, asOf, asOf + 60_000)).toBe(`WAS WORKING · ${asOfLabel(asOf, asOf + 60_000)}`)
     expect(stateLine('idle', true, null, 0)).toBe('WAS IDLE')
+    const delivery = { pr: 'open' as const, number: 3, uncommittedFiles: 1, missingCommits: 0 }
+    expect(stateLine('done', false, null, 0, delivery)).toBe('PR + CHANGES')
+    expect(stateLine('done', true, null, 0, delivery)).toBe('WAS DONE')
+    expect(stateLine('working', false, null, 0, delivery)).toBe('WORKING')
   })
 })
 

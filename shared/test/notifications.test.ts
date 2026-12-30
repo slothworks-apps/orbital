@@ -553,3 +553,22 @@ describe('notification settings', () => {
     });
   });
 });
+
+describe('a finished turn with a pull request', () => {
+  const needs = (over: Record<string, unknown>) => upsert({ id: 's1', title: 'Fix', status: 'needs_input', ...over });
+  const pr = (over: Record<string, unknown> = {}) => ({ pr: 'open', number: 3, uncommittedFiles: 0, missingCommits: 0, ...over });
+
+  it('says what a reading that landed while the report was held found', () => {
+    const h = harness();
+    h.feed(upsert({ id: 's1', title: 'Fix', status: 'working' }), status('s1', 'needs_input'));
+    expect(h.say(needs({ delivery: pr({ missingCommits: 1 }) }))).toEqual([{ ...done('Fix'), body: 'Done · PR + changes' }]);
+  });
+
+  it('forgets it once an upsert comes without one, and ignores a state it does not know', () => {
+    const h = harness();
+    h.feed(needs({ delivery: pr() }), upsert({ id: 's1', title: 'Fix', status: 'working' }));
+    expect(h.say(needs({}))).toEqual([done('Fix')]);
+    h.feed(upsert({ id: 's1', title: 'Fix', status: 'working' }));
+    expect(h.say(needs({ delivery: pr({ pr: 'queued' }) }))).toEqual([done('Fix')]);
+  });
+});

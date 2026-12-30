@@ -28,7 +28,7 @@ export interface HeaderState {
 export type HeaderSession = Pick<
   ApiSession,
   | 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks'
-  | 'harnessGate' | 'limitWait' | 'loginWait' | 'setup'
+  | 'harnessGate' | 'limitWait' | 'loginWait' | 'setup' | 'delivery'
 > & { source?: ApiSession['source'] }
 
 export interface HeaderStateInput {
@@ -47,7 +47,7 @@ function asleep(word: string, asOf: number | null, now: number): string {
 
 export function headerState({ session, offline, asOf, now, reopenedStep }: HeaderStateInput): HeaderState {
   const key = sessionStateKey(session)
-  const plain: HeaderState = { kind: 'plain', word: stateLine(key, offline, asOf, now), age: !offline }
+  const plain: HeaderState = { kind: 'plain', word: stateLine(key, offline, asOf, now, session.delivery), age: !offline }
 
   // A tool call parked on the user is NEEDS INPUT, gate or not (`parkedLabel`).
   if (key === 'needs_input' && !session.pendingDecision && gateWaits(session)) {

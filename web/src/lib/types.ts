@@ -1,6 +1,7 @@
 import type { GroupEnded, GroupStatus, MemberState as SharedMemberState, NotPrimary, PrimaryRef } from '@orbital/shared/remote/group'
 import type { JoinResult, Joining, PendingPair } from '@orbital/shared/remote/ceremony'
 import type { MachineRef } from '@orbital/shared/remote/device'
+import { deliveryWord, type SessionDelivery } from '@orbital/shared/delivery'
 import { asksForHuman, gateWaits, loginLost } from '@orbital/shared/parked'
 import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
@@ -293,6 +294,13 @@ export interface ApiSession {
    * `server/src/api/shape.ts`.
    */
   branch?: BranchStatus
+  /**
+   * The pull request a DONE session handed its work over in (spec
+   * 2026-12-30-done-says-pull-request-design). Absent while switched off,
+   * without a pull request, and from an older Mac. Mirrors
+   * `server/src/api/shape.ts`.
+   */
+  delivery?: SessionDelivery
   /**
    * The editor open on this session's workspace right now, or null when there
    * is none (spec 2026-09-23-ide-bridge-design). Live state of a directory
@@ -1506,8 +1514,19 @@ export function waitingLabel(work: AwaitedWork): string {
  * edges of a park precisely so the map — where nothing is selected and the
  * `decision_pending` event is never heard — can answer this too.
  */
-export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait'>): string =>
-  session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) ? 'NEEDS YOUR OK' : 'DONE'
+export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait' | 'delivery'>): string =>
+  session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) ? 'NEEDS YOUR OK' : doneLabel(session.delivery)
+
+/**
+ * DONE, and the pull request it is done in: `DONE · PR`, `DONE · MERGED`,
+ * `DONE · PR + CHANGES`. `short` leaves DONE out where a pull request says
+ * more, for the sidebar row's narrow column and the phone.
+ */
+export function doneLabel(delivery: SessionDelivery | undefined, short = false): string {
+  const word = deliveryWord(delivery)?.toUpperCase()
+  if (!word) return 'DONE'
+  return short ? word : `DONE · ${word}`
+}
 
 /**
  * The status the map draws and counts. While its profile's login runs, a
@@ -1603,7 +1622,7 @@ export function sessionStateKey(
  * and dimming (canvas 24c, 66b).
  */
 export function statePill(
-  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup'>,
+  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'delivery'>,
 ): { key: SessionStateKey; label: string } | null {
   const key = sessionStateKey(session)
   switch (key) {

@@ -1,4 +1,5 @@
 import { isAutoCompactCommand } from '@orbital/shared/autoCompact'
+import { deliveryDetail, type SessionDelivery } from '@orbital/shared/delivery'
 import { isCompactCommand } from '@orbital/shared/compaction'
 import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
@@ -9,7 +10,7 @@ import { asksToLeaveSandbox } from '../lib/crossing'
 import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
 import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   useOrbital,
@@ -1215,18 +1216,21 @@ export function DetailPanel({
                 // session rests as a limit wait does, on the same quiet line.
                 <Badge variant="limit" label={loginLabels.header} />
               ) : (
-                <Badge
-                  variant="status"
-                  // The panel has the live question in the store as well as on
-                  // the snapshot, and the store's copy is the fresher of the
-                  // two — it hears `decision_pending` directly.
-                  state={stateKey}
-                  gate={gateWaits(session)}
-                  // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
-                  waitsFor={loginLabels?.header}
-                  // Canvas 50f: an offline device's state keeps its last value, dated.
-                  asOf={stateAsOf(session.machine, deviceNow)}
-                />
+                <DeliveryTip delivery={stateKey === 'done' ? session.delivery : undefined}>
+                  <Badge
+                    variant="status"
+                    delivery={session.delivery}
+                    // The panel has the live question in the store as well as on
+                    // the snapshot, and the store's copy is the fresher of the
+                    // two — it hears `decision_pending` directly.
+                    state={stateKey}
+                    gate={gateWaits(session)}
+                    // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
+                    waitsFor={loginLabels?.header}
+                    // Canvas 50f: an offline device's state keeps its last value, dated.
+                    asOf={stateAsOf(session.machine, deviceNow)}
+                  />
+                </DeliveryTip>
               )}
               {/* The armed alert (canvas `Feature - Armed alert` 81b): what
                   still waits, in words, beside the state it waits on; only
@@ -1730,6 +1734,11 @@ export function DetailPanel({
       />
     </div>
   )
+}
+
+/** What the state chip's `PR + CHANGES` stands for, on hover; the bare chip without a pull request. */
+function DeliveryTip({ delivery, children }: { delivery: SessionDelivery | undefined; children: ReactElement<{ 'aria-describedby'?: string }> }) {
+  return delivery ? <Tooltip {...deliveryDetail(delivery)} wrapperClassName="inline-flex min-w-0">{children}</Tooltip> : children
 }
 
 /**
