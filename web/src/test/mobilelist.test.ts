@@ -129,7 +129,7 @@ describe('offline', () => {
     expect(stateLine('idle', true, null, 0)).toBe('WAS IDLE')
     const delivery = { pr: 'open' as const, number: 3, uncommittedFiles: 1, missingCommits: 0 }
     expect(stateLine('done', false, null, 0, delivery)).toBe('PR + CHANGES')
-    expect(stateLine('done', true, null, 0, delivery)).toBe('WAS DONE · PR + CHANGES')
+    expect(stateLine('done', true, null, 0, delivery)).toBe('WAS DONE')
     expect(stateLine('working', false, null, 0, delivery)).toBe('WORKING')
   })
 })

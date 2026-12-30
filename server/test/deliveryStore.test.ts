@@ -4,7 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DELIVERY_SETTING } from '@orbital/shared/delivery';
 import type { BranchPr, PrLookup } from '../src/git/branchStatus.js';
-import { DELIVERY_FRESH_MS, DELIVERY_INTERVAL_MS, DELIVERY_QUIET_MS, DeliveryStore, readDelta, type TreeDelta } from '../src/git/deliveryStore.js';
+import { DELIVERY_FRESH_MS, DELIVERY_INDEX_QUIET_MS, DELIVERY_INTERVAL_MS, DELIVERY_QUIET_MS, DeliveryStore, readDelta, type TreeDelta } from '../src/git/deliveryStore.js';
 import { GitStore } from '../src/git/store.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -191,7 +191,8 @@ describe('DeliveryStore', () => {
     store.follow('s1');
     await settle();
     git.applyIndexEvent(dir);
-    await settle();
+    git.applyIndexEvent(dir);
+    await vi.advanceTimersByTimeAsync(DELIVERY_INDEX_QUIET_MS);
     expect(readTree).toHaveBeenCalledTimes(2);
     expect(lookupPr).toHaveBeenCalledTimes(1);
     writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/other\n');
@@ -218,8 +219,63 @@ describe('DeliveryStore', () => {
     start(dir);
     store.follow('s1');
     await settle();
-    store.headerRead(dir, pr({ state: 'merged' }));
+    store.headerRead(dir, 'feature', pr({ state: 'merged' }), Date.now());
     expect(store.get('s1')?.pr).toBe('merged');
     expect(changes).toEqual(['s1', 's1']);
+  });
+
+  it('ignores a header answer asked for before its own', async () => {
+    const dir = checkout('feature');
+    answer = { kind: 'pr', pr: pr({ state: 'merged' }) };
+    start(dir);
+    const before = Date.now();
+    store.follow('s1');
+    await settle();
+    store.headerRead(dir, 'feature', pr(), before);
+    expect(store.get('s1')?.pr).toBe('merged');
+  });
+
+  it('keeps a header answer that lands while an older lookup is out', async () => {
+    let release = (_: PrLookup) => {};
+    lookupPr.mockImplementationOnce(() => new Promise<PrLookup>((resolve) => { release = resolve; }));
+    const dir = checkout('feature');
+    start(dir);
+    store.follow('s1');
+    await settle();
+    store.headerRead(dir, 'feature', pr({ state: 'merged' }), Date.now() + 1);
+    release({ kind: 'pr', pr: pr() });
+    await settle();
+    expect(store.get('s1')?.pr).toBe('merged');
+  });
+
+  it('reads a tree once for the sessions that share it', async () => {
+    start(checkout('feature'));
+    store.follow('s1');
+    store.follow('s2');
+    await settle();
+    // Each finished turn may have opened the pull request, so each asks; the interval asks once.
+    lookupPr.mockClear();
+    await vi.advanceTimersByTimeAsync(DELIVERY_INTERVAL_MS);
+    expect(lookupPr).toHaveBeenCalledTimes(1);
+    expect(changes).toEqual(['s1', 's2']);
+    store.unfollow('s1');
+    expect(store.get('s1')).toBeUndefined();
+    expect(store.get('s2')?.pr).toBe('open');
+  });
+
+  it('reports a reading that throws and goes on', async () => {
+    const dir = checkout('feature');
+    const onError = vi.fn();
+    let broken = true;
+    store = new DeliveryStore({
+      git, settings: { get: () => on }, lookupPr, readDelta: readTree, defaultBranch: () => 'main', onError,
+      cwdOf: () => { if (broken) throw new Error('busy'); return dir; },
+    });
+    store.follow('s1');
+    await settle();
+    expect(onError).toHaveBeenCalledTimes(1);
+    broken = false;
+    await vi.advanceTimersByTimeAsync(DELIVERY_INTERVAL_MS);
+    expect(store.get('s1')?.pr).toBe('open');
   });
 });

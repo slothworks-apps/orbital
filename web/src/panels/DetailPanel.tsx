@@ -1705,7 +1705,7 @@ export function DetailPanel({
 
 /** What the state chip's `PR + CHANGES` stands for, on hover; the bare chip without a pull request. */
 function DeliveryTip({ delivery, children }: { delivery: SessionDelivery | undefined; children: ReactElement<{ 'aria-describedby'?: string }> }) {
-  return delivery ? <Tooltip {...deliveryDetail(delivery)}>{children}</Tooltip> : children
+  return delivery ? <Tooltip {...deliveryDetail(delivery)} wrapperClassName="inline-flex min-w-0">{children}</Tooltip> : children
 }
 
 /**

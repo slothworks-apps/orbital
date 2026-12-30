@@ -126,6 +126,18 @@ describe('lookupPr', () => {
     expect(calls[0].slice(-2)).toEqual(['--', 'feat/x']);
   });
 
+  it('asks again without the head commit when an older gh does not know it', async () => {
+    const asked: string[] = [];
+    const run: Runner = async (_file, args) => {
+      asked.push(args[3]);
+      return args[3].includes('headRefOid')
+        ? { code: 1, stdout: '', stderr: 'Unknown JSON field: "headRefOid"', timedOut: false }
+        : { code: 0, stdout: JSON.stringify(view), stderr: '', timedOut: false };
+    };
+    expect(await lookupPr('/repo', 'b', { run, resolve: gh })).toMatchObject({ kind: 'pr', pr: { number: 123 } });
+    expect(asked).toHaveLength(2);
+  });
+
   it('is unavailable/missing when gh is not found, without spawning', async () => {
     const { run, calls } = fakeRun({});
     expect(await lookupPr('/repo', 'b', { run, resolve: () => null })).toEqual({

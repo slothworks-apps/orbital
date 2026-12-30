@@ -363,6 +363,7 @@ export class BranchStatusStore extends EventEmitter {
     entry.prInFlight = true;
     try {
       const branch = trunk.ref;
+      const askedAt = Date.now();
       const result = await this.lookupPr(root, branch);
       // The branch moved while gh was out: the answer is for the old one, and
       // the `HEAD` event already asked again.
@@ -373,6 +374,8 @@ export class BranchStatusStore extends EventEmitter {
           entry.prBranch = branch;
         } else if (result.kind !== 'failed') clearPr(entry);
       });
+      // Every answer, news or not: `change` also tells of line counts, beside a PR read long ago.
+      if (!this.closed && result.kind !== 'failed') this.emit('pr', root, branch, result.kind === 'pr' ? result.pr : null, askedAt);
       if (this.parentOf(root) !== parentBefore) void this.recountLines(root);
     } finally {
       entry.prInFlight = false;

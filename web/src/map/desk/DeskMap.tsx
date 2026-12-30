@@ -985,7 +985,7 @@ function Pill({
     <span className="relative block h-[18px] w-[19px] flex-none">
       <span
         title={label}
-        className={`${chip} absolute right-0 top-0 max-w-[19px] overflow-hidden border-transparent px-[5px] transition-[max-width,padding,border-color,background-color] duration-200 hover:max-w-[180px] hover:border-[var(--pill-bd)] hover:bg-panel-solid hover:pl-[5px] hover:pr-2`}
+        className={`${chip} absolute right-0 top-0 max-w-[19px] overflow-hidden border-transparent px-[5px] transition-[max-width,padding,border-color,background-color] duration-200 hover:max-w-[240px] hover:border-[var(--pill-bd)] hover:bg-panel-solid hover:pl-[5px] hover:pr-2`}
         style={{ color: colour, '--pill-bd': borderColour } as CSSProperties}
       >
         <StateDot dot={dotFor('dot')} color={colour} solidPx={7} hollowPx={7} />

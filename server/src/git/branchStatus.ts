@@ -258,7 +258,10 @@ function countLines(buf: Buffer): number {
 // ---------------------------------------------------------------------------
 // Pull request
 
-const PR_FIELDS = 'number,url,state,isDraft,baseRefName,headRefOid,reviewDecision,statusCheckRollup';
+const PR_FIELDS = 'number,url,state,isDraft,baseRefName,reviewDecision,statusCheckRollup';
+/** Not in an older `gh`, Ubuntu 22.04's among them, which refuses the whole request over it. */
+const PR_HEAD_FIELD = 'headRefOid';
+const UNKNOWN_FIELD = /unknown json field/i;
 
 const REVIEWS: Record<string, PrReview> = {
   APPROVED: 'approved',
@@ -405,11 +408,14 @@ export async function lookupPr(root: string, branch: string, opts: GhOpts = {}):
   if (!gh) return { kind: 'unavailable', reason: 'missing' };
   const run = opts.run ?? execRunner;
   // `--` so a branch name starting with `-` is not read as a flag.
-  const res = await run(gh, ['pr', 'view', '--json', PR_FIELDS, '--', branch], {
+  const view = (fields: string) => run(gh, ['pr', 'view', '--json', fields, '--', branch], {
     cwd: root,
     env: ghEnv(),
     timeout: opts.timeoutMs ?? GH_TIMEOUT_MS,
   });
+  let res = await view(`${PR_FIELDS},${PR_HEAD_FIELD}`);
+  // Refused before anything is asked of GitHub, so the second try costs one request in all.
+  if (res.code !== 0 && UNKNOWN_FIELD.test(res.stderr)) res = await view(PR_FIELDS);
   if (res.timedOut) return { kind: 'failed' };
   if (res.code === 0) {
     let json: unknown;

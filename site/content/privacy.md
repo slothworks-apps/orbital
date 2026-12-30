@@ -85,9 +85,11 @@ policy.
 
 **Other connections the Mac app makes**, only when you ask for them:
 
-- **Pull request status.** If you turn on the pull request badge in Settings
-  (off by default), Orbital runs your own `gh` command-line tool, signed in
-  with your own GitHub account, to look up the pull request for a branch.
+- **Pull request status.** If you turn on the pull request badge or the pull
+  request beside DONE in Settings (both off by default), Orbital runs your own
+  `gh` command-line tool, signed in with your own GitHub account, to look up
+  the pull request for a branch. The badge looks up the sessions you have open;
+  beside DONE, every finished session, again every few minutes.
   That request goes from your Mac to GitHub, under GitHub's terms.
 - **Reports and feedback.** When you press Report on an error, or Send
   feedback in Settings, Orbital shows you the issue it would publish on

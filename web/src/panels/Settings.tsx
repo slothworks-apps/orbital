@@ -1900,7 +1900,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Pull request beside DONE"
                         setting={DELIVERY_SETTING}
-                        desc="A finished session says when its branch has a pull request: DONE · PR, DRAFT or MERGED, and + CHANGES when something in the folder is not in it. On the map, in the lists, on the phone and in notifications. Uses the gh CLI for every finished session."
+                        desc="A finished session says when its branch has a pull request: DONE · PR, DRAFT or MERGED, and + CHANGES when something in the folder is not in it. On the map (with State on the map set to Dot, when you point at the planet), in the lists, on the phone and in notifications. Uses the gh CLI for every finished session."
                       >
                         <div className="flex flex-col items-start">
                           <Toggle

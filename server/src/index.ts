@@ -51,6 +51,7 @@ import { GitStore } from './git/store.js';
 import { WorkingTrees } from './git/workingTrees.js';
 import { BranchStatusStore } from './git/branchStatusStore.js';
 import { DeliveryStore } from './git/deliveryStore.js';
+import type { BranchPr } from './git/branchStatus.js';
 import { IdeStore } from './ide/store.js';
 import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
@@ -677,14 +678,22 @@ export async function buildServer(overrides: {
   // Settings → Editors follows the connected editors live (spec 2026-12-01-editor-setup-hint-design).
   ide.on('editors', () =>
     hub.publish(IDE_TOPIC, { type: 'ide_editors', editors: ide.connectedEditors() } satisfies IdeEditorsEvent));
-  branchStatus.on('change', (root: string, cwds: string[]) => {
-    republishCwds(publishCtx(), cwds);
-    delivery.headerRead(root, branchStatus.get(root)?.pr);
-  });
+  branchStatus.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
   // The pull request beside DONE, for every session that finished its turn
   // (spec 2026-12-30-done-says-pull-request-design).
-  const delivery = new DeliveryStore({ git, settings: settingsStore, cwdOf: workingDirOf });
+  const delivery = new DeliveryStore({
+    git, settings: settingsStore, cwdOf: workingDirOf,
+    onError: (err) =>
+      errors.record({
+        source: 'server',
+        kind: 'api_request',
+        message: err instanceof Error ? err.message : String(err),
+        detail: err instanceof Error ? (err.stack ?? null) : null,
+        context: { while: 'reading the pull request beside DONE' },
+      }),
+  });
   delivery.on('change', republish);
+  branchStatus.on('pr', (root: string, branch: string, pr: BranchPr | null, askedAt: number) => delivery.headerRead(root, branch, pr, askedAt));
   /** Follows a session while the Runner holds it DONE: its turn over and nothing parked on the user. */
   const followDelivery = (sessionId: string): void => {
     if (runner.status(sessionId) === 'needs_input' && !runner.pendingDecision(sessionId)) delivery.follow(sessionId);

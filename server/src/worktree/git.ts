@@ -172,8 +172,7 @@ export class GitCommands {
    * remote branch at all.
    */
   async unpushedCommits(root: string, hasUpstream: boolean): Promise<number | null> {
-    const args = hasUpstream ? ['rev-list', '--count', '@{u}..HEAD'] : ['rev-list', '--count', 'HEAD', '--not', '--remotes'];
-    return this.countOf(root, args);
+    return hasUpstream ? this.countOf(root, ['rev-list', '--count', '@{u}..HEAD']) : this.commitsBeyond(root, ['--remotes']);
   }
 
   /** Commits of `HEAD` that none of these revisions has; each is a commit or a `--remotes` pattern. */

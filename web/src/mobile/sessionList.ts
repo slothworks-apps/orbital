@@ -317,8 +317,8 @@ export const STATE_WORD: Record<SessionStateKey, string> = {
 export function stateLine(
   key: SessionStateKey, offline: boolean, asOf: number | null, now: number, delivery?: ApiSession['delivery'],
 ): string {
-  // Short while live: the row's model and mode need the width. `WAS PR` alone would say nothing.
-  const word = key === 'done' ? doneLabel(delivery, !offline) : STATE_WORD[key]
-  if (!offline) return word
+  // Short: the row's model and mode need the width. Offline the date takes it, and the list still shows the pull request.
+  if (!offline) return key === 'done' ? doneLabel(delivery, true) : STATE_WORD[key]
+  const word = STATE_WORD[key]
   return asOf === null ? `WAS ${word}` : `WAS ${word} · ${asOfLabel(asOf, now)}`
 }

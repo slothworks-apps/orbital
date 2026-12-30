@@ -70,13 +70,17 @@ finished session. Both ask `gh` the same way.
 - Read shortly after the turn ends, on a branch switch, when the app regains
   focus, and every few minutes. An index write recounts the tree without
   asking GitHub.
-- The interval and focus readings go one session after another, so many
-  finished sessions never start as many `gh` at once.
+- Sessions in one folder share one reading. The interval and focus readings
+  go one folder after another, so many finished sessions never start as many
+  `gh` at once.
 - A merged pull request is not asked about again, only the tree is.
 - The reading is dropped when the session starts working, asks something or
   goes to sleep. An old reading would otherwise be shown at the next DONE.
 - When the header reads a different state for the same branch, the label
-  takes it.
+  takes it. Of two answers the one asked for later stands.
+- An older `gh` (Ubuntu 22.04's) does not know the pull request's head commit.
+  It is asked again without it, and a merged pull request then never says
+  that later commits are missing.
 - Switched off, nothing is spawned.
 
 The session carries it as `delivery`, absent when there is nothing to say.
@@ -92,8 +96,10 @@ relay sends stays neutral.
 ## Phone
 
 Built for the phone in the same change. The session's header shows the short
-label, because the full one squeezes the model's name beside it. The list shows no word for DONE, so the short label goes under the
-row's time, where the progress figure sits, and costs no height. The value
+label, because the full one squeezes the model's name beside it; offline it
+shows only `WAS DONE` and the date. The list shows no word for DONE, so the
+short label goes under the row's time, in place of the progress figure, and
+costs no height. The value
 rides on the session, so no route is added to the allowlist. An older Mac
 sends no `delivery` and the phone shows DONE as before, so there is no
 `MAC_FEATURES` row. The switch is on the computer, like the header's.
@@ -105,6 +111,8 @@ sends no `delivery` and the phone shows DONE as before, so there is no
 - A session Orbital puts to sleep reads IDLE instead of DONE, and the label
   goes with DONE. The same happens after the server restarts.
 - Terminal sessions do not get it.
+- A Codex session that moved to a worktree on its own is read in the folder it
+  started in, as its header is: Codex does not report the move.
 - There is no label on the default branch, or without `gh`.
 
 ## Design

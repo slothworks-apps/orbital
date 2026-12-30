@@ -16,7 +16,7 @@ type Answer = { status: number; body: unknown };
 
 /** What a client that knows only Claude can draw of the session: its name and where it stands. */
 function nameAndState(session: ApiSession): ApiSession {
-  const { setup: _setup, branch: _branch, ...rest } = session;
+  const { setup: _setup, branch: _branch, delivery: _delivery, ...rest } = session;
   return {
     ...rest,
     // Every client there is shows a terminal's session as one it only reads.

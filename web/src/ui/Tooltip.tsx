@@ -57,6 +57,8 @@ interface TooltipBase {
    * a bubble rising then would answer a press nobody made.
    */
   keyboardFocusOnly?: boolean
+  /** Layout for the wrapper around the trigger — a trigger that must shrink in a flex row. */
+  wrapperClassName?: string
   /** The trigger. Must accept a ref-less `aria-describedby` prop. */
   children: ReactElement<{ 'aria-describedby'?: string }>
 }
@@ -108,8 +110,6 @@ export type TooltipProps =
       shell?: 'branch' | 'flyout'
       /** How far left of the trigger the bubble's edge sits, when not the shell's own. */
       insetPx?: number
-      /** Layout for the wrapper around the trigger — a trigger that must shrink in a flex row. */
-      wrapperClassName?: string
       title?: never
       description?: never
     })
@@ -241,7 +241,7 @@ export function Tooltip(props: TooltipProps) {
 
   return (
     <span
-      className={anchor === 'trigger' ? 'relative inline-flex' : 'inline-flex'}
+      className={[anchor === 'trigger' ? 'relative' : '', props.wrapperClassName ?? 'inline-flex'].join(' ')}
       {...triggerEvents}
     >
       {cloneElement(children, { 'aria-describedby': open ? id : undefined })}

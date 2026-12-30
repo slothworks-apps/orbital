@@ -7,9 +7,10 @@ import { timeAgo } from '../../lib/format'
 import { toggleTag } from '../../lib/tagFilter'
 import { sessionViewTransitionName, withViewTransition } from '../../lib/viewTransition'
 import { stateColor } from '../../lib/stateStyle'
-import { doneLabel, isReadOnly, pendingSetup, sessionStateKey, tagColor, type ApiSession, type Tag } from '../../lib/types'
+import { isReadOnly, pendingSetup, sessionStateKey, tagColor, type ApiSession, type Tag } from '../../lib/types'
 import { useNow } from '../../lib/useNow'
 import { ClaudeDirMark, useClaudeDirMark } from '../../ui/ClaudeDirMark'
+import { deliveryWord } from '@orbital/shared/delivery'
 import { isKnownProvider } from '@orbital/shared/providers'
 import { sessionProviderName } from '../../lib/providers'
 import { ProviderLine } from '../../ui/ProviderMark'
@@ -568,7 +569,7 @@ function SessionRow({
   const progress =
     session.progress && !session.progress.frozen && sessionSupports('progressList', session.id) ? figureOf(session.progress) : null
   // The list shows no word for DONE; a pull request ready to look at is worth one.
-  const delivered = idle && sessionStateKey(session) === 'done' && session.delivery ? doneLabel(session.delivery, true) : null
+  const delivered = idle && sessionStateKey(session) === 'done' ? (deliveryWord(session.delivery)?.toUpperCase() ?? null) : null
   const summary = moonsSummary(session)
   const hasMoons = known && (summary.subagents !== null || summary.tasks !== null)
   // Canvas 10a asleep: a row with moons trades its where line for the counts, and the
@@ -678,7 +679,8 @@ function SessionRow({
                 {delivered}
               </span>
             )}
-            {progress !== null && <span className="fs-10.5 text-ink-900/70">{progress}</span>}
+            {/* One of the two: a third line would make the row taller. */}
+            {progress !== null && delivered === null && <span className="fs-10.5 text-ink-900/70">{progress}</span>}
           </span>
         )}
       </button>

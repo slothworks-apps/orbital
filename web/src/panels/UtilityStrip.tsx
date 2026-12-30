@@ -375,9 +375,9 @@ export function UtilityStrip({
   const prOn = headerPullRequest(settings)
   const linesMode = headerLineChanges(settings)
   const [foldReservePx, setFoldReservePx] = useState(0)
-  // The pull request beside DONE already asks from `App`, for every session.
-  const askedByApp = !standalone && statePullRequest(settings)
-  useBranchStatusFocusRefresh(Boolean(session) && !askedByApp && (prOn || linesMode !== 'off'))
+  // The pull request beside DONE already asks from `App`, for every session; a detached window has no `App`.
+  const besideDone = statePullRequest(settings)
+  useBranchStatusFocusRefresh(Boolean(session) && (standalone ? besideDone || prOn || linesMode !== 'off' : !besideDone && (prOn || linesMode !== 'off')))
 
   const { form, motion, cellPx } = useStripForm(
     cellRef,
