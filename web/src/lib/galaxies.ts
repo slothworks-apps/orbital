@@ -9,6 +9,7 @@
  */
 
 import { GALAXIES_ENABLED_KEY, GALAXY_MIN_SESSIONS, GROUP_SPAWNED_KEY } from '@orbital/shared/galaxies'
+import { leadsCrew } from './crew'
 import { sessionStateKey } from './types'
 import type { ApiSession, SessionStateKey } from './types'
 
@@ -113,7 +114,17 @@ export function groupHoverLine(sessions: readonly ApiSession[], waitsSaid = fals
   const said = groupParts(state).filter(({ word }) => word === 'needs_input' || word === 'working').map((p) => p.text)
   if (waitsSaid && state.counts.needs_input > 0) said.shift()
   else if (said.length === 0) said.push(state.counts.idle > 0 && state.counts.done > 0 ? SAID.done(state.counts.done) : state.word)
-  return [`${sessions.length} sessions`, ...said].join(' · ')
+  return [heads(sessions), ...said].join(' · ')
+}
+
+/** `5 sessions`, `2 sessions and a crew`: a crew is one of a group, and is named as one (`Feature - Crew` 86e). */
+function heads(sessions: readonly ApiSession[]): string {
+  const crews = sessions.filter(leadsCrew).length
+  const plain = sessions.length - crews
+  return [
+    plain > 0 || crews === 0 ? `${plain} ${plain === 1 ? 'session' : 'sessions'}` : null,
+    crews > 0 ? (crews === 1 ? 'a crew' : `${crews} crews`) : null,
+  ].filter(Boolean).join(' and ')
 }
 
 /** The tag most of the sessions wear first; on a tie the one met first. Null when none has a tag. */

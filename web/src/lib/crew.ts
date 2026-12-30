@@ -14,7 +14,8 @@ import {
   type CrewView,
 } from '@orbital/shared/crew'
 import { laidIn } from './harnessSession'
-import type { ApiSession, ChatMessage, CrewLine, PendingDecision, SessionStatus } from './types'
+import { groupState, type GroupState } from './galaxies'
+import { type ApiSession, type ChatMessage, type CrewLine, type PendingDecision, type SessionStateKey, type SessionStatus } from './types'
 
 export { CREW_ENABLED_KEY }
 
@@ -30,12 +31,85 @@ export const crewEnabled = (settings: Record<string, string>): boolean => settin
 export const canLeadCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId'>): boolean =>
   session.capabilities?.crew === true && session.crewLeadId === undefined
 
+/** Whether the session leads a crew. One that only proposes to is a session like any other. */
+export const leadsCrew = (session: Pick<ApiSession, 'crew'> | undefined): boolean =>
+  session?.crew !== undefined && session.crew !== null && session.crew.proposed !== true
+
+/** Whether *Make it a crew…* is offered: this device's own live session, that leads none and waits for no answer about one. */
+export const canBecomeCrew = (session: ApiSession): boolean =>
+  canLeadCrew(session) && !session.crew && session.source === 'web' && session.status !== 'ended' && !session.machine
+  && (!session.setup || session.setup.phase === 'ready')
+
 /** What the session itself is doing. A lead's `status` is its whole crew's. */
 export const ownStatus = (session: Pick<ApiSession, 'status' | 'crew'>): SessionStatus => session.crew?.leadStatus ?? session.status
+
+/**
+ * The state in the lead's header. Resting while its members work, it waits for
+ * them; one whose proposal lies there waits for the user.
+ */
+export function leadBadge(own: SessionStateKey, crew: ApiSession['crew']): SessionStateKey {
+  if (!crew || (own !== 'idle' && own !== 'done')) return own
+  if (crew.proposed) return crew.waiting > 0 ? 'needs_input' : own
+  return crew.paused === null && crew.working + crew.waiting > 0 ? 'waiting' : own
+}
 
 /** The lead without its crew: its own panel says what it does itself, and the crew's chip the rest. */
 export const withoutCrew = (session: ApiSession): ApiSession =>
   session.crew ? { ...session, status: session.crew.leadStatus, crew: undefined } : session
+
+/**
+ * What a crew's body says (86a): a group's state, read off the lead whose
+ * status is the whole crew's. Its members can work while something waits,
+ * and one the user paused says so instead of what it had last.
+ */
+export function crewState(lead: ApiSession): GroupState & { paused: boolean } {
+  const state = groupState([lead])
+  const crew = lead.crew
+  if (!crew) return { ...state, paused: false }
+  const paused = crew.paused !== null && state.pill !== 'needs_input'
+  return {
+    ...state,
+    running: state.running || crew.working > 0 || crew.leadStatus === 'working',
+    paused,
+    pill: paused ? null : state.pill,
+  }
+}
+
+/** `lead + 10 members · needs your OK`: what hovering a crew says. */
+export const crewHoverLine = (crew: NonNullable<ApiSession['crew']>, waitsSaid = false): string =>
+  `lead + ${crewChip(waitsSaid ? { ...crew, waiting: 0, paused: null } : crew)}`
+
+const drawnMembers = new WeakMap<Member, ApiSession>()
+const drawnLeads = new WeakMap<ApiSession, ApiSession>()
+
+/**
+ * A member as the map and the desk draw one: named by its role, and in the
+ * state its assignment gives it. The same object for the same member, so what
+ * is memoised on a session is not drawn again.
+ */
+export function memberSession(member: Member): ApiSession {
+  const held = drawnMembers.get(member)
+  if (held) return held
+  const { session, state } = member
+  const still = state !== 'waiting' && state !== 'working'
+  const drawn: ApiSession = {
+    ...session,
+    title: member.label,
+    // A turn that ended is DONE only with the assignment.
+    ...(still ? { status: state === 'done' ? 'needs_input' as const : 'idle' as const, pendingDecision: null, interruptedAt: null } : {}),
+  }
+  drawnMembers.set(member, drawn)
+  return drawn
+}
+
+/** `withoutCrew`, the same object for the same lead. */
+export function leadSession(lead: ApiSession): ApiSession {
+  const held = drawnLeads.get(lead)
+  if (held) return held
+  const drawn = withoutCrew(lead)
+  drawnLeads.set(lead, drawn)
+  return drawn
+}
 
 /**
  * Which lead a member answers through. A member is not in the store, and the

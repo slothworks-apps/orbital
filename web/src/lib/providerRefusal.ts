@@ -7,8 +7,13 @@ export const NO_REWIND_LINE = 'Rewinding the conversation is not available in th
 export const NO_MCP_LINE = 'Managing MCP servers is not available in this session.'
 export const NO_COMPACT_LINE = 'Compacting the context is not available in this session.'
 
+/** What a crew or its templates refuse with, and why in a sentence. */
+const CREW_REFUSALS = ['crew_refused', 'crew_off', 'crew_member', 'crew_lead', 'invalid_crew', 'invalid_template']
+
 /** The refusals that say in a sentence what the provider cannot do, or why it cannot run. */
-const REFUSALS = [UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, UNKNOWN_MODEL, INVALID_EFFORT, CLIENT_TOO_OLD, STILL_OPEN]
+const REFUSALS = [
+  UNSUPPORTED_BY_PROVIDER, PROVIDER_UNAVAILABLE, UNKNOWN_MODEL, INVALID_EFFORT, CLIENT_TOO_OLD, STILL_OPEN, ...CREW_REFUSALS,
+]
 
 /**
  * The server's sentence for an operation the session's provider lacks, or for

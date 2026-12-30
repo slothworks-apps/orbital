@@ -1,6 +1,7 @@
 import { endClosesPanel, useOrbital } from '../store/store'
 import { ClearDialog } from './ClearDialog'
 import { ForkDialog } from './ForkDialog'
+import { MakeCrewDialog } from './crew/MakeCrewDialog'
 import { EndDialog } from './EndDialog'
 import { TakeOverDialog } from './TakeOverDialog'
 import { RemoveWorktreeDialog } from './WorktreeCleanup'
@@ -31,6 +32,7 @@ export function SessionDialogs({ standalone = false }: { standalone?: boolean })
         sessionId={sessionId}
         onClose={close}
       />
+      <MakeCrewDialog />
       <RemoveWorktreeDialog open={dialog === 'remove-worktree'} sessionId={sessionId} onClose={close} />
       <EndDialog
         open={dialog === 'end'}

@@ -65,7 +65,7 @@ describe('reuseContextFills', () => {
     const a = { id: 'a' } as ApiSession
     const b = { id: 'b' } as ApiSession
     const group = (sessions: ApiSession[]): SceneGroup => ({
-      bodyId: 'g', group: { id: 'g', name: 'g', sessions }, state: groupState([]), x: 0, y: 0, hue: 0, tagId: 1,
+      bodyId: 'g', crew: null, grows: false, group: { id: 'g', name: 'g', sessions }, state: groupState([]), x: 0, y: 0, hue: 0, tagId: 1,
       members: sessions.map((session) => ({ session, muted: false })), muted: false, leaving: false, deviceOff: false,
     })
     const previous = { ...model([]), groups: [group([a, b])] }

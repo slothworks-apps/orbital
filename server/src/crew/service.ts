@@ -123,9 +123,13 @@ const LEAD = 'Lead';
 /** Who Orbital's own words to a session come from. */
 const ORBITAL = 'Orbital';
 
+/** What a card shows of what the lead said. */
+const SAID_CHARS = 200;
+
 export class CrewService {
   private host: CrewHost | null = null;
   private readonly lastText = new Map<string, string>();
+  private readonly leadSaid = new Map<string, string>();
   /** Members whose turn ended since they were last looked at. */
   private readonly turned = new Set<string>();
   private readonly settling = new Map<string, ReturnType<typeof setTimeout>>();
@@ -238,7 +242,12 @@ export class CrewService {
       if (this.deps.asks(session)) waiting += 1;
       else if (status === 'working' || this.deps.setupOf(session.id) === 'running') working += 1;
     }
-    return { members, working, waiting, paused: crew?.paused ?? null, leadStatus: this.deps.statusOf(row), rev: this.rev(row.id) };
+    const said = this.leadSaid.get(row.id);
+    return {
+      ...(crew ? {} : { proposed: true as const }),
+      ...(said ? { said } : {}),
+      members, working, waiting, paused: crew?.paused ?? null, leadStatus: this.deps.statusOf(row), rev: this.rev(row.id),
+    };
   }
 
   /** What the session's planet shows: for a lead, how its whole crew stands. */
@@ -724,10 +733,12 @@ export class CrewService {
 
   // ---- Turns ------------------------------------------------------------
 
-  /** What a session said last, which stands in for a report it did not make. */
+  /** What a session said last: a member's stands in for a report it did not make, a lead's is shown with its crew. */
   feed(sessionId: string, messages: ChatMessage[]): void {
-    if (this.leadOf(sessionId) === null) return;
-    for (const m of messages) if (m.role === 'assistant' && m.text?.trim()) this.lastText.set(sessionId, m.text.trim());
+    const said = messages.filter((m) => m.role === 'assistant' && m.text?.trim()).at(-1)?.text?.trim();
+    if (said === undefined) return;
+    if (this.leadOf(sessionId) !== null) this.lastText.set(sessionId, said);
+    else if (this.crew(sessionId)) this.leadSaid.set(sessionId, said.split('\n')[0].slice(0, SAID_CHARS));
   }
 
   /** Something a session was busy with is over: a turn, a decision, a limit, a setup. */

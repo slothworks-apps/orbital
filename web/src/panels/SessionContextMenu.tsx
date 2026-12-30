@@ -9,7 +9,9 @@ import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
 import { canGroup, groupsOf } from '../lib/galaxies'
-import { addToGroup, drawsGroups, pickWith, takeOutOfGroup } from '../store/galaxies'
+import { canBecomeCrew, crewEnabled, leadsCrew } from '../lib/crew'
+import { pauseCrew, useCrewStore } from '../store/crew'
+import { addToGroup, drawsCrews, drawsGroups, pickWith, showCrew, takeOutOfGroup } from '../store/galaxies'
 import { forkEnabled } from '../lib/experimental'
 import { workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
@@ -148,6 +150,8 @@ function SessionMenu({
   )
   /** Change tag and Add to group swap their list in for the actions, as the phone's sheet does. */
   const [view, setView] = useState<'actions' | 'tag' | 'group'>('actions')
+  const from = useSessionActions((s) => s.menu?.from)
+  const crewRow = session && crewEnabled(settings) ? (leadsCrew(session) ? 'leads' : canBecomeCrew(session) ? 'can' : null) : null
   // Remove worktree is listed for every worktree session and pressable once
   // the worktree is known to be removable — never while another session is in it (C3).
   const { state: worktree } = useSessionWorktree(session, true)
@@ -188,6 +192,14 @@ function SessionMenu({
         return { key: action, label: 'Change tag', icon: tag && <TagDot hue={tag.hue} />, disabled, keepsOpen: true, onSelect: () => setView('tag') }
       case 'group':
         return { key: action, label: ownGroup ? 'Move to group' : 'Add to group', disabled, keepsOpen: true, onSelect: () => setView('group') }
+      case 'show-crew':
+        return { key: action, label: 'Show on the map', disabled, onSelect: () => showCrew(id) }
+      case 'make-crew':
+        return { key: action, label: 'Make it a crew…', disabled, onSelect: () => useCrewStore.setState({ makingId: id }) }
+      case 'pause-crew': {
+        const paused = session?.crew?.paused != null
+        return { key: action, label: paused ? 'Continue crew' : 'Pause crew', disabled, onSelect: () => void pauseCrew(id, !paused) }
+      }
       case 'ungroup':
         return { key: action, label: 'Take out of group', detail: ownGroup?.name, disabled, onSelect: () => void takeOutOfGroup(id) }
       case 'pin':
@@ -218,7 +230,7 @@ function SessionMenu({
       case 'handoff':
         return { key: action, label: 'Hand off…', disabled, onSelect: () => useOrbital.getState().setDialog('handoff', id) }
       case 'end':
-        return { key: action, label: 'End session…', icon: <EndGlyph />, disabled, onSelect: () => useOrbital.getState().setDialog('end', id) }
+        return { key: action, label: crewRow === 'leads' ? 'End crew…' : 'End session…', icon: <EndGlyph />, disabled, onSelect: () => useOrbital.getState().setDialog('end', id) }
       // A worktree launch that has not started (spec
       // 2026-11-09-worktree-setup-in-background-design): the block's ways out.
       case 'retry':
@@ -296,6 +308,8 @@ function SessionMenu({
       detachable: hasDesktopBridge(),
       worktree: session.git?.worktree === true,
       forks,
+      crew: crewRow,
+      crewOnMap: from === 'sidebar' && drawsCrews(settings),
       group: groups && (ownGroup ? 'in' : 'none'),
     })
     entries = []

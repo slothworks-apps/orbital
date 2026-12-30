@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { ownStatus } from '../lib/crew'
 import { api } from '../lib/api'
 import { nothingPending, rewindStartFailure } from '../lib/rewind'
 import type { ChatMessage } from '../lib/types'
@@ -63,7 +64,7 @@ function needsConfirmation(sessionId: string): boolean {
   const session = useOrbital.getState().sessions[sessionId]
   if (!session) return false
   return (
-    session.status === 'working' ||
+    ownStatus(session) === 'working' ||
     (session.backgroundTasks ?? []).some((t) => t.state === 'running') ||
     session.subagents.some((s) => s.state !== 'ended')
   )

@@ -3,7 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { api } from '../lib/api'
 import { detachSession, hasDesktopBridge, openInMainWindow } from '../lib/desktop'
+import { canBecomeCrew, crewEnabled, leadsCrew } from '../lib/crew'
 import { shortenPath } from '../lib/format'
+import { useCrewStore } from '../store/crew'
 import { useCommand } from '../lib/commands'
 import { headerLineChanges, headerPullRequest, useOrbital } from '../store/store'
 import { pendingSetup, workingDirOf } from '../lib/types'
@@ -347,13 +349,17 @@ export function UtilityStrip({
   // Canvas 84g: nothing is asked of an agent this Orbital has no words for.
   const known = isKnownProvider(session?.provider)
   const bellShown = useOrbital((s) => session != null && armedAlertShown(s.settings, session.alert))
+  // A lead's members go by its conversation: it is not cleared (canvas `Feature - Crew` 86g).
+  const crewsOn = useOrbital((s) => crewEnabled(s.settings))
+  const leads = crewsOn && leadsCrew(session)
+  const makesCrew = crewsOn && session !== undefined && canBecomeCrew(session)
   const present: StripPresence = {
     bell: bellShown && !setup,
     stats: Boolean(session) && statsVariant === 'button' && !setup,
     harness: known && harness === null && !setup,
     pin: Boolean(session),
     // Clear and End are Orbital's own: it does not own a terminal's process.
-    clear: known && session?.source === 'web' && !setup,
+    clear: known && session?.source === 'web' && !setup && !leads,
     end: known && session?.source === 'web' && session.status !== 'ended',
     // Desktop only — a browser cannot focus or close the window it would open.
     detach: Boolean(session) && !standalone && hasDesktopBridge(),
@@ -440,7 +446,21 @@ export function UtilityStrip({
         }
       })
     : []
-  if (session && worktree) {
+  if (session && makesCrew) {
+    menu.push({
+      key: 'make-crew',
+      label: 'Make it a crew…',
+      size: 'option',
+      body: (
+        <span className="flex flex-col gap-0.5 whitespace-nowrap">
+          <span className="fs-12.5">Make it a crew…</span>
+          <span className="fs-11.5 text-ink-900/75">this session becomes the lead</span>
+        </span>
+      ),
+      onSelect: () => useCrewStore.setState({ makingId: session.id }),
+    })
+  }
+  if (session && worktree && !leads) {
     if (menu.length > 0) menu.push(MENU_SEPARATOR)
     menu.push({ key: 'remove-worktree', label: 'Remove worktree…', disabled: !worktree.removable, onSelect: worktree.onRemove })
   }
@@ -609,9 +629,9 @@ export function UtilityStrip({
               </Tooltip>
             ) : (
               <Tooltip
-                title="End session"
+                title={leads ? 'End crew' : 'End session'}
                 shortcut="session.end"
-                description="Stops the agent and moves the session to history."
+                description={leads ? 'Stops the lead and its members and moves them to history.' : 'Stops the agent and moves the session to history.'}
                 align="right"
                 delayMs={PIN_TOOLTIP_DELAY_MS}
               >

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { askAboutMembers } from '../store/crew'
 import { useOrbital } from '../store/store'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
@@ -51,6 +52,8 @@ export function StopDialog({ open, sessionId, onClose }: StopDialogProps) {
     setPending(true)
     try {
       await api.interrupt(targetId)
+      // A lead that stops leaves its members working (canvas `Feature - Crew` 86g).
+      askAboutMembers(targetId)
       onClose()
     } catch (err) {
       reportError(err, 'Failed to stop the session')

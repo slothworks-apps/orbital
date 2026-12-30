@@ -1528,8 +1528,9 @@ export function waitingLabel(work: AwaitedWork): string {
  * edges of a park precisely so the map — where nothing is selected and the
  * `decision_pending` event is never heard — can answer this too.
  */
-export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait' | 'crew'>): string =>
-  session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) || crewWaits(session) ? 'NEEDS YOUR OK' : 'DONE'
+export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait' | 'crew' | 'crewLeadId'>): string =>
+  // Inside a crew a member's question and its permission both read as the crew does (`Feature - Crew` 86a).
+  session.pendingDecision && session.crewLeadId ? 'NEEDS YOUR OK' : session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) || crewWaits(session) ? 'NEEDS YOUR OK' : 'DONE'
 
 /**
  * The status the map draws and counts. While its profile's login runs, a
@@ -1625,7 +1626,7 @@ export function sessionStateKey(
  * and dimming (canvas 24c, 66b).
  */
 export function statePill(
-  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'crew'>,
+  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'crew' | 'crewLeadId'>,
 ): { key: SessionStateKey; label: string } | null {
   const key = sessionStateKey(session)
   switch (key) {

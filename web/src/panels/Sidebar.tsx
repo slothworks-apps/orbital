@@ -46,6 +46,7 @@ import { ClaudeDirMark, useClaudeDirMark } from '../ui/ClaudeDirMark'
 import { useProviderMark } from '../store/useProviders'
 import { ProviderLine } from '../ui/ProviderMark'
 import { sessionViewTransitionName } from '../lib/viewTransition'
+import { crewEnabled, crewState, leadsCrew } from '../lib/crew'
 import { formatElapsed, timeAgo, shortenPath } from '../lib/format'
 import { KindGlyph } from '../ui/KindGlyph'
 import { useSessionMenu, useSessionMenuSubject } from './SessionContextMenu'
@@ -106,6 +107,11 @@ function ReadOnlyBadge() {
       read-only
     </span>
   )
+}
+
+/** A crew is one row, its lead's: a press opens the lead's panel (canvas `Feature - Crew` 86e, FROM THE LIST). */
+function CrewMark() {
+  return <span className="shrink-0 font-mono fs-9.5 tracking-[0.08em] text-ink-900/75">CREW</span>
 }
 
 /** First tag's hue drives a row's dot color, matching the map (canvas 1a). */
@@ -302,6 +308,10 @@ function RowStatus({ session }: { session: ApiSession }) {
       </span>
     )
   }
+  // 86g: a crew the user paused waits for nobody.
+  if (leadsCrew(session) && crewState(session).paused) {
+    return <span className="shrink-0 font-mono fs-9.5 uppercase tracking-[0.08em] text-ink-900/75">PAUSED</span>
+  }
   // `Feature - Plan limits` 31d: a session waiting for a reset reads
   // `LIMIT · 15:00` in neutral ink, no dot — it is idle, and nothing is asked.
   if (session.limitWait) {
@@ -373,6 +383,7 @@ function SessionRow({
 }) {
   const hue = rowHue(session, tags)
   const picked = useGalaxyUi((s) => s.picked.includes(session.id))
+  const crew = useOrbital((s) => crewEnabled(s.settings)) && leadsCrew(session)
   const pinned = session.pinnedAt != null
   const dirMark = useClaudeDirMark(localClaudeDirId(session))
   const providerMark = useProviderMark(session)
@@ -446,6 +457,7 @@ function SessionRow({
               </span>
             )}
             {!history && isReadOnly(session) && <ReadOnlyBadge />}
+            {crew && <CrewMark />}
           </span>
           {nested ? null : dirMark || providerMark ? (
             // Canvas 44b: the directory's mark opens the meta line, before the

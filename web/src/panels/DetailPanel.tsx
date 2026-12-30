@@ -95,8 +95,8 @@ import {
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
-import { withoutCrew } from '../lib/crew'
-import { useCrew } from '../store/crew'
+import { crewEnabled, leadBadge, leadsCrew, withoutCrew } from '../lib/crew'
+import { pauseCrew, useCrew } from '../store/crew'
 import { CrewChip } from './crew/parts'
 import { CrewQueue } from './crew/CrewQueue'
 import { AlertChip } from './AlertBell'
@@ -216,6 +216,9 @@ export function DetailPanel({
   // to say (canvas `Feature - Crew` 86b).
   const session = useMemo(() => (whole ? withoutCrew(whole) : undefined), [whole])
   const crew = useCrew(whole)
+  const crewsOn = useOrbital((s) => crewEnabled(s.settings))
+  const leads = crewsOn && leadsCrew(whole)
+  const crewPaused = leads && whole?.crew?.paused != null
   // The body shows Media instead of Transcript (canvas `Feature - Media` 24d)
   // — for the session it was opened on; another session opens on its transcript.
   const galleryOpen = useMedia((s) => id != null && s.gallery === id)
@@ -769,7 +772,9 @@ export function DetailPanel({
       ? 'Continue conversation…'
       : providerMark
         ? `Reply to ${providerMark}…`
-        : 'Send a message…')
+        : leads
+          ? 'Message the lead…'
+          : 'Send a message…')
 
   // The question the card has open — the first unanswered one, or one
   // reopened to change it — or undefined once the card is sent, which is
@@ -850,9 +855,10 @@ export function DetailPanel({
   // The panel has the live question in the store as well as on the
   // snapshot, and the store's copy is the fresher of the two — it hears
   // `decision_pending` directly.
-  const stateKey = session
+  const ownState = session
     ? sessionStateKey({ ...session, pendingDecision: pendingDecision ?? session.pendingDecision })
     : 'idle'
+  const stateKey = crewsOn ? leadBadge(ownState, whole?.crew) : ownState
   // 26d: once the turn is over and only launched work runs, the badge says
   // WAITING FOR and the chips after it carry the nouns.
   const waiting = stateKey === 'waiting'
@@ -1185,6 +1191,9 @@ export function DetailPanel({
               ) : session.limitWait ? (
                 // `Feature - Plan limits` 31b: the state line while it waits for a reset.
                 <Badge variant="limit" label={limitWaitStatus(session.limitWait)} />
+              ) : crewPaused && ownState !== 'working' ? (
+                // `Feature - Crew` 86g, 86j: paused, by the user or after its rounds, it waits for nobody.
+                <Badge variant="limit" label="PAUSED" />
               ) : loginLabels?.short ? (
                 // `Feature - Log in` 62a: while its profile logs in, the
                 // session rests as a limit wait does, on the same quiet line.
@@ -1196,7 +1205,7 @@ export function DetailPanel({
                   // the snapshot, and the store's copy is the fresher of the
                   // two — it hears `decision_pending` directly.
                   state={stateKey}
-                  gate={gateWaits(session)}
+                  gate={gateWaits(session) || (stateKey === 'needs_input' && ownState !== 'needs_input')}
                   // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
                   waitsFor={loginLabels?.header}
                   // Canvas 50f: an offline device's state keeps its last value, dated.
@@ -1632,6 +1641,12 @@ export function DetailPanel({
                       </Button>
                     </Tooltip>
                   </span>
+                )}
+                {/* `Feature - Crew` 86g: takes the place of Stop while the crew is paused. */}
+                {session && crewPaused && session.status !== 'working' && session.status !== 'ended' && (
+                  <Button variant="outline" size="sm" className="shrink-0 self-stretch" onClick={() => void pauseCrew(session.id, false)}>
+                    Continue
+                  </Button>
                 )}
                 {session?.status === 'working' && (
                   <Button

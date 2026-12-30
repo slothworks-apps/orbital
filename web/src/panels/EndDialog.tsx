@@ -9,7 +9,9 @@ import type { EndAnswer } from '../lib/worktree'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
+import { crewEnabled, leadsCrew } from '../lib/crew'
 import { pendingSetup } from '../lib/types'
+import { EndCrewDialog } from './crew/EndCrewDialog'
 import { discardSentence } from '../lib/setup'
 import { copySetupPrompt, discardSetup } from '../store/setupActions'
 
@@ -45,7 +47,21 @@ const ignore = () => {}
  * (`end_closes_panel`); kept open, it shows the session the server republishes
  * as ended.
  */
-export function EndDialog({ open, sessionId, onClose, onEnd }: EndDialogProps) {
+export function EndDialog(props: EndDialogProps) {
+  const { open, sessionId } = props
+  const leads = useOrbital((s) => sessionId !== null && crewEnabled(s.settings) && leadsCrew(s.sessions[sessionId]))
+  // Decided as it opens: once it has ended, the lead no longer says it leads.
+  const [{ wasOpen, asksCrew }, setHeld] = useState({ wasOpen: false, asksCrew: false })
+  if (open !== wasOpen) setHeld({ wasOpen: open, asksCrew: open ? leads : asksCrew })
+  return (
+    <>
+      <EndSessionDialog {...props} open={open && wasOpen && !asksCrew} />
+      <EndCrewDialog {...props} open={open && wasOpen && asksCrew} />
+    </>
+  )
+}
+
+function EndSessionDialog({ open, sessionId, onClose, onEnd }: EndDialogProps) {
   // Captured at the moment the dialog opens, not the live `sessionId` prop —
   // see StopDialog: the selection can change elsewhere while this is open.
   const [targetId, setTargetId] = useState<string | null>(null)

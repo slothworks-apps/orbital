@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { ownStatus } from '../lib/crew'
 import { api } from '../lib/api'
 import type { ApiSession, SessionStatsDetail } from '../lib/types'
 import { TIME_CATEGORIES, TRACK_COLOR } from '../stats/constants'
@@ -173,7 +174,7 @@ export function useStatsReadout(session: ApiSession | null): StatsReadout {
   }, [openFor, sessionId])
 
   // "Numbers still moving" (10g): a session with a turn in flight.
-  const live = session?.status === 'working'
+  const live = session != null && ownStatus(session) === 'working'
   // Bumped by the `stats` event on this session's topic — the server has
   // rewritten the row this reads.
   const revision = useOrbital((s) => (sessionId !== null ? (s.statsRevision[sessionId] ?? 0) : 0))

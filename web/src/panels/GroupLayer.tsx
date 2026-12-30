@@ -1,5 +1,6 @@
 import { GALAXY_MIN_SESSIONS } from '@orbital/shared/galaxies'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { crewHoverLine, leadsCrew } from '../lib/crew'
 import { reportError } from '../lib/errors'
 import {
   canGroup,
@@ -14,6 +15,7 @@ import { chordLabel, isTypingTarget, matches } from '../lib/keymap'
 import { stateColor } from '../lib/stateStyle'
 import { MAP_OVERLAY_BOTTOM_PX, useMapInsets } from '../map/shell/MapShell'
 import {
+  closeCrewInside,
   closeGroup,
   dropPicked,
   endGroup,
@@ -22,6 +24,7 @@ import {
   pickForGroup,
   renameGroup,
   ungroup,
+  drawsCrews,
   drawsGroups,
   leaveGroups,
   useGalaxyUi,
@@ -60,17 +63,57 @@ export function useGroups(): Map<string, SessionGroup> {
 export function GroupLayer() {
   const enabled = useOrbital((s) => galaxiesEnabled(s.settings))
   const drawn = useOrbital((s) => drawsGroups(s.settings))
+  const crewsDrawn = useOrbital((s) => drawsCrews(s.settings))
   // Turned off, or a theme without groups: no inside and no picking may be left standing.
   useEffect(() => {
     if (!drawn) leaveGroups()
   }, [drawn])
-  return enabled ? <Groups /> : null
+  useEffect(() => {
+    if (!crewsDrawn) closeCrewInside()
+  }, [crewsDrawn])
+  return (
+    <>
+      {enabled && <Groups />}
+      {crewsDrawn && <CrewInside />}
+    </>
+  )
 }
+
+/** The bar over the inside of a crew (canvas `Feature - Crew` 86a, 86e): one level back, its name and who is in it. */
+function CrewInside() {
+  const crewId = useGalaxyUi((s) => s.crewId)
+  const openId = useGalaxyUi((s) => s.openId)
+  const lead = useOrbital((s) => (crewId === null ? undefined : s.sessions[crewId]))
+  const groups = useGroups()
+  const root = useMapName()
+  const { insets, overlayRightPx } = useMapInsets()
+  const live = lead && lead.status !== 'ended' && leadsCrew(lead)
+  // Ended, or gone: there is no inside left to show.
+  const lost = crewId !== null && !live
+  useEffect(() => {
+    if (lost) closeCrewInside()
+  }, [lost])
+  if (!live) return null
+  return (
+    <div className={BAR_CLASS} style={{ top: BAR_TOP_PX, left: insets.left, right: overlayRightPx }}>
+      <Button variant="over-map" size="bar-back" className="pointer-events-auto flex-none" onClick={closeCrewInside}>
+        <span className="max-w-[200px] truncate">← {(openId && groups.get(openId)?.name) || root}</span>
+      </Button>
+      <span className="mr-auto min-w-0 truncate fs-16 font-bold text-ink-100">{lead.title}</span>
+      <span className="flex-none whitespace-nowrap font-mono fs-10.5 text-ink-900/80">crew · {crewHoverLine(lead.crew!)}</span>
+    </div>
+  )
+}
+
+const BAR_CLASS =
+  'orbital-band-controls pointer-events-none absolute z-[8] flex h-9 items-center gap-2.5 transition-[left,right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]'
+
+const useMapName = () => useOrbital((s) => (mapTheme(s.settings) === 'desk' ? 'Desk' : 'Map'))
 
 function Groups() {
   const groups = useGroups()
   const drawn = useOrbital((s) => drawsGroups(s.settings))
-  const { openId, menu, endingId } = useGalaxyUi()
+  const { openId, crewId, menu, endingId } = useGalaxyUi()
   const open = openId === null ? undefined : groups.get(openId)
 
   // Down to one session, taken apart or ended: there is no inside left to show.
@@ -95,7 +138,7 @@ function Groups() {
   }, [menuLost, endingLost])
   return (
     <>
-      {open && drawn && <GroupBar key={open.id} group={open} />}
+      {open && drawn && crewId === null && <GroupBar key={open.id} group={open} />}
       {drawn && <PickBar groups={groups} />}
       {menu && menuGroup && <GroupMenu group={menuGroup} at={menu.at} fromRow={menu.fromRow === true} />}
       <GroupEndDialog group={(endingId && groups.get(endingId)) || null} />
@@ -105,17 +148,17 @@ function Groups() {
 
 /** 85a: ← Map, the name to edit in place, what its sessions do, and ⋯. */
 function GroupBar({ group }: { group: SessionGroup }) {
-  const back = useOrbital((s) => (mapTheme(s.settings) === 'desk' ? '← Desk' : '← Map'))
+  const back = useMapName()
   const { insets, overlayRightPx } = useMapInsets()
   const menuOpen = useGalaxyUi((s) => s.menu !== null)
   const parts = groupParts(groupState(group.sessions))
   return (
     <div
-      className="orbital-band-controls pointer-events-none absolute z-[8] flex h-9 items-center gap-2.5 transition-[left,right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+      className={BAR_CLASS}
       style={{ top: BAR_TOP_PX, left: insets.left, right: overlayRightPx }}
     >
       <Button variant="over-map" size="bar-back" className="pointer-events-auto flex-none" onClick={closeGroup}>
-        {back}
+        ← {back}
       </Button>
       <GroupTitle group={group} />
       <span className="ml-auto flex-none whitespace-nowrap font-mono fs-10.5 text-ink-900/80">

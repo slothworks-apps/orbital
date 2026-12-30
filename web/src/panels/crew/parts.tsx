@@ -57,7 +57,7 @@ export function CrewChip({ session }: { session: ApiSession }) {
   const open = useOrbital((s) => s.crewPanel?.sessionId === session.id)
   const crew = session.crew
   // A proposal alone is no crew yet: its card is in the conversation.
-  if (!on || !crew || crew.members === 0) return null
+  if (!on || !crew || crew.proposed || crew.members === 0) return null
   return (
     <button
       type="button"

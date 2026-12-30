@@ -1,4 +1,5 @@
 import { sessionHas } from '@orbital/shared/providers'
+import { ownStatus } from '../lib/crew'
 import { useOrbital } from './store'
 import {
   snapshotOf,
@@ -51,8 +52,8 @@ export function configureTakeReport(opts: { asleep: (sessionId: string) => boole
 }
 
 /** A session Orbital holds a live query for, as the client can tell: its own, working or waiting. */
-function isLiveOrbitalSession(session: Pick<ApiSession, 'source' | 'status'> | undefined): boolean {
-  return session?.source === 'web' && (session.status === 'working' || session.status === 'needs_input')
+function isLiveOrbitalSession(session: Pick<ApiSession, 'source' | 'status' | 'crew'> | undefined): boolean {
+  return session?.source === 'web' && ['working', 'needs_input'].includes(ownStatus(session))
 }
 
 const latest = new WeakMap<readonly ChatMessage[], ChatMessage | null>()

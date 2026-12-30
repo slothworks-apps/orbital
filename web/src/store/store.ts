@@ -42,7 +42,7 @@ import { TRANSCRIPT_CHECK_PAGE, transcriptCheckStep } from '../lib/transcriptChe
 import { ENDED_HIDE_MS } from '../map/transition'
 import { REWIND_REFUSED_TOAST } from '../lib/rewind'
 import { isListable } from '../lib/harnessSession'
-import { ownStatus } from '../lib/crew'
+import { crewEnabled, leadOfMember, ownStatus } from '../lib/crew'
 import type { ContextThresholds } from '../lib/usage'
 import type { MapStatePills } from '../lib/stateStyle'
 import type { LinesMode } from '../lib/branchStatus'
@@ -2569,6 +2569,14 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       return
     }
 
+    // A crew's member has no panel of its own: it is read in its lead's.
+    const known = get().sessions[id]
+    const leadId = known ? known.crewLeadId : leadOfMember(id)
+    if (leadId && crewEnabled(get().settings)) {
+      get().openCrew(leadId, { tab: 'members', memberId: id })
+      return
+    }
+
     // Selecting a session is the other moment its snapshot is consulted: a
     // tab that loaded before the question was asked, or that never had this
     // session's topic open, learns about it from the row itself.
@@ -3994,7 +4002,7 @@ function sessionsEventPatch(
     return {
       ...seeded,
       ...(rewindSettled ? { rewindSending: withoutKey(state.rewindSending, msg.session.id) } : {}),
-      ...liveNoticeSettled(state, msg.session.id, msg.session.status),
+      ...liveNoticeSettled(state, msg.session.id, ownStatus(msg.session)),
       sessions,
       order: sortIdsByLastAtDesc(sessions),
       ...leavingStamp(state, state.sessions[msg.session.id], msg.session),

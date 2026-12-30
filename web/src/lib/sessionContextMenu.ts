@@ -15,6 +15,9 @@ export type ContextAction =
   | 'regenerate'
   | 'tag'
   | 'pin'
+  | 'show-crew'
+  | 'make-crew'
+  | 'pause-crew'
   | 'group'
   | 'ungroup'
   | 'retry'
@@ -52,6 +55,14 @@ export interface ContextMenuOptions {
   worktree?: boolean
   /** Groups are on and this session can be in one (`canGroup`), and whether it is in one that is shown. */
   group?: 'none' | 'in' | null
+  /**
+   * It leads a crew (`leads`), or can be made to (`can`): canvas `Feature -
+   * Crew` 86e, 86g. A lead is not cleared, forked or moved, since its members
+   * go by its conversation and its folder.
+   */
+  crew?: 'leads' | 'can' | null
+  /** The menu is on a list, from where a crew's inside is shown on the map. */
+  crewOnMap?: boolean
   /** Labs → Fork and handoff is on (spec 2026-11-29-fork-and-handoff-design). */
   forks?: boolean
 }
@@ -70,10 +81,12 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  */
 export function contextMenuGroups(
   session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
-  { offline, detachable, worktree = false, forks = false, group = null }: ContextMenuOptions,
+  { offline, detachable, worktree = false, forks = false, group = null, crew = null, crewOnMap = false }: ContextMenuOptions,
 ): ContextRow[][] {
-  const { items } = menuFor(session, offline, true, forks, worktree)
+  const leads = crew === 'leads'
+  const { items } = menuFor(session, offline, true, forks && !leads, worktree && !leads)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
+  if (leads && crewOnMap) openings.push('show-crew')
   const labels: ContextAction[] = []
   // A session still setting up names its branch with its first call, so
   // there is nothing to regenerate from yet.
@@ -82,6 +95,8 @@ export function contextMenuGroups(
     if (item === 'rename') labels.push(...(regenerates ? (['rename', 'regenerate'] as const) : (['rename'] as const)))
     else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)
   }
+  if (crew === 'can') labels.push('make-crew')
+  if (leads && session.status !== 'ended') labels.push('pause-crew')
   if (group) labels.push('group')
   if (group === 'in') labels.push('ungroup')
   // 79f: the id leads the copy items — the menu is about the session, the
@@ -89,8 +104,8 @@ export function contextMenuGroups(
   labels.push('copy-id', 'copy-path')
   // 75d: under Copy path, with the repository named on the right.
   if (items.includes(MOVE_ITEM)) labels.push(MOVE_ITEM)
-  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item))
-  if (worktree) deliberate.push('remove-worktree')
+  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item) && !(leads && item === 'clear'))
+  if (worktree && !leads) deliberate.push('remove-worktree')
   return [openings, labels, deliberate]
     .filter((group) => group.length > 0)
     .map((group) => group.map((action) => ({ action, disabled: offline && !NEEDS_NO_MACHINE.has(action) })))

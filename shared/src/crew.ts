@@ -175,6 +175,8 @@ export interface CrewView<Session = unknown> {
 
 /** The crew on its lead, in every list. Absent for a session that leads none. */
 export interface CrewSummary {
+  /** Nothing is approved yet: the session only proposes a crew. */
+  proposed?: true;
   /** Members that have not ended. */
   members: number;
   working: number;
@@ -183,6 +185,8 @@ export interface CrewSummary {
   paused: CrewPause | null;
   /** What the lead itself is doing: the session's `status` is the whole crew's. */
   leadStatus: 'working' | 'needs_input' | 'idle' | 'ended';
+  /** The first line of what the lead said last, once it has said something since Orbital started. */
+  said?: string;
   /** Goes up with every change to the crew: read it again. */
   rev: number;
 }
