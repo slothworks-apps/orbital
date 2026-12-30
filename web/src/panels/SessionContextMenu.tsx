@@ -235,7 +235,7 @@ function SessionMenu({
       case 'hide':
         return {
           key: action,
-          label: `Hide until it’s back online${asksBeforeHide ? '…' : ''}`,
+          label: `Hide until the device is back${asksBeforeHide ? '…' : ''}`,
           icon: <HideGlyph />,
           disabled,
           onSelect: () => askToHide(id),

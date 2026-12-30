@@ -474,11 +474,14 @@ function SessionRow({
   )
 }
 
-/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`). */
+/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`), or what it hides and how to show it (87e). */
 function deviceChipTitle(chip: DeviceChip, hides: DeviceHides | undefined): string {
+  if (hides) {
+    const one = hides.count === 1
+    return `${hides.count} ${one ? 'session' : 'sessions'} hidden until ${chip.name} is back. Click to show ${one ? 'it' : 'them'}.`
+  }
   const state = chip.update ? 'update' : chip.offline ? 'offline' : 'online'
-  const hidden = hides === undefined ? '' : ` · ${hides === 'all' ? 'hidden' : `${hides} hidden`} until it is back, click to show`
-  return `${chip.name} · ${chip.kind} · ${state}${hidden}`
+  return `${chip.name} · ${chip.kind} · ${state}`
 }
 
 /** ACTIVE/PINNED/HISTORY heading, per canvas 1a with 4a's accent count. */
@@ -580,14 +583,14 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
   }
 
   const handleDeviceChip = (id: string) => {
-    if (hides[id] !== undefined) {
+    if (hides[id]) {
       // Whatever hid its sessions, the click shows them all.
       showDevice(id)
       setHiddenDeviceIds(hiddenDeviceIds.filter((h) => h !== id))
       return
     }
     // A device hidden whole is not one left on: the last chip that is stays on.
-    const shown = chips.filter((c) => hides[c.id] !== 'all')
+    const shown = chips.filter((c) => !hides[c.id]?.all)
     setHiddenDeviceIds(toggleDevice(hiddenDeviceIds, id, shown))
   }
 
@@ -885,10 +888,11 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
               key={chip.id}
               label={chip.label}
               glyph={<KindGlyph kind={chip.kind} untitled />}
-              note={typeof hides[chip.id] === 'number' ? `${hides[chip.id]} hidden` : chip.update ? 'update' : undefined}
+              note={chip.update ? 'update' : undefined}
+              hidden={hides[chip.id]?.count}
               dimmed={chip.offline}
               title={deviceChipTitle(chip, hides[chip.id])}
-              active={hides[chip.id] !== 'all' && devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
+              active={!hides[chip.id]?.all && devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
               onClick={() => handleDeviceChip(chip.id)}
             />
           ))}

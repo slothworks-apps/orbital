@@ -268,6 +268,13 @@ export interface Toast {
   kind: 'error' | 'info' | 'rewind_refused'
   message: string
   /**
+   * `message` in the pieces it is drawn from, where a long name must be cut
+   * in the middle of the line and not the words after it (canvas `Feature -
+   * Hide offline sessions` 87f). `cut` ends in … first; `name` only past a
+   * width of its own.
+   */
+  parts?: { text: string; fit?: 'cut' | 'name' }[]
+  /**
    * One optional action button ("Undo" on an absorption toast). `run` is
    * called on click; the toast is cleared by the caller of `run`, not here.
    */

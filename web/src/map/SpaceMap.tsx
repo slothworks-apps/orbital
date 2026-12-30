@@ -24,6 +24,7 @@ import { stateColor, stateDot } from '../lib/stateStyle'
 import { StateDot } from '../ui/StateDot'
 import { reportError } from '../lib/errors'
 import { isMemberOffline } from '../lib/devices'
+import { hiddenSessions, offlineHides } from '../lib/offlineHides'
 import { useViewportWidth } from '../lib/useViewportWidth'
 import { EndDialog, type EndOptions } from '../panels/EndDialog'
 import { useSessionMenu, useSessionMenuSubject } from '../panels/SessionContextMenu'
@@ -571,6 +572,13 @@ export function SpaceMap({
   // selector would allocate a fresh object on every call and never settle —
   // the same trap `useSceneModel` documents at length.
   const settings = useOrbital((s) => s.settings)
+  // Sessions this map has seen hidden until their offline device is back: they
+  // fade in when they return, however that comes about.
+  const hiddenKey = useOrbital((s) => hiddenSessions(s.sessions, offlineHides(s.settings)).map((x) => x.id).join('\n'))
+  const [returning] = useState(() => new Set<string>())
+  useEffect(() => {
+    if (hiddenKey) hiddenKey.split('\n').forEach((id) => returning.add(id))
+  }, [hiddenKey, returning])
   const contextThresholds = useMemo(() => parseContextThresholds(settings), [settings])
   const compactBadgeAllowed = showContext(settings) && showCompactBadge(settings)
 
@@ -1309,6 +1317,7 @@ export function SpaceMap({
               scaleMultiplier={planetScale}
               selected={planet.selected}
               hidden={planet.leaving}
+              fadesIn={returning.has(planet.session.id)}
               muted={planet.muted}
               secondLine={planet.secondLine}
               providerMark={planet.providerMark}

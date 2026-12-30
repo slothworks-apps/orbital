@@ -627,14 +627,14 @@ export function UtilityStrip({
               </Tooltip>
             ),
           )}
-        {/* Hide, on a session whose device is offline (spec
-            2026-12-30-hide-offline-sessions-design): where End would be. */}
+        {/* Hide, on a session whose device is offline (canvas `Feature - Hide
+            offline sessions` 87b): where End would be. */}
         {onHide &&
           seat(
             'hide',
             <Tooltip
               title="Hide"
-              description={`Off the map and the list until ${session?.machine?.name ?? 'its device'} is back online.`}
+              description={`Off the map and the list until ${session?.machine?.name ?? 'its device'} is back. Nothing is stopped.`}
               align="right"
               delayMs={PIN_TOOLTIP_DELAY_MS}
             >

@@ -40,9 +40,14 @@ again.
 
 - By itself, once the device is online. When the device leaves again its
   sessions stay shown until they are hidden again.
-- Earlier, through the device's chip. It reads as off after Hide all, and says
-  `2 hidden` when some were hidden one by one. A click shows all of them.
-- Undo in the notice right after hiding.
+- Earlier, through the device's chip. It shows a closed eye and how many
+  sessions that have not ended are hidden. It keeps its fill while others of the
+  device are still shown and loses it once none is. A click shows all of them;
+  the next one turns the chip off as before.
+- Undo in the notice right after hiding. It also opens the panel the hide
+  closed, unless another session was opened meanwhile.
+
+With the sidebar collapsed there is no chip: the way back is to open it.
 
 A laptop that wakes in its sleep and connects for a moment ends the hide. That
 is accepted: it was online.
@@ -65,5 +70,7 @@ is often the only thing it can show. Its own device chips still filter the list.
 
 ## Design
 
-Not drawn yet. The dialog follows End's; the eye glyph, the menu's words and
-the chip's `2 hidden` are stand-ins until Claude Design draws them.
+Canvas `Feature - Hide offline sessions`: 87a the whole flow, 87b the header
+button and its glyph, 87c the menu row, 87d the dialog, 87e the device chip, 87f
+the notice, 87g beside the Desk, 87h the light themes. The dialog keeps the shell
+of End's and the notice that of every feedback toast.

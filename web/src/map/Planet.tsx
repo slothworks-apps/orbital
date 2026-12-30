@@ -577,6 +577,11 @@ export interface PlanetProps {
    */
   hidden?: boolean
   /**
+   * Read once, on mount: fades in at its place instead of standing there at
+   * once (canvas `Feature - Hide offline sessions` 87e, a session back from a hide).
+   */
+  fadesIn?: boolean
+  /**
    * The session does not match the sidebar tag filter or search. Drawn in place at
    * `MUTED_OPACITY` and desaturated toward the ended grey, faded on the
    * state-change curve (ADR `search-mutes-planets-instead-of-hiding-them`).
@@ -1559,6 +1564,7 @@ function PlanetBody({
   progressFigure = null,
   offline = false,
   deviceOff = false,
+  fadesIn = false,
   labelTitlePx = 11,
   labelFamilyPx = 9.5,
   contextFill = null,
@@ -1613,7 +1619,7 @@ function PlanetBody({
   const reticleFade = useFadeTween(selected, RETICLE_ENTER_MS, RETICLE_EXIT_MS)
   // 1 shown, 0 suppressed. Symmetric durations: the artboard transitions
   // opacity and transform over .5s in both directions.
-  const hideFade = useFadeTween(!hidden, ENDED_HIDE_MS, ENDED_HIDE_MS)
+  const hideFade = useFadeTween(!hidden, ENDED_HIDE_MS, ENDED_HIDE_MS, !hidden && !fadesIn)
   // 0 unmuted, 1 muted by the search. Its own tween on the state-change
   // curve, multiplied into the same whole-planet opacity as `hideFade`.
   const muteFade = useFadeTween(muted, STATE_TRANSITION_MS, STATE_TRANSITION_MS)

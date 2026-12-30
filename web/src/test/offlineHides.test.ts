@@ -51,9 +51,17 @@ describe('a hide', () => {
   it('undone for the device leaves what was hidden on its own; shown from the chip leaves nothing', () => {
     const one = stored(withHidden({}, all, { session: 'a' }, 5_000))
     const both = stored(withHidden(one, all, { device: 'air' }, 6_000))
-    expect(hidesByDevice(all, offlineHides(both))).toEqual({ air: 'all' })
-    expect(hidesByDevice(all, offlineHides(stored(withHideUndone(both, all, { device: 'air' }))))).toEqual({ air: 1 })
+    expect(hidesByDevice(all, offlineHides(both))).toEqual({ air: { count: 2, all: true } })
+    expect(hidesByDevice(all, offlineHides(stored(withHideUndone(both, all, { device: 'air' }))))).toEqual({ air: { count: 1, all: false } })
     expect(hidesByDevice(all, offlineHides(stored(withDeviceShown(both, all, 'air'))))).toEqual({})
+  })
+
+  it('counts as the whole device once nothing live is left, ended sessions apart', () => {
+    const some = byId(session('a'), session('b'), session('old', { status: 'ended' }))
+    const one = stored(withHidden({}, some, { session: 'a' }, 5_000))
+    const two = stored(withHidden(one, some, { session: 'b' }, 5_000))
+    expect(hidesByDevice(some, offlineHides(two))).toEqual({ air: { count: 2, all: true } })
+    expect(hidesByDevice(some, offlineHides(stored(withHidden({}, some, { device: 'air' }, 5_000))))).toEqual({ air: { count: 2, all: true } })
   })
 
   it('that is over is dropped at the next write', () => {
@@ -106,6 +114,13 @@ describe('hiding from the map and the sidebar', () => {
     expect(mapSessions(state, later()).map((s) => s.id).sort()).toEqual(['b', 'mine'])
   })
 
+  it('fades only what stood on the map, not what was already off it', () => {
+    hideSession('b')
+    useOrbital.setState({ leavingSince: {} })
+    hideDeviceOf('a')
+    expect(Object.keys(useOrbital.getState().leavingSince)).toEqual(['a'])
+  })
+
   it('hides a whole device with its history, and its chip or its return brings it back', () => {
     hideDeviceOf('a')
     expect(listed()).toEqual(['mine'])
@@ -114,6 +129,17 @@ describe('hiding from the map and the sidebar', () => {
     hideDeviceOf('a')
     useOrbital.getState().applySessionsEvent({ event: 'machine', machine: machine({ online: true, asOf: null }) })
     expect(listed()).toEqual(['a', 'b', 'mine', 'old'])
+  })
+
+  it('Undo brings back what the step hid and the panel it closed, unless another is open', () => {
+    hideSession('a')
+    useOrbital.getState().toast?.action?.run()
+    expect(listed()).toContain('a')
+    expect(useOrbital.getState().ui.selectedId).toBe('a')
+    hideSession('a')
+    useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: 'mine' } }))
+    useOrbital.getState().toast?.action?.run()
+    expect(useOrbital.getState().ui.selectedId).toBe('mine')
   })
 
   it('shows it again when the save fails', async () => {

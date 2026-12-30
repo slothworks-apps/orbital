@@ -177,14 +177,23 @@ export function EndGlyph() {
 }
 
 /**
- * Hide: an eye with a stroke through it. A stand-in until Claude Design draws
- * one (spec 2026-12-30-hide-offline-sessions-design).
+ * Hide: a closed eye, one lid and three lashes (canvas `Feature - Hide offline
+ * sessions` 87b). `size` for the device chip, which draws it a step smaller (87e).
  */
-export function HideGlyph() {
+export function HideGlyph({ size = 13 }: { size?: number }) {
   return (
-    <svg aria-hidden viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round">
-      <path d="M1 6c1.3-2.1 3-3.2 5-3.2S9.7 3.9 11 6c-1.3 2.1-3 3.2-5 3.2S2.3 8.1 1 6Z" />
-      <path d="M2.2 10.2 9.8 1.8" />
+    <svg aria-hidden viewBox="0 0 13 13" width={size} height={size} className="block flex-none" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 3.9C2.4 6.5 4.2 7.6 6.5 7.6S10.6 6.5 12 3.9M3.1 6.7 1.9 8.6M6.5 7.8V10.2M9.9 6.7 11.1 8.6" />
+    </svg>
+  )
+}
+
+/** The same eye open: what a click on a device chip that hides something does (canvas 87e). */
+export function ShowGlyph({ size = 13 }: { size?: number }) {
+  return (
+    <svg aria-hidden viewBox="0 0 13 13" width={size} height={size} className="block flex-none" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinejoin="round">
+      <path d="M.8 6.5C2.3 3.9 4.2 2.7 6.5 2.7S10.7 3.9 12.2 6.5C10.7 9.1 8.8 10.3 6.5 10.3S2.3 9.1 .8 6.5Z" />
+      <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" stroke="none" />
     </svg>
   )
 }

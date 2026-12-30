@@ -5,6 +5,7 @@ import { hideDeviceOf, hideSession, hideableWith } from '../store/offlineHides'
 import { useOrbital } from '../store/store'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
+import { KindGlyph } from '../ui/KindGlyph'
 
 export interface HideDialogProps {
   open: boolean
@@ -16,8 +17,7 @@ export interface HideDialogProps {
 
 /**
  * Hide on a session whose offline device has more of them: this one, or all
- * (spec 2026-12-30-hide-offline-sessions-design). Built on End's dialog; not
- * drawn in Claude Design yet.
+ * (canvas `Feature - Hide offline sessions` 87d), in End's shell.
  */
 export function HideDialog({ open, sessionId, onClose, standalone = false }: HideDialogProps) {
   const session = useOrbital((s) => (open && sessionId ? s.sessions[sessionId] : undefined))
@@ -48,12 +48,12 @@ export function HideDialog({ open, sessionId, onClose, standalone = false }: Hid
 
   if (!session?.machine) return null
   const { id } = session
-  const device = session.machine.name
 
   return (
     <Dialog
       open={open}
-      title="Hide this session?"
+      title="Hide until the device is back?"
+      eyebrow="HIDE"
       onClose={onClose}
       footerCaption="esc · ⏎ hide this one"
       footer={
@@ -85,11 +85,20 @@ export function HideDialog({ open, sessionId, onClose, standalone = false }: Hid
       }
     >
       {session.title && (
-        <div className="fs-13 font-mono leading-[1.55] text-ink-100 [overflow-wrap:anywhere]">{session.title}</div>
+        <div className="line-clamp-2 fs-14 font-semibold leading-[1.45] [overflow-wrap:anywhere]">{session.title}</div>
       )}
-      <p className={`${session.title ? 'mt-0.5' : ''} fs-13 leading-[1.55] text-ink-600/85 [text-wrap:pretty]`}>
-        {device} is offline and has {count} sessions here. What you hide comes back when {device} does. Hide all takes its
-        history off the list too.
+      {/* The device on a line of its own, where a long name is cut and what follows it is not. */}
+      <div className={`${session.title ? 'mt-3' : ''} flex min-h-9 items-center gap-[9px] rounded-[9px] border border-line/14 bg-space/40 px-3 py-[7px] fs-12.5`}>
+        <span className="text-ink-500/80">
+          <KindGlyph kind={session.machine.kind} untitled />
+        </span>
+        <span className="min-w-0 truncate font-semibold">{session.machine.name}</span>
+        <span className="flex-none text-ink-600/88">is offline</span>
+        <span className="ml-auto flex-none font-mono fs-10.5 text-ink-900/85">{count} sessions here</span>
+      </div>
+      <p className="mt-3 fs-13 leading-[1.55] text-ink-600/90 [text-wrap:pretty]">
+        What you hide leaves the map and the list, and returns by itself when the device is back. Nothing is stopped. Hiding
+        all takes its ended sessions out of History too.
       </p>
     </Dialog>
   )

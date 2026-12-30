@@ -63,6 +63,12 @@ export function isHiddenOffline(session: Hideable, hides: OfflineHides): boolean
   return holds(session, hides.sessions[session.id]) || holds(session, hides.devices[session.machine.id])
 }
 
+/** Every session hidden now. Free while nothing is: list selectors ask on every store change. */
+export function hiddenSessions(sessions: Sessions, hides: OfflineHides): ApiSession[] {
+  if (Object.keys(hides.sessions).length === 0 && Object.keys(hides.devices).length === 0) return []
+  return Object.values(sessions).filter((s) => isHiddenOffline(s, hides))
+}
+
 /**
  * Whether Hide is offered: a session that has not ended, on a device that is
  * offline and has a chip, since the chip is the way to bring it back early.
@@ -83,19 +89,23 @@ export function hideableOn(sessions: Sessions, deviceId: string, hides: OfflineH
   )
 }
 
-/** What a device's chip says of its hides: `all` of it hidden, or how many sessions one by one. */
-export type DeviceHides = 'all' | number
+/** What a device's chip says of its hides (canvas 87e). */
+export interface DeviceHides {
+  /** How many sessions that have not ended are hidden; the ended ones Hide all takes along are not counted. */
+  count: number
+  /** Nothing that has not ended is left to see, whether hidden one by one or with the whole device. */
+  all: boolean
+}
 
-/** `DeviceHides` of every device that has any. */
+/** `DeviceHides` of every device that hides anything. */
 export function hidesByDevice(sessions: Sessions, hides: OfflineHides): Record<string, DeviceHides> {
   const out: Record<string, DeviceHides> = {}
-  if (Object.keys(hides.sessions).length === 0 && Object.keys(hides.devices).length === 0) return out
-  for (const session of Object.values(sessions)) {
-    if (!session.machine) continue
+  for (const session of hiddenSessions(sessions, hides)) {
+    if (session.status === 'ended' || !isListable(session)) continue
     const id = deviceOf(session)
-    if (holds(session, hides.devices[id])) out[id] = 'all'
-    else if (out[id] !== 'all' && holds(session, hides.sessions[session.id])) out[id] = (out[id] ?? 0) + 1
+    out[id] = { count: (out[id]?.count ?? 0) + 1, all: false }
   }
+  for (const [id, device] of Object.entries(out)) device.all = hideableOn(sessions, id, hides).length === 0
   return out
 }
 

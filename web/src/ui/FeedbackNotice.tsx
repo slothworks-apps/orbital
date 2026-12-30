@@ -82,7 +82,21 @@ function FeedbackNotice() {
     >
       {/* 3c: the only mark of a failure. oklch(66% .2 25), the errors log's red. */}
       {failed && <span aria-hidden className="block h-[7px] w-[7px] flex-none rounded-full bg-[oklch(66%_.2_25)]" />}
-      <span className="min-w-0 overflow-hidden text-ellipsis">{shown.message}</span>
+      {shown.parts ? (
+        <>
+          <span className="sr-only">{shown.message}</span>
+          {/* 87f: the names are cut where they stand, the words around them never. */}
+          <span aria-hidden className="flex min-w-0 gap-[.32em]">
+            {shown.parts.map(({ text, fit }, i) => (
+              <span key={i} className={fit === 'cut' ? 'min-w-0 truncate' : fit === 'name' ? 'max-w-[170px] flex-none truncate' : 'flex-none'}>
+                {text}
+              </span>
+            ))}
+          </span>
+        </>
+      ) : (
+        <span className="min-w-0 overflow-hidden text-ellipsis">{shown.message}</span>
+      )}
       {action && (
         <button
           type="button"

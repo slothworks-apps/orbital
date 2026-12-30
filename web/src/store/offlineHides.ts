@@ -1,10 +1,10 @@
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import {
-  OFFLINE_HIDES_KEY, hideableOn, offersHide, offlineHides, withDeviceShown, withHidden, withHideUndone, type HideTarget,
+  OFFLINE_HIDES_KEY, hideableOn, isHiddenOffline, offersHide, offlineHides, withDeviceShown, withHidden, withHideUndone, type HideTarget,
 } from '../lib/offlineHides'
 import type { ApiSession } from '../lib/types'
-import { useOrbital } from './store'
+import { holdsMapPlace, useOrbital, type Toast } from './store'
 
 /**
  * Hide on a session of an offline device, and its ways back (spec
@@ -27,25 +27,31 @@ function save(value: string): void {
 /**
  * Hides the target, with an Undo. `standalone`: a detached window, which is
  * the session's panel itself and stays; elsewhere a panel open on a hidden
- * session closes.
+ * session closes, and Undo opens it again unless another is open by then.
  */
-function hide(target: HideTarget, taken: ApiSession[], message: string, standalone: boolean): void {
-  const { settings, sessions } = useOrbital.getState()
+function hide(target: HideTarget, taken: ApiSession[], parts: NonNullable<Toast['parts']>, standalone: boolean): void {
+  const { settings, sessions, ui } = useOrbital.getState()
   const now = Date.now()
   const value = withHidden(settings, sessions, target, now)
   const ids = taken.map((s) => s.id)
+  const closed = !standalone && ui.selectedId !== null && ids.includes(ui.selectedId) ? ui.selectedId : null
+  // What stands on the map fades out where it is, as an ended one does, before
+  // the rest close up. What is not there any more must not come back to fade.
+  const hides = offlineHides(settings)
+  const standing = taken.filter((s) => holdsMapPlace(s) && !isHiddenOffline(s, hides))
   useOrbital.setState((s) => ({
-    // Each fades out where it stands, as an ended one does, before the rest close up.
-    leavingSince: { ...s.leavingSince, ...Object.fromEntries(ids.map((id) => [id, now])) },
-    ui: !standalone && s.ui.selectedId !== null && ids.includes(s.ui.selectedId) ? { ...s.ui, selectedId: null } : s.ui,
+    leavingSince: { ...s.leavingSince, ...Object.fromEntries(standing.map((x) => [x.id, now])) },
+    ui: closed === null ? s.ui : { ...s.ui, selectedId: null },
     toast: {
       kind: 'info',
-      message,
+      message: parts.map((part) => part.text).join(' '),
+      parts,
       action: {
         label: 'Undo',
         run: () => {
           const state = useOrbital.getState()
           save(withHideUndone(state.settings, state.sessions, target))
+          if (closed !== null && state.ui.selectedId === null) void state.select(closed)
         },
       },
     },
@@ -57,7 +63,12 @@ function hide(target: HideTarget, taken: ApiSession[], message: string, standalo
 export function hideSession(id: string, { standalone = false } = {}): void {
   const session = useOrbital.getState().sessions[id]
   if (!session?.machine) return
-  hide({ session: id }, [session], `${session.title || 'Session'} hidden until ${session.machine.name} is back`, standalone)
+  hide(
+    { session: id },
+    [session],
+    [{ text: session.title || 'Session', fit: 'cut' }, { text: 'hidden until' }, { text: session.machine.name, fit: 'name' }, { text: 'is back' }],
+    standalone,
+  )
 }
 
 /** Hides everything of the device session `id` runs on, its history included, until the device is back. */
@@ -66,7 +77,12 @@ export function hideDeviceOf(id: string, { standalone = false } = {}): void {
   const machine = sessions[id]?.machine
   if (!machine) return
   const taken = Object.values(sessions).filter((s) => s.machine?.id === machine.id)
-  hide({ device: machine.id }, taken, `Sessions of ${machine.name} hidden until it is back`, standalone)
+  hide(
+    { device: machine.id },
+    taken,
+    [{ text: 'Sessions of' }, { text: machine.name, fit: 'cut' }, { text: 'hidden until it is back' }],
+    standalone,
+  )
 }
 
 /** How many sessions of its device Hide could take away, session `id` included. */
