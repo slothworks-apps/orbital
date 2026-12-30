@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.57.1] — 2026-12-30
 ### Fixed
 - Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.
 
