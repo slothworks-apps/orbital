@@ -11,7 +11,7 @@ import type { TranscriptEntry } from './parser.js';
  */
 
 /** The entry types that form the parent chain. Everything else passes through. */
-const CHAIN_TYPES = new Set(['user', 'assistant', 'system', 'attachment', 'progress']);
+export const CHAIN_TYPES = new Set(['user', 'assistant', 'system', 'attachment', 'progress']);
 
 /** What the walk needs of an entry — small enough for the tail to hold a file's worth. */
 export interface ChainNode {

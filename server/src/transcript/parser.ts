@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
 import { toolActionOf } from '@orbital/shared/toolActions';
 import { VIEW_MESSAGE_BLOCK } from '@orbital/shared/views';
@@ -139,6 +140,33 @@ export function parseTranscript(text: string): TranscriptEntry[] {
   for (const line of text.split('\n')) {
     const e = parseTranscriptLine(line);
     if (e) entries.push(e);
+  }
+  return entries;
+}
+
+const NEWLINE = 0x0a;
+
+/**
+ * A transcript file's entries, decoded one line at a time. The bytes stay
+ * outside the JS heap: a transcript can be hundreds of megabytes, and as one
+ * string it takes twice that of a heap the server cannot grow (fix
+ * `the-server-runs-out-of-memory-on-a-session-with-many-subagents`). `keep`
+ * is what to hold of each entry, for a caller that needs only a part of it.
+ * Throws when the file cannot be read.
+ */
+export function readTranscriptFile(
+  path: string,
+  keep: (entry: TranscriptEntry) => TranscriptEntry = (entry) => entry,
+): TranscriptEntry[] {
+  const bytes = readFileSync(path);
+  const entries: TranscriptEntry[] = [];
+  let from = 0;
+  while (from < bytes.length) {
+    const newline = bytes.indexOf(NEWLINE, from);
+    const to = newline === -1 ? bytes.length : newline;
+    const entry = parseTranscriptLine(bytes.toString('utf8', from, to));
+    if (entry) entries.push(keep(entry));
+    from = to + 1;
   }
   return entries;
 }

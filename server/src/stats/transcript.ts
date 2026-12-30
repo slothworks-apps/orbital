@@ -1,6 +1,8 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseTranscript, type TranscriptEntry } from '../transcript/parser.js';
+import { readTranscriptFile, type TranscriptEntry } from '../transcript/parser.js';
+import { CHAIN_TYPES } from '../transcript/liveBranch.js';
+import { StampedCache, fileStamp } from '../transcript/stampedCache.js';
 import { subagentDirOf, subagentMetaFiles } from '../walkthrough/subagents.js';
 
 const SUBAGENT_FILE = /^agent-.*\.jsonl$/;
@@ -20,12 +22,65 @@ export interface SubagentMeta {
 }
 
 /**
+ * How many subagent files' entries are kept: a working session is counted
+ * again on every write, and nearly all of its subagents finished long ago.
+ */
+const SIDECHAIN_CACHE_FILES = 1000;
+const sidechainCache = new StampedCache<TranscriptEntry[]>(SIDECHAIN_CACHE_FILES);
+
+/** One subagent file as `forStats` keeps it, read again only once it changed. Throws when it cannot be read. */
+function readSidechainFile(path: string): TranscriptEntry[] {
+  return sidechainCache.get(path, fileStamp(path) ?? '', () => readTranscriptFile(path, forStats));
+}
+
+/**
+ * What `computeStats` reads of a sidechain entry: when, whose, its usage and
+ * its tool calls' names. Not what was said or what the tools returned, which
+ * is nearly all of the file, and a session's subagents can add up to
+ * gigabytes (fix `the-server-runs-out-of-memory-on-a-session-with-many-subagents`).
+ * A field `computeStats` starts to read of a sidechain has to be added here.
+ *
+ * A line that is no part of a conversation keeps only its place: the CLI logs
+ * every request it makes in the same file (`api-request-blob`), which can be
+ * a third of it. One that is, yet is not marked as a sidechain, is counted as
+ * the session's own and stays whole.
+ */
+export function forStats(entry: TranscriptEntry): TranscriptEntry {
+  if (!CHAIN_TYPES.has(entry.type)) return { type: entry.type };
+  if (entry.isSidechain !== true) return entry;
+  const { type, agentId, timestamp, requestId, message } = entry;
+  const usage = message?.usage;
+  return {
+    type, isSidechain: true, agentId, timestamp, requestId,
+    ...(message ? {
+      message: {
+        role: message.role,
+        model: message.model,
+        content: Array.isArray(message.content)
+          ? message.content.map((block) => ({ type: block?.type, id: block?.id, name: block?.name }))
+          : [],
+        ...(usage ? {
+          usage: {
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+            cache_read_input_tokens: usage.cache_read_input_tokens,
+            cache_creation_input_tokens: usage.cache_creation_input_tokens,
+            cache_creation: usage.cache_creation,
+          },
+        } : {}),
+      },
+    } : {}),
+  };
+}
+
+/**
  * The sidechain entries the CLI wrote beside a session transcript, in
  * `<session-id>/subagents/agent-*.jsonl` — on the current CLI they are not in
  * the session file at all (`docs/domains/subagents-in-transcripts.md`), so a
  * stats pass that reads only the session file reports no subagent tokens
  * whatsoever. Missing or unreadable files yield nothing rather than throwing:
  * a session without subagents has no such directory, which is the common case.
+ * They are cut to what stats read (`forStats`), and shared between calls.
  */
 export function readSubagentEntries(transcriptPath: string): TranscriptEntry[] {
   const dir = subagentDirOf(transcriptPath);
@@ -40,7 +95,7 @@ export function readSubagentEntries(transcriptPath: string): TranscriptEntry[] {
     try {
       // A loop rather than `push(...)`: spreading a large file's entries as
       // arguments overflows the call stack.
-      for (const entry of parseTranscript(readFileSync(join(dir, file), 'utf8'))) entries.push(entry);
+      for (const entry of readSidechainFile(join(dir, file))) entries.push(entry);
     } catch {
       // One agent's file being unreadable costs that agent's tokens, not the
       // whole session's stats.
@@ -112,5 +167,5 @@ export function readSubagentMetas(transcriptPath: string): Map<string, SubagentM
  * pairing reads. Throws if the session transcript itself cannot be read.
  */
 export function readSessionEntries(transcriptPath: string): TranscriptEntry[] {
-  return parseTranscript(readFileSync(transcriptPath, 'utf8')).concat(readSubagentEntries(transcriptPath));
+  return readTranscriptFile(transcriptPath).concat(readSubagentEntries(transcriptPath));
 }
