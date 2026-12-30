@@ -308,6 +308,31 @@ describe('LimitsService — waits', () => {
     limits.dispose();
   });
 
+  it('says nothing of a read that ended because its profile went away', async () => {
+    const onError = vi.fn();
+    const asked = vi.fn();
+    let fail: (err: Error) => void = () => {};
+    const { limits } = service(undefined, {
+      tracked: false, onError,
+      claudeDirs: {
+        list: () => [{ id: 2, name: 'Codex' }], envFor: () => undefined, dirOf: () => 2,
+        readerOf: () => ({ account: async () => {}, limits: () => new Promise<never>((_, reject) => { fail = reject; asked(); }) }),
+      },
+    });
+    const gone = limits.refresh(2);
+    await vi.waitFor(() => { expect(asked).toHaveBeenCalledTimes(1); });
+    limits.forgetDir(2);
+    fail(new Error('ended'));
+    await gone;
+    expect(onError).not.toHaveBeenCalled();
+    const failing = limits.refresh(2);
+    await vi.waitFor(() => { expect(asked).toHaveBeenCalledTimes(2); });
+    fail(new Error('no answer'));
+    await failing;
+    expect(onError).toHaveBeenCalledTimes(1);
+    limits.dispose();
+  });
+
   it('records a session whose folder is gone, and says no "continued" of it', async () => {
     let now = 0;
     const errors: { err: unknown; sessionId?: string }[] = [];

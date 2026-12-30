@@ -398,8 +398,8 @@ export class LimitsService {
       })
       .catch((err) => {
         r.stale = true;
-        // One line per outage, not one per read.
-        if (!wasStale) this.deps.onError?.(err, 'reading the plan limits');
+        // One line per outage, not one per read; none for a directory that went away meanwhile (`forgetDir`), and what was asked with it.
+        if (!wasStale && this.readings.get(key) === r) this.deps.onError?.(err, 'reading the plan limits');
       })
       .finally(() => {
         r.refreshing = null;
