@@ -4147,7 +4147,9 @@ function dropTranscript(id: string) {
   // Only a seated history: the live rows of one left mid-read are no page,
   // and the preview from before stands.
   const transcriptPreviews = keepsPreviews && _loaded
-    ? withPreview(state.transcriptPreviews, id, _transcript ?? [], transcriptPreviewLimit(state.settings))
+    // A turn not echoed yet is left out: its echo, or its refusal, would find
+    // no row here to settle. The page brings it back when it was sent.
+    ? withPreview(state.transcriptPreviews, id, (_transcript ?? []).filter((m) => !isPendingTurn(m)), transcriptPreviewLimit(state.settings))
     : state.transcriptPreviews
   useOrbital.setState({ transcripts, historyLoaded, transcriptPreviews })
 }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createImageStore } from '../src/images/store.js';
-import { locateOnDisk, mediaItems } from '../src/media/items.js';
+import { locateOnDisk, type LocateMedia } from '../src/media/items.js';
 import { sessionMedia } from '../src/media/sessionMedia.js';
 import type { MediaItem } from '@orbital/shared/media';
 import type { ChatMessage, SessionRow } from '../src/types.js';
@@ -27,12 +27,22 @@ const T1 = '2026-10-09T10:00:00.000Z';
 const T2 = '2026-10-09T10:05:00.000Z';
 const T3 = '2026-10-09T10:10:00.000Z';
 
+/** The media of a session with no subagents. */
+async function mediaItems(messages: ChatMessage[], locate: LocateMedia): Promise<MediaItem[]> {
+  return (await sessionMedia({
+    row: () => ({ id: 's', cwd: '/w' }) as SessionRow,
+    presentTranscript: () => messages,
+    locate: () => locate,
+    subagents: async () => new Map(),
+  }, 's'))!;
+}
+
 /**
  * A session in `home` that later works in `other`: the user attaches an
  * image, two tool calls return screenshots, a tool input names a path the
  * agent never mentions, and two replies name files.
  */
-function world() {
+async function world() {
   const home = makeTmpDir('media-home');
   const other = makeTmpDir('media-other');
   const outside = makeTmpDir('media-outside');
@@ -78,12 +88,12 @@ function world() {
   const messages = entriesToMessages(entries, createImageStore(makeTmpDir('media-images')));
   // Each message's own cwd confines it; the cwd alone, nothing named outside it.
   const locate = locateOnDisk((cwd) => [cwd ?? home], () => false);
-  return { home, other, items: mediaItems(messages, locate) };
+  return { home, other, items: await mediaItems(messages, locate) };
 }
 
 describe('mediaItems', () => {
-  it('lists the four sources oldest first, with stable ids', () => {
-    const { items } = world();
+  it('lists the four sources oldest first, with stable ids', async () => {
+    const { items } = await world();
     expect(items.map((i) => [i.id, i.source, i.kind])).toEqual([
       ['u1:1:0', 'you', 'image'],
       ['a1:1:0', 'written', 'image'],
@@ -96,8 +106,8 @@ describe('mediaItems', () => {
     ]);
   });
 
-  it('carries the image store ref and size for attached and tool images, and the tool_use id for a run', () => {
-    const { items } = world();
+  it('carries the image store ref and size for attached and tool images, and the tool_use id for a run', async () => {
+    const { items } = await world();
     expect(items[0]).toMatchObject({ messageId: 'u1:1', ts: T1, w: 4, h: 3 });
     expect(items[0].ref).toMatch(/\.png$/);
     expect(items[0].toolRun).toBeUndefined();
@@ -107,16 +117,16 @@ describe('mediaItems', () => {
     expect(tool[0].ref).not.toBe(tool[1].ref);
   });
 
-  it('takes agent items only from reply text, never from a tool input or a code block', () => {
-    const paths = world().items.filter((i) => i.source === 'agent').map((i) => i.path);
+  it('takes agent items only from reply text, never from a tool input or a code block', async () => {
+    const paths = (await world()).items.filter((i) => i.source === 'agent').map((i) => i.path);
     expect(paths).not.toContain('out/written.png');
     expect(paths).not.toContain('out/fenced.png');
     expect(paths).not.toContain('out/cmd.png');
     expect(paths).toEqual(['out/shot.png', 'out/report.pdf', 'out/ghost.png', 'out/shot.png']);
   });
 
-  it('carries the cwd each reply was written in, and reads disk state against it', () => {
-    const { items, home, other } = world();
+  it('carries the cwd each reply was written in, and reads disk state against it', async () => {
+    const { items, home, other } = await world();
     const agent = items.filter((i) => i.source === 'agent');
     expect(agent.map((i) => [i.path, i.cwd, i.disk])).toEqual([
       ['out/shot.png', home, 'present'],
@@ -128,8 +138,8 @@ describe('mediaItems', () => {
     expect(agent[0]).toMatchObject({ messageId: 'a2:0', ts: T2 });
   });
 
-  it('leaves out a path the session may not show', () => {
-    const { items } = world();
+  it('leaves out a path the session may not show', async () => {
+    const { items } = await world();
     expect(items.some((i) => i.path?.endsWith('secret.png'))).toBe(false);
   });
 });
@@ -149,16 +159,16 @@ describe('written images', () => {
     type: 'user', uuid, cwd, timestamp: ts, message: { role: 'user', content: 'next' },
   });
 
-  function itemsOf(build: (cwd: string) => TranscriptEntry[], files: string[]) {
+  async function itemsOf(build: (cwd: string) => TranscriptEntry[], files: string[]) {
     const cwd = makeTmpDir('media-written');
     mkdirSync(join(cwd, 'out'));
     for (const f of files) writeFileSync(join(cwd, f), 'png');
     const messages = entriesToMessages(build(cwd), createImageStore(makeTmpDir('media-written-images')));
-    return { cwd, items: mediaItems(messages, locateOnDisk((c) => [c ?? cwd], () => false)) };
+    return { cwd, items: await mediaItems(messages, locateOnDisk((c) => [c ?? cwd], () => false)) };
   }
 
-  it('counts Write, a screenshot tool and a Bash command, only while the file is on disk', () => {
-    const { items, cwd } = itemsOf((cwd) => [
+  it('counts Write, a screenshot tool and a Bash command, only while the file is on disk', async () => {
+    const { items, cwd } = await itemsOf((cwd) => [
       tu('w', T1, cwd, 'Write', { file_path: join(cwd, 'out/a.png'), content: '' }),
       tu('p', T1, cwd, 'mcp__plugin_playwright_playwright__browser_take_screenshot', { filename: 'out/b.png' }),
       tu('b', T1, cwd, 'Bash', { command: 'magick in.svg out/c.png && rm out/gone.png' }),
@@ -171,8 +181,8 @@ describe('written images', () => {
     ]);
   });
 
-  it('gives way to a reply naming the file, whatever came between, and is one item however often written', () => {
-    const { items } = itemsOf((cwd) => [
+  it('gives way to a reply naming the file, whatever came between, and is one item however often written', async () => {
+    const { items } = await itemsOf((cwd) => [
       tu('w1', T1, cwd, 'Write', { file_path: join(cwd, 'out/a.png'), content: '' }),
       // A message sent while the turn runs is a user row between the write and the reply.
       ask('u1', T1, cwd),
@@ -188,8 +198,8 @@ describe('written images', () => {
     ]);
   });
 
-  it('leaves a screenshot to its result image, and takes a path its result text names when there is none', () => {
-    const { items, cwd } = itemsOf((cwd) => [
+  it('leaves a screenshot to its result image, and takes a path its result text names when there is none', async () => {
+    const { items, cwd } = await itemsOf((cwd) => [
       tu('p1', T1, cwd, 'mcp__playwright__browser_take_screenshot', { filename: 'out/a.png' }, 'toolu_p1'),
       result('r1', T1, cwd, 'toolu_p1', [image(4, 4, 1)]),
       tu('p2', T2, cwd, 'mcp__playwright__browser_take_screenshot', {}, 'toolu_p2'),
@@ -230,7 +240,7 @@ describe('sessionMedia', () => {
       row: () => row,
       presentTranscript: () => parent,
       locate: () => () => ({ kind: 'not_found' }),
-      subagents: () => new Map([
+      subagents: async () => new Map([
         ['toolu_a', [sub('s1', T2)]],
         // An agent whose call is not on the presented branch.
         ['toolu_gone', [sub('s2', T2)]],
@@ -253,7 +263,7 @@ describe('sessionMedia', () => {
         msg({ id: 'r:0', role: 'assistant', text: 'See /w/out/shot.png', cwd: '/w', timestamp: T3 }),
       ],
       locate: () => () => ({ kind: 'ok', mtimeMs: 0 }),
-      subagents: () => new Map([['toolu_a', [saved]]]),
+      subagents: async () => new Map([['toolu_a', [saved]]]),
     }, 's');
     expect(items?.map((i) => [i.source, i.subagent?.name])).toEqual([
       ['you', undefined],
@@ -263,7 +273,7 @@ describe('sessionMedia', () => {
 
   it('is null for an unknown session', async () => {
     expect(await sessionMedia({
-      row: () => undefined, presentTranscript: () => null, locate: () => () => ({ kind: 'not_found' }), subagents: () => new Map(),
+      row: () => undefined, presentTranscript: () => null, locate: () => () => ({ kind: 'not_found' }), subagents: async () => new Map(),
     }, 'nope')).toBeNull();
   });
 });

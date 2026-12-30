@@ -5,6 +5,7 @@ status: done
 type: fix
 domain: server
 related:
+  - a-large-transcript-still-holds-the-server-after-a-write
   - an-open-gallery-rereads-the-whole-session-on-every-message
   - a-reopened-session-shows-the-transcript-it-was-left-with
   - 2026-10-13-session-media-more-design
@@ -52,12 +53,8 @@ so it is what brings the list up to date.
 
 ## What is left
 
-- A transcript is parsed whole again after every write to it, about 4 ms per
-  MB: 0.13 s at 33 MB, 1 s at 265 MB. The parsed form is kept for
-  `TRANSCRIPT_CACHE_SESSIONS` sessions, so a fourth one opened also pays it.
-  Meanwhile the panel shows the session's preview or a loader
-  ([[2026-12-30-transcript-previews-design]]).
-- One step of the first media request still held the server for 2.3 s, and
-  the first after a write for 2.5 s, on the session above.
-- `GET /walkthrough/summary` reads every subagent file whole, 14 to 25 s on
-  that session. It is asked for only with the Walkthrough experiment on.
+A write to a large transcript still makes the next request parse it whole,
+and single steps still hold the server for seconds:
+[[a-large-transcript-still-holds-the-server-after-a-write]]. Meanwhile the
+panel shows the session's preview or a loader
+([[2026-12-30-transcript-previews-design]]).

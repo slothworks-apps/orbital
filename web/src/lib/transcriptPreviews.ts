@@ -14,7 +14,7 @@ export const TRANSCRIPT_PREVIEW_CHOICES = ['0', '5', '10', '20', '50'] as const
 const DEFAULT_CHOICE = '10'
 
 /** The server's default page: what the fetch that replaces a preview brings. */
-export const TRANSCRIPT_PREVIEW_MESSAGES = 100
+const TRANSCRIPT_PREVIEW_MESSAGES = 100
 
 /** The stored choice, or the default for none and for one this version does not offer. */
 export function transcriptPreviewChoice(settings: Record<string, string | undefined>): string {
@@ -41,8 +41,21 @@ export function withPreview(
   return trimPreviews(page.length > 0 ? { ...rest, [id]: page } : rest, limit)
 }
 
-/** What to draw until the history is seated: the preview, then what arrived live since the session was opened. */
-export function previewed(preview: readonly ChatMessage[], live: readonly ChatMessage[]): ChatMessage[] {
+/** Under a preview whose history could not be read, when no better reason is known. */
+export const PREVIEW_STALE = 'The newest messages could not be read. Open the session again to retry.'
+
+/**
+ * What to draw until the history is seated: the preview, then what arrived
+ * live since the session was opened. `gap` says between the two that the read
+ * failed: what was written while the session was away is missing right there.
+ */
+export function previewed(
+  preview: readonly ChatMessage[], live: readonly ChatMessage[], gap?: string,
+): ChatMessage[] {
   const held = new Set(preview.map((m) => m.id))
-  return [...preview, ...live.filter((m) => !held.has(m.id))]
+  return [
+    ...preview,
+    ...(gap ? [{ id: 'preview-stale', role: 'notice' as const, text: gap, notice: { level: 'notice' as const } }] : []),
+    ...live.filter((m) => !held.has(m.id)),
+  ]
 }

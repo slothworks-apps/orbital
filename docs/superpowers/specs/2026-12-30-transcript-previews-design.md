@@ -22,13 +22,17 @@ largest sessions, and the panel used to be empty for that long.
 ## Behaviour
 
 - Leaving a session keeps its last 100 messages in memory, without a row that
-  was still streaming. A restart starts with none.
+  was still streaming or a sent turn not echoed yet. A restart starts with none.
 - Coming back draws them until the fetched page lands, which replaces them
   whole. Messages that arrive live in between are drawn after them.
-- Older messages are not paged in from a preview.
+- When the read fails, the preview stays, with a line between it and what
+  arrived live that says the newest messages could not be read, or why.
+- Older messages are not paged in from a preview, and a rewind offers no
+  message in one: it counts and cuts the seated history.
+- The history landing does not play as new messages arriving.
 - The session left longest ago goes first when the limit is reached.
 - With nothing to draw, the panel shows the orbiting moon (`MoonLoader`),
-  which appears after `LOADER_DELAY_MS`. A read that fails takes it away.
+  which appears after `LOADER_DELAY_MS`, counted anew for each session. A read that fails takes it away.
 
 ## Why a store of its own
 

@@ -22,7 +22,7 @@ export interface SessionMediaContext {
   /** Where the session's named and written files are looked for. */
   locate(id: string, row: SessionRow): LocateMedia;
   /** Each subagent's media candidates, by the `Agent` call that launched it (`SubagentMedia`). */
-  subagents(id: string, row: SessionRow): ReadonlyMap<string, MediaItem[]> | Promise<ReadonlyMap<string, MediaItem[]>>;
+  subagents(id: string, row: SessionRow): Promise<ReadonlyMap<string, MediaItem[]>>;
   /** The session's generated views as items (`viewMediaItems`); absent, none are listed. */
   views?(messages: readonly ChatMessage[]): MediaItem[];
 }

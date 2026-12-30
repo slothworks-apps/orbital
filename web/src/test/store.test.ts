@@ -3213,6 +3213,15 @@ describe('transcript previews', () => {
     expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('done')])
   })
 
+  it('leaves out a sent turn whose echo has not come back', async () => {
+    await open('s1', [row('done')])
+    useOrbital.setState((s) => ({
+      transcripts: { ...s.transcripts, s1: [...s.transcripts.s1, { id: 'local:1', role: 'user', text: 'just sent' }] },
+    }))
+    await open('s2', [])
+    expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('done')])
+  })
+
   it('says a history is being read until the newest read ends, a failed one too', async () => {
     let fail: (e: Error) => void = () => {}
     vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise<ChatMessage[]>((_, reject) => { fail = reject }))

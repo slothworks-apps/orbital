@@ -187,7 +187,7 @@ narrowed, **Sources: none** when it leaves nothing; the count line reads
   `server/src/media/sessionMedia.ts` builds a session's whole list, oldest
   first, null for an unknown session. `GET /api/sessions/:id/media` calls it;
   so does anything listing media across sessions.
-- `mediaCandidates(messages)` (pure, no disk) and `locateMedia(candidates,
+- `mediaCandidates(messages)` (pure, no disk) and `locateItem(item,
   locate)` in `server/src/media/items.ts` split the old `mediaItems`, so what
   is read from a transcript can be cached apart from the `stat`s done per
   request.

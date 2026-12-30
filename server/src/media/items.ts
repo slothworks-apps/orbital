@@ -96,7 +96,7 @@ function pathKey(path: string, cwd: string | undefined): string {
  *   (`withoutRepeatedFiles`).
  *
  * An assistant row carrying an image block has no source in the spec and is
- * left out. `agent` and `written` items carry no `disk` yet: `locateMedia`
+ * left out. `agent` and `written` items carry no `disk` yet: `locateItem`
  * decides it, and whether they stay.
  */
 export function mediaCandidates(messages: readonly ChatMessage[]): MediaItem[] {
@@ -192,9 +192,4 @@ export function locateItem(item: MediaItem, locate: LocateMedia): MediaItem | nu
   if (location.kind === 'outside') return null;
   if (item.source === 'written') return location.kind === 'ok' ? item : null;
   return { ...item, disk: location.kind === 'not_found' ? 'missing' : diskState(location, item.ts) };
-}
-
-/** The media of one transcript's messages, oldest first: `mediaCandidates`, located, one tile per file. */
-export function mediaItems(messages: readonly ChatMessage[], locate: LocateMedia): MediaItem[] {
-  return withoutRepeatedFiles(mediaCandidates(messages).flatMap((item) => locateItem(item, locate) ?? []));
 }

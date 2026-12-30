@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor, act, within, fireEvent } from '@testing-library/react'
+import { PREVIEW_STALE } from '../lib/transcriptPreviews'
 import userEvent from '@testing-library/user-event'
 import type { ChatMessage, ErrorRecord, OrbitalModel } from '../lib/types'
 import { useOrbital, type OrbitalState, type OrbitalUiState } from '../store/store'
@@ -1149,6 +1150,28 @@ describe('Transcript', () => {
     // The tool_result is folded into the ToolRow, not rendered as its own
     // top-level message bubble.
     expect(screen.queryByText('PASS')).not.toBeInTheDocument()
+  })
+
+  // spec: 2026-12-30-transcript-previews-design
+  it('marks a preview whose history could not be read, between what it kept and what came since', () => {
+    resetStore({
+      transcripts: { s1: [{ id: 'live', role: 'assistant', text: 'said since' }] },
+      transcriptPreviews: { s1: [{ id: 'kept', role: 'assistant', text: 'said before' }] },
+      historyLoading: 's1',
+    })
+    const { container } = render(<Transcript sessionId="s1" />)
+    expect(container).not.toHaveTextContent(PREVIEW_STALE)
+
+    act(() => useOrbital.setState({ historyLoading: null }))
+    const text = container.textContent ?? ''
+    const at = ['said before', PREVIEW_STALE, 'said since'].map((part) => text.indexOf(part))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+
+    act(() => useOrbital.setState({ historyLoaded: { s1: true } }))
+    expect(container).not.toHaveTextContent('said before')
+    expect(container).not.toHaveTextContent(PREVIEW_STALE)
+    useOrbital.setState({ transcriptPreviews: {} })
   })
 
   it('renders an error row when the store flags the session as crashed (task 14 error state)', () => {
