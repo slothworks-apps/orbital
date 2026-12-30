@@ -325,6 +325,7 @@ function Vocabulary({ open, value, patchAndSet }: { open: boolean; value: string
         size="sm"
         rows={2}
         aria-label="Vocabulary"
+        placeholder="For example: commit, pull request, merge, rebase, deploy, refactoring, TypeScript, GitHub…"
         spellCheck={false}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}

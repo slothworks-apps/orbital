@@ -148,7 +148,8 @@ the Mac not reachable (phone). Nothing is retried on its own.
   for anyone, not only Czech speakers); Czech and English are settings.
 - **Vocabulary.** The user's list is passed as Whisper's initial prompt. It
   starts empty: which words matter differs per person, so everyone writes
-  their own (the trial's Czech verb forms, say).
+  their own (the trial's Czech verb forms, say). The empty
+  field shows common developer terms as an example, which are never sent.
   Growing it from the project (file and package names) is left for later.
 
 ## Settings
