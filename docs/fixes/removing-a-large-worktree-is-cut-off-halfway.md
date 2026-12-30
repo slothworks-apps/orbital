@@ -29,6 +29,8 @@ the deleted files read as uncommitted changes.
 ## The fix
 
 - A removal has a limit of its own, `WORKTREE_REMOVE_TIMEOUT_MS`.
+- While git deletes, the worktree is claimed (`WorktreeService.claim`), as End
+  already did: it is not offered again with its deleted files read as changes.
 - A phone or another device waits as long for the answer
   (`slowRequestTimeoutMs`).
 - A removal that still runs out of time says so in the log.

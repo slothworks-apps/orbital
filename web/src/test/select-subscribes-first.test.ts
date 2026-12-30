@@ -61,6 +61,47 @@ describe('select, on a session that is working', () => {
     expect(useOrbital.getState().transcripts.s1).toEqual([older, written])
   })
 
+  it('shows a message once when the socket brings it after the file did, streamed or not', async () => {
+    const reply: ChatMessage = { id: 'u3:0', uuid: 'u3', role: 'assistant', text: 'done' }
+    vi.mocked(api.getMessages).mockImplementationOnce(async () => {
+      publish('session:s1', { event: 'delta', id: 's1:10:0', role: 'assistant', offset: 0, text: 'do' })
+      return [older, written, reply]
+    })
+    await useOrbital.getState().select('s1')
+    publish('session:s1', { event: 'message', message: live })
+    publish('session:s1', { event: 'message', message: { ...reply, id: 's1:10:0' } })
+
+    expect(useOrbital.getState().transcripts.s1).toEqual([older, written, reply])
+  })
+
+  it('shows a turn the CLI folded into a running one once', async () => {
+    const sent: ChatMessage = { id: 'sent:q1', uuid: 'q1', role: 'user', text: 'and this' }
+    const folded: ChatMessage = { id: 'u4:0', uuid: 'u4', sentUuid: 'q1', role: 'user', text: 'and this' }
+    vi.mocked(api.getMessages).mockImplementationOnce(async () => {
+      publish('session:s1', { event: 'message', message: sent })
+      return [older, folded]
+    })
+    await useOrbital.getState().select('s1')
+
+    expect(useOrbital.getState().transcripts.s1).toEqual([older, folded])
+  })
+
+  it('keeps older pages above when a second read of the same open lands', async () => {
+    const oldest: ChatMessage = { id: 'u0:0', uuid: 'u0', role: 'user', text: 'oldest' }
+    let second: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages)
+      .mockResolvedValueOnce([older])
+      .mockImplementationOnce(() => new Promise((resolve) => { second = resolve }))
+      .mockResolvedValueOnce([oldest])
+    const reads = [useOrbital.getState().select('s1'), useOrbital.getState().select('s1')]
+    await reads[0]
+    await useOrbital.getState().loadOlder('s1')
+    second([older, written])
+    await reads[1]
+
+    expect(useOrbital.getState().transcripts.s1).toEqual([oldest, older, written])
+  })
+
   it('stops listening to the session it left, and to none twice', async () => {
     vi.mocked(api.getMessages).mockResolvedValue([])
     await useOrbital.getState().select('s1')

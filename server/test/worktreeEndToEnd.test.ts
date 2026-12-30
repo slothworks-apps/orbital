@@ -921,6 +921,31 @@ describe('removing the worktree', () => {
   });
 
   // fix: removing-a-large-worktree-is-cut-off-halfway
+  it('offers a worktree to nobody while it is being removed', async () => {
+    const { app, sessionId, path } = await launched('feat/being-removed');
+    const real = GitCommands.prototype.removeWorktree;
+    let go: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree').mockImplementation(async function (this: GitCommands, ...args) {
+      await gate;
+      return real.apply(this, args);
+    });
+    try {
+      const remove = () => app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/worktree/remove`, payload: { force: true, endSession: true, path } });
+      const first = remove();
+      await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+      expect((await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/worktree` })).json()).toBeNull();
+      expect((await remove()).json().error).toBe('not_worktree');
+      go();
+      expect((await first).statusCode).toBe(200);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      go();
+      slow.mockRestore();
+      await app.close();
+    }
+  });
+
   it('says that a removal was stopped for taking too long, and gives one longer than other git commands', async () => {
     const { app, sessionId, path } = await launched('feat/slow');
     const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree')

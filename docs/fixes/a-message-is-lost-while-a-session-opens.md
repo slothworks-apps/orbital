@@ -8,6 +8,7 @@ related:
   - a-reply-is-in-the-transcript-file-but-not-in-the-open-panel
   - first-turn-can-outrun-the-ws-subscription
   - 2026-09-28-transcript-check-design
+  - a-message-is-lost-while-a-transcript-reloads
 tags:
   - websocket
   - transcript
@@ -36,18 +37,15 @@ before it heard the subscribe was in neither, and the hub keeps no backlog.
 - The store owns the selected session's subscription: `select()` opens it
   before it asks for the history, and the selection leaving closes it.
 - A message that arrives both ways carries two ids and one entry `uuid`. The
-  file's copy is kept, so nothing shows twice.
+  file's copy is kept, whichever comes first, so nothing shows twice.
+- On the phone, a screen pushed over a session keeps it selected; leaving that
+  screen for the list now lets go of the session and its topic.
 
 Tests: `web/src/test/select-subscribes-first.test.ts`.
 
-A detached session window keeps its own subscription, which it always took
-before it selected.
-
 ## What is left
 
-- `reloadTranscript` replaces what is held with the page, so a message that
-  arrives while that page is on its way can still go missing until the next
-  check.
+- [[a-message-is-lost-while-a-transcript-reloads]]: the same loss on a reload.
 - A gap can also mean the server was busy and the message is only late. Two
   records of the same day are of that kind: the topic's frames arrived
   together, 10 to 15 s after they were written, in a session with a 265 MB

@@ -38,7 +38,7 @@ import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus, type GroupMember } fr
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { EMPTY_OUTPUT, appendOutput, type OutputLines } from '../lib/backgroundTasks'
 import { historyEndedOutOfList, withDetailHistory, withHeldHistory } from '../lib/listedHistory'
-import { TRANSCRIPT_CHECK_PAGE, transcriptCheckStep } from '../lib/transcriptCheck'
+import { TRANSCRIPT_CHECK_PAGE, holdsMessage, transcriptCheckStep } from '../lib/transcriptCheck'
 import { ENDED_HIDE_MS } from '../map/transition'
 import { REWIND_REFUSED_TOAST } from '../lib/rewind'
 import { isListable } from '../lib/harnessSession'
@@ -1169,6 +1169,15 @@ function unwrittenTurns(current: readonly ChatMessage[], fetched: readonly ChatM
 }
 
 /**
+ * Whether a held row is in `page`. A message the socket delivered has another
+ * id than the file's copy of it, and the same entry `uuid`.
+ */
+function inPage(held: ChatMessage, page: readonly ChatMessage[]): boolean {
+  const { id, uuid } = held
+  return page.some((m) => m.id === id || (uuid !== undefined && carriesUuid(m, uuid)))
+}
+
+/**
  * The rows held above a freshly read newest page: everything before the
  * page's first row, when the transcript held holds that row too. A re-read
  * replaces only the newest page, so the pages the reader paged in above it —
@@ -1374,8 +1383,8 @@ export function holdLaunchSubscription(sessionId: string): () => void {
 
 /**
  * The selected session's `session:<id>` subscription. `select()` opens it
- * before it asks for the history, and the selection leaving closes it
- * (`dropSelectionSubscription`). Not a component's effect: that runs after a
+ * before it asks for the history, and the store subscription at the bottom
+ * of this file closes it when the selection leaves. Not a component's effect: that runs after a
  * React commit, and whatever the server published between reading the file
  * and hearing the subscribe was in neither (fix
  * a-message-is-lost-while-a-session-opens).
@@ -1384,19 +1393,12 @@ let selectionSubscription: { id: string; release: () => void } | null = null
 
 function holdSelectionSubscription(id: string): void {
   if (selectionSubscription?.id === id) return
-  dropSelectionSubscription()
   selectionSubscription = {
     id,
     release: getSocket().subscribe(`session:${id}`, (msg: SessionEvent) =>
       useOrbital.getState().applySessionEvent(id, msg),
     ),
   }
-}
-
-function dropSelectionSubscription(): void {
-  const held = selectionSubscription
-  selectionSubscription = null
-  held?.release()
 }
 
 /**
@@ -2122,6 +2124,20 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     if (msg.event === 'message') {
       const existing = state.transcripts[sessionId] ?? []
       const heldIdx = existing.findIndex((m) => m.id === msg.message.id)
+      // The file's copy is already here, under its own id: the CLI wrote the
+      // message, and the history was read, before the socket brought it. Only
+      // a row that streamed meanwhile is left to take out. The user's own
+      // turns are matched further down.
+      const { uuid } = msg.message
+      if (
+        uuid !== undefined && msg.message.role !== 'user' &&
+        existing.some((m) => m.uuid === uuid && m.id !== msg.message.id && holdsMessage([m], msg.message))
+      ) {
+        if (heldIdx < 0 || !existing[heldIdx].partial) return
+        delete streamEnds[msg.message.id]
+        set({ transcripts: { ...state.transcripts, [sessionId]: existing.filter((_, i) => i !== heldIdx) } })
+        return
+      }
       if (heldIdx >= 0) {
         // A row already held under this id is either the streamed twin of
         // this block — replaced in place, same position, same key — or the
@@ -2515,9 +2531,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // lose: the window never opens.
     const sessionId = body.sessionId ?? crypto.randomUUID()
 
-    // Imperative on purpose. Setting state and letting App's effect subscribe
-    // would put a React commit between here and the request, which is the
-    // same "usually fast enough" this change exists to stop relying on.
+    // Not left to `select`, which subscribes too: it runs once the request
+    // has answered.
     const release = getSocket().subscribe(`session:${sessionId}`, (msg: SessionEvent) =>
       get().applySessionEvent(sessionId, msg),
     )
@@ -2626,15 +2641,14 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         if (state.ui.selectedId !== id) return {}
         // The file's history goes in front of whatever the subscription
         // delivered before the fetch resolved, and the turns the CLI holds
-        // queued after it: the file has none of them yet.
-        // A message that came both ways has two ids and one entry `uuid`; the
-        // file's copy stays.
-        const inFile = new Set(page.messages.flatMap((m) => m.uuid ?? []))
-        const existing = (state.transcripts[id] ?? []).filter((m) => m.uuid === undefined || !inFile.has(m.uuid))
-        const existingIds = new Set(existing.map((m) => m.id))
-        const toPrepend = page.messages.filter((m) => !existingIds.has(m.id))
+        // queued after it: the file has none of them yet. A second read of
+        // the same open (left and back while the first was out) can find
+        // older pages held: they stay above.
+        const current = state.transcripts[id] ?? []
+        const above = heldAbove(current, page.messages)
+        const after = current.slice(above.length).filter((m) => !inPage(m, page.messages))
         return {
-          transcripts: { ...state.transcripts, [id]: withQueuedTurns([...toPrepend, ...existing], page.queued) },
+          transcripts: { ...state.transcripts, [id]: withQueuedTurns([...above, ...page.messages, ...after], page.queued) },
           historyLoaded: { ...state.historyLoaded, [id]: true },
           ...seatedLiveNotice(state, id, page, asked),
         }
@@ -3916,7 +3930,10 @@ function sameAnswers(a: AnswerMap | undefined, b: AnswerMap): boolean {
  */
 useOrbital.subscribe((state, prevState) => {
   if (state.ui.selectedId === prevState.ui.selectedId) return
-  if (selectionSubscription && selectionSubscription.id !== state.ui.selectedId) dropSelectionSubscription()
+  if (selectionSubscription && selectionSubscription.id !== state.ui.selectedId) {
+    selectionSubscription.release()
+    selectionSubscription = null
+  }
   const panel = state.subagentPanel
   if (panel && panel.sessionId !== state.ui.selectedId) useOrbital.getState().closeSubagent()
   const output = state.taskOutput

@@ -36,7 +36,7 @@ import { loadEnded, loadStandalone, loadUnpaired } from './platform/pairing'
 import { goStandalone, standaloneRelay } from './standalone'
 import { pairingFromGroup, type GroupRecord, type Pairing } from './platform/parse'
 import { installNotificationChannels, installPushListeners, registerPush } from './platform/push'
-import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, useMobile, type DeviceView } from './state'
+import { dismissTopSheet, isGated, isPushedScreen, lockEnabled, openFromNotice, pairGoneFor, useMobile, type DeviceView } from './state'
 import { clientRef } from './transport/clientRef'
 import { groupRef, type GroupHandle } from './transport/groupRef'
 import { makeImageResolver } from './transport/imageResolver'
@@ -118,6 +118,7 @@ export async function boot(): Promise<void> {
   installFileOpen()
   clientRef.on(onClientEvent)
   wireSocket()
+  wireSelection()
   wireProviders()
   wireCache()
   wireEndedFold()
@@ -244,6 +245,18 @@ function wireProviders(): void {
     const now = hosts(state.devices)
     rereadProvidersOf(before, now)
     if (hostsToReread(before, now).length > 0) rereadProviders(undefined)
+  })
+}
+
+/**
+ * A screen pushed over a session keeps it selected (`keepsSelection`). Left
+ * for the list by a tapped notice, say, nothing else would let go of it, and
+ * its topic would keep coming over the relay.
+ */
+function wireSelection(): void {
+  useMobile.subscribe((state, previous) => {
+    if (!isPushedScreen(previous.screen) || isPushedScreen(state.screen) || state.screen === 'session') return
+    useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
   })
 }
 
