@@ -2,7 +2,7 @@
 id: 2026-12-30-done-says-pull-request-design
 title: DONE says when the work is in a pull request
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - why-orbital
