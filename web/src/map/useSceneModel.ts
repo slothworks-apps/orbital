@@ -147,6 +147,7 @@ export function useSceneModel(groups: 'none' | 'map' = 'none', insideId: string 
           harnessPanel: null,
           progressPanel: null,
           notesPanel: null,
+          crewPanel: null,
           harnessTemplatesFocus: null,
           ui: {
             selectedId,

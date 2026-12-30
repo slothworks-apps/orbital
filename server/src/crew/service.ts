@@ -264,7 +264,7 @@ export class CrewService {
       const assignment = this.latest(m.sessionId);
       const status = this.deps.setupOf(session.id) === 'running' ? 'working' as const : this.deps.statusOf(session);
       return [{
-        session: shape(session), role: m.role, label: m.label, parentId: m.parentId, path: pathOf(m.sessionId),
+        session: shape(session), role: m.role, label: m.label, place: m.place, parentId: m.parentId, path: pathOf(m.sessionId),
         state: crewMemberState({ status, asks: this.deps.asks(session), paused: crew?.paused != null, assignment }),
         assignmentId: assignment?.id ?? null,
       }];
@@ -653,7 +653,8 @@ export class CrewService {
   // ---- What they tell each other ----------------------------------------
 
   /** An answer or a correction from the parent. */
-  send(caller: string, to: string, text: string): string {
+  /** `answers`: the member had asked, or could not go on. */
+  send(caller: string, to: string, text: string): { label: string; answers: boolean } {
     const { leadId } = this.requireCrew(caller);
     const child = this.childNamed(caller, to);
     const assignment = this.latest(child.sessionId);
@@ -667,7 +668,7 @@ export class CrewService {
       leadId, from: caller, to: child.sessionId, assignmentId: assignment.id,
       part: { sessionId: caller, role: this.labelOf(caller), kind: answers ? 'answer' : 'note', title: assignment.title, text: text.trim() },
     });
-    return child.label;
+    return { label: child.label, answers };
   }
 
   report(caller: string, kind: 'done' | 'question' | 'blocked', text: string): void {

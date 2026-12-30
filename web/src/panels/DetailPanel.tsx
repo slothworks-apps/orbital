@@ -7,7 +7,7 @@ import { defaultProviderModel, sessionCatalog, sessionProviderName } from '../li
 import { asksToLeaveSandbox } from '../lib/crossing'
 import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -95,6 +95,10 @@ import {
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
+import { withoutCrew } from '../lib/crew'
+import { useCrew } from '../store/crew'
+import { CrewChip } from './crew/parts'
+import { CrewQueue } from './crew/CrewQueue'
 import { AlertChip } from './AlertBell'
 import { PIN_TOOLTIP_DELAY_MS, UtilityStrip } from './UtilityStrip'
 import { endedFootnote, formatContextWindow, formatElapsed, formatTokens } from '../lib/format'
@@ -207,7 +211,11 @@ export function DetailPanel({
     PANEL_ENTER_MS,
     movedToWindow ? 0 : PANEL_EXIT_MS
   )
-  const session = useOrbital((s) => (id ? s.sessions[id] : undefined))
+  const whole = useOrbital((s) => (id ? s.sessions[id] : undefined))
+  // The panel is the lead's own: what the rest of its crew does is the chip's
+  // to say (canvas `Feature - Crew` 86b).
+  const session = useMemo(() => (whole ? withoutCrew(whole) : undefined), [whole])
+  const crew = useCrew(whole)
   // The body shows Media instead of Transcript (canvas `Feature - Media` 24d)
   // — for the session it was opened on; another session opens on its transcript.
   const galleryOpen = useMedia((s) => id != null && s.gallery === id)
@@ -1220,6 +1228,8 @@ export function DetailPanel({
               {/* The session's notes (canvas `Feature - Session notes` 77d):
                   subagents, tasks, notes; only while it has some. */}
               <NotesChip session={session} />
+              {/* The crew it leads (canvas `Feature - Crew` 86b), last of the session's own. */}
+              {whole && <CrewChip session={whole} />}
               {/* The user's own shells (canvas `Feature - Terminal` 48e),
                   after ▣ and never counted in it. Terminal sessions get it
                   too: it is the one thing they can type into. */}
@@ -1413,6 +1423,8 @@ export function DetailPanel({
           {footNote}
         </div>
       )}
+
+      {known && whole && crew && <CrewQueue session={whole} crew={crew} />}
 
       {/* Composer — canvas 1b: padding 14px 16px 16px over a hairline rule. */}
       <div

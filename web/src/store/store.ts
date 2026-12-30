@@ -42,6 +42,7 @@ import { TRANSCRIPT_CHECK_PAGE, transcriptCheckStep } from '../lib/transcriptChe
 import { ENDED_HIDE_MS } from '../map/transition'
 import { REWIND_REFUSED_TOAST } from '../lib/rewind'
 import { isListable } from '../lib/harnessSession'
+import { ownStatus } from '../lib/crew'
 import type { ContextThresholds } from '../lib/usage'
 import type { MapStatePills } from '../lib/stateStyle'
 import type { LinesMode } from '../lib/branchStatus'
@@ -668,6 +669,8 @@ export interface OrbitalState {
    * something else is opened (77c).
    */
   notesPanel: { sessionId: string; focus: string | null } | null
+  /** The crew the session leads, in the side slot (spec 2026-12-29-crew-design). `memberId`: opened for reading. */
+  crewPanel: { sessionId: string; tab: 'members' | 'board'; memberId: string | null } | null
   /**
    * Where Settings → Harness templates should start, set by the harness
    * panel's links (canvas 30c "both open Settings → Harness templates · scope
@@ -1012,6 +1015,9 @@ export interface OrbitalActions {
   /** A transcript row's Open ›: opens the notes at one note, outlined, or moves the open panel to it. */
   showNote(sessionId: string, noteId: string): void
   closeNotes(): void
+  /** The crew in the side slot (canvas `Feature - Crew` 86b), on a tab or at one member. Alone, it toggles. */
+  openCrew(sessionId: string, view?: { tab?: 'members' | 'board'; memberId?: string }): void
+  closeCrew(): void
   /** Opens Settings on Harness with `focus` for it to read. */
   openHarnessTemplates(focus: HarnessTemplatesFocus): void
   /** Applies one event off the open view's `task-output:` topic. */
@@ -1696,6 +1702,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   harnessPanel: null,
   progressPanel: null,
   notesPanel: null,
+  crewPanel: null,
   harnessTemplatesFocus: null,
 
   async loadInitial() {
@@ -2211,7 +2218,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     if (msg.event === 'status') {
       const session = state.sessions[sessionId]
       if (!session) return
-      const previousStatus = session.status
+      // A lead's own status comes here, and its crew's with the session (`ApiSession.crew`).
+      const previousStatus = ownStatus(session)
 
       if (msg.status === 'working') {
         turnResultSeen[sessionId] = false
@@ -2231,7 +2239,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         previousStatus === 'working' &&
         turnResultSeen[sessionId] === false
 
-      const next = { ...session, status: msg.status }
+      const next = session.crew
+        ? { ...session, crew: { ...session.crew, leadStatus: msg.status } }
+        : { ...session, status: msg.status }
       set({
         sessions: { ...state.sessions, [sessionId]: next },
         // Whatever it said ran, nothing runs once the session is not working;
@@ -3437,6 +3447,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeHarness()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     // Release first, not last: the old subscription must be gone before the
     // new one is even requested, or the two topics could both be live for a
     // beat and the outgoing agent's messages would land in the incoming
@@ -3641,6 +3652,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeHarness()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     releaseTaskOutputSubscription()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
 
@@ -3728,6 +3740,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ harnessPanel: opts?.full ? { sessionId, full: true } : { sessionId } })
     void get().loadHarness(sessionId)
@@ -3747,6 +3760,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeHarness()
     get().closeNotes()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ progressPanel: { sessionId } })
   },
@@ -3759,12 +3773,14 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // The header chip toggles it (canvas 77d: "Click again to close").
     if (get().notesPanel?.sessionId === sessionId) {
       get().closeNotes()
+      get().closeCrew()
       return
     }
     get().closeSubagent()
     get().closeTaskOutput()
     get().closeHarness()
     get().closeProgress()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ notesPanel: { sessionId, focus: null } })
   },
@@ -3775,6 +3791,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       get().closeTaskOutput()
       get().closeHarness()
       get().closeProgress()
+      get().closeCrew()
       if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     }
     set({ notesPanel: { sessionId, focus: noteId } })
@@ -3782,6 +3799,27 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   closeNotes() {
     if (get().notesPanel) set({ notesPanel: null })
+  },
+
+  openCrew(sessionId, view = {}) {
+    // The header chip toggles it; an *open ↗* names a member and never closes it.
+    const open = get().crewPanel
+    if (open?.sessionId === sessionId && view.memberId === undefined && view.tab === undefined) {
+      get().closeCrew()
+      return
+    }
+    get().closeSubagent()
+    get().closeTaskOutput()
+    get().closeHarness()
+    get().closeProgress()
+    get().closeNotes()
+    if (get().ui.selectedId !== sessionId) void get().select(sessionId)
+    const kept = open?.sessionId === sessionId ? open.tab : 'members'
+    set({ crewPanel: { sessionId, tab: view.tab ?? kept, memberId: view.memberId ?? null } })
+  },
+
+  closeCrew() {
+    if (get().crewPanel) set({ crewPanel: null })
   },
 
   openHarnessTemplates(focus) {
@@ -3893,6 +3931,8 @@ useOrbital.subscribe((state, prevState) => {
   if (progress && progress.sessionId !== state.ui.selectedId) useOrbital.getState().closeProgress()
   const notes = state.notesPanel
   if (notes && notes.sessionId !== state.ui.selectedId) useOrbital.getState().closeNotes()
+  const crew = state.crewPanel
+  if (crew && crew.sessionId !== state.ui.selectedId) useOrbital.getState().closeCrew()
   const left = prevState.ui.selectedId
   if (left) dropTranscript(left)
 })
@@ -4023,6 +4063,7 @@ function sessionsEventPatch(
       if (store.harnessPanel?.sessionId === msg.sessionId) store.closeHarness()
       if (store.progressPanel?.sessionId === msg.sessionId) store.closeProgress()
       if (store.notesPanel?.sessionId === msg.sessionId) store.closeNotes()
+      if (store.crewPanel?.sessionId === msg.sessionId) store.closeCrew()
     })
     return {
       sessions,

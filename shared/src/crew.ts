@@ -113,6 +113,8 @@ export interface CrewMember<Session = unknown> {
   role: CrewRole;
   /** Its role, numbered when the crew has several of it. */
   label: string;
+  /** Where it works, which its role only suggests. */
+  place: 'shared' | 'own';
   /** The session that started it: the lead or another member. */
   parentId: string;
   /** The labels from the lead down to it, its own last. */

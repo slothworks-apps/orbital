@@ -9,6 +9,10 @@ import { withProgressRows } from '../lib/progressList'
 import { useProgressFold, useProgressFrozen } from '../lib/useProgressList'
 import { readHarnessOnce } from './HarnessPill'
 import { Button } from '../ui/Button'
+import { ownStatus, pendingProposals, withCrewRows } from '../lib/crew'
+import { useCrew, useCrewStore } from '../store/crew'
+import { CrewTalkProvider, type CrewTalk } from './crew/parts'
+import { ProposalCard } from './crew/ProposalCard'
 import { TranscriptView, pairMessages, type ScrollObserverFactory } from './TranscriptView'
 import { CompactingBlock } from './CompactionMark'
 import { LimitWaitNotice } from './LimitWaitNotice'
@@ -77,7 +81,10 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   const messages = useOrbital(useShallow((s) => s.transcripts[sessionId] ?? []))
   const loadOlder = useOrbital((s) => s.loadOlder)
   // Drives 1b's blinking caret on the turn that's still being written.
-  const isWorking = useOrbital((s) => s.sessions[sessionId]?.status === 'working')
+  const isWorking = useOrbital((s) => {
+    const x = s.sessions[sessionId]
+    return x !== undefined && ownStatus(x) === 'working'
+  })
   // SDK process crash error state (spec § Error states): set by the store
   // when this session went `working` -> `ended` without a `turn_result` in
   // between. See `store.ts`'s `turnResultSeen` bookkeeping.
@@ -143,7 +150,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // its device is offline either, as on the phone: the end would go unheard.
   const liveNotice = useOrbital((s) => {
     const x = s.sessions[sessionId]
-    return x?.status === 'working' && !machineOffline(x, s.remote?.group?.members) ? s.liveNotices[sessionId] : undefined
+    return x && ownStatus(x) === 'working' && !machineOffline(x, s.remote?.group?.members) ? s.liveNotices[sessionId] : undefined
   })
   const contextWindow = session ? contextWindowFor(session, models, contextWindows) : null
   // The session's one tag, as the map and the header pick it.
@@ -219,10 +226,20 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   const progress = useProgressFold(sessionId)
   const { frozenAt } = useProgressFrozen(sessionId)
   const unreadable = useOrbital((s) => s.historyUnavailable?.[sessionId])
+  // The crew it leads, or asks to lead (canvas `Feature - Crew` 86d): what was
+  // answered as lines where it happened, what still waits as the last row.
+  const crew = useCrew(session)
+  const answers = useCrewStore((s) => s.answers[sessionId])
+  const proposals = pendingProposals(crew)
+  const talk = useMemo<CrewTalk>(
+    () => ({ leadId: sessionId, parent: null, openMember: (memberId) => useOrbital.getState().openCrew(sessionId, { memberId }) }),
+    [sessionId],
+  )
   const shown = useMemo(() => {
     const harnesses = [harness, removedHarness].filter((h): h is SessionHarness => h != null)
-    return withUnreadableHistory(withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt), unreadable)
-  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt, unreadable])
+    const own = crew ? withCrewRows(messages, crew.proposals, answers ?? [], since) : messages
+    return withUnreadableHistory(withProgressRows(withHarnessRows(own, harnessEvents, harnesses, since), progress, frozenAt), unreadable)
+  }, [messages, crew, answers, harnessEvents, harness, removedHarness, since, progress, frozenAt, unreadable])
   const openProgress = useCallback(() => {
     // Beside, not toggled: a second press leaves it open.
     if (useOrbital.getState().progressPanel?.sessionId !== sessionId) useOrbital.getState().openProgress(sessionId)
@@ -283,6 +300,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
 
   return (
     // Reply thumbnails read named files through this session (24f A).
+    <CrewTalkProvider value={talk}>
     <ReplyMediaSession.Provider value={sessionId}>
     <TranscriptView
       messages={pending ? NO_MESSAGES : shown}
@@ -318,6 +336,8 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
             ? 'rewind-pending'
             : limitWait
               ? `limit-wait:${limitWait.queued.length}`
+              : proposals.length > 0
+                ? `crew:${proposals.map((p) => p.id).join()}`
               : liveNotice
                 ? `live-notice:${liveNotice.id}:${liveNotice.text}`
                 : undefined)
@@ -367,6 +387,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
               )}
             </div>
           )}
+          {crew && proposals.map((p) => <ProposalCard key={p.id} leadId={sessionId} crew={crew} proposal={p} readOnly={!live} />)}
           {setupQueued && <SetupQueue setup={setupQueued} hue={hue ?? 205} />}
           {/* Always last, under the agent's final message (31d). */}
           {limitWait && <LimitWaitNotice sessionId={sessionId} wait={limitWait} hue={hue ?? 205} />}
@@ -374,5 +395,6 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
       }
     />
     </ReplyMediaSession.Provider>
+    </CrewTalkProvider>
   )
 }

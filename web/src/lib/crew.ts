@@ -1,0 +1,325 @@
+/**
+ * A crew as its lead's panel and the map read it (spec
+ * 2026-12-29-crew-design, canvas `Feature - Crew`). Pure: what a member is
+ * called, what it says it does, and what of it waits for the user.
+ */
+
+import {
+  CREW_ENABLED_KEY,
+  crewTree,
+  type CrewAssignment,
+  type CrewMember,
+  type CrewProposal,
+  type CrewRole,
+  type CrewView,
+} from '@orbital/shared/crew'
+import { laidIn } from './harnessSession'
+import type { ApiSession, ChatMessage, CrewLine, PendingDecision, SessionStatus } from './types'
+
+export { CREW_ENABLED_KEY }
+
+export type Crew = CrewView<ApiSession>
+export type Member = CrewMember<ApiSession>
+
+export const crewEnabled = (settings: Record<string, string>): boolean => settings[CREW_ENABLED_KEY] === 'true'
+
+/**
+ * Whether the session's agent can lead a crew. The field is asked for by
+ * name: an Orbital from before crews leaves it out, and has no route for one.
+ */
+export const canLeadCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId'>): boolean =>
+  session.capabilities?.crew === true && session.crewLeadId === undefined
+
+/** What the session itself is doing. A lead's `status` is its whole crew's. */
+export const ownStatus = (session: Pick<ApiSession, 'status' | 'crew'>): SessionStatus => session.crew?.leadStatus ?? session.status
+
+/** The lead without its crew: its own panel says what it does itself, and the crew's chip the rest. */
+export const withoutCrew = (session: ApiSession): ApiSession =>
+  session.crew ? { ...session, status: session.crew.leadStatus, crew: undefined } : session
+
+/**
+ * Which lead a member answers through. A member is not in the store, and the
+ * cards that ask about one know only its id.
+ */
+const leads = new Map<string, string>()
+export const leadOfMember = (memberId: string): string | undefined => leads.get(memberId)
+export function rememberMembers(crew: Crew): void {
+  for (const m of crew.members) leads.set(m.session.id, crew.leadId)
+}
+
+export const assignmentOf = (crew: Crew, member: Pick<Member, 'assignmentId'>): CrewAssignment | undefined =>
+  crew.assignments.find((a) => a.id === member.assignmentId)
+
+/** How a member's state reads, and the token it is written in (86b). */
+export interface StateWord {
+  word: string
+  /** `quiet`: nobody has to do anything about it. */
+  tone: 'need' | 'live' | 'done' | 'quiet'
+}
+
+export function memberWord(member: Pick<Member, 'state'>, assignment?: Pick<CrewAssignment, 'state'>): StateWord {
+  switch (member.state) {
+    case 'waiting':
+      return { word: 'NEEDS YOUR OK', tone: 'need' }
+    case 'working':
+      return { word: 'WORKING', tone: 'live' }
+    case 'paused':
+      return { word: 'PAUSED', tone: 'quiet' }
+    case 'ended':
+      return { word: 'ENDED', tone: 'quiet' }
+    case 'done':
+      return { word: 'DONE', tone: 'done' }
+    default:
+      if (assignment?.state === 'stopped') return { word: 'STOPPED', tone: 'quiet' }
+      if (assignment?.state === 'blocked') return { word: 'BLOCKED', tone: 'quiet' }
+      // Asked the one it works for, and waits for the answer.
+      if (assignment?.state === 'question') return { word: 'WAITING', tone: 'quiet' }
+      return { word: 'IDLE', tone: 'quiet' }
+  }
+}
+
+export const TONE_INK: Record<StateWord['tone'], string> = {
+  need: 'text-warning',
+  live: 'text-accent',
+  done: 'text-success',
+  quiet: 'text-ink-900/75',
+}
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+/** `own worktree · 2 subagents`, `shared folder · only reads`: where a member works and what else it runs. */
+export function memberPlace(member: Member): string {
+  const agents = member.session.subagents.filter((a) => a.state === 'working').length
+  return [
+    member.place === 'own' ? 'own worktree' : 'shared folder',
+    member.role.access === 'read' ? 'only reads' : null,
+    agents > 0 ? count(agents, 'subagent') : null,
+  ].filter(Boolean).join(' · ')
+}
+
+/** `own worktree · apps/web/**`: where an assignment may write. */
+export function assignmentPlace(assignment: CrewAssignment, reads: boolean): string {
+  const place = assignment.place === 'own' ? 'own worktree' : 'shared'
+  return [place, reads ? 'only reads' : assignment.territory.join(', ')].filter(Boolean).join(' · ')
+}
+
+/** `acceptEdits · own worktree · apps/**` on a role's row (86d). A role that only reads has no mode to say. */
+export function roleLine(role: CrewRole, leadMode: string): string {
+  const place = role.place === 'own' ? 'own worktree' : 'shared'
+  if (role.access === 'read') return place
+  return [role.mode ?? leadMode, place, role.territory.length > 0 ? role.territory.join(', ') : role.place === 'own' ? 'anywhere' : 'path from the lead']
+    .filter(Boolean).join(' · ')
+}
+
+/** `10 members · needs your OK`: the lead's chip, and what the body on the map says on hover. */
+export function crewChip(crew: { members: number; waiting: number; paused: unknown }, noun = 'member'): string {
+  const said = crew.waiting > 0 ? 'needs your OK' : crew.paused ? 'paused' : null
+  return [count(crew.members, noun), said].filter(Boolean).join(' · ')
+}
+
+/** Something of a crew that waits for the user, other than a proposal. */
+export interface CrewRequest {
+  member: Member
+  decision: PendingDecision
+  /** `Developer › Test writer`; one the lead started is just its label. */
+  who: string
+  /** `For: Tests for the payment step, given by Developer.` */
+  forWhat: string | null
+}
+
+/** Whose OK is waited for, in the order they asked: one that comes joins at the end (86c). */
+export function crewRequests(crew: Crew): CrewRequest[] {
+  return crew.members
+    .flatMap((member) => {
+      const decision = member.session.pendingDecision
+      if (!decision || member.state === 'ended') return []
+      const assignment = assignmentOf(crew, member)
+      const by = member.path.at(-2)
+      return [{
+        member,
+        decision,
+        who: member.path.join(' › '),
+        forWhat: assignment ? `For: ${assignment.title}${by ? `, given by ${by}` : ''}.` : null,
+      }]
+    })
+    .sort((a, b) => a.decision.createdAt - b.decision.createdAt)
+}
+
+/** What a request is about, in one line: the command, the file, or the tool. */
+export function requestShort(decision: PendingDecision): string {
+  const input = decision.input as Record<string, unknown>
+  for (const key of ['command', 'file_path', 'notebook_path', 'url', 'query', 'pattern', 'plan']) {
+    if (typeof input[key] === 'string') return input[key].split('\n')[0]
+  }
+  if (decision.kind === 'question') return decision.input.questions[0]?.question ?? 'A question'
+  return 'toolName' in decision && decision.toolName ? decision.toolName : 'A request'
+}
+
+export const pendingProposals = (crew: Crew | undefined): CrewProposal[] =>
+  crew?.proposals.filter((p) => p.state === 'pending') ?? []
+
+/** `Crew approved · 5 roles · at most 10` (86d AFTERWARDS). */
+export function proposalLine(proposal: CrewProposal): { glyph: string; title: string; rest: string } {
+  const more = proposal.kind === 'more'
+  if (proposal.state === 'refused') {
+    return { glyph: '✕', title: more ? 'More members refused' : 'Crew refused', rest: more ? 'the crew stays as it is' : 'the lead works alone' }
+  }
+  const roles = proposal.roles.length > 0 ? count(proposal.roles.length, more ? 'new role' : 'role') : null
+  return { glyph: '✓', title: more ? 'More members approved' : 'Crew approved', rest: [roles, `at most ${proposal.limit}`].filter(Boolean).join(' · ') }
+}
+
+/** What was answered here for a member, kept as a line until the page is loaded again. */
+export interface CrewAnswer {
+  id: string
+  at: number
+  allowed: boolean
+  asked: boolean
+  who: string
+  what: string
+}
+
+/** The crew's own lines in the lead's transcript: answered proposals, a template saved, and what was allowed. */
+export function withCrewRows(
+  messages: ChatMessage[],
+  proposals: readonly CrewProposal[],
+  answers: readonly CrewAnswer[],
+  since: number | null,
+): ChatMessage[] {
+  const line = (id: string, at: number, crewLine: CrewLine): { at: number; row: ChatMessage } =>
+    ({ at, row: { id: `crew:${id}`, role: 'harness', timestamp: new Date(at).toISOString(), crewLine } })
+  const rows = [
+    ...proposals.flatMap((p) => {
+      if (p.answeredAt === null) return []
+      return [
+        line(`proposal:${p.id}`, p.answeredAt, { kind: 'proposal', proposalId: p.id }),
+        ...(p.savedAs === null ? [] : [line(`saved:${p.id}`, p.answeredAt, { kind: 'saved', name: p.savedAs })]),
+      ]
+    }),
+    ...answers.map((a) => line(`answer:${a.id}`, a.at, { kind: 'answered', allowed: a.allowed, asked: a.asked, who: a.who, what: a.what })),
+  ]
+    .filter(({ at }) => since === null || at >= since)
+    .sort((a, b) => a.at - b.at)
+    .map(({ row }) => row)
+  return laidIn(messages, rows)
+}
+
+/** One row of the board: an assignment with those its member handed out under it. */
+export interface BoardRow {
+  assignment: CrewAssignment
+  member: Member | undefined
+  depth: number
+}
+
+/**
+ * The board (86b): what is being done, what the lead only plans, and what is
+ * over. An assignment stands under the one of whoever gave it, where that
+ * one is in the same part.
+ */
+export function crewBoard(crew: Crew): { now: BoardRow[]; next: BoardRow[]; done: BoardRow[] } {
+  const depth = new Map(crewTree(crew.members, crew.leadId).map((m, i) => [m.session.id, { i, depth: m.depth }]))
+  const member = (id: string | null) => crew.members.find((m) => m.session.id === id)
+  const part = (states: readonly CrewAssignment['state'][], newestFirst = false): BoardRow[] => {
+    const mine = crew.assignments.filter((a) => states.includes(a.state))
+    const byId = (a: CrewAssignment, b: CrewAssignment) => (newestFirst ? b.id - a.id : a.id - b.id)
+    const givers = new Set(mine.map((a) => a.memberId).filter((id) => id !== null))
+    const under = (parentId: string, level: number): BoardRow[] =>
+      mine.filter((a) => a.parentId === parentId).sort(byId).flatMap((a, i, all) => [
+        { assignment: a, member: member(a.memberId), depth: level },
+        // What a member gave out stands under its newest assignment here, once.
+        ...(a.memberId !== null && all.findIndex((x) => x.memberId === a.memberId) === i && level < 6 ? under(a.memberId, level + 1) : []),
+      ])
+    const roots = mine.filter((a) => !givers.has(a.parentId)).map((a) => a.parentId)
+    return [...new Set(roots)].sort((a, b) => (depth.get(a)?.i ?? -1) - (depth.get(b)?.i ?? -1)).flatMap((id) => under(id, 1))
+  }
+  return {
+    now: part(['open', 'question', 'blocked']),
+    next: part(['planned']),
+    done: part(['done', 'stopped'], true),
+  }
+}
+
+/** `after Payment step in the web app`: what a planned assignment waits for. */
+export function afterLine(crew: Crew, assignment: CrewAssignment): string | null {
+  const waits = assignment.after.map((id) => crew.assignments.find((a) => a.id === id)).filter((a) => a !== undefined)
+  return waits.length === 0 ? null : `after ${waits.map((a) => a.title).join(', ')}`
+}
+
+const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+export const numberWord = (n: number): string => NUMBERS[n] ?? String(n)
+const capital = (text: string): string => text[0].toUpperCase() + text.slice(1)
+
+/**
+ * What End asks about a crew (86h): who is at work, and what Undo gives back.
+ * Always asked, whoever works.
+ */
+export function endCrewQuestion(crew: { members: number; working: number; leadStatus: SessionStatus }): string {
+  const { members, working } = crew
+  const lead = crew.leadStatus === 'working'
+  if (members === 0) return `${lead ? 'The lead is working' : 'Nobody is working'}. Undo brings it back${lead ? ', but not the step that was cut off' : ''}.`
+  const its = members === 1 ? 'its one member' : `its ${numberWord(members)} members`
+  const some = working === members ? its : `${numberWord(working)} of ${its}`
+  const now = lead && working > 0
+    ? `The lead and ${some} are working.`
+    : lead
+      ? 'The lead is working.'
+      : working > 0
+        ? `${capital(some)} ${working === 1 ? 'is' : 'are'} working.`
+        : `None of ${its} is working, and neither is the lead.`
+  const all = members === 1 ? 'both sessions' : `all ${numberWord(members + 1)} sessions`
+  return `${now} Undo brings ${all} back${lead || working > 0 ? ', but not the step that was cut off' : ''}.`
+}
+
+/** `Codemod author and Test writer are working.` */
+export function workingLine(labels: readonly string[]): string {
+  const list = labels.length < 3 ? labels.join(' and ') : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  return `${list} ${labels.length === 1 ? 'is' : 'are'} working.`
+}
+
+/** `3h 48m`, `12m`, `40s`. */
+export function workedFor(ms: number): string {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return `${Math.floor(ms / 1000)}s`
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+/** A call of one of the crew's own tools, as the transcript draws it (86b, 86j). */
+export type CrewCall =
+  /** `→ Assignment sent · Designer · Empty and error states` */
+  | { kind: 'assigned'; to: string; title: string; text: string; planned: boolean }
+  /** The block turned around: `to Developer answer`. `to` is null for the one above. */
+  | { kind: 'said'; to: string | null; what: string; text: string }
+
+const CREW_CALL = /^mcp__orbital__crew_(assign|send|report)$/
+
+/** What the call says once it went through; null for any other call, and for one that was refused. */
+export function crewCallOf(toolUse: ChatMessage, toolResult: ChatMessage | undefined): CrewCall | null {
+  const name = CREW_CALL.exec(toolUse.toolName ?? '')?.[1]
+  if (!name || !toolResult || toolResult.isError) return null
+  const input = (toolUse.toolInput ?? {}) as Record<string, unknown>
+  const words = (key: string): string => (typeof input[key] === 'string' ? input[key].trim() : '')
+  const said = toolResult.text ?? ''
+  if (name === 'assign') {
+    const to = /^#\d+ went to (.+)\.$/.exec(said)?.[1]
+    return { kind: 'assigned', to: to ?? words('role'), title: words('title'), text: words('text'), planned: to === undefined }
+  }
+  if (name === 'send') {
+    const [, verb, to] = /^(Answered|Sent to) (.+)\.$/.exec(said) ?? []
+    return { kind: 'said', to: to ?? words('member'), what: verb === 'Answered' ? 'answer' : 'message', text: words('text') }
+  }
+  const kind = words('kind')
+  return { kind: 'said', to: null, what: kind === 'done' ? 'result' : kind, text: words('text') }
+}
+
+/**
+ * The crew's one row about a plan limit (86j), for a lead that does not wait
+ * itself: its own notice speaks for all of them otherwise.
+ */
+export function limitWaiters(crew: Crew, lead: Pick<ApiSession, 'limitWait'>): { resetsAt: string; line: string } | null {
+  const waiting = crew.members.flatMap((m) => (m.session.limitWait ? [m.session.limitWait] : []))
+  if (lead.limitWait || waiting.length === 0) return null
+  const all = waiting.length === crew.members.length
+  return {
+    resetsAt: waiting.map((w) => w.resetsAt).sort().at(-1)!,
+    line: all && waiting.length > 1 ? 'every member waits' : `${numberWord(waiting.length)} ${waiting.length === 1 ? 'member waits' : 'members wait'}`,
+  }
+}

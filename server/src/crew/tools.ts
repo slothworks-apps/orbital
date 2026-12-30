@@ -69,7 +69,10 @@ function handingTools(crew: CrewService, id: string): OrbitalTool[] {
     tool('crew_send',
       'Answer a member\'s question, or correct what it is doing. A finished or stopped one goes on with its last assignment. For new work use crew_assign.',
       { member: z.string().describe('Its name in crew_status, or the number of its assignment.'), text: z.string() },
-      (args) => answered(() => `Sent to ${crew.send(id, args.member, args.text)}.`),
+      (args) => answered(() => {
+        const { label, answers } = crew.send(id, args.member, args.text);
+        return `${answers ? 'Answered' : 'Sent to'} ${label}.`;
+      }),
       { asks: false }),
     tool('crew_stop',
       'Stop a member of yours, and those working under it. Its conversation stays, and crew_send lets it go on.',

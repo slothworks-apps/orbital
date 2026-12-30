@@ -32,9 +32,10 @@ const SEGMENT = {
  * Whether a session belongs in a list — the sidebar, history, search, the
  * example-session picker. A harness drafting conversation does not, during or
  * after: it lives on the map while it runs and nowhere else (spec § Overruled,
- * "The drafting session is listed nowhere").
+ * "The drafting session is listed nowhere"). Nor does a member of a crew: it is
+ * read from its lead, and in none of the lists the server sends.
  */
-export const isListable = (session: Pick<ApiSession, 'purpose'>): boolean => session.purpose !== 'harness_draft'
+export const isListable = (session: Pick<ApiSession, 'purpose'>): boolean => session.purpose !== 'harness_draft' && session.purpose !== 'crew_member'
 
 /** The pill's state glyph (30a-d's six states, the first being no pill at all). */
 export type PillGlyph = 'work' | 'gate' | 'eye' | 'pause' | 'done'
@@ -289,8 +290,12 @@ export function withHarnessRows(
       })
     })
   })
-  if (rows.length === 0) return messages
+  return laidIn(messages, rows)
+}
 
+/** `rows`, oldest first, each before the first message stamped after it; a message without a time keeps the place of the one before it. */
+export function laidIn(messages: ChatMessage[], rows: readonly ChatMessage[]): ChatMessage[] {
+  if (rows.length === 0) return messages
   const out: ChatMessage[] = []
   let next = 0
   for (const message of messages) {

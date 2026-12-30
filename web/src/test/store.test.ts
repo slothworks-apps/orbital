@@ -127,6 +127,7 @@ const initialSnapshot: OrbitalState = {
   harnessPanel: null,
   progressPanel: null,
   notesPanel: null,
+    crewPanel: null,
   harnessTemplatesFocus: null,
   ui: {
     selectedId: null,

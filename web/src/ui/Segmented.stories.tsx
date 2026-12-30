@@ -58,6 +58,11 @@ const LEVELS: SegmentedOption<string>[] = ['low', 'medium', 'high', 'xhigh', 'ma
   label: level,
 }))
 
+const FILES = [
+  { value: 'write', label: 'Writes' },
+  { value: 'read', label: 'Only reads' },
+]
+
 /** Each size with options shaped like the place it is used. */
 const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'value' | 'label' | 'className'>> = {
   tab: { options: TABS, value: 'calls', label: 'Leaderboard' },
@@ -76,6 +81,8 @@ const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'val
   },
   levels: { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[388px]' },
   'levels-touch': { options: LEVELS, value: 'high', label: 'Effort', className: 'w-[358px]' },
+  halves: { options: FILES, value: 'write', label: 'Files', className: 'w-[200px]' },
+  inline: { options: FILES, value: 'read', label: 'Files' },
 }
 
 const SIZE_NAMES = Object.keys(SIZES) as SegmentedSize[]
