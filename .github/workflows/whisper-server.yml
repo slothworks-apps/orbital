@@ -1,24 +1,18 @@
 name: whisper-server
 
-# Builds whisper.cpp's whisper-server for macOS arm64 with Metal and
-# publishes it as an asset of the GitHub release whisper-server-<tag> of the
-# repository slothworks-apps/orbital-whisper-server, from where the server
-# fetches it when dictation is turned on (spec
-# 2026-12-29-voice-dictation-design → Transcription on the Mac, ADR
-# dictation-fetches-its-transcriber). whisper.cpp publishes no macOS program.
+# Builds whisper.cpp's whisper-server for macOS arm64 with Metal and uploads
+# it to https://apt.slothworks.io/dictation/, a prefix in the bucket that
+# holds the apt repository and the Windows update feed (release.yml), from
+# where the server fetches it when dictation is turned on. whisper.cpp
+# publishes no macOS program.
 #
-# Not in this repository: the desktop's updater reads this repository's
-# release feed, and on experimental it takes the newest release whatever its
-# tag, so a whisper-server release here would stop its updates.
-#
-# Secret WHISPER_SERVER_RELEASE_TOKEN: a fine-grained token with Contents:
-# read and write on slothworks-apps/orbital-whisper-server only. Creating
-# that repository (public, with one commit, a README, for the release tags
-# to point at) and the secret is the maintainer's one-time step.
+# Not a release of this repository: the desktop's updater reads the release
+# feed, and on experimental it takes the newest release whatever its tag, so
+# a whisper-server release here would stop its updates.
 #
 # Run by hand with the whisper.cpp tag `TRANSCRIBER` in
-# server/src/dictation/assets.ts names; then put the asset's SHA-256 and
-# size from the run's summary into `TRANSCRIBER`.
+# server/src/dictation/assets.ts names; then put the file's SHA-256 and size
+# from the run's summary into `TRANSCRIBER`.
 #
 # One binary, linked statically, the Metal shaders embedded, built for any
 # Apple silicon (not only the runner's), and signed ad hoc: Apple silicon
@@ -33,6 +27,11 @@ on:
         type: string
 
 permissions: {}
+
+# Two runs for one tag must not both find the file missing.
+concurrency:
+  group: whisper-server
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -101,17 +100,53 @@ jobs:
             echo "- bytes: $(stat -f%z "$out/$name")"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish the release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whisper-server
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # The only job here that holds the bucket's key; it builds nothing.
+    needs: build
+    runs-on: ubuntu-22.04
+    env:
+      NAME: whisper-server-${{ inputs.whisper_cpp_tag }}-darwin-arm64
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: whisper-server
+          path: ${{ runner.temp }}/out
+
+      - name: Upload it once
         env:
-          GH_TOKEN: ${{ secrets.WHISPER_SERVER_RELEASE_TOKEN }}
-          GH_REPO: slothworks-apps/orbital-whisper-server
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          # Kept from sending headers an S3-compatible store may refuse.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
         run: |
-          release="whisper-server-$TAG"
-          if gh release view "$release" --repo "$GH_REPO" >/dev/null 2>&1; then
-            echo "::error::$release already exists; a pinned asset is never replaced"; exit 1
+          aws configure set default.s3.addressing_style path
+          (cd "$RUNNER_TEMP/out" && sha256sum --check "$NAME.sha256")
+          key="dictation/$NAME"
+          # Only a plain 404 means it is not there yet: installed apps pin the hash.
+          if answer="$(aws s3api head-object --endpoint-url "$S3_ENDPOINT" --bucket "$S3_BUCKET" --key "$key" 2>&1)"; then
+            echo "::error::$key already exists; a pinned file is never replaced"; exit 1
+          elif ! printf '%s' "$answer" | grep -q '(404)'; then
+            echo "$answer"; exit 1
           fi
-          gh release create "$release" --repo "$GH_REPO" \
-            "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64" \
-            "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64.sha256" \
-            --title "whisper-server $TAG" \
-            --notes "whisper.cpp $TAG's whisper-server for macOS arm64 (Metal), fetched by Orbital's dictation. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID from $GITHUB_SHA."
+          aws s3 --endpoint-url "$S3_ENDPOINT" cp "$RUNNER_TEMP/out/$NAME" "s3://$S3_BUCKET/$key" \
+            --content-type application/octet-stream --cache-control 'public, max-age=31536000, immutable'
+
+      # Through the public address, as Orbital fetches it.
+      - name: Check it downloads whole
+        run: |
+          url="https://apt.slothworks.io/dictation/$NAME"
+          mkdir -p "$RUNNER_TEMP/got"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "$url" -o "$RUNNER_TEMP/got/$NAME"
+          (cd "$RUNNER_TEMP/got" && sha256sum --check "$RUNNER_TEMP/out/$NAME.sha256")
+          echo "Published at $url" >> "$GITHUB_STEP_SUMMARY"

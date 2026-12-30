@@ -128,9 +128,8 @@ the Mac not reachable (phone). Nothing is retried on its own.
   arm64 with Metal, and fetched the same way as the model, when dictation is
   turned on, into the data directory, with its checksum verified. Homebrew is
   not involved, and nothing is added to the DMG. whisper.cpp publishes no
-  macOS program, so a CI job builds it from the pinned release and publishes
-  it as an asset of an Orbital GitHub release; the server fetches it from
-  there and verifies its SHA-256 before it ever runs it. Whether a fetched,
+  macOS program, so a CI job builds it from the pinned release and uploads
+  it to Orbital's download bucket; the server fetches it from there and verifies its SHA-256 before it ever runs it. Whether a fetched,
   ad-hoc-signed binary can be spawned by the hardened app is verified once on
   a signed build before anything else is built on it.
 - **The model.** ggml `large-v3-turbo`, quantized (`q5_0`, default) or full,
