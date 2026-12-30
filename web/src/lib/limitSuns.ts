@@ -157,6 +157,11 @@ export function withSunMoveUndone(
  * An account with no 5-hour or weekly window, only a spend limit (an
  * enterprise plan's extra usage), has nothing else to show: its middle is
  * the share of the money spent, its label the money, and it has no ring.
+ *
+ * Claude's plan always has the two windows, and one that was not sent has
+ * nothing spent. Another provider's has the windows it reports (`onlySent`):
+ * one of the two may not exist, and with neither the most spent window
+ * stands for the account.
  */
 export interface SunReading {
   /** Spent of the room right now, 0…1. */
@@ -181,10 +186,15 @@ function spendShare(extra: ExtraUsage | null | undefined): number | null {
   return Math.max(0, Math.min(extra.usedCredits / extra.monthlyLimit, 1))
 }
 
+function mostSpent(windows: readonly LimitWindow[]): LimitWindow | undefined {
+  return windows.reduce<LimitWindow | undefined>((a, b) => (a && a.percent >= b.percent ? a : b), undefined)
+}
+
 export function sunReading(
   windows: readonly LimitWindow[],
   now: number = Date.now(),
   extra?: ExtraUsage | null,
+  onlySent = false,
 ): SunReading {
   const five = windows.find((w) => isFiveHourKind(w.kind))
   const week = windows.find((w) => isWeeklyAllKind(w.kind))
@@ -198,25 +208,30 @@ export function sunReading(
       severity: share >= 1 ? 'reached' : 'normal',
     }
   }
+  const other = onlySent && !five && !week ? mostSpent(windows) : undefined
   const pct = (w: LimitWindow | undefined) => Math.max(0, Math.min(w?.percent ?? 0, 100))
-  const spent = [five, week].filter((w): w is LimitWindow => w !== undefined && w.percent >= 100)
+  const spent = [five, week, other].filter((w): w is LimitWindow => w !== undefined && w.percent >= 100)
   // Both spent: the later reset is when work can start again.
   const blocking = spent.sort((a, b) => Date.parse(b.resetsAt ?? '') - Date.parse(a.resetsAt ?? ''))[0]
   let severity: LimitSeverity | 'reached' = 'normal'
   if (blocking) severity = 'reached'
   else {
-    for (const w of [five, week]) {
+    for (const w of [five, week, other]) {
       const s = w ? limitSeverity(w.severity) : 'normal'
       if (SEVERITY_RANK[s] > SEVERITY_RANK[severity]) severity = s
     }
   }
   return {
-    spentNow: Math.max(pct(five), pct(week)) / 100,
+    spentNow: Math.max(pct(five), pct(week), pct(other)) / 100,
     weekLeft: 1 - pct(week) / 100,
-    hasWeek: true,
+    hasWeek: week !== undefined || !onlySent,
     label: blocking
       ? `limit · resets ${formatResetShort(blocking.resetsAt, now)}`
-      : `5h ${Math.round(five?.percent ?? 0)} % · wk ${Math.round(week?.percent ?? 0)} %`,
+      : [
+          five || !onlySent ? `5h ${Math.round(five?.percent ?? 0)} %` : null,
+          week || !onlySent ? `wk ${Math.round(week?.percent ?? 0)} %` : null,
+          other ? `${other.label} ${Math.round(other.percent)} %` : null,
+        ].filter(Boolean).join(' · '),
     severity,
   }
 }

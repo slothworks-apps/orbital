@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { accountViews, lookbackWords, planLabel, sunAccountKeys, thisDevice } from '../limits/accounts'
-import type { ClaudeDirInfo, ClaudeDirLimits, MachineRef, RemoteStatus } from '../lib/types'
+import { accountLabel, accountViews, lookbackWords, noLimitsLine, planLabel, sunAccountKeys, thisDevice } from '../limits/accounts'
+import { usedUpWindow } from '../limits/usedUp'
+import type { ClaudeDirInfo, ClaudeDirLimits, LimitWindow, MachineRef, RemoteStatus } from '../lib/types'
 
 const NOW = Date.parse('2026-10-20T12:00:00Z')
 
@@ -114,5 +115,43 @@ describe('thisDevice', () => {
     const empty = { members: [] } as unknown as RemoteStatus['group']
     expect(thisDevice({ macName: 'Mac', group: empty })).toEqual({ id: 'self', name: 'Mac', kind: 'desktop' })
     expect(thisDevice(null)).toBeNull()
+  })
+})
+
+describe('accounts of more than one provider', () => {
+  const claude = dir(1, 'Personal', { account: 'jan@hey.com', plan: 'max' })
+  const codex = dir(2, 'Codex', { account: 'jan@acme.com', plan: 'ChatGPT Plus', provider: 'codex' })
+  const view = (dirs: ClaudeDirLimits[]) => accountViews(dirs, { dirInfo: null, self: null, now: NOW })
+
+  it('names the providers once one is not Claude, and leaves Claude alone as it was', () => {
+    expect(view([claude]).map((v) => v.providerName)).toEqual([null])
+    expect(view([claude, codex]).map(accountLabel)).toEqual(['Claude · jan@hey.com', 'Codex · jan@acme.com'])
+  })
+
+  it('keeps one e-mail at two providers apart', () => {
+    expect(view([claude, { ...codex, account: 'jan@hey.com' }])).toHaveLength(2)
+  })
+
+  it('says of an account without windows only what is known of it', () => {
+    const line = (over: Partial<ClaudeDirLimits>) => noLimitsLine(view([{ ...codex, tracked: false, ...over }])[0])
+    expect(line({ account: null, plan: null })).toBe('Codex reports no limits without an account.')
+    expect(line({ account: null, plan: 'API key' })).toBe('Codex doesn’t report limits for this account.')
+  })
+})
+
+describe('usedUpWindow', () => {
+  const reset = '2026-10-20T14:10:00.000Z'
+  const full = (label: string, resetsAt: string, percent = 100): LimitWindow => ({ kind: label, label, percent, resetsAt, severity: 'normal' })
+  const windows = [full('5-hour window', reset), full('Weekly', '2026-10-24T08:30:00.000Z', 40)]
+
+  it('finds the profile’s full window by its reset', () => {
+    const dirs = [dir(2, 'Codex', { windows }), dir(2, 'Codex', { windows: [full('Daily', reset)], machine: studio })]
+    expect(usedUpWindow(dirs, 'self:2', '2026-10-20T14:10:01.000Z')).toBe('5-hour window')
+    expect(usedUpWindow(dirs, 'm1:2', reset)).toBe('Daily')
+    expect(usedUpWindow(dirs, 'self:1', reset)).toBeNull()
+  })
+
+  it('names none where two could be it', () => {
+    expect(usedUpWindow([dir(2, 'Codex', { windows: [...windows, full('5-hour window · Mini', reset)] })], 'self:2', reset)).toBeNull()
   })
 })

@@ -31,12 +31,13 @@ import type { OrbitalDb } from '../db/database.js';
 import type { ImageStore } from '../images/store.js';
 import { DeviceStore, type RemoteDevice } from './devices.js';
 import { DeviceWatcher } from './deviceWatcher.js';
+import type { SessionProvider } from './outdatedClient.js';
 import { loadOrCreateIdentity, macDisplayName, readIdentity, serverDeviceKind, serverHello } from './identity.js';
 import { createPhoneFileReader, type PhoneFileReader } from './phoneFiles.js';
 import { GroupExitStore, GroupMembershipStore, PendingRevokes, RosterStore } from './rosterStore.js';
 import type { WorkingTrees } from '../git/workingTrees.js';
 import { openDeviceChannel, type PhoneTooOld } from './deviceChannel.js';
-import type { InjectFn } from './servingHalf.js';
+import type { InjectFn, ServingHalfOptions } from './servingHalf.js';
 import { RelayClient, type RelayClientOptions, type RelayRefusal } from './relayClient.js';
 import { wakeSecret, wakeToken } from './wake.js';
 import type { Presence } from './presence.js';
@@ -138,8 +139,14 @@ export type RemoteServiceOptions = {
    * (§ 10). Absent, none is.
    */
   foreign?: (sessionId: string) => boolean;
+  /** What a session runs on, for a client that knows only Claude (`OutdatedClient`). */
+  providerOf?: SessionProvider;
+  /** Whether a session is hidden, its provider being switched off (`HiddenSessions`). */
+  hidden?: (sessionId: string) => boolean;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
   forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
+  /** Transcribes a member's recording (spec 2026-12-29-voice-dictation-design § Phone). */
+  dictation?: ServingHalfOptions['dictation'];
 };
 
 export class RemoteService {
@@ -813,8 +820,11 @@ export class RemoteService {
       // Get current grants for this device from settings (spec 2026-10-19-member-grants-design § 1).
       getGrants: () => this.opts.settings.get('remote_grants'),
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
+      ...(this.opts.hidden ? { hidden: this.opts.hidden } : {}),
+      ...(this.opts.providerOf ? { providerOf: this.opts.providerOf } : {}),
       peerKind: device.kind,
       ...(this.opts.forkIn ? { forkIn: this.opts.forkIn } : {}),
+      ...(this.opts.dictation ? { dictation: this.opts.dictation } : {}),
     });
     opened.on((event) => {
       // A closed channel is terminal: the next frame from this device builds a fresh one.

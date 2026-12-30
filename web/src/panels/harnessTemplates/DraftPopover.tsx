@@ -3,10 +3,12 @@ import type { KeyboardEvent, RefObject } from 'react'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
 import { isListable } from '../../lib/harnessSession'
+import { providerMarkOf } from '../../lib/providers'
 import { useNow } from '../../lib/useNow'
 import { tagColor, type DraftModel, type KnownHarnessProject, type TemplateScope } from '../../lib/types'
 import { holdLaunchSubscription, useOrbital } from '../../store/store'
 import { lastLaunch } from '../NewSessionDialog'
+import { PROVIDER_INK } from '../../ui/ProviderMark'
 import { filterPickerSessions, projectOfCwd, ranAgo, type PickerSession } from './logic'
 import { KEY_WARNING, Popover, PRIMARY_BUTTON, ScopeMark, Seg, SegShell } from './parts'
 import { ScopePicker } from './ScopePicker'
@@ -39,6 +41,14 @@ function SessionMeta({ session, now }: { session: PickerSession; now: number }) 
   const sep = <span className="text-line/30">·</span>
   return (
     <span className="flex flex-wrap items-center gap-1.5 font-mono fs-10 text-ink-900/62">
+      {session.provider && (
+        <>
+          <span data-provider-mark className={PROVIDER_INK}>
+            {session.provider}
+          </span>
+          {sep}
+        </>
+      )}
       <span className="flex items-center gap-[5px] text-ink-200/85">
         <ScopeMark scope="project" />
         {session.project}
@@ -228,6 +238,7 @@ export function DraftPopover({
         .map((s) => ({
           id: s.id,
           title: s.title || s.cwd,
+          provider: providerMarkOf(s, sessionsById),
           project: projectOfCwd(s.cwd, projects).name,
           tags: s.tagIds.flatMap((id) => {
             const tag = tags.find((t) => t.id === id)

@@ -1,3 +1,11 @@
+import { isCompactCommand } from '@orbital/shared/compaction'
+import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
+import { useSessionHas } from '../store/useSessionHas'
+import { UnknownProvider } from './UnknownProvider'
+import { useProviderMark, useSessionProvider } from '../store/useProviders'
+import { defaultProviderModel, sessionCatalog, sessionProviderName } from '../lib/providers'
+import { asksToLeaveSandbox } from '../lib/crossing'
+import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
@@ -22,8 +30,8 @@ import {
 } from '../lib/usage'
 import { api } from '../lib/api'
 import { GLINT_ACCENT_HUE, TopGlint } from '../ui/TopGlint'
-import { composerHintFor, composerPlaceholderFor } from '../lib/decisionCard'
-import { reportError } from '../lib/errors'
+import { composerHintFor, composerPlaceholderFor, sandboxComposerHint } from '../lib/decisionCard'
+import { reportError, reportFailure } from '../lib/errors'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
 import { Panel, windowStripPadding } from '../ui/Panel'
@@ -48,6 +56,7 @@ import { ModeSwitcher } from './ModeSwitcher'
 import { Select } from '../ui/Select'
 import { Button } from '../ui/Button'
 import { Composer } from './Composer'
+import { useDictation } from './dictation/useDictation'
 import { useAttachments } from './useAttachments'
 import { registerBrowserIntake } from '../lib/useBrowserBridge'
 import { composerSendable } from '../lib/browserBridge'
@@ -65,6 +74,7 @@ import { primaryTag } from '../lib/primaryTag'
 import {
   askToClear, askToTakeOver, changeTag, regenerateName, renameTaken, useSessionActions,
 } from '../store/sessionActions'
+import { NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { MCP_COMMAND, isMcpCommand } from '../lib/mcp'
 import { useMcpUi } from '../store/mcp'
@@ -87,9 +97,9 @@ import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
 import { AlertChip } from './AlertBell'
 import { PIN_TOOLTIP_DELAY_MS, UtilityStrip } from './UtilityStrip'
-import { endedFootnote, formatContextWindow, formatTokens } from '../lib/format'
+import { endedFootnote, formatContextWindow, formatElapsed, formatTokens } from '../lib/format'
 import { contextWindowFor } from '../lib/models'
-import { COMPACTING_PLACEHOLDER, compactConfirmCount, compactingOf, formatElapsed } from '../lib/compaction'
+import { COMPACTING_PLACEHOLDER, compactConfirmCount, compactingOf } from '../lib/compaction'
 import { useAsOfNow } from '../lib/asOfClock'
 import { useNow } from '../lib/useNow'
 import { useCompactionUi } from '../store/compaction'
@@ -217,7 +227,11 @@ export function DetailPanel({
     session?.loginWait && session.source !== 'terminal' ? loginWaitLabels(session.loginWait, loginProfileName) : null
   // What the switcher offers is the session's own account's catalog — read
   // from the device it runs on, whose directory ids are its own.
-  const switcherModels = useClaudeDirModels(session?.claudeDirId, true, session?.machine?.id)
+  const claudeModels = useClaudeDirModels(session?.claudeDirId, true, session?.machine?.id)
+  const provider = useSessionProvider(session)
+  const providerMark = useProviderMark(session)
+  const known = isKnownProvider(session?.provider)
+  const ownModels = session ? sessionCatalog(session, provider, claudeModels) : claudeModels
   const tags = useOrbital(useShallow((s) => s.tags))
   const settings = useOrbital(useShallow((s) => s.settings))
   const models = useOrbital(useShallow((s) => s.models))
@@ -234,6 +248,8 @@ export function DetailPanel({
   // The question this session is stopped on, and what has been answered of it
   // so far (spec: 2026-09-20-interactive-decisions-design § Web UI).
   const pendingDecision = useOrbital((s) => (id ? s.pendingDecisions[id] : undefined))
+  const denied = useDenial((s) => Boolean(id && s.asked[id]))
+  const answeredNo = useOrbital((s) => (pendingDecision ? s.decisionVerdicts[pendingDecision.id]?.approved === false : true))
   // Where the pending question card is — a question, or its review — and
   // so what ⏎ in the composer does (spec
   // 2026-10-21-question-card-go-back-design § Composer).
@@ -283,6 +299,11 @@ export function DetailPanel({
   const titleAbandoned = useRef(false)
   // Whether this session's name is being written — by the button below or
   // by the context menu's Regenerate name, which share the store's list.
+  const canRewind = useSessionHas(id, 'rewind')
+  const canMcp = useSessionHas(id, 'mcp')
+  const canListCommands = useSessionHas(id, 'commands')
+  const canCompact = useSessionHas(id, 'compact')
+  const canRegenerateName = useSessionHas(id, 'helperQueries')
   const retitling = useSessionActions((s) => (id ? s.retitling.includes(id) : false))
   // Per session and in the store, so leaving for another session and coming
   // back does not lose a half-written message.
@@ -531,11 +552,13 @@ export function DetailPanel({
   const stateRowRef = useRef<HTMLDivElement | null>(null)
   // A hidden panel draws no control, so it serves no key either.
   const shown = selectedId != null && !hidden ? session : undefined
+  // What the keys ask of the agent; one this Orbital does not know is asked nothing.
+  const driven = known ? shown : undefined
   // Stop sits in the composer, which a terminal-live session does not get.
   useCommand(
     'session.interrupt',
     () => setDialog('stop'),
-    shown?.status === 'working' && !isReadOnly(shown) && lock === null
+    driven?.status === 'working' && !isReadOnly(driven) && lock === null
   )
   // Clear and End are Orbital's own, as the strip draws them (`UtilityStrip`).
   useCommand(
@@ -543,7 +566,7 @@ export function DetailPanel({
     () => {
       if (shown) askToClear(shown.id)
     },
-    shown?.source === 'web' && !pendingSetup(shown)
+    driven?.source === 'web' && !pendingSetup(driven)
   )
   // ⌘⇧H toggles the harness panel, as the pill and the strip button do;
   // terminal sessions cannot take a harness.
@@ -552,7 +575,7 @@ export function DetailPanel({
     () => {
       if (shown) useOrbital.getState().openHarness(shown.id)
     },
-    harnessEnabled(settings) && shown?.source === 'web' && !pendingSetup(shown)
+    harnessEnabled(settings) && driven?.source === 'web' && !pendingSetup(driven)
   )
   // ⌘⇧P toggles the progress list, as its pill does — once the agent has written one.
   useCommand(
@@ -565,7 +588,7 @@ export function DetailPanel({
   useCommand(
     'session.end',
     () => setDialog('end'),
-    shown?.source === 'web' && shown.status !== 'ended'
+    driven?.source === 'web' && driven.status !== 'ended'
   )
   useCommand(
     'session.pin',
@@ -578,6 +601,16 @@ export function DetailPanel({
   // The session's linked worktree, for the cleanup strip under the where row
   // and ⋯ → Remove worktree (canvas 63e). Read while the panel is up only.
   const worktree = useSessionWorktree(session, Boolean(id) && (standalone ? Boolean(selectedId) : mounted))
+
+  // Dictation into this session's composer (spec 2026-12-29-voice-dictation-design):
+  // nothing at all while its Labs switch is off. Send when done sends through
+  // the panel's own send, with every rule that holds a send back.
+  const dictation = useDictation({
+    scope: id ?? '',
+    mount: 'panel',
+    onSend: () => handleSend(),
+    crowded: session?.status === 'working',
+  })
 
   // Standalone has nothing to slide away to: it shows whenever its session is
   // selected, which is from the moment the window seats it.
@@ -638,7 +671,7 @@ export function DetailPanel({
    * the draft is nothing more than the command being typed.
    */
   function handleAcceptAction(insert: string): boolean {
-    if (insert !== MCP_COMMAND || attachments.armed) return false
+    if (insert !== MCP_COMMAND || attachments.armed || !canMcp) return false
     if (!MCP_COMMAND.startsWith(prompt.trim())) return false
     handleSend(MCP_COMMAND)
     return true
@@ -655,6 +688,7 @@ export function DetailPanel({
     // (spec 2026-09-29-rewind-design § Behaviour 1). While a rewind is
     // pending it does nothing — Cancel rewind is the way back.
     if (isRewindCommand(text) && !attachments.armed) {
+      if (!canRewind) return reportFailure(NO_REWIND_LINE)
       if (rewindPending) return
       setPrompt('')
       if (!picking) togglePick(sessionId)
@@ -665,10 +699,12 @@ export function DetailPanel({
     // it as a message (spec 2026-10-01-mcp-servers-in-the-session-design
     // § Where it lives).
     if (isMcpCommand(text) && !attachments.armed) {
+      if (!canMcp) return reportFailure(NO_MCP_LINE)
       setPrompt('')
       useMcpUi.getState().open(sessionId)
       return
     }
+    if (isCompactCommand(text) && !canCompact) return reportFailure(NO_COMPACT_LINE)
     // A turn sent from pick mode ends it.
     leavePick()
     // A `/compact` past running subagents asks first; the draft stays for a
@@ -720,7 +756,12 @@ export function DetailPanel({
   const notStarted = session ? pendingSetup(session) : null
   const setupWords = notStarted ? setupComposer(notStarted) : null
   const promptPlaceholder =
-    setupWords?.placeholder ?? (session?.status === 'ended' ? 'Continue conversation…' : 'Send a message…')
+    setupWords?.placeholder ??
+    (session?.status === 'ended'
+      ? 'Continue conversation…'
+      : providerMark
+        ? `Reply to ${providerMark}…`
+        : 'Send a message…')
 
   // The question the card has open — the first unanswered one, or one
   // reopened to change it — or undefined once the card is sent, which is
@@ -739,7 +780,11 @@ export function DetailPanel({
   // Claude what to do differently". The composer has to say so before anyone
   // presses ⏎ expecting the opposite (spec
   // 2026-09-23-permission-and-plan-decisions-design § Answering).
+  const sandboxAsk = pendingDecision !== undefined && !isTerminalLive && asksToLeaveSandbox(pendingDecision)
+  // Canvas 84d CODEX · AFTER DENY: from the press on, also before the request is gone.
+  const reasonOffered = denied && answeredNo && !setupWords
   const openVerdictKind =
+    !reasonOffered &&
     pendingDecision && pendingDecision.kind !== 'question' && !isTerminalLive
       ? pendingDecision.kind
       : undefined
@@ -1038,7 +1083,7 @@ export function DetailPanel({
               NOT gated on `source === 'web'` the way Clear is: the server
               names a session from the transcript on disk, which a terminal
               session has exactly like a web one. */}
-          {session && (
+          {session && canRegenerateName && (
             <Tooltip
               title="Regenerate name"
               description="Names this session from what it has actually been doing."
@@ -1059,12 +1104,22 @@ export function DetailPanel({
           )}
         </div>
 
-        {session && (
+        {session && !known && (
+          // Canvas 84g: its state and its provider's name, and none of the
+          // controls that need the provider's own words.
+          <div className="mt-3 flex items-center gap-3.5">
+            <Badge variant="status" state={stateKey} asOf={stateAsOf(session.machine, deviceNow)} />
+            <span className="font-mono fs-10.5 text-ink-500/80">{sessionProviderName(session)}</span>
+          </div>
+        )}
+        {session && known && (
           <>
             {/* Row 3 — meta (canvas 9d): tag dropdown left, model badge and
                 permission dot pushed right; one wrapping row, 6px gap, 14px
-                below the title block. The status lives in row 4. */}
-            <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                below the title block. The status lives in row 4. With the
+                provider's name before the model it does not wrap: the model
+                gives way first, then the profile, and the tag last. */}
+            <div className={`mt-3.5 flex items-center gap-1.5 ${providerMark ? '' : 'flex-wrap'}`}>
               {sessionTag && (
                 <Select
                   variant="tag"
@@ -1083,13 +1138,15 @@ export function DetailPanel({
               )}
               {/* Canvas 44b: the session's Claude directory, after the tag chip,
                   with two or more configured. Read-only. */}
-              {claudeDirMark && <ClaudeDirChip mark={claudeDirMark} />}
+              {claudeDirMark && <ClaudeDirChip mark={claudeDirMark} {...(providerMark ? { className: 'min-w-8 shrink-[1000]' } : {})} />}
               <span aria-hidden className="flex-1" />
               {(session.model || session.resolvedModel || models.length > 0) && (
                 <ModelSwitcher
                   session={session}
-                  models={switcherModels}
-                  defaultValue={settings.default_model ?? null}
+                  models={ownModels}
+                  provider={provider}
+                  providerMark={providerMark}
+                  defaultValue={defaultProviderModel(provider)?.id ?? settings.default_model ?? null}
                   hidden={hidden}
                   disabledReason={
                     isTerminalLive
@@ -1099,7 +1156,7 @@ export function DetailPanel({
                   }
                 />
               )}
-              <ModeSwitcher session={session} disabled={isTerminalLive || lock !== null} />
+              <ModeSwitcher session={session} disabled={isTerminalLive || lock !== null || !sessionHas(session, 'setMode')} />
             </div>
 
             {/* Row 4 — status (canvas `Feature - Detail header` 9d): the state
@@ -1313,7 +1370,7 @@ export function DetailPanel({
           ].join(' ')}
           inert={galleryOpen || undefined}
         >
-          <Transcript sessionId={id} />
+          {session && !known ? <UnknownProvider session={session} /> : <Transcript sessionId={id} />}
         </div>
         {gallery.mounted && (
           <div
@@ -1351,7 +1408,7 @@ export function DetailPanel({
       {/* 4a's foot note: what the pin promises, or how long this session has
           left on the map. Only an ended session has either to say — a live
           one is not going anywhere. */}
-      {footNote && (
+      {footNote && known && (
         <div className="mx-[22px] mb-3.5 rounded-[10px] border border-line/10 bg-space/45 px-3.5 py-3 font-mono fs-10.5 leading-[1.7] text-ink-900/70 [text-wrap:pretty]">
           {footNote}
         </div>
@@ -1359,6 +1416,7 @@ export function DetailPanel({
 
       {/* Composer — canvas 1b: padding 14px 16px 16px over a hairline rule. */}
       <div
+        hidden={!known}
         className="border-t border-line/14 px-4 pb-4 pt-3.5"
         // Canvas 9f D: during the review ⇧⇥ from the composer jumps to the
         // card's Send.
@@ -1431,6 +1489,7 @@ export function DetailPanel({
             actOnAccept={handleAcceptAction}
             placement="above"
             variant="panel"
+            commandsOffered={canListCommands}
             // Canvas 9c: one hint line rewritten while a question is open —
             // ⏎ answers it, it does not start a new turn.
             // Canvas 27a: pick mode and a pending rewind rewrite it too, in
@@ -1449,6 +1508,8 @@ export function DetailPanel({
                   ? prompt.trim()
                     ? `${chordLabel('Enter')} is held — this stays here until the answers are sent`
                     : `${chordLabel('Enter')} here won’t send them · ${chordLabel('shift+Tab')} jumps to Send`
+                : sandboxAsk
+                  ? sandboxComposerHint()
                 : openVerdictKind
                   ? composerHintFor(openVerdictKind, pendingDecision?.kind === 'view' ? pendingDecision.title : undefined)
                   : (setupWords?.hint ??
@@ -1456,7 +1517,7 @@ export function DetailPanel({
                     `${chordLabel('Enter')} send · ${chordLabel('shift+Enter')} newline · # mention${pasteImageHint()}`)
             }
             answering={
-              !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined)
+              !picking && !rewindPending && (openDecisionQuestion !== undefined || openVerdictKind !== undefined || reasonOffered)
             }
             hintBright={picking || rewindPicked !== null || rewindPending !== null}
             hintHeld={reviewHeld && !picking && !rewindPicked && !rewindPending}
@@ -1514,6 +1575,8 @@ export function DetailPanel({
                   ? 'Your answers are ready — Send is in the card above'
                 : openVerdictKind
                   ? composerPlaceholderFor(openVerdictKind)
+                : reasonOffered && session
+                  ? reasonPlaceholder(sessionProviderName(session))
                   : promptPlaceholder
             }
             aria-label="Prompt"
@@ -1527,6 +1590,7 @@ export function DetailPanel({
             onBrowserDismiss={() => id && dismissBrowserSelection(id)}
             attachments={attachments}
             dropArmed={dropArmed}
+            dictation={dictation}
             // In a hint row narrower than 440px (a narrow panel) the buttons
             // keep only their glyphs — ■ and ↑ — rather than breaking "Send ↑"
             // over two lines; the words stay as their accessible names.
@@ -1535,7 +1599,7 @@ export function DetailPanel({
                 {/* Canvas 27a/27c: ↶ left of Send, a 30px chip lit while
                     pick mode is on. Gone while a rewind is pending — Cancel
                     rewind is the way back. */}
-                {!rewindPending && !setupWords && (
+                {!rewindPending && !setupWords && canRewind && (
                   <span className="flex shrink-0">
                     <Tooltip
                       title="Rewind"

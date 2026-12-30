@@ -1,8 +1,9 @@
 import { WORKTREES_DIR, type LaunchHarnessPlan, type SessionSetup } from '@orbital/shared/worktree'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { chordLabel } from './keymap'
 import { deviceOf } from './devices'
 import { homePath } from './format'
-import type { ApiSession, GitLocation, PermissionMode } from './types'
+import type { ApiSession, GitLocation } from './types'
 import { STAND_IN_FAILED, STAND_IN_NAMING } from './whereForm'
 
 /**
@@ -236,8 +237,11 @@ export interface NewSessionPrefill {
   /** The device the session was launched on (`deviceOf`). */
   device: string
   cwd: string
-  permissionMode: PermissionMode
+  /** What it ran on; its mode, model and effort are that provider's. */
+  provider: string
+  permissionMode: string
   model: string | null
+  effort: string | null
   tagId: number | null
   claudeDirId: number | null
   prompt: string
@@ -249,7 +253,7 @@ export interface NewSessionPrefill {
 }
 
 export function withoutWorktreePrefill(
-  session: Pick<ApiSession, 'id' | 'title' | 'machine'>,
+  session: Pick<ApiSession, 'id' | 'title' | 'machine' | 'provider'>,
   setup: SessionSetup,
 ): NewSessionPrefill {
   const { launch } = setup
@@ -258,8 +262,10 @@ export function withoutWorktreePrefill(
     title: session.title,
     device: deviceOf(session),
     cwd: launch.cwd,
-    permissionMode: launch.permissionMode as PermissionMode,
+    provider: session.provider ?? DEFAULT_PROVIDER,
+    permissionMode: launch.permissionMode,
     model: launch.model ?? null,
+    effort: launch.effort ?? null,
     tagId: launch.tagId ?? null,
     claudeDirId: launch.claudeDirId ?? null,
     prompt: setupPromptText(setup),

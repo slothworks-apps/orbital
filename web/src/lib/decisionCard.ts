@@ -11,9 +11,6 @@ import { chordLabel } from './keymap'
  * kinds that are answered with a verdict rather than with words.
  */
 
-/** The tool whose call is a plan waiting for approval rather than a permission ask. */
-export const PLAN_TOOL_NAME = 'ExitPlanMode'
-
 /** The refusal field's cap, in step with the question card's own free-text cap. */
 export const DECLINE_TEXT_CAP = 500
 
@@ -35,13 +32,17 @@ export function decisionChipLabel(kind: 'permission' | 'plan' | 'view'): string 
  * assembles from raw input would be guessing, and the detail block below the
  * headline shows the whole input anyway.
  */
-export function decisionHeadline(decision: PendingVerdictDecision | PendingViewDecision): string {
+export function decisionHeadline(
+  decision: PendingVerdictDecision | PendingViewDecision,
+  /** The name of the session's provider (`sessionProviderName`). */
+  provider = 'Claude',
+): string {
   // A waiting view (spec 2026-11-18-generated-views-design): its title is the view's, not a sentence.
   if (decision.kind === 'view') return `${decision.title.trim() || 'A view'} is waiting for you`
   if (decision.title?.trim()) return decision.title.trim()
-  if (decision.kind === 'plan') return 'Claude has a plan and wants to start on it'
+  if (decision.kind === 'plan') return `${provider} has a plan and wants to start on it`
   const tool = decision.toolName?.trim()
-  return tool ? `Claude wants to use ${tool}` : 'Claude is asking for permission'
+  return tool ? `${provider} wants to use ${tool}` : `${provider} is asking for permission`
 }
 
 /**
@@ -111,6 +112,11 @@ export function composerHintFor(kind: 'permission' | 'plan' | 'view', viewTitle?
   return kind === 'plan'
     ? `${chordLabel('Enter')} sends this back as plan feedback · ${chordLabel('shift+Enter')} newline`
     : `${chordLabel('Enter')} declines with your reason · ${chordLabel('shift+Enter')} newline`
+}
+
+/** The same for a request whose answer takes no words (canvas 84d): they follow it as a message. */
+export function sandboxComposerHint(): string {
+  return `${chordLabel('Enter')} denies, then sends this · ${chordLabel('shift+Enter')} newline`
 }
 
 /** The composer's placeholder while a verdict decision is parked. */

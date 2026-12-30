@@ -15,6 +15,7 @@ function planet(id: string, contextFill: ContextFill | null): ScenePlanet {
     footprint: 1,
     leaving: false,
     modelFamily: null,
+    providerMark: null,
     deviceName: null,
     dated: false,
     secondLine: null,

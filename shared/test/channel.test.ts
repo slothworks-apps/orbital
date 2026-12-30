@@ -5,6 +5,7 @@ import {
   type ChannelReply, type ChannelServer,
 } from '../src/remote/channel.js';
 import { BLOB_CHUNK_BYTES } from '../src/remote/messages.js';
+import { DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS } from '../src/dictation.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { HANDSHAKE_BYTES, startHandshake } from '../src/remote/handshake.js';
@@ -100,6 +101,71 @@ describe('Channel', () => {
     expect((await downA).bytes[0]).toBe(2);
     await expect(up).resolves.toMatchObject({ kind: 'ok' });
     expect([...aServer.uploads.keys()].every((id) => id >= RESPONDER_FIRST_ID)).toBe(true);
+  });
+
+  describe('putDictation (spec 2026-12-29-voice-dictation-design § Phone)', () => {
+    /** A pair whose b keeps the reply it was opened with and the media type of every upload, so a test can answer as a Mac. */
+    function withReply(p: ReturnType<typeof pair>) {
+      let reply: ChannelReply | null = null;
+      const mediaTypes: string[] = [];
+      const { open, ask } = p.bServer;
+      p.bServer.open = (r, peer) => { reply = r; open(r, peer); };
+      p.bServer.ask = (msg) => { if (msg.t === 'blob_put') mediaTypes.push(msg.mediaType); ask(msg); };
+      return { ...p, mediaTypes, reply: () => reply! };
+    }
+
+    it('answers the text the Mac heard', async () => {
+      const p = withReply(pair());
+      p.bServer.chunk = (c) => { if (c.last) p.reply().json({ t: 'blob_put_done', id: c.id, text: 'ahoj' }); };
+      p.a.start();
+      p.pump();
+      const put = p.a.putDictation(new Uint8Array(10));
+      p.pump();
+      await expect(put).resolves.toEqual({ text: 'ahoj' });
+      expect(p.mediaTypes).toEqual([DICTATION_MEDIA_TYPE]);
+    });
+
+    it("answers the Mac's refusal as an error, and an older Mac's not_image too", async () => {
+      for (const error of ['not_ready', 'not_image']) {
+        const p = withReply(pair());
+        p.bServer.chunk = (c) => { if (c.last) p.reply().json({ t: 'blob_put_done', id: c.id, error }); };
+        p.a.start();
+        p.pump();
+        const put = p.a.putDictation(new Uint8Array(10));
+        p.pump();
+        await expect(put).resolves.toEqual({ error });
+      }
+    });
+
+    it('waits DICTATION_REQUEST_TIMEOUT_MS for the answer, not REQUEST_TIMEOUT_MS', async () => {
+      vi.useFakeTimers();
+      const p = withReply(pair());
+      p.bServer.chunk = () => {};
+      p.a.start();
+      p.pump();
+      const put = p.a.putDictation(new Uint8Array(10));
+      p.pump();
+      let settled: unknown = null;
+      put.then((v) => { settled = v; }, (e) => { settled = e; });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
+      expect(settled).toBeNull();
+      await vi.advanceTimersByTimeAsync(DICTATION_REQUEST_TIMEOUT_MS - REQUEST_TIMEOUT_MS);
+      expect(settled).toEqual(new TunnelError('timeout'));
+      p.a.close();
+    });
+
+    it('an image upload still answers its entry, and a stray text is no image', async () => {
+      const p = withReply(pair());
+      p.a.start();
+      p.pump();
+      const image = p.a.putBlob(new Uint8Array(10), 'image/png');
+      p.pump();
+      await expect(image).resolves.toMatchObject({ kind: 'ok' });
+      p.bServer.chunk = (c) => { if (c.last) p.reply().json({ t: 'blob_put_done', id: c.id, text: 'x' }); };
+      const stray = p.a.putBlob(new Uint8Array(10), 'image/png');
+      p.pump();
+      await expect(stray).rejects.toEqual(new TunnelError('lost'));
+    });
   });
 
   it('oversized answer: the asker gets 413, nothing throws', async () => {

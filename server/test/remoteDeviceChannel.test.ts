@@ -8,6 +8,7 @@ import {
   type AnswerMessage, type HelloMessage,
 } from '@orbital/shared/remote/messages';
 import { NEEDS_INPUT_SETTLE_MS } from '@orbital/shared/notifications';
+import { DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
 import { PHONE_KNOWS_APP_TOO_OLD } from '@orbital/shared/remote/version';
 import { PAIR_NAME_MAX_CHARS } from '@orbital/shared/remote/relayApi';
 import { MAX_INNER_BYTES, type Channel } from '@orbital/shared/remote/channel';
@@ -20,7 +21,7 @@ import { DeviceWatcher } from '../src/remote/deviceWatcher.js';
 import { PHONE_TEXT_PREVIEW_MAX_BYTES, createPhoneFileReader, type PhoneFileReader } from '../src/remote/phoneFiles.js';
 import { openDeviceChannel } from '../src/remote/deviceChannel.js';
 import { serverHello } from '../src/remote/identity.js';
-import type { InjectFn } from '../src/remote/servingHalf.js';
+import { BLOB_PUT_MAX_BYTES, type InjectFn, type ServingHalfOptions } from '../src/remote/servingHalf.js';
 import { wakeToken } from '../src/remote/wake.js';
 import { makeTmpDir, openTmpDb } from './tmp.js';
 
@@ -64,7 +65,8 @@ function build(opts: {
   inject?: InjectFn; handshake?: boolean; files?: PhoneFileReader; minPhoneVersion?: string;
   atMac?: () => boolean; foreign?: (sessionId: string) => boolean;
   peerKind?: string | null; forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
-  getGrants?: () => string | undefined;
+  getGrants?: () => string | undefined; hidden?: (sessionId: string) => boolean;
+  dictation?: ServingHalfOptions['dictation'];
 } = {}) {
   const mac = generateIdentity();
   const hub = new Hub({ heartbeatIntervalMs: 60_000 });
@@ -83,6 +85,8 @@ function build(opts: {
     images, imagesDir: dir, files: opts.files ?? (() => ({ status: 404 })),
     notifications, send: phone.onMacBody, onSeen, onAppVersion, minPhoneVersion: opts.minPhoneVersion,
     atMac: opts.atMac, foreign: opts.foreign, peerKind: opts.peerKind, forkIn: opts.forkIn, getGrants: opts.getGrants,
+    dictation: opts.dictation,
+    hidden: opts.hidden,
   });
   session.on((e) => { if (e.type === 'closed') onClose(); });
   // The initiator's half exists from the start; only the responder's waits for `complete`.
@@ -166,6 +170,8 @@ describe('device channel, served by this server', () => {
     phone.send({ t: 'http', id: 2, method: 'GET', path: '/api/files/image?path=/etc/passwd' });
     await new Promise((r) => setTimeout(r, 0));
     expect(inject).toHaveBeenCalledTimes(1);
+    phone.send({ t: 'http', id: 3, method: 'GET', path: '/api/sessions', bySession: true });
+    expect(inject.mock.calls.map(([req]) => (req as { bySession?: boolean }).bySession)).toEqual([false, true]);
     // The asking device rides along, for `DEVICE_HEADER`.
     expect(inject.mock.calls[0][0]).toMatchObject({ method: 'GET', url: '/api/sessions?limit=2', device: deviceId(phone.me.publicKey) });
     expect(phone.out).toContainEqual({ t: 'http_res', id: 1, status: 200, body: { url: '/api/sessions?limit=2' } });
@@ -363,6 +369,88 @@ describe('device channel, served by this server', () => {
     phone.sendBlob({ kind: 'blob', id: 2, seq: 0, last: true, bytes: new Uint8Array(9) });
     expect(phone.out).toContainEqual({ t: 'blob_put_done', id: 2, error: 'size_mismatch' });
   });
+  // Spec 2026-12-29-voice-dictation-design § Phone.
+  describe('a recording for dictation', () => {
+    const wav = new Uint8Array(Buffer.from('RIFF....WAVEfmt '));
+    const answered = (out: unknown[], id: number) => out.filter((m) => (m as { t: string; id?: number }).t === 'blob_put_done' && (m as { id: number }).id === id);
+    function sendRecording(phone: ReturnType<typeof build>['phone'], id: number, bytes = wav) {
+      phone.send({ t: 'blob_put', id, mediaType: DICTATION_MEDIA_TYPE, bytes: bytes.length });
+      for (const chunk of chunkBlob(id, bytes)) phone.sendBlob(chunk);
+    }
+
+    it('is transcribed in memory and answered with the text, never stored as an image', async () => {
+      const heard: Buffer[] = [];
+      const dictation = { transcribeForMember: vi.fn(async (b: Buffer) => { heard.push(b); return { text: 'ahoj' }; }) };
+      const { phone, images } = build({ peerKind: 'phone', dictation });
+      const putBytes = vi.spyOn(images, 'putBytes');
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      await vi.waitFor(() => expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, text: 'ahoj' }]));
+      expect(Buffer.concat(heard)).toEqual(Buffer.from(wav));
+      expect(putBytes).not.toHaveBeenCalled();
+    });
+
+    it("passes the Mac's refusal through as the error", async () => {
+      const dictation = { transcribeForMember: async () => ({ error: 'not_ready' as const }) };
+      const { phone } = build({ dictation });
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      await vi.waitFor(() => expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, error: 'not_ready' }]));
+    });
+
+    it('answers failed when the transcription throws', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const dictation = { transcribeForMember: async () => { throw new Error('gone'); } };
+      const { phone } = build({ dictation });
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      await vi.waitFor(() => expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, error: 'failed' }]));
+      warn.mockRestore();
+    });
+
+    it('is refused as forbidden without the sessions grant, before any byte is held', () => {
+      const dictation = { transcribeForMember: vi.fn(async () => ({ text: 'x' })) };
+      let id = '';
+      const { phone } = build({ dictation, getGrants: () => JSON.stringify({ [id]: { sessions: false } }) });
+      id = deviceId(phone.me.publicKey);
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, error: 'forbidden' }]);
+      expect(dictation.transcribeForMember).not.toHaveBeenCalled();
+    });
+
+    it('has its own cap: past DICTATION_PUT_MAX_BYTES too_large, past the image cap still taken', () => {
+      const dictation = { transcribeForMember: vi.fn(async () => ({ text: 'x' })) };
+      const { phone } = build({ dictation });
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      phone.send({ t: 'blob_put', id: 1, mediaType: DICTATION_MEDIA_TYPE, bytes: DICTATION_PUT_MAX_BYTES + 1 });
+      expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, error: 'too_large' }]);
+      phone.send({ t: 'blob_put', id: 2, mediaType: DICTATION_MEDIA_TYPE, bytes: BLOB_PUT_MAX_BYTES + 1 });
+      expect(answered(phone.out, 2)).toEqual([]);
+    });
+
+    it('drops the answer when the channel was reset during the transcription', async () => {
+      let finish: (v: { text: string }) => void = () => {};
+      const dictation = { transcribeForMember: vi.fn(() => new Promise<{ text: string }>((r) => { finish = r; })) };
+      const { phone } = build({ dictation });
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      expect(dictation.transcribeForMember).toHaveBeenCalledTimes(1);
+      phone.rehandshake();
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      finish({ text: 'late' });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(answered(phone.out, 1)).toEqual([]);
+    });
+
+    it('ends at not_image on a Mac that does not transcribe, as an older Mac answers', () => {
+      const { phone } = build();
+      phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
+      sendRecording(phone, 1);
+      expect(answered(phone.out, 1)).toEqual([{ t: 'blob_put_done', id: 1, error: 'not_image' }]);
+    });
+  });
+
   it('names this server with its name cut to PAIR_NAME_MAX_CHARS, so its hello always parses', () => {
     const long = 'm'.repeat(PAIR_NAME_MAX_CHARS + 20);
     const hello = serverHello({ serverVersion: '0.15.0', name: long, kind: 'desktop' });
@@ -422,7 +510,7 @@ function pngOf(w: number, h: number, bytes = 64): Buffer {
  * the outside dir are in the OS temp dir, which on macOS is a symlink
  * (`/var` → `/private/var`), so a named path is read through its realpath.
  */
-function fileWorld() {
+function fileWorld(opts: { hidden?: (sessionId: string) => boolean } = {}) {
   const db = openTmpDb('phone-files');
   const projectsDir = makeTmpDir('phone-projects');
   const cwd = makeTmpDir('phone-cwd');
@@ -437,7 +525,7 @@ function fileWorld() {
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `Saved ${named}` }] } }) + '\n',
   );
   db.insert(sessions).values({ id: 'sf', projectDir: 'p', cwd, title: 'files', lastAt: 1, source: 'web' }).run();
-  const { phone } = build({ files: createPhoneFileReader(db, (id, projectDir) => join(projectsDir, projectDir, `${id}.jsonl`)) });
+  const { phone } = build({ ...opts, files: createPhoneFileReader(db, (id, projectDir) => join(projectsDir, projectDir, `${id}.jsonl`)) });
   phone.send({ t: 'hello', protocol: PROTOCOL_VERSION, app: 'x' });
   let nextId = 1;
   /** One `file_get`; its `blob_meta`, and its bytes reassembled. */
@@ -502,6 +590,11 @@ describe('device channel file_get', () => {
     const { named, get } = fileWorld();
     expect(get('nope.md', 'text')).toMatchObject({ meta: { status: 404 }, chunks: [] });
     expect(get(named, 'image', 'no-such-session')).toMatchObject({ meta: { status: 404 }, chunks: [] });
+  });
+  it('has nothing of a session whose provider is switched off', () => {
+    const { cwd, get } = fileWorld({ hidden: (id) => id === 'sf' });
+    writeFileSync(join(cwd, 'notes.md'), '# hi');
+    expect(get('notes.md', 'text')).toMatchObject({ meta: { status: 404 }, chunks: [] });
   });
   it('answers 413 with the size for text over the phone cap, and 415 for binary as text', () => {
     const { cwd, get } = fileWorld();

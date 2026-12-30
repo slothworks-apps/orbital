@@ -1398,8 +1398,8 @@ describe('NewSessionDialog — with a harness (canvas 65a)', () => {
     resetStore({ settings: { default_project_dir: '/w/orbital', harness_enabled: 'true' } })
     useNewSessionPrefill.setState({
       prefill: {
-        replaces: 'old', title: 'Old', device: 'self', cwd: '/w/orbital', permissionMode: 'acceptEdits',
-        model: null, tagId: null, claudeDirId: null, prompt: 'start in parse.ts', attachments: [],
+        replaces: 'old', title: 'Old', device: 'self', cwd: '/w/orbital', provider: 'claude', permissionMode: 'acceptEdits',
+        model: null, effort: null, tagId: null, claudeDirId: null, prompt: 'start in parse.ts', attachments: [],
         harness: { templateId: 7, inputs: { task: 'https://x/ORB-1' } }, progressList: null,
       },
     })

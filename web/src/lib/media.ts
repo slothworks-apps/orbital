@@ -1,8 +1,10 @@
 import type { ChatMessage, MediaItem } from './types'
 import { mediaPathsInReply } from './pathLinks'
-import { isScreenshotTool, writtenImagePaths } from '@orbital/shared/paths'
+import { writtenImagePaths } from '@orbital/shared/paths'
+import { actionOf, takesScreenshot, toolActionOf } from '@orbital/shared/toolActions'
 import { stampTime } from './format'
 import { VIEW_TOOL } from '@orbital/shared/views'
+import { inWords } from './toolWords'
 
 /**
  * The pure half of a session's media (spec 2026-10-09-session-media-design;
@@ -248,9 +250,6 @@ export function matchMediaItem(items: readonly MediaItem[], target: MediaTarget)
   return undefined
 }
 
-/** The tools that launch a subagent, whose result is the subagent ending (`server/src/transcript/subagents.ts`). */
-const SUBAGENT_TOOLS = new Set(['Agent', 'Task'])
-
 /**
  * Whether the messages that just arrived bring media with it — the cue to ask
  * the server for the list again while nothing is watching it. `messages` is
@@ -271,10 +270,11 @@ export function mediaArrived(arrived: readonly ChatMessage[], messages: readonly
     if (!call?.toolName) return false
     // A generated view is listed once its call was shown (spec 2026-11-18-generated-views-design § Media).
     if (call.toolName === VIEW_TOOL) return !message.isError
+    const action = actionOf(call)
     return (
-      SUBAGENT_TOOLS.has(call.toolName) ||
-      isScreenshotTool(call.toolName) ||
-      writtenImagePaths(call.toolName, call.toolInput).length > 0
+      action.kind === 'subagent' ||
+      takesScreenshot(action) ||
+      writtenImagePaths(action, call.toolInput).length > 0
     )
   })
 }
@@ -294,8 +294,8 @@ export function mcpServerLastWord(server: string): string {
 
 /**
  * The tool a `tool` item came from, as the caption names it (24e: the tool,
- * not just "a tool" — `Playwright · browser take screenshot`). An MCP
- * tool's transcript name is `mcp__<server>__<tool>`; a plugin's server repeats its own name
+ * not just "a tool" — `Playwright · browser take screenshot`), from the raw
+ * name a media item keeps. A plugin's server repeats its own name
  * (`plugin_playwright_playwright`), so the last word of the server stands for
  * it. A built-in tool (`Read`) is its own name.
  */
@@ -303,10 +303,10 @@ export function mediaToolLabel(tool: string): string {
   // Orbital's own browser tool reads as its tool row does (canvas `Feature -
   // Browser bridge` 64d-6).
   if (tool === 'mcp__orbital__browser_screenshot') return 'Browser: screenshot'
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool)
-  if (!mcp) return tool
-  const server = mcpServerLastWord(mcp[1])
-  return `${server.charAt(0).toUpperCase()}${server.slice(1)} · ${mcp[2].replace(/_/g, ' ')}`
+  const action = toolActionOf(tool)
+  if (action.kind !== 'mcp' || !action.server || !action.tool) return inWords(tool)
+  const server = mcpServerLastWord(action.server)
+  return `${server.charAt(0).toUpperCase()}${server.slice(1)} · ${action.tool.replace(/_/g, ' ')}`
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  formatCostReading,
   formatCost,
   formatCostAmount,
   formatDeltaPercent,
@@ -85,6 +86,19 @@ describe('formatCost', () => {
     expect(formatCost(1.7249)).toBe('$1.72')
     expect(formatCost(0)).toBe('$0.00')
     expect(formatCostAmount(27.6)).toBe('27.60')
+  })
+})
+
+describe('formatCostReading', () => {
+  it('never prints an amount for a cost nobody knows', () => {
+    expect(formatCostReading({ total: 0, known: false })).toBe('no price')
+    expect(formatCostReading({ total: 0, known: false, estimated: true, partial: true })).toBe('no price')
+  })
+
+  it('marks an estimate, and a sum that something is missing from', () => {
+    expect(formatCostReading({ total: 1.4 })).toBe('$1.40')
+    expect(formatCostReading({ total: 1.4, estimated: true })).toBe('~$1.40')
+    expect(formatCostReading({ total: 148.2, estimated: true, partial: true })).toBe('≥ ~$148.20')
   })
 })
 

@@ -91,6 +91,7 @@ describe('StatsPage', () => {
         window: '30d',
         project: '-Users-t-work-api',
         model: null,
+        provider: null,
       })
     )
   })
@@ -107,6 +108,7 @@ describe('StatsPage', () => {
         window: '24h',
         project: null,
         model: null,
+        provider: null,
       })
     )
     expect(window.location.search).toBe('?window=24h')

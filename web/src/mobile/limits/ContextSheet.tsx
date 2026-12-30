@@ -1,5 +1,7 @@
 import { formatContextWindow } from '../../lib/format'
 import { sessionModelLabel } from '../../lib/models'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { sessionProvider, sessionProviderName } from '../../lib/providers'
 import type { ApiSession, OrbitalModel } from '../../lib/types'
 import { asOfLabel } from '../format'
 import { BottomSheet } from '../ui'
@@ -51,7 +53,7 @@ export function ContextSheet({
           </div>
         )}
         <div className="mt-2.5 fs-12 leading-[1.5] text-pretty text-ink-900/75">
-          Grows with every turn. Near the window, Claude Code compacts the conversation on its own.
+          Grows with every turn. Near the window, {sessionProvider(session) === DEFAULT_PROVIDER ? 'Claude Code' : sessionProviderName(session)} compacts the conversation on its own.
         </div>
         <div className="mt-2 font-mono fs-10 text-ink-900/50">{meta}</div>
       </div>

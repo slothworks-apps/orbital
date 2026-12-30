@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
+import { findProgram } from '../src/env/findProgram.js';
 import { isExecutableFile } from '../src/env/shell.js';
 import {
-  findClaudeOnDisk,
   parseClaudeVersionOutput,
   resolveClaudeCli,
   sdkPlatformPackage,
@@ -25,9 +25,9 @@ function existsIn(...present: string[]) {
   return (p: string) => set.has(p);
 }
 
-describe('findClaudeOnDisk', () => {
+describe('findProgram', () => {
   it('returns the first PATH directory holding a claude, in PATH order', () => {
-    const found = findClaudeOnDisk({
+    const found = findProgram('claude', {
       pathVar: ['/usr/bin', '/opt/homebrew/bin', '/usr/local/bin'].join(delimiter),
       home: HOME,
       isExecutable: existsIn('/opt/homebrew/bin/claude', '/usr/local/bin/claude'),
@@ -36,7 +36,7 @@ describe('findClaudeOnDisk', () => {
   });
 
   it('skips empty PATH segments', () => {
-    const found = findClaudeOnDisk({
+    const found = findProgram('claude', {
       pathVar: `${delimiter}/usr/bin${delimiter}${delimiter}/usr/local/bin${delimiter}`,
       home: HOME,
       isExecutable: existsIn('/usr/local/bin/claude', 'claude'),
@@ -45,7 +45,7 @@ describe('findClaudeOnDisk', () => {
   });
 
   it('falls back to the known install locations when PATH has nothing', () => {
-    const found = findClaudeOnDisk({
+    const found = findProgram('claude', {
       pathVar: '/usr/bin:/bin',
       home: HOME,
       isExecutable: existsIn(join(HOME, '.local', 'bin', 'claude')),
@@ -55,7 +55,7 @@ describe('findClaudeOnDisk', () => {
 
   it('copes with no PATH at all', () => {
     expect(
-      findClaudeOnDisk({ pathVar: undefined, home: HOME, isExecutable: () => false }),
+      findProgram('claude', { pathVar: undefined, home: HOME, isExecutable: () => false }),
     ).toBeNull();
   });
 });

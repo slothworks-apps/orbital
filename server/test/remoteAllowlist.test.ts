@@ -24,7 +24,7 @@ describe('remote allowlist', () => {
       ['POST', '/api/sessions/abc/end'], ['POST', '/api/sessions/abc/reopen'], ['POST', '/api/sessions/abc/clear'],
       ['PATCH', '/api/sessions/abc'], ['PUT', '/api/sessions/abc/pinned'], ['PUT', '/api/sessions/abc/tags'],
       ['POST', '/api/sessions/abc/tasks/t1/stop'], ['GET', '/api/sessions/abc/tasks/t1/output'],
-      ['GET', '/api/tags'], ['GET', '/api/projects'], ['GET', '/api/models'], ['GET', '/api/commands'],
+      ['GET', '/api/tags'], ['GET', '/api/projects'], ['GET', '/api/models'], ['GET', '/api/providers'], ['GET', '/api/commands'],
       ['GET', '/api/sessions/abc/walkthrough'], ['GET', '/api/sessions/abc/walkthrough/summary'],
       ['GET', '/api/health'], ['GET', '/api/sessions/defaults'],
       // What a launch can start on: a phone that launches sees it (spawn group, below).
@@ -97,6 +97,7 @@ describe('remote allowlist', () => {
       ['GET', '/api/errors', 'manage'],
       ['POST', '/api/errors/seen', 'manage'],
       ['GET', '/api/claude-dirs', 'settings'],
+      ['POST', '/api/claude-dirs/2/login', 'manage'],
       ['POST', '/api/claude-dirs', 'manage'],
       ['PATCH', '/api/claude-dirs/2', 'manage'],
       ['DELETE', '/api/claude-dirs/2', 'manage'],
@@ -120,7 +121,7 @@ describe('remote allowlist', () => {
       ['PATCH', '/api/settings/'],
       ['POST', '/api/dev/sessions/abc/simulate-compaction'],
       ['POST', '/api/attachments'], ['POST', '/api/sessions/abc/attachments'],
-      ['GET', '/api/auth'], ['PUT', '/api/presence'],
+      ['GET', '/api/auth'], ['PUT', '/api/presence'], ['POST', '/api/claude-dirs/2/logout'],
       ['GET', '/api/remote'], ['POST', '/api/remote/pair'], ['DELETE', '/api/remote/devices/x'],
       ['POST', '/api/remote/leave'], ['POST', '/api/remote/restart'], ['POST', '/api/remote/pair/confirm'],
       ['GET', '/api/sessions/abc/terminals'], ['POST', '/api/sessions/abc/terminals'],
@@ -288,6 +289,15 @@ describe('remote allowlist', () => {
         if (m !== method) expect(isAllowed(m, path), `${m} ${path}`).toBe(false);
       }
     }
+  });
+  it("allows the Mac's dictation status and warming its transcriber, nothing that downloads, deletes or transcribes", () => {
+    expect(allowedPath('GET', '/api/dictation')?.group).toBe('sessions');
+    expect(allowedPath('POST', '/api/dictation/warm')?.group).toBe('sessions');
+    for (const [m, p] of [
+      ['POST', '/api/dictation/download'], ['DELETE', '/api/dictation/download'],
+      ['DELETE', '/api/dictation/model'], ['POST', '/api/dictation/transcribe'],
+      ['POST', '/api/dictation'], ['GET', '/api/dictation/warm'],
+    ]) expect(isAllowed(m, p), `${m} ${p}`).toBe(false);
   });
   it('a member cannot make this device join another', () => {
     expect(isAllowed('POST', '/api/remote/join')).toBe(false);

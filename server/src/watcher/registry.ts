@@ -25,7 +25,8 @@ const CLI_STATUS: Record<string, Extract<SessionStatus, 'working' | 'needs_input
 
 export interface LiveSession {
   sessionId: string;
-  pid: number;
+  /** Null where the program is not Claude Code: nothing here ends it. */
+  pid: number | null;
   cwd: string;
   name: string;
   /** Never `ended`: a registry entry only exists while the process lives. */
@@ -47,7 +48,19 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-export class SessionRegistry extends EventEmitter {
+/** Whoever knows which sessions of one directory a program has open; `upsert` and `remove` as they come and go. */
+export interface Registry extends EventEmitter {
+  scan(): void;
+  watch(): void;
+  close(): void;
+  get(sessionId: string): LiveSession | undefined;
+  all(): LiveSession[];
+  drop(sessionId: string): void;
+  /** Asks again about one that is live, where a `scan` does not answer at once. */
+  refresh?(sessionId: string): Promise<void>;
+}
+
+export class SessionRegistry extends EventEmitter implements Registry {
   private sessions = new Map<string, LiveSession>();
   private watcher: DirWatch | null = null;
   private debounce: ReturnType<typeof setTimeout> | null = null;
@@ -152,6 +165,8 @@ export interface LiveSessions {
   all(): LiveSession[];
   /** Reads every registry now, rather than at the watcher's next event. */
   rescan(): void;
+  /** Resolves once `get` says how it stands with the session now. */
+  refresh?(sessionId: string): Promise<void>;
   /**
    * Deletes the registry file that lists `sessionId`, after Take over ended
    * its CLI: a killed CLI leaves it behind, and a later process given the
@@ -168,10 +183,10 @@ export interface LiveSessions {
  * live sessions as gone: they are hidden with it.
  */
 export class LiveRegistries extends EventEmitter implements LiveSessions {
-  private byDir = new Map<number, SessionRegistry>();
+  private byDir = new Map<number, Registry>();
 
   /** Starts reading `registry` for this directory: scanned now, watched from here on. */
-  add(claudeDirId: number, registry: SessionRegistry): void {
+  add(claudeDirId: number, registry: Registry): void {
     this.remove(claudeDirId);
     this.byDir.set(claudeDirId, registry);
     // A copy, stamped: the registry compares its own entries scan to scan.
@@ -205,6 +220,10 @@ export class LiveRegistries extends EventEmitter implements LiveSessions {
 
   rescan(): void {
     for (const registry of this.byDir.values()) registry.scan();
+  }
+
+  async refresh(sessionId: string): Promise<void> {
+    for (const registry of this.byDir.values()) if (registry.get(sessionId)) await registry.refresh?.(sessionId);
   }
 
   drop(sessionId: string): void {

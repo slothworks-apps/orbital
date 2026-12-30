@@ -18,6 +18,18 @@ export const DEVICE_HEADER = 'x-orbital-device';
  */
 export const CONTROL_HEADER = 'x-orbital-control';
 
+/**
+ * Beside `CONTROL_HEADER`, the session whose tool made the request. The tool
+ * says it, not the agent, so a request can be told to be that session's.
+ */
+export const CALLER_HEADER = 'x-orbital-caller';
+
+/** The session a request comes from, or null for the user's own and another device's. */
+export function callerSession(headers: IncomingHttpHeaders, controlKey: string | undefined): string | null {
+  const caller = headers[CALLER_HEADER];
+  return typeof caller === 'string' && isControlRequest(headers, controlKey) ? caller : null;
+}
+
 /** Whether the request carries this start's control key (`CONTROL_HEADER`). */
 export function isControlRequest(headers: IncomingHttpHeaders, controlKey: string | undefined): boolean {
   const value = headers[CONTROL_HEADER];
@@ -33,10 +45,11 @@ export function isControlRequest(headers: IncomingHttpHeaders, controlKey: strin
  * (`FST_ERR_CTP_EMPTY_JSON_BODY`), and body-less POSTs like `/interrupt` are
  * exactly what a phone sends. `device` is the asking member's id, carried as
  * `DEVICE_HEADER`; a request this device makes of itself has none. `control`
- * is the control key, on a session's own request (`CONTROL_HEADER`).
+ * is the control key, on a session's own request (`CONTROL_HEADER`), and
+ * `caller` that session (`CALLER_HEADER`).
  */
 export function remoteInjectOptions(
-  req: { method: string; url: string; payload?: unknown; device?: string; control?: string },
+  req: { method: string; url: string; payload?: unknown; device?: string; control?: string; caller?: string },
   apiToken: string | undefined,
 ): InjectOptions {
   const headers: Record<string, string> = { host: '127.0.0.1' };
@@ -44,6 +57,7 @@ export function remoteInjectOptions(
   if (req.payload !== undefined) headers['content-type'] = 'application/json';
   if (req.device !== undefined) headers[DEVICE_HEADER] = req.device;
   if (req.control !== undefined) headers[CONTROL_HEADER] = req.control;
+  if (req.caller !== undefined) headers[CALLER_HEADER] = req.caller;
   return {
     method: req.method as InjectOptions['method'],
     url: req.url,

@@ -276,7 +276,7 @@ app). Nothing else.
 | Contacts | Not collected | |
 | Emails or Text Messages | Not collected | Messages to a session go only to the user's Mac, encrypted |
 | Photos or Videos | Not collected | Photos go only to the user's Mac, encrypted (`web/src/mobile/photo.ts`) |
-| Audio Data | Not collected | No microphone use |
+| Audio Data | Not collected | Dictation (Labs) records only after the user taps the mic in a session or in New session, until they stop it or the take ends; the recording goes only to the user's Mac, end-to-end encrypted, which transcribes it on the Mac and keeps no copy. A recording that could not be sent waits on the phone until Try again or Discard |
 | Gameplay Content | Not collected | |
 | Customer Support | Not collected | Feedback opens GitHub's form in Safari; nothing is sent from the app |
 | Other User Content | Not collected | |
@@ -394,11 +394,12 @@ WHAT YOU CAN CHECK WITHOUT A MAC
 PERMISSIONS
 - Camera: scanning the pairing code; taking a photo to send to a session.
 - Photo library: picking a photo to send to a session. The add-only key is present because the camera plugin refuses to work without it; the app never writes to the library.
+- Microphone: dictating a message to a session, only after the user turns Dictation on in Labs and taps the mic. The recording is sent, end-to-end encrypted, to the user's own Mac, which turns it into text on the Mac; no speech service is involved.
 - Face ID: unlocking the app (can be turned off in Settings).
 - Notifications: asked only when the user turns a notification on.
 
 DATA
-Everything between the phone and the Mac is end-to-end encrypted; the relay, which the user runs, cannot read it. The app sends nothing to an AI service itself: messages and photos go only to the user's own Mac, where the user's own Claude Code, signed in to the user's own Claude account, runs the session. No ads, analytics or tracking. Privacy policy: https://orbital.slothworks.io/privacy/
+Everything between the phone and the Mac is end-to-end encrypted; the relay, which the user runs, cannot read it. The app sends nothing to an AI service itself: messages, photos and dictated recordings go only to the user's own Mac, where the user's own Claude Code, signed in to the user's own Claude account, runs the session. No ads, analytics or tracking. Privacy policy: https://orbital.slothworks.io/privacy/
 
 Orbital is published by SlothWorks s.r.o. and is not affiliated with Anthropic.
 

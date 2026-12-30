@@ -5,6 +5,8 @@ import { reportClearFailure } from '../store/sessionActions'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
 import { command, matches } from '../lib/keymap'
+import { providerModes } from '../lib/providers'
+import { useSessionProvider } from '../store/useProviders'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
@@ -49,6 +51,8 @@ export function ClearDialog({ open, sessionId, onClose }: ClearDialogProps) {
   }, [open, sessionId])
 
   const session = useOrbital((s) => (targetId ? s.sessions[targetId] : undefined))
+  const provider = useSessionProvider(session)
+  const modeName = session && providerModes(session.provider, provider)?.list.find((m) => m.id === session.permissionMode)?.name
   // A harness with steps left — running, or paused because the session
   // ended — can go on in the new session (spec 2026-10-02-harness-redesign-design
   // § 8). Offered, and on by default: the plan is why the session ran, and
@@ -170,7 +174,7 @@ export function ClearDialog({ open, sessionId, onClose }: ClearDialogProps) {
 
         <div className="mt-3.5 rounded-[9px] border border-line/10 bg-space/45 px-3.5 py-3 font-mono fs-10.5 leading-[1.6] text-ink-900/75">
           <div className="truncate">
-            {session?.permissionMode ?? 'mode'} ·{' '}
+            {modeName ?? session?.permissionMode ?? 'mode'} ·{' '}
             {tagNames.length > 0 ? tagNames.join(', ') : 'tags'} · same directory
           </div>
         </div>

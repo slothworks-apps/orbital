@@ -2,6 +2,8 @@ import { sessionModelLabel } from '../../lib/models'
 import { formatTokens } from '../../lib/format'
 import type { ApiSession, OrbitalModel, Tag } from '../../lib/types'
 import { homePath } from '../../lib/format'
+import { modeShapeOf } from '../../lib/providers'
+import type { PermissionModeInfo } from '@orbital/shared/providers'
 
 /**
  * The ⋯ sheet's logic (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j):
@@ -47,12 +49,14 @@ export function clearKeepsLines(
   session: ApiSession,
   tags: readonly Tag[],
   models: OrbitalModel[],
+  /** The modes of its provider, for a mode whose id is not what the user reads. */
+  modes: readonly PermissionModeInfo[] = [],
 ): string[] {
   const tagNames = session.tagIds
     .map((id) => tags.find((t) => t.id === id)?.name)
     .filter((name): name is string => Boolean(name))
   const model = session.model == null ? 'default model' : sessionModelLabel(session, models)
-  const mode = session.permissionMode ?? 'default mode'
+  const mode = (modeShapeOf(modes) === 'square' && modes.find((m) => m.id === session.permissionMode)?.name) || (session.permissionMode ?? 'default mode')
   const lines = [`keeps · ${homePath(session.cwd)}`, `keeps · ${[...tagNames, model, mode].join(' · ')}`]
   if (session.contextUsedTokens != null) lines.push(`context · ${formatTokens(session.contextUsedTokens)} → 0`)
   return lines

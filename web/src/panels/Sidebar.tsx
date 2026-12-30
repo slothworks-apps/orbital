@@ -21,7 +21,7 @@ import { useWindowBand } from '../lib/windowChrome'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
 import { awaitedCount, awaitedWork, gateWaits, isReadOnly, sessionStateKey, shownStatus, tagColor } from '../lib/types'
-import { compactingLabelOpacity, compactingOf, formatElapsed } from '../lib/compaction'
+import { compactingLabelOpacity, compactingOf } from '../lib/compaction'
 import { useAsOfNow } from '../lib/asOfClock'
 import { useNow } from '../lib/useNow'
 import { OFFLINE_STATE_INK, stateColor, stateDot, stateWord, stillDot } from '../lib/stateStyle'
@@ -40,8 +40,10 @@ import { LimitsGlyph } from '../ui/LimitsGlyph'
 import { limitWaitShort } from '../lib/limits'
 import { loginWaitLabels } from '../lib/profileLogin'
 import { ClaudeDirMark, useClaudeDirMark } from '../ui/ClaudeDirMark'
+import { useProviderMark } from '../store/useProviders'
+import { ProviderLine } from '../ui/ProviderMark'
 import { sessionViewTransitionName } from '../lib/viewTransition'
-import { timeAgo, shortenPath } from '../lib/format'
+import { formatElapsed, timeAgo, shortenPath } from '../lib/format'
 import { KindGlyph } from '../ui/KindGlyph'
 import { useSessionMenu, useSessionMenuSubject } from './SessionContextMenu'
 import {
@@ -366,6 +368,7 @@ function SessionRow({
   const hue = rowHue(session, tags)
   const pinned = session.pinnedAt != null
   const dirMark = useClaudeDirMark(localClaudeDirId(session))
+  const providerMark = useProviderMark(session)
   const offline = machineOffline(session)
   // Re-read each minute while it shows an age, so `as of 2 h` keeps counting.
   const now = useAsOfNow(offline)
@@ -434,16 +437,18 @@ function SessionRow({
             )}
             {!history && isReadOnly(session) && <ReadOnlyBadge />}
           </span>
-          {dirMark ? (
+          {dirMark || providerMark ? (
             // Canvas 44b: the directory's mark opens the meta line, before the
             // path, at the same x on every row so a column of them can be
             // scanned. It takes the pointer for its tooltip and passes the
-            // press on to the row.
+            // press on to the row. The provider's name follows it (84b).
             <span className="mt-[3px] flex min-w-0 items-center gap-1.5 font-mono fs-10.5 text-ink-900/65">
-              <span className="pointer-events-auto flex" onClick={() => onSelect(session.id)}>
-                <ClaudeDirMark mono={dirMark.mono} title={dirMark.title} />
-              </span>
-              <span className="min-w-0 truncate">{meta}</span>
+              {dirMark && (
+                <span className="pointer-events-auto flex" onClick={() => onSelect(session.id)}>
+                  <ClaudeDirMark mono={dirMark.mono} title={dirMark.title} />
+                </span>
+              )}
+              <ProviderLine name={providerMark}>{meta}</ProviderLine>
             </span>
           ) : (
             <span className="block truncate font-mono fs-10.5 text-ink-900/65">

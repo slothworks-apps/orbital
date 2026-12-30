@@ -8,11 +8,10 @@ import {
   compactionDropPercent,
   compactionFailureRecord,
   formatCompactTokens,
-  formatElapsed,
   formatMarkDuration,
 } from '../lib/compaction'
 import { useNow } from '../lib/useNow'
-import { stampTime } from '../lib/format'
+import { formatElapsed, stampTime } from '../lib/format'
 
 /**
  * Context compaction in the transcript (spec
@@ -26,9 +25,9 @@ const FAILED_INK = swatch('danger-soft')
 const FAILED_RULE = 'oklch(72% .17 25 / .4)'
 const FAILED_BORDER = 'oklch(72% .17 25 / .3)'
 /** The successful mark's copy (26d). */
-const SUMMARY_NOTE =
-  'Claude now works from a summary. Everything above stays here for you to read, but Claude no longer has it word for word.'
-const FAILED_NOTE = 'Nothing was summarized, so Claude still has everything above.'
+const summaryNote = (name: string) =>
+  `${name} now works from a summary. Everything above stays here for you to read, but ${name} no longer has it word for word.`
+const failedNote = (name: string) => `Nothing was summarized, so ${name} still has everything above.`
 
 function Heading({ text, failed }: { text: string; failed: boolean }) {
   // 26d: mono 9.5 at .16em between two hairlines — grey for a cut, red for a
@@ -64,6 +63,8 @@ function metaLine(mark: Mark, timestamp: string | undefined, terminal: boolean, 
 export interface CompactionMarkProps {
   message: ChatMessage
   sessionId: string
+  /** Whose context it is. */
+  providerName: string
   /** `N OF M` among the session's successful compactions; shown only when M > 1. */
   ordinal?: { n: number; of: number }
   /** A terminal session's mark: `in terminal` on the meta line. */
@@ -79,6 +80,7 @@ export interface CompactionMarkProps {
 export function CompactionMark({
   message,
   sessionId,
+  providerName,
   ordinal,
   terminal,
   contextWindow,
@@ -116,7 +118,7 @@ export function CompactionMark({
           >
             {mark.error ?? 'No reason given'}
           </div>
-          <div className="fs-12 leading-normal text-ink-700/82 [text-wrap:pretty]">{FAILED_NOTE}</div>
+          <div className="fs-12 leading-normal text-ink-700/82 [text-wrap:pretty]">{failedNote(providerName)}</div>
           <div className="flex items-center gap-2">
             <Button
               variant="pill"
@@ -177,7 +179,7 @@ export function CompactionMark({
             />
           </div>
         )}
-        <div className="fs-12 leading-normal text-ink-700/82 [text-wrap:pretty]">{SUMMARY_NOTE}</div>
+        <div className="fs-12 leading-normal text-ink-700/82 [text-wrap:pretty]">{summaryNote(providerName)}</div>
         {mark.summary && (
           <>
             <button
@@ -217,11 +219,13 @@ export function CompactingBlock({
   trigger,
   preTokens,
   contextWindow,
+  providerName,
 }: {
   startedAt: number
   trigger: 'manual' | 'auto'
   preTokens: number | null
   contextWindow: number | null
+  providerName: string
 }) {
   const now = useNow(true)
   const of = contextWindow !== null ? ` of ${formatCompactTokens(contextWindow)}` : ''
@@ -249,7 +253,7 @@ export function CompactingBlock({
         <span className="orbital-shimmer absolute inset-y-0 left-0 block w-[30%] rounded-[1px] bg-[image:linear-gradient(90deg,transparent,color-mix(in_oklab,_var(--color-ink-400)_55%,_transparent),transparent)]" />
       </div>
       <div className="fs-12 leading-normal text-ink-700/80 [text-wrap:pretty]">
-        {cause} Claude is summarizing the conversation above and will carry on by itself when it&apos;s done.
+        {cause} {providerName} is summarizing the conversation above and will carry on by itself when it&apos;s done.
       </div>
     </div>
   )

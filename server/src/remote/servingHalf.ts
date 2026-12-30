@@ -11,19 +11,23 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BlobChunk, ChannelReply, ChannelServer } from '@orbital/shared/remote/channel';
 import {
-  TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type NotificationSettings,
+  TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type HelloMessage,
+  type NotificationSettings,
 } from '@orbital/shared/remote/messages';
+import { DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
 import { LIMITS_TOPIC, isOwnLimitsEntry } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC } from '@orbital/shared/presence';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
 import { TAGS_TOPIC } from '@orbital/shared/tags';
 import { sessionOfTopic } from '@orbital/shared/remote/segments';
 import type { Hub } from '../api/hub.js';
+import type { Dictation } from '../dictation/routes.js';
 import { ATTACHMENT_MAX_BYTES, IMAGE_CONTENT_TYPES } from '../api/routes.js';
 import type { ImageStore } from '../images/store.js';
 import { thumbnailOf, thumbnailOfBytes } from '../images/thumbs.js';
 import { allowedPath } from './allowlist.js';
 import { memberHasGrant, parseGrants, type GrantGroup } from './grants.js';
+import { OutdatedClient, type SessionProvider } from './outdatedClient.js';
 import type { PhoneFileAnswer, PhoneFileReader } from './phoneFiles.js';
 
 export const BLOB_PUT_MAX_BYTES = ATTACHMENT_MAX_BYTES;
@@ -81,8 +85,8 @@ export function carriesMachine(session: { machine?: unknown }): boolean {
   return session.machine !== undefined && session.machine !== null;
 }
 
-/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. */
-export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string }) => Promise<{ statusCode: number; body: string }>;
+/** `device`, when given, is the id of the member that asked: it rides as `DEVICE_HEADER`. `bySession`: a session of that member's did. */
+export type InjectFn = (req: { method: string; url: string; payload?: unknown; device?: string; bySession?: boolean }) => Promise<{ statusCode: number; body: string }>;
 
 export type ServingHalfOptions = {
   deviceId: string;
@@ -101,6 +105,10 @@ export type ServingHalfOptions = {
    * passed on to the peer (no chaining, spec 2026-10-16-device-group-design § 7).
    */
   foreign?: (sessionId: string) => boolean;
+  /** Whether a session is hidden, its provider being switched off: a frame of its own (`file_get`) passes no guard of the routes. */
+  hidden?: (sessionId: string) => boolean;
+  /** What a session runs on, for a client that knows only Claude (`OutdatedClient`); absent, every client gets all. */
+  providerOf?: SessionProvider;
   /**
    * Whether the device's pair is ending (`GroupMember.exiting`): it is no
    * member any more, or this device left, and nothing is served to it — no
@@ -115,6 +123,12 @@ export type ServingHalfOptions = {
   peerKind?: string | null;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design); absent, none is taken. */
   forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
+  /**
+   * Transcribes a recording a member sends (`DICTATION_MEDIA_TYPE`, spec
+   * 2026-12-29-voice-dictation-design § Phone), in memory only; absent, a
+   * recording ends at the image store's `not_image`, as on an older Mac.
+   */
+  dictation?: Pick<Dictation, 'transcribeForMember'>;
 };
 
 type VirtualSocket = EventEmitter & { send(data: string): void; peer: string };
@@ -134,11 +148,14 @@ export class ServingHalf implements ChannelServer {
   /** The hub's view of this device; a new one for every accepted hello, gone on `reset`. */
   private socket: VirtualSocket | null = null;
   private readonly uploads = new Map<number, Upload>();
+  /** Set while the client on this connection is too old to know of providers. */
+  private outdated: OutdatedClient | null = null;
 
   constructor(private readonly opts: ServingHalfOptions) {}
 
-  open(reply: ChannelReply): void {
+  open(reply: ChannelReply, peer?: HelloMessage): void {
     this.reset();
+    this.outdated = peer ? OutdatedClient.of(peer, this.opts.providerOf) : null;
     this.reply = reply;
     const socket = this.makeSocket();
     this.socket = socket;
@@ -210,7 +227,8 @@ export class ServingHalf implements ChannelServer {
           return; // not JSON: nothing the asker could read
         }
         if (this.withheld(frame) || this.grantWithheld(frame)) return;
-        this.answer({ t: 'ws', frame: ownLimitsFrame(frame) });
+        const shown = this.outdated ? this.outdated.frame(frame) : frame;
+        if (shown !== null) this.answer({ t: 'ws', frame: ownLimitsFrame(shown) });
       },
     });
     return socket;
@@ -282,7 +300,13 @@ export class ServingHalf implements ChannelServer {
         this.onFileGet(msg);
         return;
       case 'blob_put':
-        if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
+        if (msg.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) {
+          // `blob_put` does not pass the allowlist: the grant its routes are in is checked here.
+          if (!memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'sessions')) {
+            return this.answer({ t: 'blob_put_done', id: msg.id, error: 'forbidden' });
+          }
+          if (msg.bytes > DICTATION_PUT_MAX_BYTES) return this.answer({ t: 'blob_put_done', id: msg.id, error: 'too_large' });
+        } else if (msg.mediaType === TRANSCRIPT_MEDIA_TYPE) {
           // Only a member that may start sessions here, never a phone: the fork-in it leads to needs the same grant.
           if (!this.opts.forkIn || !this.opts.peerKind || this.opts.peerKind === 'phone'
             || !memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'spawn')) {
@@ -327,9 +351,13 @@ export class ServingHalf implements ChannelServer {
       return this.answer({ t: 'http_res', id: msg.id, status: 403, body: { error: 'not_granted', grant: allowed.group } });
     }
 
+    const outdated = this.outdated;
+    const instead = outdated?.answer(msg.method, allowed.path, msg.body);
+    if (instead) return this.answer({ t: 'http_res', id: msg.id, ...instead });
+
     const asked = this.connection;
     try {
-      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId });
+      const res = await this.opts.inject({ method: msg.method, url: allowed.path, payload: msg.body, device: this.opts.deviceId, bySession: msg.bySession === true });
       if (this.connection !== asked) return;
       let body: unknown = res.body;
       try {
@@ -337,7 +365,7 @@ export class ServingHalf implements ChannelServer {
       } catch {
         /* a non-JSON answer travels as text */
       }
-      this.answer({ t: 'http_res', id: msg.id, status: res.statusCode, body });
+      this.answer({ t: 'http_res', id: msg.id, status: res.statusCode, body: outdated ? outdated.body(body) : body });
     } catch (err) {
       if (this.connection !== asked) return;
       this.answer({ t: 'http_res', id: msg.id, status: 500, body: { error: err instanceof Error ? err.message : String(err) } });
@@ -374,6 +402,7 @@ export class ServingHalf implements ChannelServer {
    * keeping the size and pixel size of the file itself.
    */
   private onFileGet(msg: Extract<AskMessage, { t: 'file_get' }>): void {
+    if (this.opts.hidden?.(msg.session) || (this.outdated && this.outdated.notice(msg.session) !== null)) return this.sendFile(msg.id, { status: 404 });
     const answer = this.opts.files(msg.session, msg.path, msg.as, msg.cwd);
     if (answer.status !== 200 || !answer.bytes || msg.as !== 'image' || msg.edge === undefined) return this.sendFile(msg.id, answer);
     const asked = this.connection;
@@ -416,6 +445,7 @@ export class ServingHalf implements ChannelServer {
     this.uploads.delete(chunk.id);
     if (up.received !== up.expected) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'size_mismatch' });
     const bytes = Buffer.concat(up.parts.map((p) => Buffer.from(p)));
+    if (up.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) return this.transcribe(chunk.id, this.opts.dictation, bytes);
     if (up.mediaType === TRANSCRIPT_MEDIA_TYPE && this.opts.forkIn) {
       try {
         const staged = this.opts.forkIn.stage(bytes);
@@ -430,5 +460,25 @@ export class ServingHalf implements ChannelServer {
     const entry = this.opts.images.putBytes(up.mediaType, bytes);
     if (!entry) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'not_image' });
     this.answer({ t: 'blob_put_done', id: chunk.id, entry });
+  }
+
+  /**
+   * A recording's text, or why there is none, once the transcriber is done:
+   * after `onChunk` has returned, and dropped if the channel was reset
+   * meanwhile. The recording is never written anywhere.
+   */
+  private transcribe(id: number, dictation: Pick<Dictation, 'transcribeForMember'>, wav: Buffer): void {
+    const asked = this.connection;
+    void dictation.transcribeForMember(wav)
+      .catch((err: unknown) => {
+        this.fail('dictation', err);
+        return { error: 'failed' as const };
+      })
+      .then((result) => {
+        if (this.connection !== asked) return;
+        this.answer('text' in result
+          ? { t: 'blob_put_done', id, text: result.text }
+          : { t: 'blob_put_done', id, error: result.error });
+      });
   }
 }

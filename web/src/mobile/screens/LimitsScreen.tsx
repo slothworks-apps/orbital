@@ -82,7 +82,10 @@ function AccountSection({ group }: { group: PhoneLimitGroup }) {
           {group.tiles.map((mono, i) => (
             <ClaudeDirMark key={i} mono={mono} size="phone" />
           ))}
-          <span className="min-w-0 flex-1 fs-15 font-bold [overflow-wrap:anywhere]">{group.title}</span>
+          {group.provider && <span className="shrink-0 fs-15 font-bold">{group.provider}</span>}
+          <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${group.provider ? 'fs-14' : 'fs-15 font-bold'}`}>
+            {group.title}
+          </span>
           {group.plan && <span className="shrink-0 font-mono fs-10.5 text-ink-900/55">{group.plan}</span>}
         </div>
         {group.meta && (
@@ -95,6 +98,8 @@ function AccountSection({ group }: { group: PhoneLimitGroup }) {
       <div className={[CARD, group.stale ? 'opacity-55' : ''].join(' ')}>
         {group.tracked ? (
           group.rows.map((row, i) => <WindowRow key={row.key} row={row} first={i === 0} />)
+        ) : group.noLimits ? (
+          <span className="block px-3.5 py-3 fs-13 leading-normal text-ink-700/75">{group.noLimits}</span>
         ) : (
           <div className="flex flex-col gap-1 px-3.5 py-3">
             {/* The desktop's words for an account without plan windows (31a, `NotTracked`). */}

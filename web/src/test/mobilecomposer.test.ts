@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import type { PendingDecision, QuestionSpec } from '../lib/types'
 import {
-  UNNAMED_MAC, composerPlaceholder, footerMode, humanizeError, isDesktopCommand, phoneError, viewWaitingHint,
+  UNNAMED_MAC, composerPlaceholder, desktopCommandLine, footerMode, humanizeError, isDesktopCommand, phoneError, viewWaitingHint,
 } from '../mobile/composer'
 
 describe('footerMode', () => {
@@ -143,6 +143,15 @@ describe('composerPlaceholder', () => {
   })
 })
 
+describe('desktopCommandLine', () => {
+  it('sends to the desktop only for what the session has there', () => {
+    const has = { rewind: true, mcp: false }
+    expect(desktopCommandLine('/rewind', has)).toBe('Needs the desktop app.')
+    expect(desktopCommandLine('/mcp', has)).toMatch(/not available in this session/)
+    expect(desktopCommandLine(' /rewind ', { rewind: false, mcp: true })).toMatch(/not available in this session/)
+  })
+})
+
 describe('isDesktopCommand', () => {
   it("is Orbital's own /rewind and /mcp, sent alone", () => {
     expect(isDesktopCommand('/rewind')).toBe(true)
@@ -164,6 +173,11 @@ describe('humanizeError', () => {
 
   it('reads any other code with its underscores as spaces', () => {
     expect(humanizeError('{"error":"session_not_running","message":"x"}', 'studio')).toBe('session not running')
+  })
+
+  it('says what the server says of an operation the session\'s provider lacks', () => {
+    const body = JSON.stringify({ error: 'unsupported_by_provider', message: 'Forking the session is not available.' })
+    expect(humanizeError(body, 'studio')).toBe('Forking the session is not available.')
   })
 
   it('names the Mac when the tunnel is down', () => {

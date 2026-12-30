@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useOrbital, expandDiffOnPermission, guardGesture } from '../store/store'
 import { describeFileChange } from '../lib/fileEdit'
 import { ChangeView, changeSectionLabel } from './DiffView'
+import { actionOf } from '@orbital/shared/toolActions'
 import {
   DECLINE_TEXT_CAP,
   decisionChipLabel,
@@ -11,6 +12,7 @@ import {
   inputSummary,
   planText,
 } from '../lib/decisionCard'
+import { sessionProviderName } from '../lib/providers'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { isReadOnly } from '../lib/types'
 import type { ChatMessage, PendingVerdictDecision } from '../lib/types'
@@ -98,10 +100,11 @@ export interface PermissionCardProps {
 function fromTranscript(toolUse: ChatMessage): PendingVerdictDecision {
   return {
     id: toolUse.toolUseId ?? toolUse.id,
-    kind: toolUse.toolName === 'ExitPlanMode' ? 'plan' : 'permission',
+    kind: actionOf(toolUse).kind === 'plan' ? 'plan' : 'permission',
     input: (toolUse.toolInput ?? {}) as Record<string, unknown>,
     createdAt: 0,
     ...(toolUse.toolName ? { toolName: toolUse.toolName } : {}),
+    ...(toolUse.action ? { action: toolUse.action } : {}),
   }
 }
 
@@ -167,15 +170,17 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
   // `Feature - Transcript blocks` 20f). There is no result yet, by definition,
   // so the change is read from the input alone.
   const settings = useOrbital(useShallow((s) => s.settings))
+  const { action, toolName, input } = decision
   const change = useMemo(
     () =>
       expandDiffOnPermission(settings)
-        ? describeFileChange(decision.toolName, decision.input, undefined, false)
+        ? describeFileChange(actionOf({ action, toolName, toolInput: input }), input, undefined, false)
         : null,
-    [settings, decision.toolName, decision.input],
+    [settings, action, toolName, input],
   )
   const summary = change ? null : inputSummary(decision.input)
   const detail = plan || change ? null : inputDetail(decision.input)
+  const headline = decisionHeadline(decision, sessionProviderName(session ?? {}))
   const live = mode === 'interactive'
   // Canvas 20b C: the bridge asked us to default to "no" on this one. The
   // guard is neutral, not hue — a brighter ink border and one double hairline
@@ -192,7 +197,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
       data-kind={decision.kind}
       data-mode={mode}
       role="group"
-      aria-label={decisionHeadline(decision)}
+      aria-label={headline}
       className={[
         CARD_SHELL,
         live ? CARD_PENDING : mode === 'terminal' ? CARD_READONLY : CARD_ANSWERED,
@@ -227,7 +232,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
             live ? 'text-ink-100' : 'text-ink-100/82',
           ].join(' ')}
         >
-          {decisionHeadline(decision)}
+          {headline}
         </div>
 
         {decision.description && (

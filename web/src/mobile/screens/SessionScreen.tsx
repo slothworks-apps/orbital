@@ -39,10 +39,14 @@ import { PhoneToolRowContext } from '../../panels/ToolRow'
 import { QuestionCardPhoneContext } from '../../panels/QuestionCard'
 import { LoginNoticeContext } from '../../panels/LoginNotice'
 import { TranscriptView } from '../../panels/TranscriptView'
+import { withUnreadableHistory } from '../../lib/unreadableHistory'
 import type { ViewMaximise } from '../../panels/ViewRow'
 import { viewMediaId } from '@orbital/shared/media'
 import { useMedia } from '../../store/media'
 import { useOrbital, type SessionEvent } from '../../store/store'
+import { useSessionModels } from '../../store/useProviders'
+import { isKnownProvider } from '@orbital/shared/providers'
+import { UnknownProviderScreen } from './UnknownProviderScreen'
 import { FullTextTip } from '../FullTextTip'
 import { notificationId } from '../notify'
 import { readTranscriptCache } from '../platform/cache'
@@ -83,13 +87,15 @@ const NO_TASKS: BackgroundTask[] = []
 /** 9b (spec § 5, § 6.1): one session's transcript and its composer. */
 export function SessionScreen() {
   const id = useMobile((s) => s.sessionId)
-  return id ? <SessionView key={id} id={id} /> : null
+  const unknown = useOrbital((s) => id !== null && s.sessions[id] !== undefined && !isKnownProvider(s.sessions[id].provider))
+  if (!id) return null
+  return unknown ? <UnknownProviderScreen key={id} id={id} /> : <SessionView key={id} id={id} />
 }
 
 function SessionView({ id }: { id: string }) {
   const session = useOrbital((s) => s.sessions[id])
   const messages = useOrbital((s) => s.transcripts[id] ?? EMPTY)
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(session)
   const pendingDecisionId = useOrbital((s) => s.pendingDecisions[id]?.id)
   const tag = useOrbital((s) => (session ? primaryTag(session.tagIds, s.tags) : undefined))
   const select = useOrbital((s) => s.select)
@@ -153,7 +159,9 @@ function SessionView({ id }: { id: string }) {
     return added.length
   }, [loadOlder, id])
 
-  const shown = useProgressRows(session, useHarnessRows(session, messages, exhausted, ready))
+  const rows = useProgressRows(session, useHarnessRows(session, messages, exhausted, ready))
+  const unreadable = useOrbital((s) => s.historyUnavailable?.[id])
+  const shown = useMemo(() => withUnreadableHistory(rows, unreadable), [rows, unreadable])
 
   // A transcript chip opens its subagent or task over this session (canvas
   // 10g); a moon without a `toolUseId` has no transcript to open.

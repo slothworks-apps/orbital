@@ -734,7 +734,7 @@ export function SpaceMap({
           font,
           pillMode,
         ),
-        trash: trashDropFor(p.session.source, p.session.status),
+        trash: trashDropFor(p.session.source, p.session.status, p.session.provider),
       })),
       anchors: model.anchors.map(({ tagId, x, y }) => ({ tagId, x, y })),
       // The label column too, so resting bodies are kept off it as well as
@@ -1311,6 +1311,7 @@ export function SpaceMap({
               hidden={planet.leaving}
               muted={planet.muted}
               secondLine={planet.secondLine}
+              providerMark={planet.providerMark}
               dated={planet.dated}
               loginPill={planet.loginPill}
               progressFigure={planet.progressFigure}

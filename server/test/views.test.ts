@@ -8,7 +8,8 @@ import { Hub } from '../src/api/hub.js';
 import { sessions } from '../src/db/schema.js';
 import { createPhoneFileReader } from '../src/remote/phoneFiles.js';
 import { Runner, type PendingDecision } from '../src/runner/runner.js';
-import { ORBITAL_TOOL_TIMEOUT_MS, orbitalMcpServer } from '../src/runner/spawnTool.js';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
+import { ORBITAL_TOOL_TIMEOUT_MS, orbitalMcpServer } from '../src/providers/claude/toolServer.js';
 import { cleanTitle, entriesToMessages, parseTranscript } from '../src/transcript/parser.js';
 import {
   SUBAGENT_REFUSAL, VIEWS_OFF_REFUSAL, ViewsService, compileViewComponent, removeViewFiles, viewMediaItems,
@@ -39,7 +40,7 @@ function makeService(opts: { enabled?: boolean; transcript?: string } = {}) {
     service.readMessagesWith(() => entriesToMessages(parseTranscript(readFileSync(path, 'utf8'))));
   }
   const call = (toolUseId: string | null, input: Record<string, unknown>, session = 's1') =>
-    service.show(session, input, toolUseId ? { _meta: { 'claudecode/toolUseId': toolUseId } } : {});
+    service.show(session, input, toolUseId ? { id: toolUseId } : {});
   return {
     service, dataDir, cwd, parkView, call,
     setEnabled: (on: boolean) => { enabled = on; },
@@ -53,7 +54,7 @@ const textOf = (r: { content: Array<{ text: string }> }) => r.content[0].text;
 describe('show_view', () => {
   it('is given only while Labs has it on, and refuses a call once it is turned off', async () => {
     const { service, call, setEnabled } = makeService();
-    expect(service.sessionTools('s1')).toMatchObject({ allowedTools: [VIEW_TOOL] });
+    expect(claudeSessionTools(service.sessionTools('s1')!)).toMatchObject({ allowedTools: [VIEW_TOOL] });
     setEnabled(false);
     expect(service.sessionTools('s1')).toBeUndefined();
     const res = await call('toolu_1', { title: 'T', html: HTML });
@@ -120,7 +121,7 @@ describe('show_view', () => {
       isEnabled: () => true, dataDir: tmp.dataDir, cwdOf: () => tmp.cwd, tmpDirs: [dataDir],
       runner: () => ({ parkView: tmp.parkView, waitingView: () => null }),
     });
-    const ok = await allowed.show('s1', { title: 'T', html: HTML, dataFile: join(dataDir, 'secret.json') }, { _meta: { 'claudecode/toolUseId': 'toolu_3' } });
+    const ok = await allowed.show('s1', { title: 'T', html: HTML, dataFile: join(dataDir, 'secret.json') }, { id: 'toolu_3' });
     expect(ok.isError).toBeUndefined();
   });
 
@@ -232,7 +233,7 @@ describe('show_view', () => {
 
   it("refuses a subagent's call in its hook, and finds the main session's tool_use id there when the call carries none", async () => {
     const { service, call } = makeService();
-    const hook = service.sessionTools('s1')!.preToolUse![0].hooks[0];
+    const hook = claudeSessionTools(service.sessionTools('s1')!).preToolUse![0].hooks[0];
     const base = { session_id: 'x', transcript_path: '', cwd: '', hook_event_name: 'PreToolUse' as const, tool_name: VIEW_TOOL };
     const input = { title: 'T', html: HTML };
     const sub = await hook({ ...base, tool_input: input, tool_use_id: 'toolu_s', agent_id: 'a1' }, 'toolu_s', { signal: new AbortController().signal });
@@ -550,7 +551,7 @@ describe('Runner.parkView', () => {
 describe("Orbital's MCP server", () => {
   it("carries its own tool-call timeout only with show_view, so the user's MCP_TOOL_TIMEOUT cannot cut a waiting view", () => {
     const { service } = makeService();
-    expect(orbitalMcpServer('s1', {}, { tools: service.sessionTools('s1')!.tools })).toMatchObject({ type: 'sdk', timeout: ORBITAL_TOOL_TIMEOUT_MS });
-    expect(orbitalMcpServer('s1', {})).not.toHaveProperty('timeout');
+    expect(orbitalMcpServer(claudeSessionTools(service.sessionTools('s1')!))).toMatchObject({ type: 'sdk', timeout: ORBITAL_TOOL_TIMEOUT_MS });
+    expect(orbitalMcpServer(claudeSessionTools({ tools: [] }))).not.toHaveProperty('timeout');
   });
 });

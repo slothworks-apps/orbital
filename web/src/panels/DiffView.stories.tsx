@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { BILLING_DECISION } from '../../../site/demo/fake/fixtures'
+import { toolActionOf } from '@orbital/shared/toolActions'
 import { describeFileChange, type FileChange } from '../lib/fileEdit'
 import { ChangeView, changeSectionLabel } from './DiffView'
 
@@ -32,7 +33,7 @@ export async function deliver(endpoint: Endpoint, payload: Payload) {
 const LONG_AFTER = AFTER + Array.from({ length: 30 }, (_, i) => `export const RETRY_${i} = ${i * 30}\n`).join('')
 
 function change(toolName: string, input: Record<string, unknown>, result?: string, isError?: boolean): FileChange {
-  const described = describeFileChange(toolName, input, result, isError)
+  const described = describeFileChange(toolActionOf(toolName, input), input, result, isError)
   if (!described) throw new Error(`not a file change: ${toolName}`)
   return described
 }

@@ -1,7 +1,7 @@
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as z from 'zod/v4';
 import { CONTROL_OPERATIONS, type ControlOperation } from '../control/catalog.js';
 import { memberRefusal } from '../remote/grants.js';
+import { tool } from '../providers/tools.js';
 import { textAnswer } from './mainSessionTools.js';
 
 /**
@@ -15,12 +15,9 @@ import { textAnswer } from './mainSessionTools.js';
  * an-orbital-session-drives-orbital-through-a-catalog).
  */
 
-/** One request into Orbital's own routes; answered with what the route answered. */
-export type ControlCall = (req: { method: string; url: string; payload?: unknown }) =>
+/** One request into Orbital's own routes, of the session `caller`; answered with what the route answered. */
+export type ControlCall = (req: { method: string; url: string; payload?: unknown; caller: string }) =>
   Promise<{ statusCode: number; body: string }>;
-
-/** `orbital_operations` and `orbital_read` only read, so they need no permission card. */
-export const CONTROL_READ_TOOLS = ['mcp__orbital__orbital_operations', 'mcp__orbital__orbital_read'];
 
 export type ControlRequest =
   | { ok: true; method: string; url: string; payload?: unknown }
@@ -141,6 +138,7 @@ export function operationsTool(labsOn?: LabsOn) {
         .filter((o) => !word || o.name.includes(word) || o.does.toLowerCase().includes(word));
       return Promise.resolve(textAnswer({ ok: true, text: JSON.stringify(ops.map(listed), null, 2) }));
     },
+    { asks: false },
   );
 }
 
@@ -165,7 +163,7 @@ function runTool(
       const req = onMachine(controlRequest(callerId, args.operation, args.params, kind, offeredOperations(labsOn)), args.machine);
       if (!req.ok) return textAnswer({ ok: false, text: req.error });
       try {
-        const res = await call(req);
+        const res = await call({ method: req.method, url: req.url, ...(req.payload !== undefined ? { payload: req.payload } : {}), caller: callerId });
         const failed = res.statusCode >= 400;
         if (failed && args.machine) {
           let body: unknown = null;
@@ -182,6 +180,7 @@ function runTool(
         return textAnswer({ ok: false, text: `Failed: ${(err as Error).message}` });
       }
     },
+    { asks: kind === 'act' },
   );
 }
 

@@ -1,5 +1,6 @@
 import type { ApiSession, ChatMessage } from './types'
 import { ApiError } from './api'
+import { errorMessage } from './providerRefusal'
 import { formatToolDuration } from './format'
 import { kindWord } from './backgroundTasks'
 
@@ -136,7 +137,7 @@ export function rewindStartFailure(err: unknown): string {
     case 'stop_timeout':
       return message ?? 'The session did not stop in time, so nothing was rewound.'
     default:
-      return err instanceof Error && err.message ? err.message : 'The rewind failed. Nothing changed.'
+      return errorMessage(err, '') || 'The rewind failed. Nothing changed.'
   }
 }
 

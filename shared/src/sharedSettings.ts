@@ -8,7 +8,9 @@
 
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
+import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
+import { DICTATION_SETTING } from './dictation.js';
 
 /**
  * The hello capability of a device that takes part: it answers
@@ -50,6 +52,10 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   SESSION_NOTES_ENABLED_KEY,
   // Labs (spec 2026-12-21-armed-alert-design).
   ARMED_ALERTS_ENABLED_KEY,
+  // Labs (spec 2026-12-29-voice-dictation-design).
+  DICTATION_SETTING.enabled, DICTATION_SETTING.language, DICTATION_SETTING.vocabulary,
+  // Experimental (spec 2026-12-29-codex-a-working-session-design).
+  CODEX_ENABLED_KEY,
 ];
 
 /**
@@ -60,7 +66,10 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
  */
 export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   // The machine.
-  'claude_executable_path', 'default_project_dir', 'default_claude_dir', 'update_auto_download',
+  'claude_executable_path', CODEX_PATH_KEY, 'default_project_dir', 'default_claude_dir', 'update_auto_download',
+  // What this device's server found about the Claude Code it runs, and the release its message ended for.
+  'claude_code_newer', 'claude_code_update_command', 'claude_code_install', 'claude_code_checked_at',
+  'claude_code_check_failed', 'claude_code_skipped',
   // History: a shared value would delete another Mac's sessions without the confirmation the local dialog asks for.
   'delete_sessions_older_than_days',
   // The layout.
@@ -89,6 +98,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'views_cdn_hosts',
   // The Shortcut modifier off the Mac: a Windows PC and a Linux desktop of one person may want different keys, and a Mac ignores it.
   'shortcut_modifier',
+  // Dictation: the model on this Mac's disk, and how a recording ends and what follows it on this device.
+  DICTATION_SETTING.model, DICTATION_SETTING.after, DICTATION_SETTING.endsWith, DICTATION_SETTING.pauseMs,
 ];
 
 const PER_DEVICE_PREFIXES = ['remote_', 'new_session_last_'];

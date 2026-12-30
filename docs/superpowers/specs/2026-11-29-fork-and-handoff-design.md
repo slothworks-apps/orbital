@@ -60,6 +60,9 @@ then the note when there is one. The built-in instructions tell it that it is
 a fork, that the original still runs, and — without a note — to confirm in
 one line and wait.
 
+With `before`, the uuid of one of the user's messages that a rewind could pick, the copy
+ends just before that message. Only on the same device; no client offers it yet.
+
 ### Handoff
 
 1. A helper query writes the handoff: the session's transcript resumed with
@@ -108,7 +111,8 @@ Tags do not travel: the member's own tag rules tag the new session.
   takes its file with it. Nothing is copied under the
   original's id, so no second session with that id appears anywhere.
 - The member must announce the `fork-in` capability in its hello; one that
-  does not is not offered for a fork (handoff only needs `sessions`).
+  does not is not offered for a fork (handoff only needs `sessions`). Nor is any
+  other device for a session whose provider lacks `forkElsewhere`.
 - **Code does not travel.** When the session's folder has uncommitted changes
   the dialog says so before a move to another device, and the first message
   says the session now runs on another machine whose files may differ.

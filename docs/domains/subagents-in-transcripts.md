@@ -136,7 +136,7 @@ exactly this. Its own doc comment: *"When true, the full subagent
 conversation is forwarded so consumers can render a nested transcript."*
 Without it, only `tool_use`/`tool_result` blocks from a subagent ever cross
 the stream at all — no text, no thinking. Orbital turns it on in
-`Runner.start()` (`server/src/runner/runner.ts`).
+`queryOptions()` (`server/src/providers/claude/options.ts`).
 
 Once it is on, a subagent's frames need to be told apart from the parent's
 own — otherwise the whole nested conversation floods `session:<id>`, not the
@@ -145,8 +145,8 @@ apart is `parent_tool_use_id`, set on every frame that came from inside an
 `Agent` call to that call's own `tool_use` id — the same id
 `SubagentInfo.toolUseId` already carries, from `task_started.tool_use_id`.
 The join between "which agent's transcript is this" and "which moon does
-this agent have" needs no new key: `pump()` routes on
-`msg.parent_tool_use_id` directly (`runner.ts`, the `assistant`/`user` frame
+this agent have" needs no new key: the Claude driver routes on
+`msg.parent_tool_use_id` directly (`providers/claude/session.ts`, the `assistant`/`user` frame
 handling), and the value it routes on is already the value the moon-to-panel
 join uses everywhere else.
 

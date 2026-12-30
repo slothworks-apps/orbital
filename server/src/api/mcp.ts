@@ -12,7 +12,8 @@ import {
   type McpConfig,
 } from '../mcp/config.js';
 import { McpLoginUnsupportedError } from '../mcp/login.js';
-import type { PermissionMode, SessionRow } from '../types.js';
+import type { SessionRow } from '../types.js';
+import { launchMode, resumeOn } from './launchMode.js';
 import type { LiveSessions } from '../watcher/registry.js';
 
 /** What the `/mcp` routes need of the route context. */
@@ -21,7 +22,7 @@ export interface McpRouteContext {
   registry: Pick<LiveSessions, 'get'>;
   runner: Pick<
     Runner,
-    | 'status' | 'busy' | 'stopAndWait' | 'start'
+    | 'status' | 'busy' | 'stopAndWait' | 'start' | 'providers'
     | 'mcpServers' | 'reconnectMcpServer' | 'toggleMcpServer' | 'reloadMcpConfig' | 'mcpLogin'
   >;
   /** MCP config of one Claude directory: its `.claude.json`, written by `claude mcp` under its environment. */
@@ -244,11 +245,11 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: McpRouteContext): v
     } catch (err) {
       return reply.code(504).send({ error: 'stop_timeout', message: err instanceof Error ? err.message : String(err) });
     }
-    const permissionMode = (row.permission_mode ?? ctx.settings.get('default_permission_mode')) as PermissionMode;
+    const permissionMode = row.permission_mode ?? launchMode(ctx, row.provider, null);
     try {
       await runner.start({
         cwd: row.cwd, prompt: '', permissionMode, resume: id, model: row.model ?? undefined,
-        claudeDirId: row.claude_dir_id, progressList: row.progress_list,
+        claudeDirId: row.claude_dir_id, progressList: row.progress_list, ...resumeOn(row),
       });
       return { servers: await runner.mcpServers(id) };
     } catch (err) {

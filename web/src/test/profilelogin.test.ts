@@ -228,6 +228,13 @@ describe('starting a login', () => {
     expect(opensInBrowser(run())).toBeNull()
   })
 
+  it('opens the page of another provider’s login, which has no CLI to do it, until the login is over', () => {
+    const page = run({ url: 'https://example.com/login', manualUrl: null })
+    expect(opensInBrowser(page)).toBe('https://example.com/login')
+    expect(opensInBrowser({ ...page, state: 'failed' })).toBeNull()
+    expect(opensInBrowser({ ...page, manualOnly: true, url: null, manualUrl: 'https://example.com/device' })).toBeNull()
+  })
+
   it('remembers a run as started here only when this request started it', () => {
     const sentAt = Date.parse('2026-10-21T10:05:00.000Z')
     // Started by the request: begun after it was sent, or a little before on a Mac whose clock runs behind.

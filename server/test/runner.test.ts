@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hub } from '../src/api/hub.js';
 import {
-  APPROVED_PLAN_MODE,
   Runner,
   contextUsedFromAssistantUsage,
-  contextUsedFromCompactBoundary,
   contextUsedFromContextUsage,
   decisionKindFor,
   sdkToChatMessages,
 } from '../src/runner/runner.js';
-import type { PermissionMode, SessionRow, SessionStatus } from '../src/types.js';
+import { CLAUDE_MODES } from '../src/providers/claude/modes.js';
+import type { ChatMessage, PermissionMode, SessionRow, SessionStatus } from '../src/types.js';
 import type { PermissionWait } from '../src/stats/compute.js';
 import { statusOf, type ShapeContext } from '../src/api/shape.js';
 import { entriesToMessages } from '../src/transcript/parser.js';
@@ -19,6 +18,8 @@ import { MAX_SUBAGENT_MESSAGES, SubagentTranscripts } from '../src/transcript/su
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTmpDir } from './tmp.js';
+
+const APPROVED_PLAN_MODE = CLAUDE_MODES.plan.approvedInto;
 
 /**
  * The id the real CLI runs the session under: the one the caller pinned via
@@ -1188,6 +1189,31 @@ describe('sdkToChatMessages / entriesToMessages agree on thinking', () => {
     expect(live.role).toBe('thinking');
     expect(indexed.role).toBe('thinking');
     expect(live.text).toBe(indexed.text);
+  });
+});
+
+describe('sdkToChatMessages / entriesToMessages agree on tool calls', () => {
+  it('give a call the same action live, reloaded and in a subagent', () => {
+    const content = [
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } },
+      { type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: '/w/a.ts', old_string: 'a', new_string: 'b' } },
+      { type: 'tool_use', id: 't3', name: 'mcp__srv__do', input: {} },
+      { type: 'tool_use', id: 't4', name: 'Unheard', input: null },
+    ];
+    const frame = { type: 'assistant', session_id: 's', message: { role: 'assistant', content } };
+    const nextSeq = (() => { let n = 0; return () => ++n; })();
+    const actions = (rows: ChatMessage[]) => rows.map((m) => m.action);
+
+    const reloaded = actions(entriesToMessages([{ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content } }]));
+    expect(reloaded).toEqual([
+      { kind: 'shell' },
+      // The path, never the two texts: they are in `toolInput` already.
+      { kind: 'edit', change: 'replace', path: '/w/a.ts' },
+      { kind: 'mcp', server: 'srv', tool: 'do' },
+      { kind: 'other' },
+    ]);
+    expect(actions(sdkToChatMessages(frame, nextSeq))).toStrictEqual(reloaded);
+    expect(actions(sdkToChatMessages({ ...frame, parent_tool_use_id: 'agent-1' }, nextSeq))).toStrictEqual(reloaded);
   });
 });
 
@@ -2478,6 +2504,7 @@ describe('Runner permission decisions', () => {
       id: 'tu-9',
       kind: 'permission',
       toolName: 'Bash',
+      action: { kind: 'shell' },
       input: BASH_INPUT,
       title: 'Claude wants to run rm -rf build',
       displayName: 'Run command',
@@ -2497,7 +2524,7 @@ describe('Runner permission decisions', () => {
     // rather than travel as an empty string the browser then has to test for.
     const { runner, id } = await parkedOn('Bash', BASH_INPUT, 'acceptEdits');
     expect(runner.pendingDecision(id)).toEqual({
-      id: 'tu-1', kind: 'permission', toolName: 'Bash',
+      id: 'tu-1', kind: 'permission', toolName: 'Bash', action: { kind: 'shell' },
       input: BASH_INPUT, createdAt: expect.any(Number),
     });
   });
@@ -2848,7 +2875,7 @@ describe('Runner decisions — the editor as a second route', () => {
     expect(runner.status(id)).toBe('needs_input');
     expect(received.some((m) => m.event === 'decision_pending')).toBe(true);
     expect(editor.reviews).toHaveLength(1);
-    expect(editor.reviews[0]).toMatchObject({ cwd: '/w', toolName: 'Edit', decisionId: 'tu-1' });
+    expect(editor.reviews[0]).toMatchObject({ cwd: '/w', action: { kind: 'edit' }, decisionId: 'tu-1' });
   });
 
   it('opens no diff for a question, a plan, or an editor that cannot show one', async () => {
@@ -2996,11 +3023,11 @@ describe('Runner decisions — the editor as a second route', () => {
 
 /**
  * A second ask on a session whose first one is over — the setup the
- * late-verdict test needs. `decide` is what `canUseTool` is bound to, so
+ * late-verdict test needs. `canUseTool` is what the SDK is given, so
  * calling it directly is the same park the SDK would have made.
  */
 function secondAsk(runner: Runner, sessionId: string): Promise<any> {
-  return (runner as any).decide(sessionId, 'Edit', EDIT_INPUT, {
+  return (runner as any).sessions.get(sessionId).agent.canUseTool('Edit', EDIT_INPUT, {
     signal: new AbortController().signal, toolUseID: 'tu-2', requestId: 'req-2',
   });
 }
@@ -3740,30 +3767,6 @@ describe('contextUsedFromContextUsage', () => {
     // The `/context` result's snake_case twin is a different message and
     // must not be mistaken for this one.
     expect(contextUsedFromContextUsage({ context_usage: { total_tokens: 99 } })).toBeNull();
-  });
-});
-
-describe('contextUsedFromCompactBoundary', () => {
-  it('reads what the compaction left behind', () => {
-    expect(
-      contextUsedFromCompactBoundary({
-        type: 'system', subtype: 'compact_boundary',
-        compact_metadata: { trigger: 'manual', pre_tokens: 180_000, post_tokens: 24_000 },
-      }),
-    ).toBe(24_000);
-  });
-
-  it('is null when the boundary does not say how much survived', () => {
-    // `post_tokens` is optional in the SDK type; the pre-compaction reading
-    // must not be the answer, or the arc stays full after a /compact.
-    expect(
-      contextUsedFromCompactBoundary({
-        type: 'system', subtype: 'compact_boundary',
-        compact_metadata: { trigger: 'auto', pre_tokens: 180_000 },
-      }),
-    ).toBeNull();
-    expect(contextUsedFromCompactBoundary({ type: 'system', subtype: 'compact_boundary' })).toBeNull();
-    expect(contextUsedFromCompactBoundary(null)).toBeNull();
   });
 });
 

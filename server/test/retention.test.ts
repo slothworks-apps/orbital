@@ -7,6 +7,8 @@ import {
   retentionCutoff,
   sweepSessions,
 } from '../src/retention.js';
+import { indexProviderSessions } from '../src/indexer/providerSessions.js';
+import type { TerminalSession } from '../src/providers/types.js';
 import { openTmpDb } from './tmp.js';
 
 const DAY = 86_400_000;
@@ -134,5 +136,35 @@ describe('sweeping', () => {
     expect(countSweepable(db, cutoff)).toBe(2);
     expect(sweepSessions(db, cutoff, NOW).sort()).toEqual(['old', 'started']);
     expect(db.select({ id: sessionSetups.sessionId }).from(sessionSetups).all()).toEqual([{ id: 'not-started' }]);
+  });
+});
+
+describe('a swept session of another provider', () => {
+  const PROFILE = { provider: 'other', claudeDirId: 2, isConfigured: () => true };
+  const found = (id: string, at: number): TerminalSession => ({
+    providerSessionId: id, name: null, firstPrompt: 'hi', cwd: '/p', model: null, headless: false,
+    createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(), state: 'closed', written: null,
+  });
+
+  it('stays away when Orbital started it under an id of its own, until it goes on', async () => {
+    const db = openTmpDb('swept-other');
+    const old = NOW - 40 * DAY;
+    db.insert(sessions).values({ id: 'ours', projectDir: '', cwd: '/p', source: 'web', provider: 'other', providerSessionId: 'thread', claudeDirId: 2, lastAt: old }).run();
+    expect(sweepSessions(db, NOW - 30 * DAY, NOW)).toEqual(['ours']);
+    expect(await indexProviderSessions(db, [found('thread', old)], PROFILE)).toEqual(new Map());
+    expect(await indexProviderSessions(db, [found('thread', NOW + DAY)], PROFILE)).toEqual(new Map([['thread', 'thread']]));
+  });
+
+  it('lets others work between the first of many and the last, and writes nothing once it is called off', async () => {
+    const db = openTmpDb('many-other');
+    const many = Array.from({ length: 1000 }, (_, i) => found(`t${i}`, NOW));
+    const called = new AbortController();
+    const indexing = indexProviderSessions(db, many, { ...PROFILE, signal: called.signal });
+    called.abort();
+    const { size } = await indexing;
+    expect(size).toBeGreaterThan(0);
+    expect(size).toBeLessThan(many.length);
+    expect(db.select().from(sessions).all()).toHaveLength(size);
+    expect((await indexProviderSessions(db, many, PROFILE)).size).toBe(many.length);
   });
 });

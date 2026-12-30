@@ -53,6 +53,8 @@ export interface HarnessChoice {
   setInput: (key: string, value: string) => void
   pick: (id: number) => void
   lucky: boolean
+  /** Feeling lucky is offered. */
+  reviews: boolean
   /** Feeling lucky moved away from the template's default. */
   luckyChanged: boolean
   setLucky: (on: boolean) => void
@@ -97,6 +99,8 @@ export function useHarnessChoice(
   machine: string | null,
   active: boolean,
   seed?: { templateId: number; inputs: Record<string, string>; lucky?: boolean } | null,
+  /** The provider can review a gate (`helperQueries`); without it Feeling lucky is not offered, and off. */
+  reviews = true,
 ): HarnessChoice {
   const key = `${machine ?? ''}\n${cwd.trim()}`
   const seedRef = useRef(seed ?? null)
@@ -147,7 +151,7 @@ export function useHarnessChoice(
   const mine = picked.key === key ? picked : { key, ...NOTHING_PICKED }
   const template = data?.templates.find((t) => t.id === mine.templateId) ?? null
   const inputs = (template && mine.inputs[template.id]) ?? {}
-  const lucky = mine.lucky ?? template?.options.lucky ?? false
+  const lucky = reviews && (mine.lucky ?? template?.options.lucky ?? false)
   const silenced = (template && mine.silenced[template.id]) ?? NONE_SILENCED
   const block = harnessStartBlock({ templates: data?.templates ?? null, template, inputs })
   const update = (change: (p: Picked) => Partial<Picked>) =>
@@ -170,6 +174,7 @@ export function useHarnessChoice(
     // Feeling lucky starts again at the new template's default.
     pick: (id) => update((p) => (id === p.templateId ? {} : { templateId: id, lucky: null })),
     lucky,
+    reviews,
     luckyChanged: template !== null && mine.lucky !== null && mine.lucky !== template.options.lucky,
     setLucky: (on) => update(() => ({ lucky: on })),
     sheetOpen,
@@ -358,18 +363,20 @@ export function NewSessionHarness({
             )}
 
             <div className={CARD}>
-              <div className="flex min-h-13 items-center gap-3 pl-3.5 pr-0.5">
-                <span className="flex-1 fs-14.5 font-semibold">Feeling lucky</span>
-                <span className="font-mono fs-10.5 text-ink-900/50">
-                  {choice.luckyChanged ? 'changed · ' : ''}template: {template.options.lucky ? 'on' : 'off'}
-                </span>
-                <Toggle checked={choice.lucky} onChange={choice.setLucky} label="Feeling lucky" size="lg" />
-              </div>
+              {choice.reviews && (
+                <div className="flex min-h-13 items-center gap-3 pl-3.5 pr-0.5">
+                  <span className="flex-1 fs-14.5 font-semibold">Feeling lucky</span>
+                  <span className="font-mono fs-10.5 text-ink-900/50">
+                    {choice.luckyChanged ? 'changed · ' : ''}template: {template.options.lucky ? 'on' : 'off'}
+                  </span>
+                  <Toggle checked={choice.lucky} onChange={choice.setLucky} label="Feeling lucky" size="lg" />
+                </div>
+              )}
               <button
                 type="button"
                 aria-haspopup="dialog"
                 onClick={() => setStepsOpen(true)}
-                className="flex min-h-13 w-full items-center gap-3 border-t border-line/10 px-3.5 text-left"
+                className={`flex min-h-13 w-full items-center gap-3 px-3.5 text-left ${choice.reviews ? 'border-t border-line/10' : ''}`}
               >
                 <span className="flex-1 fs-14.5 font-semibold">Steps</span>
                 <span className="flex items-center gap-1.5 font-mono fs-11.5 text-ink-900/70">

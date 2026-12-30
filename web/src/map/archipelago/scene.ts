@@ -6,6 +6,7 @@ import { OFFLINE_STATE_INK, stateColor } from '../../lib/stateStyle'
 import { swatch } from '../../lib/palette'
 import { OFFLINE_OPACITY, truncateLabel } from '../visuals'
 import { decisionHeadline } from '../../lib/decisionCard'
+import { canAsk, sessionProviderName } from '../../lib/providers'
 import { withAgeText } from '../../lib/devices'
 import { claudeDirMarkClass } from '../../ui/ClaudeDirMark'
 import { waitPill } from '../Planet'
@@ -566,16 +567,17 @@ export class ArchipelagoScene {
     // The limit's or the login's pill, as the planet's (`waitPill`).
     const wait = waitPill(s, p.loginPill)
     // The planet's second line: family and device name, closed by the offline device's age.
-    const second = p.dated ? withAgeText(p.secondLine, s.machine, Date.now()) : (p.secondLine ?? '')
+    const line = p.dated ? withAgeText(p.secondLine, s.machine, Date.now()) : p.secondLine
+    const second = [p.providerMark?.toUpperCase(), line].filter(Boolean).join(' · ')
     const mark = input.dirMark(s)
     const tool = s.recentTools?.length ? s.recentTools[s.recentTools.length - 1] : null
     const detached = input.detachedIds.includes(s.id)
     const fill = p.contextFill
-    const compactBadge = input.showCompactBadge && fill?.level === 'critical' && !pill && !p.compactingSince && !s.lastCompactionFailed
+    const compactBadge = input.showCompactBadge && canAsk(s, 'compact') && fill?.level === 'critical' && !pill && !p.compactingSince && !s.lastCompactionFailed
     const failed = Boolean(s.lastCompactionFailed && fill)
     const decision = s.pendingDecision
     const asks = key === 'needs_input' && decision
-      ? decision.kind === 'question' ? decision.input.questions[0]?.question ?? '' : decisionHeadline(decision)
+      ? decision.kind === 'question' ? decision.input.questions[0]?.question ?? '' : decisionHeadline(decision, sessionProviderName(s))
       : null
     const sub = asks
       ? asks

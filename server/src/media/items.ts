@@ -7,7 +7,8 @@
 import { statSync } from 'node:fs';
 import type { MediaItem } from '@orbital/shared/media';
 import { resolve } from 'node:path';
-import { isImagePath, isPdfPath, isScreenshotTool, mediaPathsInReply, scanPaths, writtenImagePaths } from '@orbital/shared/paths';
+import { actionOf, takesScreenshot } from '@orbital/shared/toolActions';
+import { isImagePath, isPdfPath, mediaPathsInReply, scanPaths, writtenImagePaths } from '@orbital/shared/paths';
 import { expandHome } from '../paths.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
 import { readInSandboxes, resolveForSession, type NamedCheck } from '../files/preview.js';
@@ -90,8 +91,8 @@ function pathKey(path: string, cwd: string | undefined): string {
 export function mediaCandidates(messages: readonly ChatMessage[]): MediaItem[] {
   const out: MediaItem[] = [];
   // A tool_result names only the call it answers; the call, earlier in the
-  // transcript, carries the tool's name.
-  const toolNames = new Map<string, string>();
+  // transcript, carries the tool's name and what it does.
+  const calls = new Map<string, ChatMessage>();
   // Each written item's call, and the calls whose result carried an image.
   const written = new Map<MediaItem, string | undefined>();
   const imaged = new Set<string>();
@@ -110,20 +111,21 @@ export function mediaCandidates(messages: readonly ChatMessage[]): MediaItem[] {
     out.push(item);
   };
   for (const m of messages) {
-    if (m.role === 'tool_use' && m.toolUseId && m.toolName) toolNames.set(m.toolUseId, m.toolName);
+    if (m.role === 'tool_use' && m.toolUseId && m.toolName) calls.set(m.toolUseId, m);
     if (m.role === 'user') {
       m.images?.forEach((image, i) => out.push(refItem(m, i, image, 'you')));
     } else if (m.role === 'tool_result') {
-      const tool = m.toolUseId ? toolNames.get(m.toolUseId) : undefined;
+      const call = m.toolUseId ? calls.get(m.toolUseId) : undefined;
+      const tool = call?.toolName;
       if (m.images?.length) {
         if (m.toolUseId) imaged.add(m.toolUseId);
         m.images.forEach((image, i) => out.push(refItem(m, i, image, 'tool', tool)));
-      } else if (tool && isScreenshotTool(tool) && m.text) {
+      } else if (call && takesScreenshot(actionOf(call)) && m.text) {
         // Saved to a file and said so, with no image in the answer.
         scanPaths(m.text, isImagePath).forEach((match, i) => writtenItem(m, i, match.path, tool, m.toolUseId));
       }
     } else if (m.role === 'tool_use' && m.toolName) {
-      writtenImagePaths(m.toolName, m.toolInput).forEach((path, i) => writtenItem(m, i, path, m.toolName, m.toolUseId));
+      writtenImagePaths(actionOf(m), m.toolInput).forEach((path, i) => writtenItem(m, i, path, m.toolName, m.toolUseId));
     } else if (m.role === 'assistant' && m.text) {
       const ts = m.timestamp ?? '';
       mediaPathsInReply(m.text).forEach((path, i) => {

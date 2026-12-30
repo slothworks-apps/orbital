@@ -16,6 +16,7 @@
  */
 import { z } from 'zod';
 import { Channel, TUNNEL_SILENCE_TIMEOUT_MS, type ByeReason, type ChannelEvent, type OwnHello } from './channel.js';
+import { PROVIDERS_CAPABILITY } from '../providers.js';
 import {
   PairingCeremony, type CeremonyState, type JoinResult, type PairConfirmResult, type PendingPair,
   type StartPairingResult,
@@ -45,11 +46,11 @@ export const ALONE_GRACE_MS = 2 * 60_000;
 
 /**
  * What the group phone names in its hello. `group` makes the other members
- * link with it and send it roster messages; it serves nothing, so no
- * `sessions`. `capabilitiesOf('phone')` stays `[]`: `RemoteClient` uses it
+ * link with it and send it roster messages; `providers` gets it sessions on
+ * a provider beside Claude whole; it serves nothing, so no `sessions`. `capabilitiesOf('phone')` stays `[]`: `RemoteClient` uses it
  * and must keep sending nothing new.
  */
-export const GROUP_PHONE_CAPABILITIES: Capability[] = ['group'];
+export const GROUP_PHONE_CAPABILITIES: Capability[] = ['group', PROVIDERS_CAPABILITY];
 
 /** A paired device as the merge layer and the app see it. `online`: the relay's presence; `hello`: the last one, kept after its channel closes. */
 export type PeerInfo = {

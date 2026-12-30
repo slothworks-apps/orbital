@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { contextMenuGroups, type ContextRow } from '../lib/sessionContextMenu'
 import type { ApiSession } from '../lib/types'
 
-type Shape = Pick<ApiSession, 'source' | 'status' | 'firstAt'>
+type Shape = Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'capabilities'>
 const session = (patch: Partial<Shape> = {}): Shape => ({ source: 'web', status: 'idle', firstAt: 1, ...patch })
 
 const actions = (groups: ContextRow[][]) => groups.map((group) => group.map((row) => row.action))
@@ -23,6 +23,17 @@ describe('contextMenuGroups', () => {
       ['rename', 'regenerate', 'tag', 'pin', 'fork', 'copy-id', 'copy-path'],
       ['handoff', 'clear', 'end'],
     ])
+  })
+
+  it('drops what the session\'s provider lacks, each on its own', () => {
+    const all = actions(contextMenuGroups(session(), { ...online, forks: true })).flat()
+    const without = (capabilities: Shape['capabilities']) => {
+      const left = actions(contextMenuGroups(session({ capabilities }), { ...online, forks: true })).flat()
+      return all.filter((action) => !left.includes(action))
+    }
+    expect(without({ fork: false })).toEqual(['fork'])
+    expect(without({ helperQueries: false })).toEqual(['regenerate', 'handoff'])
+    expect(without({ fork: true, helperQueries: true })).toEqual([])
   })
 
   it('drops End once the session has ended, and keeps Clear', () => {

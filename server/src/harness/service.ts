@@ -10,16 +10,14 @@
 import { execFile, spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { verifyShell } from '../env/shell.js';
-import { tool } from '@anthropic-ai/claude-agent-sdk';
-import { and, desc, eq, gte, isNull, lt, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeliveryOutcome } from '../api/delivery.js';
 import type { OrbitalDb } from '../db/database.js';
 import {
   harnessEvents, harnessInterviews, harnessMessages, harnessTemplates, sessionHarnesses, sessions,
 } from '../db/schema.js';
-import type { SessionTools } from '../runner/runner.js';
-import { ORBITAL_MCP_SERVER as HARNESS_MCP_SERVER } from '../runner/spawnTool.js';
+import { tool, type SessionTools } from '../providers/tools.js';
 import { derivedTitle } from '../transcript/parser.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
 import {
@@ -100,10 +98,14 @@ export interface HarnessDeps {
   db: OrbitalDb;
   /** The `harness_enabled` setting, read at the point of use. */
   isEnabled(): boolean;
+  /** The providers whose sessions nobody is told of now. */
+  hiddenProviders?(): string[];
   /** The session's working directory, for verify commands. */
   cwdOf(sessionId: string): string | undefined;
   /** The session's model — the one asked for, else the one that ran — or null. The reviewer's default. */
   modelOf?(sessionId: string): string | null;
+  /** Whether the session's provider is Claude, whose models a harness can name and has a fallback in. Absent, it is. */
+  runsOnClaude?(sessionId: string): boolean;
   /** Facts about the live session, from the Runner. */
   decisionPending(sessionId: string): boolean;
   backgroundWork(sessionId: string): boolean;
@@ -119,8 +121,10 @@ export interface HarnessDeps {
    * session's Claude directory; returns the raw reply.
    */
   askWatcher(prompt: string, sessionId: string): Promise<string>;
-  /** The template drafter's one-shot model call on `model`; returns the raw reply. */
-  askDrafter(prompt: string, model: string): Promise<string>;
+  /** Whether the watcher may be asked about the session at all; absent, it may. */
+  canAskWatcher?(sessionId: string): boolean;
+  /** The template drafter's one-shot model call on `model`, or about a session on what it runs on; returns the raw reply. */
+  askDrafter(prompt: string, model: string, sessionId?: string): Promise<string>;
   /**
    * The lucky reviewer: a read-only agent in the session's directory; returns
    * its final text, run under the session's Claude directory. Aborting the
@@ -404,7 +408,7 @@ export class HarnessService {
     const cwds = this.deps.db
       .select({ cwd: sessions.cwd, lastAt: sessions.lastAt })
       .from(sessions)
-      .where(ne(sessions.cwd, ''))
+      .where(and(ne(sessions.cwd, ''), notInArray(sessions.provider, this.deps.hiddenProviders?.() ?? [])))
       .orderBy(desc(sessions.lastAt))
       .limit(PROJECTS_SCAN_ROWS)
       .all();
@@ -506,14 +510,14 @@ export class HarnessService {
    * A model's draft of a template, not saved (spec 2026-09-30-assisted-
    * harness-templates-design § The drafter). Throws when the call fails.
    */
-  async draft(input: { description?: string; messages?: ChatMessage[]; model?: string }): Promise<ParsedDraft> {
+  async draft(input: { description?: string; messages?: ChatMessage[]; model?: string; sessionId?: string }): Promise<ParsedDraft> {
     const prompt = buildDraftPrompt({
       description: input.description,
       digest: input.messages?.length ? digestTranscript(input.messages) : undefined,
       existing: this.listTemplates().map((t) => t.name),
     });
     const model = input.model ?? DEFAULT_DRAFT_MODEL;
-    return draftTemplate((p) => this.deps.askDrafter(p, model), prompt);
+    return draftTemplate((p) => this.deps.askDrafter(p, model, input.sessionId), prompt);
   }
 
   /** Sessions running it keep their snapshot. */
@@ -1121,7 +1125,7 @@ export class HarnessService {
         tool(TOOL_STATUS, 'The Orbital harness checklist of this session and the active step\'s instructions.', {}, () => {
           const h = this.get(sessionId);
           return Promise.resolve({ content: [{ type: 'text' as const, text: h ? statusText(h) : 'This session has no harness.' }] });
-        }, { alwaysLoad: true }),
+        }, { asks: false, alwaysLoad: true }),
         tool(
           TOOL_COMPLETE,
           'Tick the active step of this session\'s Orbital harness checklist once its done-criteria hold. Runs the step\'s verify command first when it has one.',
@@ -1144,7 +1148,7 @@ export class HarnessService {
             }],
           }),
           // Deferred behind ToolSearch, the agent had to go looking for it first.
-          { alwaysLoad: true },
+          { asks: false, alwaysLoad: true },
         ),
         // Left deferred: only a session asked to write a template needs it,
         // and the interview prompt names it.
@@ -1175,9 +1179,9 @@ export class HarnessService {
               : `Not saved: ${result.error}. Fix it and call ${TOOL_SAVE_TEMPLATE} again.`;
             return Promise.resolve({ content: [{ type: 'text' as const, text }] });
           },
+          { asks: false },
         ),
       ],
-      allowedTools: [TOOL_STATUS, TOOL_COMPLETE, TOOL_SAVE_TEMPLATE].map((name) => `mcp__${HARNESS_MCP_SERVER}__${name}`),
     };
   }
 
@@ -1268,9 +1272,11 @@ export class HarnessService {
     if (uuid !== null || opts.revive) await this.stepStarted(h.sessionId, index, uuid);
   }
 
-  /** The reviewer's model: the harness's choice, else the session's, else the fallback. */
+  /** The reviewer's model: the harness's choice, else the session's, else the fallback. The first and the last are Claude's; empty is the provider's default. */
   private reviewerModel(h: SessionHarness): string {
-    return h.options.reviewerModel ?? this.deps.modelOf?.(h.sessionId) ?? FALLBACK_REVIEWER_MODEL;
+    const its = this.deps.modelOf?.(h.sessionId);
+    if (this.deps.runsOnClaude?.(h.sessionId) === false) return its ?? '';
+    return h.options.reviewerModel ?? its ?? FALLBACK_REVIEWER_MODEL;
   }
 
   /**
@@ -1386,6 +1392,8 @@ export class HarnessService {
       return;
     }
 
+    // Nobody to ask: the checklist waits for the agent's next tick or the user.
+    if (this.deps.canAskWatcher?.(sessionId) === false) return;
     const step = h.steps[decision.index];
     const lastText = this.lastAgentText.get(sessionId) ?? '';
     let verdict;

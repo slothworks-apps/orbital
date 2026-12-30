@@ -65,6 +65,8 @@ export interface FileOpenHandlers {
    * store, as a sidebar row does.
    */
   openSession?(id: string): void
+  /** `limits ›` on a picture that ran out of them: the phone's own screen. Absent, the desktop's page opens. */
+  openLimits?(): void
 }
 
 let handlers: FileOpenHandlers | null = null

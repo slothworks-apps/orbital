@@ -10,7 +10,7 @@ import type { GroupManager } from './ceremony.js';
 import { osName } from './device.js';
 
 const OS_LABELS: Record<string, string> = {
-  macos: 'macOS', linux: 'Linux', ios: 'iOS', android: 'Android',
+  macos: 'macOS', windows: 'Windows', linux: 'Linux', ios: 'iOS', android: 'Android',
 };
 
 /** An OS as a roster entry names it, worded for people (canvas 50k "WORDING"); unknown passes through as is. */

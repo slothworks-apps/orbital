@@ -57,6 +57,18 @@ describe('menuFor', () => {
     expect(menuFor(session({ status: 'working' }), false, false, false).items).not.toContain('fork')
   })
 
+  it('asks nothing of a provider this build does not know', () => {
+    const unknown = session({ provider: 'grok', status: 'working' })
+    expect(menuFor(unknown, false, true, true, true).items).toEqual(['rename', 'tag', 'pin'])
+    expect(menuFor({ ...unknown, source: 'terminal' }, false, true).items).toEqual(['rename', 'tag', 'pin'])
+    // Nor to begin at last, or to be given up, where its worktree is still set up or failed.
+    for (const phase of ['worktree', 'failed'] as const) {
+      const setup = { phase } as ApiSession['setup']
+      expect(menuFor(session({ status: 'working', setup }), false).items).toContain('discard')
+      expect(menuFor({ ...unknown, setup }, false).items).toEqual(['rename', 'tag', 'pin'])
+    }
+  })
+
   it('keeps the same items asleep, all inert', () => {
     expect(menuFor(session(), true)).toEqual({ items: ['rename', 'tag', 'pin', 'clear', 'end'], terminalNote: false, inert: true })
     expect(menuFor(session({ source: 'terminal' }), true).inert).toBe(true)
@@ -104,6 +116,14 @@ describe('clearKeepsLines', () => {
     expect(lines[0]).toBe('keeps · ~/work/platform/auth-service')
     expect(lines[1]).toMatch(/^keeps · work · .+ · acceptEdits$/)
     expect(lines[2]).toBe('context · 212k → 0')
+  })
+
+  it('names the mode of a provider whose ids are not words, and keeps the one the CLI takes', () => {
+    const mode = (id: string, name: string, family: 'sandbox' | 'action') => ({ id, name, description: '', asksFor: null, neverAsks: false, family })
+    expect(clearKeepsLines(session({ permissionMode: ':workspace' }), tags, models, [mode(':workspace', 'Ask for approval', 'sandbox')])[1])
+      .toBe('keeps · default model · Ask for approval')
+    expect(clearKeepsLines(session({ permissionMode: 'plan' }), tags, models, [mode('plan', 'Plan', 'action')])[1])
+      .toBe('keeps · default model · plan')
   })
 
   it("names a null model and mode as the Mac's default, and skips an unmeasured context", () => {

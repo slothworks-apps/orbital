@@ -205,3 +205,36 @@ export function presentBranch(
   if (landing) out.push(landing);
   return { messages: out, cutAt };
 }
+
+/** Codex keeps some times in whole seconds, so the turn a rewind was sent with can seem to be from just before it. */
+const TIMES_ARE_BY_MS = 1_000;
+
+/**
+ * The dividers of a conversation its provider keeps, which has nothing left
+ * of what a rewind dropped: each stands where the conversation went on after
+ * it. `from` and `until` are the times the page covers; the row at `from` is
+ * the page's first, which no divider may come before. Of rewinds with nothing
+ * kept between them only the last one shows.
+ */
+export function withSentRewinds(
+  messages: readonly ChatMessage[], sent: readonly SentRewind[], { from, until }: { from: number; until: number },
+): ChatMessage[] {
+  const placed = sent
+    .map((row) => ({ row, at: Math.floor(row.at / TIMES_ARE_BY_MS) * TIMES_ARE_BY_MS }))
+    .filter(({ at }) => at > from && at <= until)
+    .sort((a, b) => a.row.at - b.row.at);
+  if (placed.length === 0) return messages.slice();
+  const out: ChatMessage[] = [];
+  let next = 0;
+  const place = (before: number) => {
+    let last: SentRewind | null = null;
+    while (next < placed.length && placed[next].at <= before) last = placed[next++].row;
+    if (last) out.push(divider(dividerId(last.forkUuid, last.targetUuid), last.hiddenCount, new Date(last.at).toISOString()));
+  };
+  for (const message of messages) {
+    if (message.timestamp) place(Date.parse(message.timestamp));
+    out.push(message);
+  }
+  place(Infinity);
+  return out;
+}

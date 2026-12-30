@@ -195,10 +195,10 @@ describe('the operation catalog', () => {
   // A session in bypass mode must not hand itself the user's browser, nor the phone's relay.
   it('keeps the settings that reach past this Mac for the user', () => {
     const settings = (params: Record<string, unknown>) => controlRequest('caller', 'update_settings', params, 'act');
-    for (const key of ['browser_bridge_enabled', 'remote_enabled', 'remote_relay_secret', 'claude_executable_path']) {
+    for (const key of ['browser_bridge_enabled', 'remote_enabled', 'remote_relay_secret', 'claude_executable_path', 'default_profile_codex']) {
       expect(settings({ map_theme: 'desk', [key]: 'true' }).ok, key).toBe(false);
     }
-    expect(settings({ map_theme: 'desk' }).ok).toBe(true);
+    expect(settings({ map_theme: 'desk', default_claude_dir: '2' }).ok).toBe(true);
   });
 
   it('names every operation once', () => {

@@ -48,6 +48,7 @@ import { MapNoticeHost } from './ui/MapNoticeHost'
 import { useNotificationsTip } from './panels/NotificationsTip'
 import { useGhTip } from './panels/GhTip'
 import { useAppUpdateNotice } from './panels/UpdateNotice'
+import { useClaudeCodeUpdateNotice } from './panels/ClaudeCodeNotice'
 import { useWhatsNewNotice } from './panels/WhatsNew'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { EscapeBoundary, useEscapeLayer } from './ui/escapeLayer'
@@ -117,6 +118,9 @@ export default function App() {
   // The desktop app's update prompt, the toast's UPDATE kind (canvas
   // `Feature - App update`). Nothing outside the desktop app.
   useAppUpdateNotice()
+  // A newer Claude Code than the one the server runs, the toast's CLAUDE CODE
+  // kind (spec 2026-12-29-claude-code-update-notice-design).
+  useClaudeCodeUpdateNotice()
   // WHAT'S NEW after the version changed, the toast's changelog kind (spec
   // 2026-10-19-whats-new-design).
   useWhatsNewNotice()

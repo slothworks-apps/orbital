@@ -39,6 +39,8 @@ export function useSceneModel(): SceneModel {
   const sourceFilter = useOrbital((s) => s.ui.sourceFilter)
   const settings = useOrbital((s) => s.settings)
   const models = useOrbital((s) => s.models)
+  const providers = useOrbital((s) => s.providers)
+  const machineProviders = useOrbital((s) => s.machineProviders)
   const contextWindows = useOrbital((s) => s.contextWindows)
   const sessionsTotal = useOrbital((s) => s.sessionsTotal)
   // The profiles' names, for a lost login's pill ("log in · Work profile").
@@ -96,8 +98,13 @@ export function useSceneModel(): SceneModel {
           contextWindows,
           recentModels: [],
           claudeDirs,
+          providers,
+          machineProviders,
+          providersFailed: {},
           defaultClaudeDir: null,
           lastClaudeDir: null,
+          defaultProfiles: {},
+          lastProfiles: {},
           settings,
           transcripts: {},
           historyLoaded: {},
@@ -111,6 +118,7 @@ export function useSceneModel(): SceneModel {
           liveNotices: {},
           decisionAnswers: {},
           decisionDrafts: {},
+          listUnanswered: [],
           questionCursors: {},
           decisionVerdicts: {},
           viewAnswers: {},
@@ -159,6 +167,8 @@ export function useSceneModel(): SceneModel {
       tags,
       settings,
       models,
+      providers,
+      machineProviders,
       contextWindows,
       sessionsTotal,
       leavingSince,

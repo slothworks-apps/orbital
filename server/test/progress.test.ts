@@ -5,6 +5,7 @@ import { PROGRESS_TOOL, type ProgressItem } from '@orbital/shared/progress';
 import {
   CLI_TASK_TOOLS, FROZEN_REFUSAL, ProgressService, SUBAGENT_REFUSAL, foldProgress, progressRefusal,
 } from '../src/progress/service.js';
+import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
 import type { TranscriptEntry } from '../src/transcript/parser.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -203,13 +204,13 @@ describe('ProgressService', () => {
   it('gives the tool only to a session started with a list, while Labs is on and no harness froze it', () => {
     const { service, state } = makeService();
     expect(service.sessionTools('s', false)).toBeUndefined();
-    const tools = service.sessionTools('s', true)!;
+    const tools = claudeSessionTools(service.sessionTools('s', true)!);
     expect(tools.tools).toHaveLength(1);
     expect(tools.allowedTools).toEqual([PROGRESS_TOOL]);
     expect(tools.disallowedTools).toEqual([...CLI_TASK_TOOLS]);
     expect(service.instructs('s', true)).toBe(true);
     state.frozenAt = 5;
-    expect(service.sessionTools('s', true)).toEqual({ tools: [], allowedTools: [], disallowedTools: [...CLI_TASK_TOOLS] });
+    expect(claudeSessionTools(service.sessionTools('s', true)!)).toEqual({ tools: [], allowedTools: [], disallowedTools: [...CLI_TASK_TOOLS] });
     expect(service.instructs('s', true)).toBe(false);
     state.enabled = false;
     expect(service.sessionTools('s', true)).toBeUndefined();
@@ -217,7 +218,7 @@ describe('ProgressService', () => {
   });
 
   it('refuses the tool to a subagent, and lets the main session through', async () => {
-    const hook = makeService().service.sessionTools('s', true)!.preToolUse![0];
+    const hook = claudeSessionTools(makeService().service.sessionTools('s', true)!).preToolUse![0];
     expect(hook.matcher).toBe(PROGRESS_TOOL);
     const base = {
       hook_event_name: 'PreToolUse' as const, session_id: 's', transcript_path: '', cwd: '/',

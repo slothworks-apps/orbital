@@ -1,0 +1,203 @@
+[
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000001"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "live_notice",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000999999:1:0",
+        "role": "notice",
+        "text": "UserPromptSubmit hook running",
+        "notice": {
+          "level": "info",
+          "hook": {
+            "event": "UserPromptSubmit",
+            "count": 1,
+            "cancellable": false,
+            "messagesWaiting": 0,
+            "waiting": []
+          }
+        }
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "live_notice",
+      "message": null
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000999999:2:0",
+        "role": "notice",
+        "text": "PreToolUse hook blocked: Not that command.",
+        "timestamp": "2026-01-01T00:00:03.213Z",
+        "notice": {
+          "level": "warning"
+        }
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:03.236Z",
+        "model": "gpt-6-luna",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000999999:3:0",
+        "role": "notice",
+        "text": "Stop hook: Mind the tests.",
+        "timestamp": "2026-01-01T00:00:03.244Z",
+        "notice": {
+          "level": "notice"
+        }
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "role": "user",
+          "text": "run something",
+          "timestamp": "2026-01-01T00:00:03.197Z",
+          "uuid": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:03.236Z",
+          "model": "gpt-6-luna"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

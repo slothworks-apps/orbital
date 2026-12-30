@@ -5,10 +5,12 @@ import {
   WEEKLY_PACE_LOOKBACK_MS,
   type LimitsAccountGroup,
 } from '@orbital/shared/limits'
+import { DEFAULT_PROVIDER, providerNameOf } from '@orbital/shared/providers'
 import { claudeDirDisplayPath, claudeDirMonograms } from '../lib/claudeDirs'
 import { deviceOf, LOCAL_DEVICE } from '../lib/devices'
 import type { EstimateLine } from '../lib/limits'
 import type { ClaudeDirInfo, ClaudeDirLimits, RemoteStatus } from '../lib/types'
+import { dirKey } from './route'
 
 /**
  * The limits page by account (spec 2026-10-20-limit-suns-design § 1, § 3;
@@ -100,14 +102,35 @@ export interface AccountDeviceDirs extends AccountDevice {
 /** One account's group on the page. */
 export interface AccountView {
   group: LimitsAccountGroup<ClaudeDirLimits>
+  /** Whose plan it is, by the provider's id. */
+  provider: string
+  /** The provider's name (canvas 84f), once an account of another than Claude is listed; null before. */
+  providerName: string | null
   /** The heading: the e-mail, else the directory's name. */
   title: string
   plan: string | null
+  /** Its directories wear their tiles: there are two or more of its provider to tell apart (canvas 84b). */
+  tiled: boolean
   /** Out of date by `limitsReadingStale`: the estimate is hidden and the read line says so. */
   stale: boolean
   dirs: AccountDir[]
   /** The devices with their directories, once the page spans two devices; empty before. */
   devices: AccountDeviceDirs[]
+}
+
+const providerOf = (dir: Pick<ClaudeDirLimits, 'provider'>): string => dir.provider ?? DEFAULT_PROVIDER
+
+/** An account in one string, where there is one line for it: `Codex · jan@acme.com`, or the title alone. */
+export function accountLabel({ providerName, title }: Pick<AccountView, 'providerName' | 'title'>): string {
+  return providerName && providerName !== title ? `${providerName} · ${title}` : title
+}
+
+/** The one line an account of another provider than Claude has in place of windows (canvas 84f). */
+export function noLimitsLine({ providerName, group: { reading } }: Pick<AccountView, 'providerName' | 'group'>): string {
+  // Another account of the provider's may have them; and none may be logged in, or needed, at all.
+  return reading.plan || reading.account
+    ? `${providerName} doesn’t report limits for this account.`
+    : `${providerName} reports no limits without an account.`
 }
 
 /**
@@ -127,6 +150,7 @@ export function accountViews(
   }
   const monograms = new Map([...byDevice].map(([id, list]) => [id, claudeDirMonograms(list)]))
   const severalDevices = byDevice.size >= 2
+  const providersNamed = dirs.some((d) => providerOf(d) !== DEFAULT_PROVIDER)
 
   return groupLimitsByAccount(dirs).map((group) => {
     const reading = group.reading
@@ -134,7 +158,7 @@ export function accountViews(
       const device = deviceOf(e)
       const info = e.machine ? undefined : input.dirInfo?.find((i) => i.id === e.id)
       const dir: AccountDir = {
-        key: `${device}:${e.id}`,
+        key: dirKey(e.id, device),
         name: e.name,
         path: info ? claudeDirDisplayPath(info.path) : null,
         mono: monograms.get(device)?.get(e.id) ?? '?',
@@ -153,10 +177,14 @@ export function accountViews(
         devices.push({ id: m.id, name: m.name, kind, dirs: on(m.id) })
       }
     }
+    const provider = providerOf(reading)
     return {
       group,
+      provider,
+      providerName: providersNamed ? providerNameOf(provider) : null,
       title: group.account ?? reading.name,
       plan: planLabel(reading.plan ?? group.entries.find((e) => e.plan)?.plan),
+      tiled: dirs.filter((d) => providerOf(d) === provider).length >= 2,
       stale: limitsReadingStale(reading, input.now),
       dirs: accountDirs.map((d) => d.dir),
       devices,

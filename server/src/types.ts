@@ -4,20 +4,20 @@ import type { HarnessMessageKind } from './harness/types.js';
 import type { LiveHookNotice } from '@orbital/shared/hookNotice';
 import type { ContextReport } from '@orbital/shared/contextReport';
 import type { AlertLogEntry } from '@orbital/shared/alerts';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
+import type { ToolAction } from '@orbital/shared/toolActions';
 export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
 /** Why Orbital started a session: `harness_draft` is a harness template's drafting conversation. */
 export type SessionPurpose = 'harness_draft';
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended';
-/** Ordered by escalating autonomy. Mirrored in `web/src/lib/types.ts` — this
- * repo has no shared types package, so the two must move together. The SDK
- * also ships `default` and `dontAsk`; Orbital offers neither, see
- * `docs/superpowers/specs/2026-09-17-permission-mode-dots-design.md`. */
-export const PERMISSION_MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'] as const;
-export type PermissionMode = (typeof PERMISSION_MODES)[number];
-export const isPermissionMode = (value: unknown): value is PermissionMode =>
-  (PERMISSION_MODES as readonly unknown[]).includes(value);
+/**
+ * A permission mode, as the session's provider names it. Any word can be
+ * stored: which ones a provider has is in its driver's `modes`, and what
+ * becomes of one it lacks is `startMode`'s to say.
+ */
+export type PermissionMode = string;
 export type SubagentState = 'materializing' | 'working' | 'idle' | 'needs_input' | 'ended';
 
 // Re-export RecentTool for API use
@@ -72,6 +72,12 @@ export interface SessionRow {
   relocated_offset: number | null;
   /** The folder a waiting move takes the session to, or null. See db/schema.ts. */
   pending_move: string | null;
+  /** The provider whose agent runs the session. See db/schema.ts. */
+  provider: string;
+  /** The provider's own id of the conversation, or null when it is `id`. See db/schema.ts. */
+  provider_session_id: string | null;
+  /** How hard the model was asked to think, or null. See db/schema.ts. */
+  effort: string | null;
 }
 
 /**
@@ -161,10 +167,33 @@ export interface ChatMessage {
    * uuid, recorded when it was delivered (spec 2026-10-02-harness-redesign-design § 3).
    */
   harnessMessage?: { kind: HarnessMessageKind; step: number };
+  /**
+   * `user` rows only: another session sent this, not the user. Orbital knows it
+   * from its own record of the delivery, never from the text.
+   */
+  fromSession?: SenderSession;
   text?: string;
   toolName?: string;
   toolInput?: unknown;
+  /**
+   * `tool_use` rows only: what the call does, whatever its tool is called.
+   * Read through `actionOf`. The long texts stay in `toolInput`.
+   */
+  action?: ToolAction;
   toolUseId?: string;
+  /**
+   * `tool_result` of a call that was to make a picture (`action.kind`
+   * `image`), where the provider tells this only once the call is over: where
+   * the file is, what was drawn, and that it was not because the plan's usage
+   * limit is reached, with its reset (ISO) where that is known.
+   */
+  picture?: { path?: string; prompt?: string; limit?: { resetsAt: string | null } };
+  /**
+   * `orbital`: `text` is Orbital's own sentence about what happened, for a
+   * provider that did not say. It is never quoted as the provider's. Absent:
+   * the words are the provider's or the tool's.
+   */
+  saidBy?: 'orbital';
   timestamp?: string;
   /** Resolved model that produced this assistant message. Absent on user turns. */
   model?: string;
@@ -230,6 +259,12 @@ export interface ChatMessage {
    * 2026-09-24-streaming-output-design).
    */
   partial?: true;
+  /**
+   * The answer or the thinking was cut off, by an interrupt or a message, and
+   * its agent keeps no half-written one: the row is gone once the
+   * conversation is read again.
+   */
+  cutOff?: true;
   /** `compaction` rows only. */
   compaction?: CompactionMark;
   /**
@@ -378,7 +413,11 @@ export type ErrorKind =
   /** A session could not be moved to another folder: its process would not stop (spec 2026-12-08-move-a-session-to-another-folder-design). */
   | 'move_failed'
   /** A note was written but publishing the change to the clients threw; the write stands (spec 2026-12-12-session-notes-design). */
-  | 'notes_publish_failed';
+  | 'notes_publish_failed'
+  /** A dictation the transcriber could not turn into text (spec 2026-12-29-voice-dictation-design). */
+  | 'dictation_failed'
+  /** Dictation's model, speech detection or transcriber could not be downloaded. */
+  | 'dictation_download_failed';
 
 export interface ErrorRecord {
   id: number;

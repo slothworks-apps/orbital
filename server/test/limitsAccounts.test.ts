@@ -229,7 +229,7 @@ describe('LimitsService — accounts', () => {
     const { db, limits, probed } = service({ now });
     await limits.refresh();
     now.t += MIN;
-    limits.rateLimitEvent('s-2', { status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.505, resetsAt: RESET / 1000 });
+    limits.rateLimitEvent('s-2', readEventUsage({ status: 'allowed_warning', rateLimitType: 'five_hour', utilization: 0.505, resetsAt: RESET / 1000 }));
     await limits.refresh();
     expect(probed).toEqual(['/dir1', '/dir2']);
     const kept = new LimitHistory(db).readings('me@example.com', 'session|5-hour window');

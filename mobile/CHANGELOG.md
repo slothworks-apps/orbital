@@ -4,6 +4,16 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-30
+### Added
+- Labs → Dictation: a large mic in Send's place on a session's screen and in New session's first prompt. Tap it, speak, tap it again: the Mac that runs the session turns what you said into text and puts it in the field. A recording that can't be sent waits on the phone with Try again and Discard, and leaving the app ends a recording without losing it. Settings → Dictation sets what happens after speaking, how a recording ends and the vibration, just for this phone. Needs the update from TestFlight or Google Play, and a Mac with the speech model downloaded.
+- Codex sessions (experimental): start and follow sessions that run on OpenAI's Codex, next to your Claude ones. New session offers the provider, its models, effort levels and permission modes. While a Codex session is there, every session says which provider it runs on. Needs a Mac that has this too, with Settings → Experimental → Providers other than Claude switched on there.
+- In a Codex session you can approve what leaves its sandbox, with what it needs and why; approve its plan; answer its questions; follow its background commands and subagents; switch its model, effort and mode; fork it and hand it off; and send it pictures and see those it makes. Rewind and MCP servers stay on the computer, as for Claude.
+- Codex sessions of a terminal are listed too, to read, and to take over once they are closed there.
+- Codex profiles: log in with a code, and see each plan's limits. A session stopped by a limit says when it resets.
+- A session on a provider this version does not know shows its name and state, and says to update the app.
+- A message that another session sent says which session it is from, instead of looking like your own. This is for Claude sessions too. Needs a Mac that has this too.
+
 ## [0.32.1] — 2026-12-23
 ### Fixed
 - The `#` mention list no longer jumps back to its top while you scroll it.

@@ -1,0 +1,7 @@
+{"n":23,"t":191,"from":"orbital","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"orbital","title":"Orbital","version":"1"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"n":24,"t":337,"from":"codex","message":{"id":1,"result":{"userAgent":"orbital/0.180.0"}}}
+{"n":25,"t":337,"from":"orbital","message":{"method":"initialized"}}
+{"n":26,"t":337,"from":"orbital","message":{"id":2,"method":"account/login/start","params":{"type":"chatgpt"}}}
+{"n":28,"t":338,"from":"codex","message":{"id":2,"result":{"type":"chatgpt","loginId":"00000000-0000-4000-8000-000000000001","authUrl":"http://127.0.0.1:1/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=BUPgrd6-ce9cXI1sHLcyY1Ta-mBtr2QBZwG_jgVxTsw&code_challenge_method=S256&state=J8POkOvhTufPb1FDf3MABaCzZlHG0o2907pbZDeg-Qc&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=orbital"}}}
+{"n":29,"t":338,"from":"orbital","end":true}
+{"n":31,"t":341,"from":"codex","exit":"Codex ended with code 0"}

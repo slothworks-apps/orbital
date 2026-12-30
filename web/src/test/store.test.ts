@@ -82,8 +82,13 @@ const initialSnapshot: OrbitalState = {
   contextWindows: {},
   recentModels: [],
   claudeDirs: [],
+  providers: [],
+  machineProviders: {},
+  providersFailed: {},
   defaultClaudeDir: null,
   lastClaudeDir: null,
+  defaultProfiles: {},
+  lastProfiles: {},
   settings: {},
   transcripts: {},
   historyLoaded: {},
@@ -97,6 +102,7 @@ const initialSnapshot: OrbitalState = {
   liveNotices: {},
   decisionAnswers: {},
   decisionDrafts: {},
+  listUnanswered: [],
   questionCursors: {},
   decisionVerdicts: {},
   viewAnswers: {},
@@ -1965,6 +1971,7 @@ describe('trashDropFor (pure)', () => {
   it('refuses a terminal session whatever its status', () => {
     for (const status of ['working', 'needs_input', 'idle', 'ended'] as const) {
       expect(trashDropFor('terminal', status)).toBe('refuse')
+      expect(trashDropFor('web', status, 'grok')).toBe('refuse')
     }
   })
 })
@@ -3237,5 +3244,49 @@ describe('refreshRemote', () => {
     answer(remoteStatus('stale'))
     expect(await pending).toBe('superseded')
     expect(useOrbital.getState().remote?.macName).toBe('published')
+  })
+})
+
+describe('a session on a provider its device does not list', () => {
+  it('has a device that could not be asked told apart from one that knows none, until it is asked again', async () => {
+    const { loadProviders } = useOrbital.getState()
+    const there = () => [useOrbital.getState().providersFailed.studio, useOrbital.getState().machineProviders.studio]
+    vi.mocked(api.listProviders).mockRejectedValue(new ApiError('timed out', 504))
+    await loadProviders({ machine: 'studio' })
+    expect(there()).toEqual([true, undefined])
+    vi.mocked(api.listProviders).mockRejectedValue(new ApiError('not_allowed', 403))
+    const asking = loadProviders({ machine: 'studio' })
+    expect(there()).toEqual([undefined, undefined])
+    await asking
+    expect(there()).toEqual([undefined, []])
+  })
+
+  it('has the device asked once, and once more each time the provider went and came back', async () => {
+    vi.useFakeTimers()
+    try {
+      const codex = (status: string) => [{ id: 'codex', name: 'Codex', status }] as unknown as Awaited<ReturnType<typeof api.listProviders>>
+      const session = makeSession({ id: 'c', provider: 'codex' })
+      const apply = (msg: Parameters<ReturnType<typeof useOrbital.getState>['applySessionsEvent']>[0]) => useOrbital.getState().applySessionsEvent(msg)
+      const reads = async (act: () => void) => {
+        vi.mocked(api.listProviders).mockClear()
+        act()
+        await vi.advanceTimersByTimeAsync(1000)
+        return vi.mocked(api.listProviders).mock.calls.length
+      }
+      vi.mocked(api.listProviders).mockResolvedValue(codex('off'))
+      await useOrbital.getState().loadProviders()
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(0)
+      // Read as ready, then switched off: the next session tells of it again.
+      vi.mocked(api.listProviders).mockResolvedValue(codex('ready'))
+      await useOrbital.getState().loadProviders()
+      vi.mocked(api.listProviders).mockResolvedValue(codex('off'))
+      await useOrbital.getState().loadProviders()
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+      expect(await reads(() => apply({ event: 'remove', sessionId: 'c' }))).toBe(1)
+      expect(await reads(() => apply({ event: 'upsert', session }))).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

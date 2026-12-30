@@ -1,4 +1,6 @@
+import { isKnownProvider } from '@orbital/shared/providers'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions'
 import { GripDots } from '../../ui/GripDots'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import {
@@ -21,10 +23,14 @@ import {
   type PendingDecision,
   type SessionStateKey,
   type Subagent,
+  type RecentTool,
 } from '../../lib/types'
 import { stateColor, stateDot, stateWord, stillDot } from '../../lib/stateStyle'
 import { setupBranch, setupToolLine } from '../../lib/setup'
 import { decisionHeadline } from '../../lib/decisionCard'
+import { askedForInBrief, asksToLeaveSandbox, crossingHeadline } from '../../lib/crossing'
+import { denyAsk } from '../../store/denyAsk'
+import { canAsk, sessionProviderName } from '../../lib/providers'
 import { loginWaitLabels } from '../../lib/profileLogin'
 import { LoginCardBlock } from '../../panels/LoginNotice'
 import { useSessionMenu, useSessionMenuSubject } from '../../panels/SessionContextMenu'
@@ -33,6 +39,7 @@ import { contextLevelOklch, oklchCss, CONTEXT_CRITICAL_OKLCH } from '../../lib/u
 import { reportError } from '../../lib/errors'
 import { useNow } from '../../lib/useNow'
 import { useDocumentHidden, useWindowFocused } from '../../lib/useWindowFocused'
+import { ProviderLine } from '../../ui/ProviderMark'
 import { StateDot } from '../../ui/StateDot'
 import { useSceneModel } from '../useSceneModel'
 import { deskCardMeta, type ScenePlanet } from '../sceneModel'
@@ -44,6 +51,7 @@ import { COMPACT_COMMAND } from '../Planet'
 import { MapShell, useMapInsets } from '../shell/MapShell'
 import { swatch } from '../../lib/palette'
 import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from './order'
+import { toolWord } from '../../lib/toolWords'
 
 const DRAG_THRESHOLD_PX = 3
 /** Canvas `Feature - Desk theme` 41a: mats are 336 px wide, 14 px apart. */
@@ -162,7 +170,7 @@ export function DeskMap() {
     const inside = x > r.left - 24 && x < r.right + 24 && y > r.top - 24 && y < r.bottom + 24
     if (!inside) return 'eligible'
     const s = useOrbital.getState().sessions[id]
-    return s && trashDropFor(s.source, s.status) === 'refuse' ? 'refused' : 'armed'
+    return s && trashDropFor(s.source, s.status, s.provider) === 'refuse' ? 'refused' : 'armed'
   }, [])
 
   const onPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -249,7 +257,7 @@ export function DeskMap() {
         if (dropAt(d.id, e.clientX, e.clientY) !== 'armed') return
         const s = useOrbital.getState().sessions[d.id]
         if (!s) return
-        const how = trashDropFor(s.source, s.status)
+        const how = trashDropFor(s.source, s.status, s.provider)
         if (how === 'end')
           trashSession(d.id, { undo: true }).catch((err: unknown) => {
             // An offline device's card stays where it was, and says nothing
@@ -565,14 +573,10 @@ const TICK: Record<'edit' | 'bash' | 'read' | 'agent', CSSProperties> = {
   agent: { width: 6, height: 6, border: `1px solid ${swatch('ink-100', 0.8)}`, borderRadius: '50%' },
 }
 
-const toolKind = (name: string): keyof typeof TICK =>
-  /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)
-    ? 'edit'
-    : name === 'Bash'
-      ? 'bash'
-      : /^(Agent|Task)$/.test(name)
-        ? 'agent'
-        : 'read'
+const TICK_OF_KIND: Partial<Record<ToolActionKind, keyof typeof TICK>> = { edit: 'edit', shell: 'bash', subagent: 'agent' }
+
+/** A server or group member from before actions sends the name alone. */
+const recentToolKind = (tool: RecentTool): ToolActionKind => tool.kind ?? toolActionOf(tool.name).kind
 
 const DeskCard = memo(function DeskCard({
   planet,
@@ -591,6 +595,7 @@ const DeskCard = memo(function DeskCard({
 }) {
   const s = planet.session
   const key = sessionStateKey(s)
+  const known = isKnownProvider(s.provider)
   const pill = statePill(s)
   // 41b: every live card wears a pill, WORKING and IDLE included — unlike a
   // planet, a card has no motion of its own to say it is working.
@@ -621,16 +626,19 @@ const DeskCard = memo(function DeskCard({
   const openSubagent = useOrbital((st) => st.openSubagent)
   const failed = Boolean(s.lastCompactionFailed && fill)
   const showCompact =
-    compactBadge && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
+    compactBadge && canAsk(s, 'compact') && fill?.level === 'critical' && !pill && !planet.compactingSince && !failed
   const compactSec = planet.compactingSince
     ? Math.max(0, Math.floor((now - planet.compactingSince) / 1000))
     : 0
   const needs = key === 'needs_input'
-  const meta = deskCardMeta(
-    setup ? (setup.branch === null && setup.phase !== 'failed' ? 'naming branch…' : setupBranch(setup).text) : s.git?.ref,
-    planet.modelFamily,
-    planet.deviceName,
-  )
+  const gitRef = setup
+    ? setup.branch === null && setup.phase !== 'failed'
+      ? 'naming branch…'
+      : setupBranch(setup).text
+    : s.git?.ref
+  const { providerMark } = planet
+  // With a provider's name the family leaves the line for the name (canvas 84b).
+  const meta = deskCardMeta(gitRef, providerMark === null ? planet.modelFamily : null, planet.deviceName)
   const cardRef = useRef<HTMLElement>(null)
   useFold(cardRef, planet.deviceOff)
 
@@ -731,7 +739,7 @@ const DeskCard = memo(function DeskCard({
             </div>
           </div>
 
-          {(meta || planet.dated || planet.progressFigure) && (
+          {(meta || providerMark || planet.dated || planet.progressFigure) && (
             <div className={['-mt-1 flex pl-4 font-mono fs-10.5', planet.progressFigure ? '' : 'gap-3'].join(' ')}>
               <span
                 className={[
@@ -739,7 +747,23 @@ const DeskCard = memo(function DeskCard({
                   planet.progressFigure ? 'overflow-hidden whitespace-nowrap' : 'truncate',
                 ].join(' ')}
               >
-                {planet.dated ? <WithAge text={meta} machine={s.machine} /> : meta}
+                {providerMark ? (
+                  <span className="flex min-w-0">
+                    {meta && (
+                      <>
+                        <span className="min-w-0 truncate">{meta}</span>
+                        <span className="flex-none whitespace-pre"> · </span>
+                      </>
+                    )}
+                    <ProviderLine name={providerMark} dot={false}>
+                      {planet.dated ? <WithAge text={planet.modelFamily} machine={s.machine} /> : planet.modelFamily}
+                    </ProviderLine>
+                  </span>
+                ) : planet.dated ? (
+                  <WithAge text={meta} machine={s.machine} />
+                ) : (
+                  meta
+                )}
               </span>
               {/* 67e: the progress list's figure ends the row, never cut: it
                   sits over the row's end, and the meta text fades out under
@@ -767,7 +791,7 @@ const DeskCard = memo(function DeskCard({
                 key={last.at}
                 className="desk-activity absolute inset-0 flex gap-[7px] overflow-hidden whitespace-nowrap"
               >
-                <span className="font-medium text-ink-100">{last.name}</span>
+                <span className="font-medium text-ink-100">{toolWord(last.name, last.kind && { kind: last.kind })}</span>
                 <span className="min-w-0 truncate text-ink-900/70">{last.summary}</span>
               </span>
             ) : (
@@ -783,7 +807,7 @@ const DeskCard = memo(function DeskCard({
                   key={t.at + t.name}
                   className="absolute bottom-px box-border block transition-[left,opacity] duration-1000 ease-linear"
                   style={{
-                    ...TICK[toolKind(t.name)],
+                    ...TICK[TICK_OF_KIND[recentToolKind(t)] ?? 'read'],
                     left: `${(x * 97 + 1).toFixed(2)}%`,
                     opacity: 0.25 + 0.75 * x,
                   }}
@@ -801,12 +825,13 @@ const DeskCard = memo(function DeskCard({
           )}
 
           {/* 62b: the lost login is answered on the card, as a question is;
-              a limit wait wins, as it does on the pill. */}
-          {s.loginWait && !s.limitWait && !s.pendingDecision && s.source !== 'terminal' && (
+              a limit wait wins, as it does on the pill. An agent this Orbital
+              does not know is answered nothing (canvas 84g). */}
+          {known && s.loginWait && !s.limitWait && !s.pendingDecision && s.source !== 'terminal' && (
             <LoginCardBlock session={s} offline={planet.offline} />
           )}
 
-          {needs && s.pendingDecision && (
+          {known && needs && s.pendingDecision && (
             <DecisionBlock
               sessionId={s.id}
               decision={s.pendingDecision}
@@ -1069,8 +1094,16 @@ function DecisionBlock({
         ? `QUESTIONS · ${questions.length}`
         : 'QUESTION'
       : decision.kind.toUpperCase()
-  const text = decision.kind === 'question' ? questions[0]?.question : decisionHeadline(decision)
-  const detail = decisionDetail(decision)
+  const agent = useOrbital((st) => (st.sessions[sessionId] ? sessionProviderName(st.sessions[sessionId]) : undefined))
+  const text = useOrbital((st) =>
+    decision.kind === 'question'
+      ? questions[0]?.question
+      : asksToLeaveSandbox(decision)
+        ? crossingHeadline(decision, { brief: true, agent, titleOf: (id) => st.sessions[id]?.title })
+        : decisionHeadline(decision, agent),
+  )
+  const sandbox = asksToLeaveSandbox(decision)
+  const detail = sandbox ? askedForInBrief(decision) : decisionDetail(decision)
   return (
     <div className="flex flex-col gap-[9px] rounded-[10px] border border-line/16 bg-[linear-gradient(180deg,color-mix(in_oklab,_var(--color-panel)_72%,_transparent),color-mix(in_oklab,_var(--color-space)_82%,_transparent))] px-3 pb-3 pt-[11px]">
       <div className="flex items-center gap-2">
@@ -1115,7 +1148,7 @@ function DecisionBlock({
           <ChipButton primary onClick={() => resolveDecision(sessionId, { approved: true })}>
             {decision.kind === 'plan' ? 'Approve' : 'Allow'}
           </ChipButton>
-          <ChipButton onClick={() => resolveDecision(sessionId, { approved: false })}>
+          <ChipButton onClick={() => (sandbox ? denyAsk(sessionId) : resolveDecision(sessionId, { approved: false }))}>
             Deny
           </ChipButton>
         </div>

@@ -1,7 +1,7 @@
 import type { StatsWindow } from '../lib/types'
 
 /**
- * The dashboard's three filters live in the URL query (canvas 10a, spec §Web
+ * The dashboard's filters live in the URL query (canvas 10a, spec §Web
  * UI), so a filtered view survives a reload and can be pasted to someone
  * else. Parsing and printing are pure functions over a query string — the
  * page holds them in state and mirrors them with `history.replaceState`.
@@ -16,14 +16,17 @@ export interface StatsFilters {
   project: string | null
   /** `sessions.resolvedModel`, or null for every model. */
   model: string | null
+  /** The provider's id, or null for every provider (canvas 84f). */
+  provider: string | null
 }
 
 /** The window 10a is drawn in, and the one the endpoint itself defaults to. */
-export const DEFAULT_STATS_FILTERS: StatsFilters = { window: '7d', project: null, model: null }
+export const DEFAULT_STATS_FILTERS: StatsFilters = { window: '7d', project: null, model: null, provider: null }
 
 const WINDOW_PARAM = 'window'
 const PROJECT_PARAM = 'project'
 const MODEL_PARAM = 'model'
+const PROVIDER_PARAM = 'provider'
 
 function isStatsWindow(value: string | null): value is StatsWindow {
   return value !== null && (STATS_WINDOWS as readonly string[]).includes(value)
@@ -41,6 +44,7 @@ export function readStatsFilters(search: string = window.location.search): Stats
     window: isStatsWindow(windowValue) ? windowValue : DEFAULT_STATS_FILTERS.window,
     project: params.get(PROJECT_PARAM) || null,
     model: params.get(MODEL_PARAM) || null,
+    provider: params.get(PROVIDER_PARAM) || null,
   }
 }
 
@@ -54,6 +58,7 @@ export function statsFiltersSearch(filters: StatsFilters): string {
   params.set(WINDOW_PARAM, filters.window)
   if (filters.project) params.set(PROJECT_PARAM, filters.project)
   if (filters.model) params.set(MODEL_PARAM, filters.model)
+  if (filters.provider) params.set(PROVIDER_PARAM, filters.provider)
   return `?${params.toString()}`
 }
 

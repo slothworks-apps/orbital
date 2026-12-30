@@ -36,6 +36,7 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | list, count, search and filter sessions | `list_sessions` tool; `list_sessions`, `count_sessions` |
 | one session with its history | `get_session` |
 | start a session (new planet), resume one | `spawn_session` tool; `start_session`; pass `machine` to start it on another group member |
+| which agents a session can run on (Claude, Codex), whether each is ready, its modes, models and efforts | `list_providers`; its ids are the `provider` of `spawn_session` and `start_session` |
 | New Session defaults, recent projects, missing folder | `session_defaults`, `list_projects`, `check_directory`, `create_directory` |
 | rename, retitle with the titler | `rename_session`, `retitle_session` |
 | pin | `pin_session` |
@@ -84,21 +85,23 @@ permission gesture, header strip, notifications, session instructions,
 usage-limit auto-continue, updates, retention, fork and handoff (switch and
 instructions), and the experimental switches (harness, walkthrough, terminal,
 archipelago). Not writable by a session: the
-phone relay (`remote_*`) and the CLI path.
+phone relay (`remote_*`) and the paths to `claude` and `codex`.
 
 ## MCP servers
 
 A running session's servers: list, add, edit, remove, reconnect, toggle,
 log in, restart; a project's undecided `.mcp.json` servers and the file one
-runs — area `mcp`.
+runs — area `mcp`. Adding, editing and removing are for Claude's sessions only;
+switching a Codex session's server off holds for its whole profile.
 
 ## Accounts, models, commands
 
 Profiles, the Claude directories (list, add, rename, move, remove; a
 profile's login and Claude Design sign-in: read, start, enter the code,
-cancel), models (list, validate
-a custom id), slash commands and skills (list, read) — areas `claude_dirs`,
-`models`, `commands`.
+cancel), models (list, validate a custom id; those of Codex are in
+`list_providers`), slash commands and skills (list, read) — areas
+`claude_dirs`, `models`, `commands`. A session may not log a Codex profile in or out, nor add,
+change or remove one, nor make one the default.
 
 ## Files, editor, git
 

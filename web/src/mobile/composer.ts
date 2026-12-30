@@ -2,11 +2,13 @@ import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import { isMcpCommand } from '../lib/mcp'
 import type { ComposerTarget } from '../lib/questionCard'
+import { NO_MCP_LINE, NO_REWIND_LINE, providerRefusalIn } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { formatResetAt } from '../lib/limits'
 import type { LimitWait, PendingDecision } from '../lib/types'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { setupComposer } from '../lib/setup'
+import { reasonPlaceholder } from '../store/denial'
 import type { Toast } from '../store/store'
 
 /**
@@ -52,8 +54,13 @@ export function composerPlaceholder(input: {
   /** A worktree launch not started yet: what is written is queued (canvas 66d). */
   setup?: Pick<SessionSetup, 'phase'> | null
   now?: number
+  /** The provider's name while the place for a reason is offered after a denial (canvas 84d). */
+  tellWhy?: string | null
+  /** The provider's name, which a reply goes to; Claude's while left out. */
+  provider?: string
 }): { text: string; answering: boolean } {
   const { pending, target } = input
+  if (input.tellWhy) return { text: reasonPlaceholder(input.tellWhy), answering: true }
   if (pending?.kind === 'question') {
     if (target?.kind === 'question') {
       const { header } = target.question
@@ -73,7 +80,7 @@ export function composerPlaceholder(input: {
   if (input.limitWait) {
     return { text: `Queue a message for ${formatResetAt(input.limitWait.resetsAt, input.now)}…`, answering: false }
   }
-  return { text: input.ended ? 'Continue conversation…' : 'Reply to Claude…', answering: false }
+  return { text: input.ended ? 'Continue conversation…' : `Reply to ${input.provider ?? 'Claude'}…`, answering: false }
 }
 
 /**
@@ -108,6 +115,12 @@ export function isDesktopCommand(text: string): boolean {
   return isRewindCommand(text) || isMcpCommand(text)
 }
 
+/** What the line says to one of them: that the desktop has it, or, as the desktop does, that this session has none. */
+export function desktopCommandLine(text: string, has: { rewind: boolean; mcp: boolean }): string {
+  if (isRewindCommand(text)) return has.rewind ? DESKTOP_COMMAND_LINE : NO_REWIND_LINE
+  return has.mcp ? DESKTOP_COMMAND_LINE : NO_MCP_LINE
+}
+
 /** The route codes the phone can meet, in words; any other reads as its code. */
 const ERROR_WORDS: Readonly<Record<string, string>> = {
   local_command: 'That command needs the desktop app.',
@@ -133,7 +146,7 @@ export function humanizeError(message: string, macName: string | null): string {
   }
   const code = typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined
   if (typeof code !== 'string' || !code) return message
-  return ERROR_WORDS[code] ?? code.replace(/_/g, ' ')
+  return providerRefusalIn(message) ?? ERROR_WORDS[code] ?? code.replace(/_/g, ' ')
 }
 
 /**

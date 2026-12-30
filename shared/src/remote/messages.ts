@@ -110,6 +110,13 @@ export const AskMessage = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('http'), id: z.number().int(), method: HttpMethod, path: z.string(),
     body: z.unknown().optional(),
+    /**
+     * A session's tools ask, not the user: what is the user's alone is refused
+     * as on the session's own device. A device from before this drops it, and
+     * has nothing behind such a refusal: they came with the providers beside
+     * Claude, which it does not know.
+     */
+    bySession: z.literal(true).optional(),
   }),
   /**
    * `edge`: the longest edge the phone wants, for a thumbnail (spec
@@ -187,6 +194,8 @@ export const AnswerMessage = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('blob_put_done'), id: z.number().int(),
     entry: z.union([ImageRefEntry, TranscriptRefEntry]).optional(), error: z.string().optional(),
+    /** A recording (`DICTATION_MEDIA_TYPE`) only: what was heard. */
+    text: z.string().optional(),
   }),
   z.object({ t: z.literal('notifications'), settings: NotificationSettingsSchema }),
 ]);

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseTranscript, type TranscriptEntry } from '../src/transcript/parser.js';
-import { presentBranch, readTranscriptBranch } from '../src/transcript/rewind.js';
+import { presentBranch, withSentRewinds, readTranscriptBranch } from '../src/transcript/rewind.js';
 import { rewindRefusal } from '../src/runner/runner.js';
 
 /**
@@ -121,5 +121,28 @@ describe('rewindRefusal', () => {
     expect(rewindRefusal('Error: No message found with message.uuid of: abc')).toBe('No message found with message.uuid of: abc');
     expect(rewindRefusal('Claude Code process exited with code 1')).toBeNull();
     expect(rewindRefusal(undefined)).toBeNull();
+  });
+});
+
+describe('the dividers of a conversation its provider keeps', () => {
+  const at = (second: number, ms = 0) => Date.UTC(2026, 0, 1, 0, 0, second, ms);
+  const row = (second: number) => ({ id: `r${second}`, role: 'user' as const, timestamp: new Date(at(second)).toISOString() });
+  const sent = (when: number, target: string) => ({ forkUuid: 'f', targetUuid: target, hiddenCount: 2, at: when });
+  const shown = (rows: number[], rewinds: ReturnType<typeof sent>[], page = { from: -Infinity, until: Infinity }) =>
+    withSentRewinds(rows.map(row), rewinds, page).map(({ id }) => id);
+
+  it('stand where it went on, also before a turn whose time was cut to the second', () => {
+    expect(shown([1, 5], [sent(at(5, 700), 'x')])).toEqual(['r1', 'rewind:f:x', 'r5']);
+    expect(shown([1], [sent(at(5), 'x')])).toEqual(['r1', 'rewind:f:x']);
+  });
+
+  it('are one where nothing is left between two', () => {
+    expect(shown([1, 9], [sent(at(3), 'x'), sent(at(7), 'y')])).toEqual(['r1', 'rewind:f:y', 'r9']);
+    expect(shown([1, 5, 9], [sent(at(3), 'x'), sent(at(7), 'y')])).toEqual(['r1', 'rewind:f:x', 'r5', 'rewind:f:y', 'r9']);
+  });
+
+  it('are on one page, and never its first row, which the page before is asked for by', () => {
+    expect(shown([5, 9], [sent(at(5), 'x')], { from: at(5), until: Infinity })).toEqual(['r5', 'r9']);
+    expect(shown([1, 3], [sent(at(5), 'x')], { from: at(1), until: at(5) })).toEqual(['r1', 'r3', 'rewind:f:x']);
   });
 });

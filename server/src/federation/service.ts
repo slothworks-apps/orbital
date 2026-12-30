@@ -12,6 +12,7 @@
 import { ALERT_EVENT } from '@orbital/shared/alerts';
 import { FORK_IN_CAPABILITY } from '@orbital/shared/fork';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
+import { DEFAULT_PROVIDER, providerNameOf } from '@orbital/shared/providers';
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence';
 import {
   bytesMatchRef, TunnelError, type BlobResult, type Channel, type FileResult, type HttpMethod, type TunnelResponse,
@@ -99,6 +100,8 @@ export type FederationOptions = {
   readCache?: ReadCache;
   /** A member's limits changed, or whether it is online: this device's limits snapshot goes out again. */
   onLimits?: () => void;
+  /** Whether a provider's sessions are hidden here, whoever runs them (`HiddenSessions`). */
+  hides?: (provider: unknown) => boolean;
   now?: () => number;
 };
 
@@ -224,6 +227,25 @@ export class FederationService implements LimitsMembers {
     this.localTagMap = null;
   }
 
+  /** A member's session as the sender of a message, its tags this device's. */
+  senderOf(sessionId: string): { machine: { id: string; name: string }; title: string; provider: string; providerName: string; tagIds: number[] } | null {
+    const link = this.linkOf(sessionId);
+    const held = link?.sessions.get(sessionId);
+    if (!link || !held) return null;
+    const { title, provider, providerName, tagIds = [] } = this.localize(link, held);
+    // An older Orbital names no provider: all its sessions are Claude's.
+    const id = typeof provider === 'string' ? provider : DEFAULT_PROVIDER;
+    return {
+      machine: { id: link.id, name: link.entry.name }, title: typeof title === 'string' ? title : '',
+      provider: id, providerName: providerNameOf(id, typeof providerName === 'string' ? providerName : null), tagIds,
+    };
+  }
+
+  /** The name of a member that runs sessions; null for any other device, a phone included. */
+  memberName(memberId: string): string | null {
+    return this.links.get(memberId)?.entry.name ?? null;
+  }
+
   link(memberId: string): MemberLink | null {
     return this.links.get(memberId) ?? null;
   }
@@ -236,7 +258,9 @@ export class FederationService implements LimitsMembers {
 
   /** Every member's last limits, with the machine it is on as it stands now. */
   limits(): MemberLimits[] {
-    return [...this.links.values()].flatMap((l) => (l.limits ? [{ machine: this.machine(l), dirs: l.limits }] : []));
+    // Not those of a provider that is switched off here.
+    const shown = (dir: unknown) => !this.opts.hides?.((dir as { provider?: unknown } | null)?.provider);
+    return [...this.links.values()].flatMap((l) => (l.limits ? [{ machine: this.machine(l), dirs: l.limits.filter(shown) }] : []));
   }
 
   /** Every live member reads its limits again, its answer kept; settles once each answered or failed. */
@@ -312,16 +336,30 @@ export class FederationService implements LimitsMembers {
 
   /** Every member's sessions as this device shows them. */
   sessions(): Session[] {
-    return [...this.links.values()].flatMap((l) => [...l.sessions.values()].map((s) => this.localize(l, s)));
+    return [...this.links.values()].flatMap((l) => [...l.sessions.values()].filter((s) => !this.hides(s)).map((s) => this.localize(l, s)));
   }
 
   /** A list the member answered, as this device shows it: a third device's sessions left out. */
   localizeList(link: MemberLink, list: Session[]): Session[] {
-    return list.filter((s) => s && typeof s.id === 'string' && isSafeId(s.id) && !carriesMachine(s)).map((s) => this.localize(link, s));
+    return list.filter((s) => s && typeof s.id === 'string' && isSafeId(s.id) && !carriesMachine(s) && !this.hides(s)).map((s) => this.localize(link, s));
   }
 
-  async request(link: MemberLink, method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {
-    return this.localizeAnswer(link, await this.ask(link, method, path, body), sessionOfRequest(path));
+  private hides(session: Session): boolean {
+    return this.opts.hides?.(session.provider) ?? false;
+  }
+
+  /** The members' sessions on this provider leave the clients, or come back to them. */
+  providerShown(provider: string, shown: boolean): void {
+    for (const link of this.links.values()) {
+      for (const s of link.sessions.values()) {
+        if (s.provider !== provider) continue;
+        this.opts.hub.publish('sessions', shown ? { event: 'upsert', session: this.localize(link, s) } : { event: 'remove', sessionId: s.id });
+      }
+    }
+  }
+
+  async request(link: MemberLink, method: HttpMethod, path: string, body?: unknown, opts?: { bySession?: boolean }): Promise<TunnelResponse> {
+    return this.localizeAnswer(link, await this.ask(link, method, path, body, opts), sessionOfRequest(path));
   }
 
   /**
@@ -344,11 +382,11 @@ export class FederationService implements LimitsMembers {
   }
 
   /** The member's answer as it came; 409 while it is offline, 502 when the channel failed. */
-  private async ask(link: MemberLink, method: HttpMethod, path: string, body?: unknown): Promise<TunnelResponse> {
+  private async ask(link: MemberLink, method: HttpMethod, path: string, body?: unknown, opts?: { bySession?: boolean }): Promise<TunnelResponse> {
     const channel = link.channel;
     if (!channel?.ready) return { status: 409, body: { error: 'member_offline' } };
     try {
-      return await channel.request(method, path, body);
+      return await channel.request(method, path, body, opts);
     } catch (err) {
       if (err instanceof TunnelError) return { status: 502, body: { error: 'member_unreachable' } };
       throw err;

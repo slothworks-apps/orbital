@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
 import { recordError } from '../lib/errors'
@@ -18,7 +19,8 @@ import {
   sunTiles,
   type SunStyle,
 } from '../lib/limitSuns'
-import { accountViews, sunAccountKeys, type AccountView } from '../limits/accounts'
+import { accountLabel, accountViews, sunAccountKeys, type AccountView } from '../limits/accounts'
+import { useOrbital } from '../store/store'
 import { Button } from '../ui/Button'
 import { Toggle } from '../ui/Checkbox'
 import { ClaudeDirMark } from '../ui/ClaudeDirMark'
@@ -45,18 +47,21 @@ const UNPICKED_RING = 'inset 0 0 0 1px color-mix(in oklab, var(--color-highlight
  * Settings → Appearance → MAP → Limit suns (spec 2026-10-20-limit-suns-design § 4;
  * canvas `Feature - Limit sun` 60e): the switch, and while it is on, the
  * sun's style, each account's star colour and the reset of the positions.
- * An API-key login has no plan windows, so the row is off and says why.
+ * An API-key login of Claude's has no plan windows, so with no other provider
+ * ready the row is off and says why.
  */
 export function LimitSunsSetting({
   settings,
-  apiKey,
+  apiKey: claudeApiKey,
   patchAndSet,
 }: {
   settings: Settings
-  /** Signed in with an API key (`/api/health`'s `billing`). */
+  /** Claude is signed in with an API key (`/api/health`'s `billing`). */
   apiKey: boolean
   patchAndSet: (patch: Record<string, string>) => Promise<boolean>
 }) {
+  const others = useOrbital((s) => s.providers.some((p) => p.id !== DEFAULT_PROVIDER && p.status === 'ready'))
+  const apiKey = claudeApiKey && !others
   const on = limitSunsEnabled(settings) && !apiKey
   // The accounts the colours are picked for, read as the limits page reads them.
   const [views, setViews] = useState<AccountView[] | null>(null)
@@ -82,7 +87,6 @@ export function LimitSunsSetting({
   const keys = views ? sunAccountKeys(views) : []
   const colors = sunColors(keys, settings)
   const accounts = (views ?? []).filter((v) => colors.has(v.group.key))
-  const showTiles = (views ?? []).reduce((n, v) => n + v.dirs.length, 0) >= 2
   const style = sunStyle(settings)
 
   return (
@@ -93,7 +97,7 @@ export function LimitSunsSetting({
         dimmed={apiKey}
         desc={
           <>
-            One sun for each Claude account, in its own star colour, placed in space with your sessions. The middle
+            One sun for each {others ? '' : 'Claude '}account, in its own star colour, placed in space with your sessions. The middle
             shows how much room is left right now and the ring shows the week. Click a sun to open Limits, or drag it
             wherever you like.
             <span className="mt-2 block font-mono fs-10.5 text-ink-900/55">
@@ -139,10 +143,10 @@ export function LimitSunsSetting({
                     const current = colors.get(view.group.key)
                     return (
                       <div key={view.group.key} className="flex min-h-[30px] items-center gap-2">
-                        {showTiles && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} />)}
-                        {showTiles && more > 0 && <ClaudeDirMark mono={`+${more}`} />}
+                        {view.tiled && tiles.map((mono, i) => <ClaudeDirMark key={i} mono={mono} />)}
+                        {view.tiled && more > 0 && <ClaudeDirMark mono={`+${more}`} />}
                         <span className="min-w-0 flex-1 truncate font-mono fs-11 text-ink-400/88">
-                          {view.title}
+                          {accountLabel(view)}
                         </span>
                         <span className="flex flex-none gap-[9px]">
                           {SUN_COLORS.map((color) => (

@@ -270,8 +270,8 @@ As specified, with these details and deviations:
   was armed from rings too. Only the deciding device wakes phones that are
   not connected.
 - **An agent's launch** cannot carry `ringSteps`: `start_session` refuses
-  the key, because a launch forwarded to another device no longer says it
-  came from a session.
+  the key, because an older device of the group does not know that a
+  forwarded launch came from a session.
 - **The phone's allowlist** has arming and the proposal answers only; the
   phone reads the armed set off the session and has no template editor.
 - **Linux**: whether the notification makes a sound depends on the desktop

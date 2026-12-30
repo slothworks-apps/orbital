@@ -1,5 +1,9 @@
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { ProviderStats } from '@orbital/shared/stats';
+import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions';
 import { toolKind, type StatsRollup } from './compute.js';
-import { costOf, costOfSubagentUsage } from './pricing.js';
+import { sessionCost } from './pricing.js';
+import type { TakenCost } from './taken.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
@@ -18,6 +22,10 @@ export interface WindowRow {
   lastAt: number;
   projectDir: string;
   model: string;
+  /** Whose prices apply (`sessionCost`). Absent reads as Claude's. */
+  provider?: string;
+  /** What the provider's driver counted, where the prices here are not its. */
+  takenCost?: TakenCost | null;
   rollup: StatsRollup;
   wallClockMs?: number;
   /**
@@ -28,7 +36,7 @@ export interface WindowRow {
   permissionTimed?: boolean;
 }
 
-/** `AskUserQuestion` and `ExitPlanMode` — the two `HUMAN_WAIT_TOOLS`, by name. */
+/** `AskUserQuestion` and `ExitPlanMode` — the tools of a `HumanWaitRow`, by the names a rollup keeps them under. */
 const QUESTION_TOOL = 'AskUserQuestion';
 const PLAN_TOOL = 'ExitPlanMode';
 
@@ -265,7 +273,14 @@ export interface WindowTotals {
   busyMs: number;
   wallClockMs: number;
   costTotal: number;
+  /** Over the sessions with a known price alone; null when there is none. */
   costPerSession: number | null;
+  /** Something in the window has no known cost: `costTotal` is what the rest costs. */
+  costPartial: boolean;
+  /** How much of `costTotal` is an estimate. */
+  costEstimated: number;
+  /** Sessions whose cost is not known, or only in part. */
+  unpricedSessions: number;
   sessionCount: number;
   /** Every human wait in the window; beside `busyMs`, never inside it. */
   humanWaitMs: number;
@@ -279,9 +294,12 @@ export interface WindowTotals {
   timedSessionCount: number;
 }
 
-function breakdownCalls(breakdown: StatsRollup['toolBreakdown'], name?: string): number {
-  if (name !== undefined) return breakdown[name]?.calls ?? 0;
-  return Object.values(breakdown).reduce((sum, stat) => sum + stat.calls, 0);
+function breakdownCalls(breakdown: StatsRollup['toolBreakdown'], kind?: ToolActionKind): number {
+  let calls = 0;
+  for (const [name, stat] of Object.entries(breakdown)) {
+    if (kind === undefined || toolActionOf(name).kind === kind) calls += stat.calls;
+  }
+  return calls;
 }
 
 /** The overview's stat tiles: tokens, busy split, wall clock and cost, each session priced by its own model. */
@@ -296,6 +314,9 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
   let subagentMs = 0;
   let wallClockMs = 0;
   let costTotal = 0;
+  let costEstimated = 0;
+  let pricedSessions = 0;
+  let unpricedSessions = 0;
   let humanWaitMs = 0;
   let questionCount = 0;
   let planCount = 0;
@@ -304,8 +325,8 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
 
   for (const row of rows) {
     humanWaitMs += row.rollup.humanWaitMs;
-    questionCount += breakdownCalls(row.rollup.humanBreakdown, QUESTION_TOOL);
-    planCount += breakdownCalls(row.rollup.humanBreakdown, PLAN_TOOL);
+    questionCount += breakdownCalls(row.rollup.humanBreakdown, 'question');
+    planCount += breakdownCalls(row.rollup.humanBreakdown, 'plan');
     if (row.permissionTimed) {
       timedSessionCount++;
       permissionCount += breakdownCalls(row.rollup.permissionBreakdown);
@@ -321,7 +342,11 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     wallClockMs += row.wallClockMs ?? 0;
     // Main thread priced by the session's own model, subagents priced per
     // their own model ids — subagents often run cheaper models (Ruling 11).
-    costTotal += costOf(row.rollup, row.model).total + costOfSubagentUsage(row.rollup.subagentUsage);
+    const cost = sessionCost(row.rollup, row.model, row.provider ?? DEFAULT_PROVIDER, row.takenCost);
+    costTotal += cost.main.total + cost.subagents;
+    costEstimated += cost.estimated;
+    if (cost.known) pricedSessions++;
+    if (!cost.known || cost.partial) unpricedSessions++;
   }
 
   const pricedTotal = inputTokens + cacheReadTokens + cacheCreationTokens;
@@ -338,7 +363,10 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     busyMs: apiMs + localToolMs + mcpMs + subagentMs,
     wallClockMs,
     costTotal,
-    costPerSession: rows.length > 0 ? costTotal / rows.length : null,
+    costPerSession: pricedSessions > 0 ? costTotal / pricedSessions : null,
+    costPartial: unpricedSessions > 0,
+    costEstimated,
+    unpricedSessions,
     sessionCount: rows.length,
     humanWaitMs,
     questionCount,
@@ -346,6 +374,26 @@ export function windowTotals(rows: WindowRow[]): WindowTotals {
     permissionCount,
     timedSessionCount,
   };
+}
+
+/** The window by provider, the one with the most sessions first. */
+export function providerStats(rows: WindowRow[], nameOf: (provider: string) => string): ProviderStats[] {
+  const byProvider = new Map<string, WindowRow[]>();
+  for (const row of rows) {
+    const provider = row.provider ?? DEFAULT_PROVIDER;
+    const its = byProvider.get(provider);
+    if (its) its.push(row);
+    else byProvider.set(provider, [row]);
+  }
+  return [...byProvider].map(([provider, its]) => {
+    const totals = windowTotals(its);
+    return {
+      provider, name: nameOf(provider), sessionCount: totals.sessionCount,
+      tokens: totals.inputTokens + totals.cacheReadTokens + totals.cacheCreationTokens + totals.outputTokens,
+      cost: totals.costPerSession === null ? null : totals.costTotal,
+      costEstimated: totals.costEstimated, unpricedSessions: totals.unpricedSessions,
+    };
+  }).sort((a, b) => b.sessionCount - a.sessionCount || a.name.localeCompare(b.name));
 }
 
 /**

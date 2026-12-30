@@ -774,9 +774,33 @@ async function waitForPortFree(ms: number): Promise<boolean> {
  */
 async function stopOrphan(pid: number): Promise<boolean> {
   await signalServer(pid, 'TERM');
-  if (await waitForPortFree(CHILD_EXIT_TIMEOUT_MS)) return true;
+  // The port frees before the server's close finishes (relay, federation,
+  // runner, the database, the transcriber): wait for the process too, so a
+  // new server does not start beside the old one's last writes.
+  if ((await waitForPortFree(CHILD_EXIT_TIMEOUT_MS)) && (await waitForServerGone(pid, CHILD_EXIT_TIMEOUT_MS))) return true;
   await signalServer(pid, 'KILL');
   return waitForPortFree(CHILD_EXIT_TIMEOUT_MS);
+}
+
+/** Whether the server with this pid still runs: asked inside WSL, where its pid lives, or here. */
+async function serverAlive(pid: number): Promise<boolean> {
+  if (host === 'wsl') {
+    if (wslServerDistro === null) return false;
+    const argv = serverStopCommand(host, wslServerDistro, pid, '0');
+    // A `wsl.exe` that cannot answer counts as gone: the wait never hangs on it.
+    return argv !== null && wslCallOk(await runWsl(argv));
+  }
+  return processAlive(pid);
+}
+
+/** Poll until the server with this pid has exited, or give up after `ms`. */
+async function waitForServerGone(pid: number, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (!(await serverAlive(pid))) return true;
+    if (Date.now() >= deadline) return false;
+    await delay(HEALTH_POLL_INTERVAL_MS);
+  }
 }
 
 /**
@@ -2888,6 +2912,9 @@ ipcMain.handle('play-alert-sound', async (event, payload: unknown) => {
 // Windows: Settings → Notifications; Linux has no such page.
 ipcMain.on('open-notification-settings', () => {
   if (traits.notificationSettingsUrl) void shell.openExternal(traits.notificationSettingsUrl);
+});
+ipcMain.on('open-microphone-settings', () => {
+  if (traits.microphoneSettingsUrl) void shell.openExternal(traits.microphoneSettingsUrl);
 });
 // The media viewer's Show in Finder: reveals a file, never opens it. Under
 // WSL the path is a Linux one, translated for Explorer first.

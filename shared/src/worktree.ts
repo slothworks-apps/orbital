@@ -6,6 +6,7 @@
  *
  * No Node imports: the phone and the desktop web import this too.
  */
+import type { SenderSession } from './sessionMessages.js';
 
 /** Where Orbital puts the worktrees it makes, relative to the main checkout. */
 export const WORKTREES_DIR = '.claude/worktrees';
@@ -191,6 +192,8 @@ export type SetupPhase = 'naming' | 'checkout' | 'copy' | 'failed' | 'ready';
 export interface SetupQueuedMessage {
   text: string;
   attachments?: string[];
+  /** The session that sent it, when the user did not. */
+  from?: SenderSession;
 }
 
 /** The settings a not-started session would launch with, for Try again and Without a worktree. */
@@ -202,12 +205,16 @@ export interface SetupLaunchSettings {
   branch?: string;
   permissionMode: string;
   model?: string;
+  /** How hard the model is to think, in its provider's own word. */
+  effort?: string;
   tagId?: number;
   claudeDirId?: number;
   /** Start with a progress list (spec 2026-11-09-progress-list-design). */
   progressList?: boolean;
   /** The New session dialog's progress list switch, when it offered one. */
   progressListChoice?: boolean;
+  /** The session whose message is the first prompt, when the user did not write it. */
+  from?: SenderSession;
   /** Start on a harness (spec 2026-11-09-harness-from-new-session-design), attached at the launch. */
   harness?: SetupHarness;
 }

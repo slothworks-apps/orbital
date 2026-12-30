@@ -1,0 +1,12 @@
+{"n":70,"t":1693,"from":"orbital","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"orbital","title":"Orbital","version":"1"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"n":71,"t":1839,"from":"codex","message":{"id":1,"result":{"userAgent":"orbital/0.180.0"}}}
+{"n":73,"t":1839,"from":"orbital","message":{"method":"initialized"}}
+{"n":74,"t":1839,"from":"orbital","message":{"id":2,"method":"account/login/start","params":{"type":"chatgpt"}}}
+{"n":75,"t":1840,"from":"codex","message":{"id":2,"result":{"type":"chatgpt","loginId":"00000000-0000-4000-8000-000000000003","authUrl":"http://127.0.0.1:1/oauth/authorize?response_type=code&client_id=app_EMoamEEZ73f0CkXaXp7hrann&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=kBZyj7DzTKs6784jkh0g0ZQgiArSgBn8BjW1UH5oQ88&code_challenge_method=S256&state=aTZPrQfJbjTP8iTZCTXeXIE8S5oE4qoeIDSDnVRPg4c&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=orbital"}}}
+{"n":76,"t":1849,"from":"codex","message":{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus","reason":"workspaceRoutingReady"},"emittedAtMs":1767225601849}}
+{"n":77,"t":1864,"from":"codex","message":{"method":"account/login/completed","params":{"loginId":"00000000-0000-4000-8000-000000000003","success":true,"error":null,"onboardingEntrypoint":null},"emittedAtMs":1767225601864}}
+{"n":78,"t":1864,"from":"orbital","message":{"id":3,"method":"account/read","params":{"refreshToken":false}}}
+{"n":79,"t":1864,"from":"codex","message":{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus","reason":null},"emittedAtMs":1767225601864}}
+{"n":80,"t":1865,"from":"codex","message":{"id":3,"result":{"requiresOpenaiAuth":true,"account":{"type":"chatgpt","email":"removed-email","planType":"plus","workspaceName":"Personal"}}}}
+{"n":81,"t":1865,"from":"orbital","end":true}
+{"n":85,"t":1917,"from":"codex","exit":"Codex ended with code 0: \u001b[2m2026-12-29T21:27:47.396901Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mcodex_models_manager::manager\u001b[0m\u001b[2m:\u001b[0m failed to refresh available models: unexpected status 404 Not Found: Unknown error, url: http://127.0.0.1:1/v1/models?client_version=0.180.0"}

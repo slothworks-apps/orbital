@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../../lib/api'
 import { useNow } from '../../lib/useNow'
 import { useOrbital } from '../../store/store'
+import { useProviderMark } from '../../store/useProviders'
 import { CLOCK_TICK_MS } from '../constants'
 import { limitNoticeKey, phoneLimitNotice, QUEUED_NOTE } from '../limits/limitCopy'
 import { useSessionDeviceName } from '../useDevice'
@@ -25,6 +26,8 @@ export function LimitNotice({ session, offline }: SlotProps) {
   const wait = session.limitWait
   const macName = useSessionDeviceName(session.id)
   const hue = useOrbital((s) => primaryTag(session.tagIds, s.tags)?.hue ?? UNTAGGED_HUE)
+  // Said once sessions run on more than one provider: each has its own windows.
+  const provider = useProviderMark(session)
   const now = useNow(wait != null, CLOCK_TICK_MS)
   const [busy, setBusy] = useState(false)
   if (!wait || session.source === 'terminal') return null
@@ -55,7 +58,7 @@ export function LimitNotice({ session, offline }: SlotProps) {
             />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="fs-14 font-semibold">{notice.title}</span>
-              <span className="font-mono fs-10.5 leading-[1.5] text-ink-900/70">{notice.sub}</span>
+              <span className="font-mono fs-10.5 leading-[1.5] text-ink-900/70">{provider ? `${provider} · ${notice.sub}` : notice.sub}</span>
             </span>
           </div>
           <div className="flex items-center gap-2.5 pl-[19px]">
@@ -79,7 +82,7 @@ export function LimitNotice({ session, offline }: SlotProps) {
           {notice.body && (
             <span className="fs-12.5 leading-[1.5] text-pretty text-ink-900/70">{notice.body}</span>
           )}
-          <span className="font-mono fs-10 text-ink-900/50">{notice.meta}</span>
+          <span className="font-mono fs-10 text-ink-900/50">{provider ? `${provider} · ${notice.meta}` : notice.meta}</span>
         </div>
       )}
       {wait.queued.map((text, i) => (

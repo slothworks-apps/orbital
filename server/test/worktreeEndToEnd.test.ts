@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { buildServer } from '../src/index.js';
+import { GitCommands } from '../src/worktree/git.js';
 import { makeTmpDir } from './tmp.js';
 
 /**
@@ -915,6 +916,30 @@ describe('removing the worktree', () => {
       // Out of the way again once git gave up: offered as before.
       expect((await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/worktree` })).json()).toMatchObject({ path });
     } finally {
+      await app.close();
+    }
+  });
+
+  it('removes once when the first End is done before the second has read the state', async () => {
+    const { app, sessionId, path } = await launched('feat/late');
+    const read = GitCommands.prototype.unpushedCommits;
+    let reads = 0;
+    const slow = vi.spyOn(GitCommands.prototype, 'unpushedCommits').mockImplementation(async function (this: GitCommands, ...args) {
+      const late = ++reads === 2;
+      const count = await read.apply(this, args);
+      if (late) {
+        await vi.waitFor(() => expect(existsSync(path)).toBe(false), { timeout: 5000 });
+        // The removal is over, not only its directory gone.
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return count;
+    });
+    try {
+      const end = () => app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/end`, payload: { removeWorktree: 'clean', worktreePath: path } });
+      const answers = (await Promise.all([end(), end()])).map((r) => r.json());
+      expect(answers).toEqual(expect.arrayContaining([{ ok: true }, expect.objectContaining({ ok: true, error: 'not_worktree' })]));
+    } finally {
+      slow.mockRestore();
       await app.close();
     }
   });

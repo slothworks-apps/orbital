@@ -1,3 +1,4 @@
+import { NO_CAPABILITIES, type ApiProvider } from '@orbital/shared/providers'
 import type {
   ApiSession,
   ChatMessage,
@@ -5,7 +6,6 @@ import type {
   LimitWindow,
   OrbitalModel,
   PendingVerdictDecision,
-  PermissionMode,
   SessionDefaults,
   SessionStatus,
   Subagent,
@@ -324,7 +324,7 @@ export function projects(sessions: ApiSession[]): DemoProject[] {
 export function launchedSession(fields: {
   id: string
   cwd: string
-  permissionMode: PermissionMode
+  permissionMode: string
   model: OrbitalModel | null
   tagIds: number[]
 }): ApiSession {
@@ -384,4 +384,38 @@ export function limitsSnapshot(now: number = Date.now()): LimitsSnapshot {
       ]),
     ],
   }
+}
+
+/** Another provider as `GET /api/providers` lists it, for the stories; the demo itself runs on Claude alone. */
+export const CODEX_PROVIDER: ApiProvider = {
+  id: 'codex',
+  name: 'Codex',
+  status: 'ready',
+  message: null,
+  capabilities: { ...NO_CAPABILITIES, setModel: true, setMode: true },
+  models: [
+    ['gpt-6-sol', 'GPT-6 Sol', 'Fast, for everyday coding.'],
+    ['gpt-6-astra', 'GPT-6 Astra', 'For the hardest work.'],
+    ['gpt-6-luna', 'GPT-6 Luna', 'For easier tasks.'],
+  ].map(([id, name, description], i) => ({
+    id, name, description, isDefault: i === 0, takesImages: true, defaultEffort: 'medium',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ id: level, description: '' })),
+  })),
+  modes: {
+    default: ':workspace',
+    mostCareful: 'plan',
+    list: [
+      { id: ':workspace', name: 'Ask for approval', description: 'Works in this folder without asking.', asksFor: 'Asks outside it.', neverAsks: false, family: 'sandbox' },
+      { id: ':reviewed', name: 'Approve for me', description: 'Works in this folder without asking.', asksFor: 'Outside it, a reviewer agent answers most requests.', neverAsks: false, reviewed: true, family: 'sandbox' },
+      { id: ':full', name: 'Full access', description: 'No sandbox. Never asks.', asksFor: null, neverAsks: true, family: 'sandbox' },
+      { id: 'plan', name: 'Plan', description: 'Reads, asks and writes a plan.', asksFor: 'Changes nothing until you approve it.', neverAsks: false, family: 'plan' },
+    ],
+  },
+}
+
+/** A session on it. */
+export const ON_CODEX: ApiSession = {
+  ...BILLING,
+  provider: 'codex', providerName: 'Codex', capabilities: CODEX_PROVIDER.capabilities,
+  model: 'gpt-6-sol', resolvedModel: 'gpt-6-sol', effort: 'high', permissionMode: ':workspace',
 }

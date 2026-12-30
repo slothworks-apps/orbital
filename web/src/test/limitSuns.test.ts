@@ -85,6 +85,20 @@ describe('sunReading', () => {
   })
 })
 
+describe('sunReading of another provider', () => {
+  const read = (windows: LimitWindow[]) => sunReading(windows, NOW, null, true)
+
+  it('says and draws only the windows that were sent', () => {
+    expect(read([win('five_hour', 64)])).toMatchObject({ label: '5h 64 %', hasWeek: false })
+    expect(read([win('seven_day', 31)])).toMatchObject({ label: 'wk 31 %', hasWeek: true, weekLeft: 0.69 })
+  })
+
+  it('takes the most spent window where it has neither', () => {
+    const r = read([win('30-day window', 12), win('Daily', 80, { severity: 'warning' })])
+    expect(r).toEqual({ spentNow: 0.8, weekLeft: 1, hasWeek: false, label: 'Daily 80 %', severity: 'warning' })
+  })
+})
+
 describe('sunReading for a spend-only account', () => {
   const extra = (used: number | null, limit: number | null, percent: number | null = null) => ({
     enabled: true,

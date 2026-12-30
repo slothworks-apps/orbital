@@ -1,5 +1,6 @@
+import { othersOn } from '../lib/providers'
 import { swatch } from '../lib/palette'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -37,6 +38,8 @@ import {
 } from '../map/frameSchedule'
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
+import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
 import { notifyDesktopSettingsChanged } from '../lib/desktop'
 import {
@@ -118,13 +121,13 @@ import { LineGroups } from './BranchSuffixes'
 import type { MapStatePills } from '../lib/stateStyle'
 import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
-import { wslDistro } from '../lib/platform'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeRows } from './BrowserBridgeSection'
 import { ForkSettingsRows } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
-import { ARMED_ALERTS_ENABLED_KEY } from '../lib/experimental'
+import { DictationLabs } from './dictation/DictationLabs'
+import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING } from '../lib/experimental'
 import { ViewsSettingsRows } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
 import { EditorsRow } from './EditorsRow'
@@ -133,7 +136,9 @@ import { UpdatesSection } from './UpdatesSection'
 import { LimitSunsSetting } from './LimitSunsSetting'
 import { useAppUpdate } from '../store/appUpdate'
 import { ProfilesSection } from './ProfilesSection'
+import { ProviderSettingsRows } from './ProviderSettingsRows'
 import { GhLine } from './GhLine'
+import { SettingsVersions } from './ClaudeCodeFoot'
 import { SendFeedback, type FeedbackKind } from './SendFeedback'
 import { isDemo } from '../lib/demo'
 import {
@@ -152,6 +157,7 @@ import {
   ScopeSection,
   SectionLabel,
   SharingProvider,
+  useDraftSave,
   type SettingsSharing,
 } from './settingsRows'
 import { groupSharing } from '../lib/settingsScope'
@@ -389,7 +395,7 @@ const SECTION_KEYS = {
   // the progress list (spec 2026-11-09-progress-list-design) and views with
   // their CDN hosts (spec 2026-11-18-generated-views-design), and session
   // notes (spec 2026-12-12-session-notes-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING] as string[],
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING, ...Object.values(DICTATION_SETTING)] as string[],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -539,38 +545,6 @@ function ValueSlider({
 }
 
 /**
- * The debounce of the free-text fields. `schedule(save)` runs `save` after
- * `DEBOUNCE_MS` and returns the effect's cleanup. A cleanup that runs because
- * the draft changed again cancels the save; one that runs because the dialog
- * closed or unmounted runs it at once, so the last keystrokes before a quick
- * close are kept. `open` is read from the render the cleanup belongs to, so
- * the order the effects are declared in does not matter.
- */
-function useDraftSave(open: boolean): (save: () => void) => () => void {
-  const openRef = useRef(open)
-  openRef.current = open
-  const unmounted = useRef(false)
-  // A layout cleanup runs before the passive ones on unmount.
-  useLayoutEffect(() => {
-    unmounted.current = false
-    return () => {
-      unmounted.current = true
-    }
-  }, [])
-  return useCallback((save: () => void) => {
-    let pending = true
-    const timer = setTimeout(() => {
-      pending = false
-      save()
-    }, DEBOUNCE_MS)
-    return () => {
-      clearTimeout(timer)
-      if (pending && (!openRef.current || unmounted.current)) save()
-    }
-  }, [])
-}
-
-/**
  * Sessions section of Settings (artboard 1h) — the only section v1
  * implements; General/Permissions/Appearance/Shortcuts are nav placeholders
  * per the spec's deferral. Every control PATCHes `/api/settings` then
@@ -585,7 +559,9 @@ export function Settings({ open, onClose }: SettingsProps) {
   const transcriptTextScale = transcriptTextScaleSetting(settings)
   const resolvedTextScales = textScales(settings)
   const models = useOrbital(useShallow((s) => s.models))
-  const claudeDirCount = useOrbital((s) => s.claudeDirs.length)
+  const claudeDirCount = useOrbital((s) => dirsOfProvider(s.claudeDirs, DEFAULT_PROVIDER).length)
+  const providers = useOrbital((s) => s.providers)
+  const transcriptsStay = othersOn(providers) ? 'where each provider keeps them' : 'in the Claude directory'
   const hasUpdates = useAppUpdate((s) => s.source !== null)
   const members = useOrbital((s) => s.remote?.group.members)
   const [projectDirDraft, setProjectDirDraft] = useState(settings.default_project_dir ?? '')
@@ -1082,10 +1058,6 @@ export function Settings({ open, onClose }: SettingsProps) {
   // a placeholder, so it renders nothing when there is no catalog or no
   // matching row instead of showing something that could look real.
   const mapModelSample = modelByValue(defaultModel || null, models)?.family.toUpperCase()
-  // Canvas 1h prints a second version line. The server resolves the bundled
-  // Claude Code CLI version at boot into `claude_code_version`; when it can't
-  // (no SDK/manifest) the key stays absent and this row stays hidden.
-  const claudeCodeVersion = settings.claude_code_version
 
   if (!mounted) return null
 
@@ -1207,13 +1179,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                 </div>
                 {/* Not in the website's demo, where it would file a real issue. */}
                 {!isDemo() && <SendFeedback onPick={(kind) => setFeedback({ kind, open: true })} />}
-                <div className="px-3 py-2.5 font-mono fs-10 leading-[1.6] text-ink-900/60">
-                  <div>orbital {orbitalVersion}</div>
-                  {claudeCodeVersion && <div>claude-code {claudeCodeVersion}</div>}
-                  {/* Under WSL, the distribution the sessions run in (spec
-                      2026-12-12-windows-and-linux-desktop-design). */}
-                  {wslDistro() && <div>wsl {wslDistro()}</div>}
-                </div>
+                <SettingsVersions orbitalVersion={orbitalVersion} />
               </nav>
 
               {/* Tags & rules brings its own two columns, and Shortcuts pins a
@@ -1375,7 +1341,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                         <>
                           <Row
                             title="Database"
-                            desc="Orbital's own index of your sessions. Your transcripts are not in here — they stay in the Claude directory, which Orbital only ever reads."
+                            desc={`Orbital's own index of your sessions. Your transcripts are not in here — they stay ${transcriptsStay}, which Orbital only ever reads.`}
                           >
                             <span className="break-all font-mono fs-11 leading-[1.6] text-ink-500/80">
                               {health.paths.dbPath}
@@ -1407,7 +1373,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <Row
                         title="Delete sessions older than"
                         setting="delete_sessions_older_than_days"
-                        desc="Removes them from Orbital's index. Your transcripts stay in the Claude directory — Orbital only ever reads it — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted."
+                        desc={`Removes them from Orbital's index. Your transcripts stay ${transcriptsStay} — Orbital only ever reads them — but a deleted session leaves the map, the sidebar and search. Pinned sessions are never deleted.`}
                       >
                         <Select
                           id="settings-delete-older-than"
@@ -1664,14 +1630,21 @@ export function Settings({ open, onClose }: SettingsProps) {
                       {/* Spec 2026-11-29-fork-and-handoff-design § Scope: above the Browser bridge, after Views. */}
                       <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
+                      {/* `Feature - Voice dictation` 83g. */}
+                      <DictationLabs open={open} settings={settings} patchAndSet={patchAndSet} />
                       </ScopeSection>
                     </>
                   )}
 
                   {section === 'experimental' && (
                     <>
+                      {/* Canvas 84e. */}
+                      <p className="pb-2 fs-12.5 leading-[1.5] text-ink-900/85">
+                        Work in progress, for the maintainer and testers. Things here can change or go.
+                      </p>
+                      <ProviderSettingsRows settings={settings} patchAndSet={patchAndSet} />
                       <ScopeSection keys={SECTION_KEYS.experimental}>
-                      <SectionLabel first>FEATURES</SectionLabel>
+                      <SectionLabel>FEATURES</SectionLabel>
                       <Row
                         title="Archipelago map"
                         setting={ARCHIPELAGO_ENABLED_KEY}

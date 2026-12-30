@@ -1,7 +1,9 @@
 import { vi } from 'vitest'
-import type { BlobResult, FileResult, GetFileOptions, PutBlobResult, RemoteClientEvent, TunnelResponse } from '@orbital/shared/remote/client'
+import type {
+  BlobResult, DictationResult, FileResult, GetFileOptions, PutBlobResult, RemoteClientEvent, TunnelResponse,
+} from '@orbital/shared/remote/client'
 import type { FileAs, NotificationSettings } from '@orbital/shared/remote/messages'
-import type { SwappableClient } from '../mobile/transport/clientRef'
+import type { DictationTarget, SwappableClient } from '../mobile/transport/clientRef'
 
 const RULES: NotificationSettings = {
   needsInput: true, sessionEnded: true, sessionFailed: true, onlyWhenBackground: true, sound: true,
@@ -30,6 +32,7 @@ export class FakeClient implements SwappableClient {
   readonly putBlob = vi.fn(
     async (_bytes: Uint8Array, _mediaType: string, _sessionId?: string | null): Promise<PutBlobResult> => ({ kind: 'not_image' }),
   )
+  readonly putDictation = vi.fn(async (_wav: Uint8Array, _to: DictationTarget): Promise<DictationResult> => ({ text: '' }))
   readonly subscribe = vi.fn((_topic: string) => {})
   readonly unsubscribe = vi.fn((_topic: string) => {})
   readonly getNotifications = vi.fn(async (): Promise<NotificationSettings> => RULES)

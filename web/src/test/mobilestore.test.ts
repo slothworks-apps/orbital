@@ -61,6 +61,21 @@ describe('loadSessions', () => {
   })
 })
 
+describe('loadSessions and the Macs that did not answer', () => {
+  it('holds which devices left their sessions out of the last list, from both reads', async () => {
+    vi.mocked(api.listSessionPage).mockImplementation(async (params) =>
+      params?.ended === 'only' ? { sessions: [], unanswered: ['mac-c'] } : { sessions: [session('a', 1)], unanswered: ['mac-b'] },
+    )
+    vi.mocked(api.listTags).mockResolvedValue([])
+    vi.mocked(api.listModels).mockResolvedValue({ models: [], contextWindows: {}, recentModels: [] })
+    await useOrbital.getState().loadSessions({ endedToo: true })
+    expect(useOrbital.getState().listUnanswered).toEqual(['mac-b', 'mac-c'])
+    vi.mocked(api.listSessionPage).mockResolvedValue({ sessions: [session('a', 1)] })
+    await useOrbital.getState().loadSessions()
+    expect(useOrbital.getState().listUnanswered).toEqual([])
+  })
+})
+
 describe('loadSessions and the question drafts', () => {
   const asleep = { id: 'mini', name: 'mini', kind: 'desktop', os: 'darwin', online: false, asOf: 5 }
   const question = (id: string): PendingDecision => ({ id, kind: 'question', input: { questions: [] }, createdAt: 1 })

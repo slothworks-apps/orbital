@@ -11,6 +11,7 @@ import { SheetPresence } from '../ui'
 import { BranchSheet } from './BranchSheet'
 import { TreesSheet } from './TreesSheet'
 import { useTextScaleVersion } from '../../lib/textScale'
+import { PROVIDER_INK } from '../../ui/ProviderMark'
 
 /**
  * The line under a session's title — project · ⎇ branch · worktree count —
@@ -74,6 +75,7 @@ export function WhereLine({
   dotColor,
   variant,
   dim = false,
+  provider,
   device,
 }: {
   session: ApiSession
@@ -82,6 +84,8 @@ export function WhereLine({
   variant: 'list' | 'header'
   /** The list row's asleep ink. */
   dim?: boolean
+  /** The provider the session runs on, first after the dot once one session is not Claude's (canvas 84g). */
+  provider?: string | null
   /** The device the session runs on, leading the line after the dot while two or more devices show (canvas 50j). */
   device?: string
 }) {
@@ -102,13 +106,14 @@ export function WhereLine({
   // Form B draws the worktree count in the branch's place.
   const branch = form.kind === 'trees' ? '' : (git?.ref ?? '')
   const charPx = charPxOf(width === null ? v.fontPx : (measuredFontPx ?? v.fontPx))
+  // The names that lead the line and their separators take their share before the rest is fitted.
+  const leadPx = [provider, device].reduce((sum, name) => sum + (name ? (name.length + 1) * charPx + 2 * GAP_PX : 0), 0)
   const fit = fitWhere({
     project,
     branch,
     inWorktree,
     form,
-    // The device's name and its separator take their share before the rest is fitted.
-    availPx: width === null || !device ? width : width - (device.length + 1) * charPx - 2 * GAP_PX,
+    availPx: width === null ? null : width - leadPx,
     charPx,
     caretPx: header ? CARET_PX : 0,
   })
@@ -133,6 +138,12 @@ export function WhereLine({
   const place = (
     <>
       <span aria-hidden className="block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dotColor }} />
+      {provider && (
+        <>
+          <span className={`shrink-0 ${PROVIDER_INK}`}>{provider}</span>
+          {sep}
+        </>
+      )}
       {device && (
         <>
           <span className="min-w-0 shrink truncate text-ink-500/85">{device}</span>

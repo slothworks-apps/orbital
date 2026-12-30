@@ -114,6 +114,8 @@ export interface ClaudeDirLimits {
   /** `claude_dirs.id`, on the device the directory is on. */
   id: number;
   name: string;
+  /** The provider whose plan it is. */
+  provider: string;
   /**
    * The e-mail of the account the directory is signed in to, lower-cased;
    * null when it cannot be read. Directories of one account share one plan
@@ -291,6 +293,20 @@ export function waitFromLimitHit(
     windowKind: rejected.rateLimitType ?? 'unknown',
     windowLabel: labelForRateLimitType(rejected.rateLimitType),
   };
+}
+
+/**
+ * The queue in turns: what one sender wrote in a row goes as one, so that a
+ * message of another session's is never taken for the user's.
+ */
+export function turnsBySender(queued: QueuedMessage[]): QueuedMessage[][] {
+  const turns: QueuedMessage[][] = [];
+  for (const message of queued) {
+    const last = turns.at(-1);
+    if (last && last[0].from?.id === message.from?.id) last.push(message);
+    else turns.push([message]);
+  }
+  return turns;
 }
 
 /**

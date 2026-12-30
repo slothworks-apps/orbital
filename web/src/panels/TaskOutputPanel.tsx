@@ -1,3 +1,4 @@
+import { useSessionHas } from '../store/useSessionHas'
 import { swatch } from '../lib/palette'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOrbital } from '../store/store'
@@ -60,6 +61,7 @@ export function TaskOutputPanel({ widthPx, inWindow: inWindowProp = false, swap 
   const view = useOrbital((s) => s.taskOutput)
   const close = useOrbital((s) => s.closeTaskOutput)
   const stopTask = useOrbital((s) => s.stopTask)
+  const canStop = useSessionHas(useOrbital((s) => s.taskOutput?.sessionId), 'stopTask')
   const session = useOrbital((s) => (view ? s.sessions[view.sessionId] : undefined))
   const task = session?.backgroundTasks?.find((t) => t.id === view?.taskId)
   const stopping = useOrbital((s) => (view ? Boolean(s.stoppingTasks[`${view.sessionId}:${view.taskId}`]) : false))
@@ -202,7 +204,7 @@ export function TaskOutputPanel({ widthPx, inWindow: inWindowProp = false, swap 
               {elapsed}
             </span>
           )}
-          {running && (
+          {running && canStop && (
             <button
               type="button"
               disabled={stopping}

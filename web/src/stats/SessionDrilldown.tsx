@@ -1,14 +1,20 @@
+import { DEFAULT_PROVIDER, providerNameOf, type ApiProvider } from '@orbital/shared/providers'
 import { swatch } from '../lib/palette'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { modelNameForId } from '../lib/models'
+import { providerById, sessionCatalog } from '../lib/providers'
 import { SESSION_PARAM } from '../lib/sessionUrl'
 import type { ApiSession, OrbitalModel, SessionStatsDetail } from '../lib/types'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
 import { PageBar } from '../ui/PageBar'
 import { PANEL_CLASS, PANEL_LABEL_CLASS, TIME_CATEGORIES, TRACK_COLOR } from './constants'
+import { CostHero } from './CostHero'
 import {
+  costUnit,
+  ESTIMATE_NOTE,
   formatCostAmount,
+  formatCostReading,
   formatPercent,
   formatSessionSpan,
   formatStatsDuration,
@@ -49,6 +55,7 @@ export function SessionDrilldown({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{ cwd: string }>>([])
   const [models, setModels] = useState<OrbitalModel[]>([])
+  const [providers, setProviders] = useState<ApiProvider[]>([])
   // Read here, switched on the dashboard: the drilldown follows the preference.
   const [showWaits] = useShowHumanWait()
 
@@ -112,6 +119,15 @@ export function SessionDrilldown({ id }: { id: string }) {
     void api.listModels().then((r) => setModels(r.models)).catch(() => setModels([]))
   }, [])
 
+  // Another provider's models are its own to name.
+  const provider = session?.provider ?? DEFAULT_PROVIDER
+  useEffect(() => {
+    if (provider !== DEFAULT_PROVIDER) void api.listProviders().then(setProviders).catch(() => setProviders([]))
+  }, [provider])
+
+  // What it measured does not say which message it was for.
+  const unlisted = provider !== DEFAULT_PROVIDER && detail?.messages.length === 0 && detail.session.turns > 0
+
   // ORBITAL / STATS / <session>; right, path · status chip · esc (canvas
   // `Feature - Page headers` 25c). Until the stats answer, the crumb reads
   // the head of the uuid, as the meta line does.
@@ -142,13 +158,14 @@ export function SessionDrilldown({ id }: { id: string }) {
         <ErrorBoundary label="Session stats">
           <SessionMeta
             detail={detail}
+            unlisted={unlisted}
             projectLabel={projectLabeller(projects)(detail.session.projectDir)}
             modelName={modelNameForId(
               // The transcript's own id is what was actually billed; the
               // requested one (`opus[1m]`) is the fallback for a session the
               // indexer has not resolved yet.
               detail.session.resolvedModel ?? detail.session.model ?? '',
-              models
+              sessionCatalog({ provider }, providerById(provider, providers), models)
             )}
           />
           <SessionTiles detail={detail} showWaits={showWaits} />
@@ -162,6 +179,7 @@ export function SessionDrilldown({ id }: { id: string }) {
                 offMessageCost={detail.offMessageCost}
                 unmatchedSubagentCost={detail.unmatchedSubagentCost}
                 live={inFlight}
+                unlisted={unlisted ? providerNameOf(session?.provider, session?.providerName) : null}
               />
             </div>
             <div className="flex min-h-0 min-w-0 flex-col gap-4" style={{ flex: '448 1 0' }}>
@@ -196,15 +214,20 @@ function SessionMeta({
   detail,
   projectLabel,
   modelName,
+  unlisted,
 }: {
   detail: SessionStatsDetail
   projectLabel: string | null
   modelName: string
+  /** There are no messages to count, so the turns are. */
+  unlisted: boolean
 }) {
   const { session } = detail
   // Messages are counted, not turns (80b) — the same number the list's
   // header prints, from the same read.
-  const messagesLabel = `${listCounts(detail.messages).messages} messages`
+  const messagesLabel = unlisted
+    ? `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`
+    : `${listCounts(detail.messages).messages} messages`
   const meta = [
     projectLabel,
     // The head of the uuid, as every transcript filename and the canvas print it.
@@ -274,9 +297,15 @@ function SessionTiles({ detail, showWaits }: { detail: SessionStatsDetail; showW
 
       {/* The cost tile is the one 10b borders in the critical hue: uncached
           input is what a drilldown is usually opened to explain. */}
-      <Tile label="COST" weight={180} border={swatch('danger-soft', 0.3)}>
-        <Hero value={formatCostAmount(cost.total)} unit="$" unitLeading />
-        <SubLine tone={swatch('danger-soft')}>${formatCostAmount(cost.uncachedInput)} uncached input</SubLine>
+      <Tile label="COST" weight={180} border={cost.known !== false && cost.split !== false ? swatch('danger-soft', 0.3) : undefined}>
+        <CostHero cost={cost} className={HERO_CLASS} unitClassName={HERO_UNIT_CLASS} />
+        {cost.known !== false && cost.split !== false ? (
+          <SubLine tone={swatch('danger-soft')}>
+            {costUnit({ estimated: cost.estimated })}{formatCostAmount(cost.uncachedInput)} uncached input
+          </SubLine>
+        ) : (
+          <SubLine>{costLine(cost)}</SubLine>
+        )}
       </Tile>
 
       <Tile label="SPLIT" weight={634}>
@@ -341,25 +370,22 @@ function Tile({
 }
 
 /** 10b's hero numeral: mono 30/1 at −.02em, the unit at 19 and .75 alpha — smaller than 10a's, which has three tiles to 10b's four. */
-function Hero({
-  value,
-  unit,
-  unitLeading = false,
-}: {
-  value: string
-  unit?: string
-  unitLeading?: boolean
-}) {
-  const unitSpan = unit ? (
-    <span className="fs-19 text-ink-300/75">{unit}</span>
-  ) : null
+const HERO_CLASS = 'mt-2 font-mono fs-30 leading-none tracking-[-0.02em] text-ink-100'
+const HERO_UNIT_CLASS = 'fs-19 text-ink-300/75'
+
+function Hero({ value, unit }: { value: string; unit?: string }) {
   return (
-    <div className="mt-2 font-mono fs-30 leading-none tracking-[-0.02em] text-ink-100">
-      {unitLeading && unitSpan}
+    <div className={HERO_CLASS}>
       {value}
-      {!unitLeading && unitSpan}
+      {unit && <span className={HERO_UNIT_CLASS}>{unit}</span>}
     </div>
   )
+}
+
+/** Under a cost that is not said by what it went on: how far it can be trusted. */
+function costLine(cost: SessionStatsDetail['cost']): string {
+  if (cost.known === false) return 'its model’s price is not known'
+  return [cost.estimated ? 'estimated' : null, cost.partial ? 'a part has no price' : null].filter(Boolean).join(' · ')
 }
 
 function SubLine({ children, tone }: { children: ReactNode; tone?: string }) {
@@ -374,7 +400,7 @@ function SubLine({ children, tone }: { children: ReactNode; tone?: string }) {
 }
 
 /** The four priced lines of 10b's WHERE THE MONEY WENT, plus what subagents added. */
-const COST_ROWS: Array<{ label: string; field: keyof SessionStatsDetail['cost']; color: string }> = [
+const COST_ROWS: Array<{ label: string; field: Exclude<keyof SessionStatsDetail['cost'], 'known' | 'estimated' | 'partial' | 'split'>; color: string }> = [
   { label: 'uncached input', field: 'uncachedInput', color: swatch('danger-soft') },
   { label: 'cache read', field: 'cacheRead', color: swatch('accent') },
   { label: 'cache write', field: 'cacheWrite', color: swatch('accent') },
@@ -385,7 +411,8 @@ const COST_ROWS: Array<{ label: string; field: keyof SessionStatsDetail['cost'];
 ]
 
 function MoneyPanel({ cost }: { cost: SessionStatsDetail['cost'] }) {
-  const rows = COST_ROWS.filter((row) => row.field !== 'subagentTotal' || cost.subagentTotal > 0)
+  const { known = true, split = true, estimated } = cost
+  const rows = COST_ROWS.filter((row) => (row.field === 'subagentTotal' ? cost.subagentTotal > 0 : known && split))
 
   return (
     <section aria-label="Where the money went" className={`${PANEL_CLASS} px-[18px] py-4`}>
@@ -406,14 +433,17 @@ function MoneyPanel({ cost }: { cost: SessionStatsDetail['cost'] }) {
                 }}
               />
             </span>
-            <span className="w-[58px] shrink-0 text-right">${formatCostAmount(cost[row.field])}</span>
+            <span className="min-w-[58px] shrink-0 text-right">{costUnit({ estimated })}{formatCostAmount(cost[row.field])}</span>
           </div>
         ))}
-        <div className="mt-[3px] flex items-baseline border-t border-line/10 pt-2.5">
+        <div className={`flex items-baseline ${rows.length > 0 ? 'mt-[3px] border-t border-line/10 pt-2.5' : ''}`}>
           <span className="text-ink-900/75">total</span>
           <span className="flex-1" />
-          <span className="fs-17">${formatCostAmount(cost.total)}</span>
+          <span className="fs-17" title={estimated ? ESTIMATE_NOTE : undefined}>{formatCostReading(cost)}</span>
         </div>
+        {known && !split && (
+          <div className="fs-10.5 text-ink-900/55">only the sum is known, not what it went on</div>
+        )}
       </div>
     </section>
   )

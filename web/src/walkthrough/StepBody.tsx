@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { api } from '../lib/api'
+import { actionOf } from '@orbital/shared/toolActions'
 import { changeCounts, describeFileChange } from '../lib/fileEdit'
 import { formatDuration } from '../lib/format'
 import { ideHere } from '../lib/devices'
@@ -7,6 +8,7 @@ import type { ApiSession, FateKind, StepCall, Walkthrough, WalkthroughStep } fro
 import { ChangeView } from '../panels/DiffView'
 import { callCounts, callsOf, foldedLine, intentFor, pathOf } from './derive'
 import { Counts, JumpLink, Words } from './parts'
+import { toolWordOf } from '../lib/toolWords'
 
 interface StepBodyProps {
   id: string
@@ -185,12 +187,13 @@ function SubStep({ id, session, parent, index, sub }: { id: string; session: Api
 function FileBlock({ id, session, call, inset = false, children }: { id: string; session: ApiSession; call: StepCall; inset?: boolean; children?: ReactNode }) {
   const failed = call.result?.isError === true
   const change = useMemo(
-    () => describeFileChange(call.call.toolName, call.call.toolInput, call.result?.text, failed),
-    [call.call.toolName, call.call.toolInput, call.result?.text, failed],
+    () => describeFileChange(actionOf(call.call), call.call.toolInput, call.result?.text, failed),
+    [call.call, call.result?.text, failed],
   )
   const counts = change ? changeCounts(change) : null
   const path = pathOf(call)
-  const created = change?.kind === 'write' && change.outcome === 'created'
+  const created =
+    (change?.kind === 'write' && change.outcome === 'created') || (change?.kind === 'edit' && change.whole?.did === 'created')
   const ide = ideHere(session)
 
   return (
@@ -213,7 +216,7 @@ function FileBlock({ id, session, call, inset = false, children }: { id: string;
         {!inset && <span className="fs-9 text-ink-900/70">▾</span>}
         <span className="text-ink-900/70">⚙</span>
         <span className="min-w-0 truncate">
-          {call.call.toolName}: <span className="text-ink-100">{path}</span>
+          {toolWordOf(call.call)}: <span className="text-ink-100">{path}</span>
         </span>
         {created && <Tag>NEW</Tag>}
         {failed && <Tag dashed>NOT APPLIED</Tag>}

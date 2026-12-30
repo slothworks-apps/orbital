@@ -115,6 +115,10 @@ mac:
   # set, which the `dist` script does.
   identity: "SlothWorks s.r.o. (XTAS72W86T)"
   hardenedRuntime: true
+  # electron-builder's default entitlements plus the microphone, for dictation
+  # (spec 2026-12-29-voice-dictation-design → The Mac's microphone permission).
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   # The prompts name Orbital, but what asks is a Claude session it runs: the
   # CLI and every command it spawns are Orbital's children, so macOS charges
   # their file access to Orbital.app.
@@ -125,6 +129,8 @@ mac:
     NSRemovableVolumesUsageDescription: A Claude session you run from Orbital wants to read or write files on a removable volume.
     NSNetworkVolumesUsageDescription: A Claude session you run from Orbital wants to read or write files on a network volume.
     NSAppleMusicUsageDescription: A Claude session you run from Orbital touched your media library. Orbital itself never needs it.
+    # Dictation, in Labs: asked the first time the mic in the composer is pressed.
+    NSMicrophoneUsageDescription: Orbital listens while you dictate a message, and only then.
 
 # Windows and Linux (spec 2026-12-12-windows-and-linux-desktop-design). No
 # server, no web app, no node_modules and no native prebuild in either: the

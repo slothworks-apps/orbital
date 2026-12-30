@@ -489,7 +489,7 @@ export class SetupService {
           // A harness's launch is named after its task, as its session is,
           // and the user's note, without the header the agent reads it under.
           prompt: rec.launch.harness ? [rec.launch.harness.subject, rec.prompt.trim()].filter(Boolean).join('\n\n') : rec.prompt,
-          sessionId, claudeDirId: rec.launch.claudeDirId,
+          sessionId,
         });
         // A discard while the call ran: its answer is not wanted.
         if (stopped()) return;

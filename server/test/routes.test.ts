@@ -27,7 +27,7 @@ import {
   RETENTION_KEY,
 } from '../src/retention.js';
 import {
-  harnessMessages, pendingRewinds, sessionColumns, sessions, sessionSetups, sessionStats, sessionTags, settings as settingsTable, tags,
+  claudeDirs as claudeDirsTable, harnessMessages, pendingRewinds, sessionColumns, sessions, sessionSetups, sessionStats, sessionTags, settings as settingsTable, tags,
 } from '../src/db/schema.js';
 import { HIST_BUCKET_COUNT } from '../src/stats/constants.js';
 import { MODEL_PRICING } from '../src/stats/pricing.js';
@@ -56,6 +56,11 @@ import { createFileStore } from '../src/files/store.js';
 import { ErrorLog } from '../src/errors/log.js';
 import { Narrator, type NarrateQueryFn } from '../src/walkthrough/narrator.js';
 import { SESSION_CONTEXT, SESSION_RULES, SESSION_TIPS, composeAppendix } from '../src/runner/sessionInstructions.js';
+import { ClaudeDriver } from '../src/providers/claude/driver.js';
+import { ProviderAvailability } from '../src/providers/availability.js';
+import { ProviderRegistry } from '../src/providers/registry.js';
+import type { ProviderDriver } from '../src/providers/types.js';
+import { fakeDriver } from './fakeDriver.js';
 import { makeTmpDir, openTmpDb, makeHomeDir } from './tmp.js';
 import { TranscriptStaging } from '../src/fork/transcript.js';
 import { NotesService } from '../src/notes/service.js';
@@ -183,6 +188,8 @@ function makeApp(opts: {
   sharedSettings?: (db: OrbitalDb) => RouteContext['sharedSettings']; controlKey?: string;
   fileListings?: ListingCache; views?: boolean; notes?: boolean;
   fork?: RouteContext['fork']; spawnOnMember?: RouteContext['spawnOnMember'];
+  /** Beside Claude's. */
+  drivers?: ProviderDriver[];
 } = {}) {
   const db = openTmpDb('api');
   db.insert(tags).values({ id: 10, name: 'work', hue: 210 }).run();
@@ -207,7 +214,10 @@ function makeApp(opts: {
   };
   const startCalls: any[] = [];
   const sendCalls: any[] = [];
+  const providers = new ProviderRegistry([new ClaudeDriver({}), ...(opts.drivers ?? [])]);
   const runner = {
+    providers,
+    availability: new ProviderAvailability(providers),
     // Idle by default; the walkthrough tests reassign it to a mid-turn status.
     status: (_id: string): SessionStatus | undefined => undefined, active: () => [],
     // Nothing is out working for any of these by default — see
@@ -1793,8 +1803,8 @@ describe('REST routes', () => {
     db.update(sessions).set({ model: null, resolvedModel: 'claude-haiku-4-5-20251001' }).where(eq(sessions.id, 's2')).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/x', lastModel: 'opus[1m]', lastAt: 200, lastProgressList: false },
-      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', lastAt: 100, lastProgressList: false },
+      { cwd: '/w/x', lastModel: 'opus[1m]', last: { provider: 'claude', model: 'opus[1m]', effort: null }, lastUsed: { claude: { model: 'opus[1m]', effort: null, permissionMode: 'acceptEdits' } }, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: 'claude-haiku-4-5-20251001', last: { provider: 'claude', model: 'claude-haiku-4-5-20251001', effort: null }, lastUsed: { claude: { model: 'claude-haiku-4-5-20251001', effort: null, permissionMode: null } }, lastAt: 100, lastProgressList: false },
     ]);
   });
 
@@ -1805,8 +1815,8 @@ describe('REST routes', () => {
     }).run();
     const res = await app.inject({ method: 'GET', url: '/api/projects' });
     expect(res.json().projects).toEqual([
-      { cwd: '/w/y', lastModel: null, lastAt: 300, lastProgressList: false },
-      { cwd: '/w/x', lastModel: null, lastAt: 200, lastProgressList: false },
+      { cwd: '/w/y', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: null } }, lastAt: 300, lastProgressList: false },
+      { cwd: '/w/x', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: 'acceptEdits' } }, lastAt: 200, lastProgressList: false },
     ]);
   });
 
@@ -1819,7 +1829,19 @@ describe('REST routes', () => {
     }))).run();
     const projects = res200(await app.inject({ method: 'GET', url: '/api/projects' })).projects;
     expect(projects).toHaveLength(62);
-    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, lastAt: 1059, lastProgressList: false });
+    expect(projects[0]).toEqual({ cwd: '/many/59', lastModel: null, last: { provider: 'claude', model: null, effort: null }, lastUsed: { claude: { model: null, effort: null, permissionMode: null } }, lastAt: 1059, lastProgressList: false });
+  });
+
+  it('keeps what each provider last ran with in a directory', async () => {
+    const { app, db } = makeApp();
+    db.insert(sessions).values([
+      { id: 'c1', projectDir: '', cwd: '/w/x', title: 't', lastAt: 500, source: 'web', provider: 'codex', model: 'gpt-new', effort: 'high', permissionMode: 'approve-for-me' },
+      { id: 'c2', projectDir: '', cwd: '/w/x', title: 't', lastAt: 400, source: 'web', provider: 'codex', model: 'gpt-old', effort: null, permissionMode: 'plan' },
+    ]).run();
+    const [here] = (await app.inject({ method: 'GET', url: '/api/projects' })).json().projects;
+    expect(here).toMatchObject({ cwd: '/w/x', last: { provider: 'codex', model: 'gpt-new', effort: 'high' } });
+    expect(here.lastUsed.codex).toEqual({ model: 'gpt-new', effort: 'high', permissionMode: 'approve-for-me' });
+    expect(here.lastUsed.claude).toBeDefined();
   });
 
   it('GET /api/sessions/defaults answers the three new-session settings', async () => {
@@ -1827,6 +1849,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'acceptEdits', model: 'sonnet', rememberModelPerProject: true, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
     for (const [key, value] of [
       ['default_permission_mode', 'plan'], ['default_model', ''], ['remember_model_per_project', 'false'],
@@ -1836,6 +1859,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'plan', model: null, rememberModelPerProject: false, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
   });
 
@@ -1845,6 +1869,7 @@ describe('REST routes', () => {
     expect(res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' }))).toEqual({
       permissionMode: 'acceptEdits', model: null, rememberModelPerProject: true, progressListEnabled: false,
       claudeDirs: [expect.objectContaining({ id: 1, name: 'Personal' })], defaultClaudeDir: 1, lastClaudeDir: null,
+      defaultProfiles: { claude: 1 }, lastProfiles: {},
     });
   });
 });
@@ -1870,7 +1895,7 @@ describe('Claude directories', () => {
     const id = await addDir(app, 'Work', work);
     expect(res200(await app.inject({ method: 'GET', url: '/api/claude-dirs' })).claudeDirs).toEqual([
       expect.objectContaining({ id: 1, name: 'Personal', path: claudeDir, isDefault: true, exists: true, overriddenByEnv: true }),
-      { id, name: 'Work', path: work, isDefault: false, exists: true, overriddenByEnv: false, account: 'me@work.example' },
+      { id, name: 'Work', path: work, isDefault: false, exists: true, overriddenByEnv: false, provider: 'claude', account: 'me@work.example' },
     ]);
   });
 
@@ -1880,9 +1905,9 @@ describe('Claude directories', () => {
     writeFileSync(join(work, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'me@work.example' } }));
     const id = await addDir(app, 'Work', work);
     const read = async () => res200(await app.inject({ method: 'GET', url: '/api/sessions/defaults' })).claudeDirs[1];
-    expect(await read()).toEqual({ id, name: 'Work', path: work, account: 'me@work.example', exists: true });
+    expect(await read()).toEqual({ id, name: 'Work', provider: 'claude', path: work, account: 'me@work.example', exists: true });
     rmSync(work, { recursive: true, force: true });
-    expect(await read()).toEqual({ id, name: 'Work', path: work, account: null, exists: false });
+    expect(await read()).toEqual({ id, name: 'Work', provider: 'claude', path: work, account: null, exists: false });
   });
 
   it('refuses an unknown claudeDirId and starts nothing', async () => {
@@ -1971,6 +1996,14 @@ describe('.mcp.json approval', () => {
     expect(res200(await app.inject({ method: 'GET', url }))).toEqual({
       undecided: [{ name: 'alpha', command: 'node', args: ['a.js'], source: 'file', file: 'a.js' }],
     });
+  });
+
+  it('has nothing to ask under a directory that is not Claude\'s', async () => {
+    const { app, db } = makeApp();
+    const cwd = project();
+    db.insert(claudeDirsTable).values({ id: 7, name: 'work', path: makeTmpDir('other-dir'), createdAt: 1, provider: 'codex' }).run();
+    const url = `/api/mcpjson?cwd=${encodeURIComponent(cwd)}&claudeDirId=7`;
+    expect(res200(await app.inject({ method: 'GET', url }))).toEqual({ undecided: [] });
   });
 
   it('expands ~ in the cwd, and refuses a missing or relative one and an unknown directory', async () => {
@@ -2182,7 +2215,9 @@ describe('POST /api/sessions with a browser-minted session id', () => {
   // 400 case is that no CLI was spawned, and a fake whose `active()` is a
   // hardcoded `[]` could never show that.
   /** `seed` writes rows before the routes load what is stored. */
-  function makeLaunchApp(seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember']) {
+  function makeLaunchApp(
+    seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember'], drivers?: ProviderDriver[],
+  ) {
     const db = openTmpDb('mint');
     seed?.(db);
     const hub = new Hub();
@@ -2196,6 +2231,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         return idleSdk(args);
       }) as any,
       envFor: (id) => claudeDirs.envFor(id),
+      drivers,
     });
     const app = Fastify();
     registerRoutes(app, {
@@ -2336,6 +2372,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         cwd, source: 'web', permission_mode: 'bypassPermissions', model: 'opus', spawned_by: CLIENT_ID,
       });
       expect(rowOf(db, CLIENT_ID)?.spawned_by).toBeNull();
+      close();
+    });
+
+    // Spec 2026-12-29-more-than-one-ai-provider-design § 2c.
+    it('starts the child on the parent\'s provider', async () => {
+      const acme = fakeDriver('acme');
+      const { db, runner, envs, close } = makeLaunchApp(undefined, undefined, [acme]);
+      db.insert(sessions).values({ id: CLIENT_ID, projectDir: 'p', cwd: makeTmpDir('spawn'), lastAt: 1, source: 'web', provider: 'acme' }).run();
+      await runner.start({ cwd: '/p', prompt: 'go', permissionMode: 'plan', sessionId: CLIENT_ID, provider: 'acme' });
+      await runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(acme.starts).toMatchObject([{ sessionId: CLIENT_ID }, { sessionId: SERVER_MINTED }]);
+      expect(rowOf(db, SERVER_MINTED)?.provider).toBe('acme');
+      expect(envs).toEqual([]);
       close();
     });
 
@@ -4492,7 +4541,7 @@ describe('GET /api/stats/overview', () => {
     const res = await app.inject({ method: 'GET', url: '/api/stats/overview' });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.filters).toEqual({ window: '7d', project: null, model: null });
+    expect(body.filters).toEqual({ window: '7d', project: null, model: null, provider: null });
     expect(body.sessionCount).toBe(1);
     expect(body.totals.sessionCount).toBe(1);
     // A same-length previous window exists for every window but 'all'.
@@ -5860,6 +5909,18 @@ describe('fork and handoff', () => {
     expect(res200(back)).toMatchObject({ sessionId: 'there-1', machine: 'dev-b' });
     expect(spawned).toEqual([expect.objectContaining({ machine: 'dev-b', body: expect.objectContaining({ cwd: '/there', requireDirectory: true }) })]);
     expect(spawned[0].body.prompt).toContain('another machine');
+  });
+
+  it('asks a member whether it can run the session before the handoff is written', async () => {
+    const { fork, handoffs } = forkDeps({ memberRefuses: async () => ({ status: 422, body: { error: 'provider_unavailable' } }) });
+    const spawnOnMember = vi.fn(async () => ({ status: 200, body: { sessionId: 'there-1' } }));
+    const { app, db } = makeApp({ fork, spawnOnMember });
+    await enable(app, db);
+    const res = await app.inject({ method: 'POST', url: '/api/sessions/s1/fork', payload: { mode: 'handoff', to: 'dev-b', cwd: '/there' } });
+    expect([res.statusCode, res.json().error]).toEqual([422, 'provider_unavailable']);
+    expect(handoffs).toEqual([]);
+    expect(spawnOnMember).not.toHaveBeenCalled();
+    expect(row(db, 's1').ended_at).toBeNull();
   });
 
   it('a fork to a member sends the transcript itself, found on disk before the indexer has seen it', async () => {

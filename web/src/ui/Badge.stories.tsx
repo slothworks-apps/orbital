@@ -71,6 +71,7 @@ export const CountAndModel: Story = {
         { name: 'count · label', props: { variant: 'count', value: 12, label: 'sessions' } },
         { name: 'model', props: { variant: 'model', value: 'Opus 4.6' } },
         { name: 'model · interactive', props: { variant: 'model', value: 'Opus 4.6', interactive: true } },
+        { name: 'model · provider', props: { variant: 'model', value: 'GPT-6 Sol', provider: 'Codex', interactive: true } },
       ]}
     />
   ),

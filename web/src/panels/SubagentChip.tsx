@@ -1,3 +1,4 @@
+import { useSessionHas } from '../store/useSessionHas'
 import { swatch } from '../lib/palette'
 import { useEffect, useState } from 'react'
 import type { RefObject } from 'react'
@@ -55,6 +56,7 @@ export function SubagentChip({ sessionId, subagents, compact = false, waiting = 
   const [nowMs, setNowMs] = useState(Date.now)
   const openSubagent = useOrbital((s) => s.openSubagent)
   const stopTask = useOrbital((s) => s.stopTask)
+  const canStop = useSessionHas(sessionId, 'stopTask')
   const stopping = useOrbital((s) => s.stoppingTasks)
   const openAgentId = useOrbital((s) =>
     s.subagentPanel?.sessionId === sessionId ? s.subagentPanel.subagent.id : undefined,
@@ -95,7 +97,7 @@ export function SubagentChip({ sessionId, subagents, compact = false, waiting = 
           stopping={Boolean(stopping[`${sessionId}:${subagent.id}`])}
           // `id` is the SDK task id, which `stopTask` takes for an agent
           // as for any task (adr the-composers-stop-spares-background-work).
-          onStop={() => void stopTask(sessionId, subagent.id)}
+          onStop={canStop ? () => void stopTask(sessionId, subagent.id) : undefined}
         />
       ),
       onSelect: () => void openSubagent(sessionId, subagent),
@@ -190,7 +192,8 @@ function SubagentRow({
   type: string | undefined
   nowMs: number
   stopping: boolean
-  onStop: () => void
+  /** Absent where the session's provider cannot stop one. */
+  onStop?: () => void
 }) {
   const state = taskStateFor(subagent, true)
   const tone = TASK_TONE[state]
@@ -229,7 +232,7 @@ function SubagentRow({
       {/* 26e's ■, on the subagent list too: with the composer's Stop sparing
           background agents, this is how one is stopped on its own (adr
           the-composers-stop-spares-background-work). */}
-      {state === 'running' && <StopButton label={`Stop ${subagent.name}`} stopping={stopping} onStop={onStop} />}
+      {state === 'running' && onStop && <StopButton label={`Stop ${subagent.name}`} stopping={stopping} onStop={onStop} />}
     </div>
   )
 }

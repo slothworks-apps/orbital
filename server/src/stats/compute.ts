@@ -1,12 +1,10 @@
+import { shellCommandOf, toolActionOf, type ToolAction } from '@orbital/shared/toolActions';
 import { foldedUserEntry, type TranscriptEntry, type TranscriptUsage } from '../transcript/parser.js';
-import { SUBAGENT_TOOLS } from '../transcript/subagents.js';
 import { isHumanPrompt, liveBranch } from '../transcript/liveBranch.js';
 import type { RawUsage } from './pricing.js';
 import {
   HIST_BUCKET_BOUNDS_MS,
   HIST_BUCKET_COUNT,
-  HUMAN_WAIT_TOOLS,
-  MCP_TOOL_PREFIX,
   TOOL_LABEL_MAX_CHARS,
 } from './constants.js';
 
@@ -79,11 +77,11 @@ export interface StatsRollup {
   toolBreakdown: Record<string, ToolStat>;
   /**
    * Time the session sat waiting on the user inside tool calls: the
-   * `HUMAN_WAIT_TOOLS` runs plus every recorded permission wait. Never part of
-   * the four work categories above (spec 2026-09-30-human-wait-tools-design).
+   * `human` tools' runs (`toolKind`) plus every recorded permission wait.
+   * Never part of the four work categories above (spec 2026-09-30-human-wait-tools-design).
    */
   humanWaitMs: number;
-  /** The `HUMAN_WAIT_TOOLS` runs, which `toolBreakdown` and `toolCalls` never see. */
+  /** The `human` tools' runs, which `toolBreakdown` and `toolCalls` never see. */
   humanBreakdown: Record<string, ToolStat>;
   /**
    * Permission waits keyed by the prompted tool's name; `ms` and `buckets` are
@@ -176,7 +174,7 @@ interface PendingUse {
   turnIndex: number;
 }
 
-function emptyRollup(): StatsRollup {
+export function emptyRollup(): StatsRollup {
   return {
     apiMs: 0, localToolMs: 0, mcpMs: 0, subagentMs: 0, turns: 0,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
@@ -187,7 +185,7 @@ function emptyRollup(): StatsRollup {
   };
 }
 
-function emptyToolStat(): ToolStat {
+export function emptyToolStat(): ToolStat {
   return { calls: 0, errors: 0, ms: 0, resultChars: 0, buckets: new Array(HIST_BUCKET_COUNT).fill(0) };
 }
 
@@ -224,15 +222,6 @@ export function cutLine(text: string, max: number): string {
   return line.length <= max ? line : `${line.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** The tools whose input names one file, and the field that holds it. */
-const FILE_TOOL_PATH: Record<string, string> = {
-  Read: 'file_path',
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
-};
-
 /**
  * A tool call's short label (spec 2026-12-21-session-stats-by-message-design
  * § A step's label): `Bash` its description, else the start of its command; a
@@ -240,14 +229,16 @@ const FILE_TOOL_PATH: Record<string, string> = {
  * input has none of these — the input is whatever the CLI wrote, so nothing
  * here may assume a shape.
  */
-export function toolLabel(name: string, input: unknown): string {
+export const toolLabel = (name: string, input: unknown): string => actionLabel(toolActionOf(name, input), input);
+
+/** The same of a call whose provider says what it does. */
+export function actionLabel(action: ToolAction, input: unknown): string {
   if (typeof input !== 'object' || input === null) return '';
-  const args = input as Record<string, unknown>;
-  const str = (key: string) => (typeof args[key] === 'string' ? (args[key]) : '');
+  const { description } = input as Record<string, unknown>;
   let raw = '';
-  if (name === 'Bash') raw = str('description') || str('command');
-  else if (FILE_TOOL_PATH[name]) raw = str(FILE_TOOL_PATH[name]).split(/[\\/]/).pop() ?? '';
-  else if (SUBAGENT_TOOLS.has(name)) raw = str('description');
+  if (action.kind === 'shell') raw = (typeof description === 'string' && description) || (shellCommandOf(input) ?? '');
+  else if (action.kind === 'read' || action.kind === 'edit') raw = action.path?.split(/[\\/]/).pop() ?? '';
+  else if (action.kind === 'subagent') raw = action.description ?? '';
   return cutLine(raw, TOOL_LABEL_MAX_CHARS);
 }
 
@@ -264,13 +255,15 @@ function addUsage(to: RawUsage, u: ReturnType<typeof usageTokens>): void {
   to.cacheCreation1h += u.creation1h;
 }
 
+/**
+ * How a tool's time is counted. `human` is a question or a plan approval: the
+ * gap to its result is the user answering, not work, so it is human wait and
+ * never tool time (spec 2026-09-30-human-wait-tools-design).
+ */
 export function toolKind(name: string): ToolKind {
-  // SUBAGENT_TOOLS, not a local copy: the CLI has renamed this tool once
-  // already and both names are on disk.
-  if (SUBAGENT_TOOLS.has(name)) return 'subagent';
-  if (HUMAN_WAIT_TOOLS.has(name)) return 'human';
-  if (name.startsWith(MCP_TOOL_PREFIX)) return 'mcp';
-  return 'local';
+  const { kind } = toolActionOf(name);
+  if (kind === 'subagent' || kind === 'mcp') return kind;
+  return kind === 'question' || kind === 'plan' ? 'human' : 'local';
 }
 
 /** Index of the bucket a duration falls in: each bound opens the bucket above it. */
@@ -314,7 +307,7 @@ function usageTokens(usage: TranscriptUsage | undefined) {
  * 2026-09-29-rewind-design § After a rewind is sent).
  *
  * Human wait stays out of work time (spec 2026-09-30-human-wait-tools-design).
- * A `HUMAN_WAIT_TOOLS` run is the user answering, so it goes to `humanWaitMs`
+ * A `human` tool's run is the user answering, so it goes to `humanWaitMs`
  * and `humanBreakdown` and nowhere else. Each of `permissionWaits` is cut out
  * of the prompted tool's run, or for a subagent's prompt out of the
  * dispatching `Agent` run — the run a sidechain tool's time is counted in.
@@ -347,7 +340,7 @@ export function computeStats(
   /** The last timestamp seen in each agent's sidechain, for `sidechainActiveMs`. */
   const sidechainLastTs = new Map<string, number>();
   /** Permission wait to cut out of each main-chain tool run, by its tool_use id. */
-  const waitByUse = bankPermissionWaits(entries, permissionWaits, rollup);
+  const waitByUse = bankPermissionWaits(permissionWaits, permissionWaits.length > 0 ? toolNamesIn(entries) : () => undefined, rollup);
 
   /**
    * Banks a request's usage in the totals, once per request; the tokens it
@@ -555,13 +548,13 @@ export function computeStats(
       // matched to it, and no name means no lane and no leaderboard row.
       if (!id || !name) continue;
       pending.set(id, { name, label: rollupOnly ? '' : toolLabel(name, block.input), ts, turnIndex });
-      if (SUBAGENT_TOOLS.has(name)) {
-        const args = (typeof block.input === 'object' && block.input !== null ? block.input : {}) as Record<string, unknown>;
+      const action = toolActionOf(name, block.input);
+      if (action.kind === 'subagent') {
         trace.dispatches.push({
           useId: id,
           turnIndex,
-          description: typeof args.description === 'string' ? args.description : '',
-          agentType: typeof args.subagent_type === 'string' ? args.subagent_type : '',
+          description: action.description ?? '',
+          agentType: action.agentType ?? '',
         });
       }
     }
@@ -573,22 +566,8 @@ export function computeStats(
   return { rollup, turns, trace };
 }
 
-/**
- * Banks every permission wait in `humanWaitMs` and `permissionBreakdown`, and
- * returns how much to cut out of each main-chain tool run: the prompted call's
- * own for a main-loop prompt, the dispatching `Agent` call's for a subagent's.
- * A wait is banked whether or not its run is ever found — the user waited all
- * the same.
- */
-function bankPermissionWaits(
-  entries: TranscriptEntry[],
-  waits: PermissionWait[],
-  rollup: StatsRollup,
-): Map<string, number> {
-  const cut = new Map<string, number>();
-  if (waits.length === 0) return cut;
-  // The prompted tool's name as the transcript wrote it, sidechains included:
-  // a subagent's tool_use lives only there.
+/** The tools' names as the transcript wrote them, sidechains included: a subagent's tool_use lives only there. */
+function toolNamesIn(entries: TranscriptEntry[]): (toolUseId: string) => string | undefined {
   const names = new Map<string, string>();
   for (const entry of entries) {
     if (entry.type !== 'assistant') continue;
@@ -598,10 +577,26 @@ function bankPermissionWaits(
       }
     }
   }
+  return (toolUseId) => names.get(toolUseId);
+}
+
+/**
+ * Banks every permission wait in `humanWaitMs` and `permissionBreakdown`, and
+ * returns how much to cut out of each main-chain tool run: the prompted call's
+ * own for a main-loop prompt, the dispatching `Agent` call's for a subagent's.
+ * A wait is banked whether or not its run is ever found — the user waited all
+ * the same. `nameOf` is the prompted tool's name as the conversation has it.
+ */
+export function bankPermissionWaits(
+  waits: PermissionWait[],
+  nameOf: (toolUseId: string) => string | undefined,
+  rollup: StatsRollup,
+): Map<string, number> {
+  const cut = new Map<string, number>();
   for (const wait of waits) {
     const ms = Math.max(0, wait.answeredAt - wait.shownAt);
     rollup.humanWaitMs += ms;
-    const stat = (rollup.permissionBreakdown[names.get(wait.toolUseId) || wait.toolName] ??= emptyToolStat());
+    const stat = (rollup.permissionBreakdown[nameOf(wait.toolUseId) || wait.toolName] ??= emptyToolStat());
     stat.calls++;
     if (wait.outcome !== 'allowed') stat.errors++;
     stat.ms += ms;

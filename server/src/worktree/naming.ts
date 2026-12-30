@@ -8,6 +8,7 @@
 
 import { MAX_TITLE_CHARS, parseTitleReply, withUserRules, type TitleQueryFn } from '../titler/titler.js';
 import { askOnce } from '../harness/ask.js';
+import type { AskProvider } from '../providers/ownQuestions.js';
 
 /** The longest branch name Orbital makes or accepts. */
 export const MAX_BRANCH_CHARS = 60;
@@ -178,15 +179,21 @@ export interface BranchNamingFailure {
  */
 export async function nameBranch(
   deps: BranchNamerDeps,
-  input: { prompt: string; recentNames: readonly string[]; env?: Record<string, string> },
+  input: {
+    prompt: string; recentNames: readonly string[]; env?: Record<string, string>;
+    /** The session's own provider, where that is not Claude. */
+    own?: AskProvider | null;
+  },
 ): Promise<{ branch: string; title: string | null } | null> {
   if (!input.prompt.trim()) return null;
   const abortController = new AbortController();
   const timeoutMs = deps.timeoutMs ?? BRANCH_NAME_TIMEOUT_MS;
   const timer = setTimeout(() => abortController.abort(), timeoutMs);
   try {
-    const call = askOnce(deps.queryFn, buildBranchPrompt(input.prompt, input.recentNames, deps.maxPromptChars), {
-      systemPrompt: withUserRules(BRANCH_SYSTEM_PROMPT, deps.userRules?.()),
+    const prompt = buildBranchPrompt(input.prompt, input.recentNames, deps.maxPromptChars);
+    const systemPrompt = withUserRules(BRANCH_SYSTEM_PROMPT, deps.userRules?.());
+    const call = input.own ? input.own({ prompt, systemPrompt, small: true, signal: abortController.signal }) : askOnce(deps.queryFn, prompt, {
+      systemPrompt,
       model: deps.model ?? 'haiku',
       claudeExecutablePath: deps.claudeExecutablePath,
       env: input.env,

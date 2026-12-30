@@ -4,14 +4,15 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { ModeCards } from '../ui/ModeCards'
-import { ModeDot, ModeReadout } from '../ui/ModeDot'
+import { ModeDot } from '../ui/ModeDot'
+import { ModeReadout } from '../ui/ModeReadout'
 import { escapeLayerDepth } from '../ui/escapeLayer'
 import { PERMISSION_MODES } from '../lib/permissionModes'
 import type { PermissionMode } from '../lib/types'
 
 /** The picker is uncontrolled in these tests so a click can be observed landing. */
 function Picker({ initial = 'acceptEdits', compact = false }: { initial?: PermissionMode; compact?: boolean }) {
-  const [value, setValue] = useState<PermissionMode>(initial)
+  const [value, setValue] = useState<string>(initial)
   return <ModeCards value={value} onChange={setValue} compact={compact} />
 }
 

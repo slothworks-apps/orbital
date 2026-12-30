@@ -8,6 +8,7 @@
  * is someone else's job.
  */
 
+import { editedPathOf } from '@orbital/shared/toolActions';
 import type { ChatMessage } from '../types.js';
 import { segment } from './spine.js';
 import type { Spine, Step, StepCall } from './types.js';
@@ -66,12 +67,6 @@ type Entry =
   | { kind: 'user' | 'assistant'; text: string }
   | { kind: 'step'; head: string; calls: DigestCall[] };
 
-function inputString(input: unknown, key: string): string | null {
-  if (!input || typeof input !== 'object') return null;
-  const v = (input as Record<string, unknown>)[key];
-  return typeof v === 'string' ? v : null;
-}
-
 /** A step's writing calls, a subagent step's sub-steps included. */
 function writesOf(step: Step): StepCall[] {
   return step.subagent ? step.subagent.steps.flatMap(writesOf) : step.calls;
@@ -79,7 +74,7 @@ function writesOf(step: Step): StepCall[] {
 
 function stepPaths(step: Step): string[] {
   const paths = writesOf(step)
-    .map((c) => inputString(c.call.toolInput, 'file_path') ?? inputString(c.call.toolInput, 'notebook_path'))
+    .map((c) => editedPathOf(c.call))
     .filter((p): p is string => p !== null);
   return [...new Set(paths)];
 }

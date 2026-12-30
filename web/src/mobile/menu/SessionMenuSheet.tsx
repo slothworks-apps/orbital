@@ -6,8 +6,10 @@ import { shortSessionId } from '../../lib/orbitalMentions'
 import { tagColor, type ApiSession } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
+import { useSessionModels, useSessionProvider } from '../../store/useProviders'
+import { endsTerminalProgram, providerModes } from '../../lib/providers'
 import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
-import { patchSession } from '../session/patchSession'
+import { patchSession } from '../../store/patchSession'
 import { useMobile } from '../state'
 import { sessionSupports } from '../version'
 import { useEndWorktreeRow } from '../../lib/useEndWorktreeRow'
@@ -53,7 +55,8 @@ export function SessionMenuSheet({
   const [view, setView] = useState<View>('menu')
   const [busy, setBusy] = useState(false)
   const tags = useOrbital((s) => s.tags)
-  const models = useOrbital((s) => s.models)
+  const models = useSessionModels(session)
+  const provider = useSessionProvider(session)
   const macName = useSessionDeviceName(session.id)
   const refused = useSessionRefusedLine(session.id)
   const id = session.id
@@ -282,12 +285,19 @@ export function SessionMenuSheet({
       <ConfirmBody
         // The desktop TakeOverDialog's words.
         eyebrow="TAKE OVER"
-        title="Take over from the terminal?"
+        title={endsTerminalProgram(session) ? 'Take over from the terminal?' : 'Take over the session?'}
         body={
-          <>
-            <span className="font-mono text-ink-100">{title}</span> runs in a terminal on the Mac. Taking it over quits
-            the CLI there, and whatever it is doing stops; the conversation goes on here.
-          </>
+          endsTerminalProgram(session) ? (
+            <>
+              <span className="font-mono text-ink-100">{title}</span> runs in a terminal on the Mac. Taking it over
+              quits the CLI there, and whatever it is doing stops; the conversation goes on here.
+            </>
+          ) : (
+            <>
+              <span className="font-mono text-ink-100">{title}</span> comes from another program on the Mac. Close it
+              there first: the conversation goes on here only once nothing else has it open.
+            </>
+          )
         }
         confirmLabel="Take over"
         onConfirm={() => void takeOver()}
@@ -302,7 +312,7 @@ export function SessionMenuSheet({
         eyebrow="/CLEAR"
         title="Clear and start over?"
         body="The conversation is cleared and a fresh one starts in the same folder, tag, model and mode. The old transcript moves to Ended."
-        detail={<Lines lines={clearKeepsLines(session, tags, models)} />}
+        detail={<Lines lines={clearKeepsLines(session, tags, models, providerModes(session.provider, provider)?.list)} />}
         confirmLabel="Clear and start over"
         onConfirm={() => void clear()}
         onCancel={() => setView('menu')}

@@ -92,12 +92,12 @@ export function useClaudeDirMonograms(): Map<number, string> {
  * name in a hairline chip, after the tag chip. Read-only — a session never
  * changes directory — and radius 5, because the tag beside it is the pill.
  */
-export function ClaudeDirChip({ mark }: { mark: ClaudeDirMarkInfo }) {
+export function ClaudeDirChip({ mark, className = 'min-w-0' }: { mark: ClaudeDirMarkInfo; className?: string }) {
   return (
     <span
       data-claude-dir-chip
       title={mark.title}
-      className="box-border flex min-w-0 max-w-40 items-center gap-1.5 rounded-[5px] border border-line/16 py-[3px] pl-[5px] pr-[9px] font-mono fs-10.5 text-ink-400/88"
+      className={`box-border flex max-w-40 items-center gap-1.5 rounded-[5px] border border-line/16 py-[3px] pl-[5px] pr-[9px] font-mono fs-10.5 text-ink-400/88 ${className}`}
     >
       <ClaudeDirMark mono={mark.mono} />
       <span className="min-w-0 truncate">{mark.name}</span>

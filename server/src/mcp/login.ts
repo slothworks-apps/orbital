@@ -5,6 +5,12 @@
  */
 export class McpLoginUnsupportedError extends Error {}
 
+/** A page to log in at that a program answered, or null when it is none a browser may be told to open: only http(s) is. */
+export function loginPage(value: unknown): string | null {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  return /^https?:$/.test(new URL(value).protocol) ? value : null;
+}
+
 /**
  * The URL to send the user to, from the SDK's `mcpAuthenticate` answer
  * (idea mcp-login-from-orbital § Spike). The answer is undeclared in

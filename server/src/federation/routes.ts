@@ -7,11 +7,13 @@
  * came over a channel (`DEVICE_HEADER`) is never forwarded and never gets
  * another member's sessions merged in: no chaining.
  */
+import { launchOnMember } from './launch.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HttpMethod } from '@orbital/shared/remote/channel';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
+import type { SenderSession } from '@orbital/shared/sessionMessages';
 import { IMAGE_CONTENT_TYPES, IMAGE_REF_RE } from '../api/routes.js';
 import type { ImageStore } from '../images/store.js';
 import { DEVICE_HEADER } from '../remote/inject.js';
@@ -21,13 +23,16 @@ import type { FederationService, ReadResponse, Session } from './service.js';
 export const AS_OF_HEADER = 'x-orbital-as-of';
 
 const IMAGE_PATH = /^\/api\/images\/([^/]+)$/;
+/** The requests that carry a message into a session, or start one with it. */
+const SENDS = /^\/api\/sessions(?:\/[^/]+\/messages)?$/;
 const TAGS_PATH = /^\/api\/sessions\/[^/]+\/tags$/;
 /** The routes that change this device's tags, as Fastify names them. */
 const TAG_ROUTES: ReadonlySet<string> = new Set(['/api/tags', '/api/tags/:id']);
 
 export function registerFederationRoutes(
   app: FastifyInstance, federation: FederationService, selfId: () => string | null, imagesDir: string,
-  images: Pick<ImageStore, 'bytes'>,
+  images: Pick<ImageStore, 'bytes'>, senderOf: (req: FastifyRequest) => SenderSession | null = () => null,
+  bySession: (req: FastifyRequest) => boolean = () => false,
 ): void {
   /** Requests answered with one device's list alone: a member's reply, or this device's own by name. */
   const unmerged = new WeakSet<FastifyRequest>();
@@ -111,6 +116,12 @@ export function registerFederationRoutes(
       if (!sent) return reply.code(502).send({ error: 'attachment_not_sent' });
       body = { ...body, attachments: sent };
     }
+    // Who wrote a message is this device's word to the member, never the request's own.
+    if (isObject(body) && req.method === 'POST' && SENDS.test(path)) {
+      const { from: _from, ...others } = body;
+      const sender = senderOf(req);
+      body = sender ? { ...others, from: sender } : others;
+    }
     // A spawn's tag is this device's; the member gets its own of that name.
     if (isObject(body) && req.method === 'POST' && path === '/api/sessions' && typeof body.tagId === 'number') {
       const memberTag = await federation.peerTagId(link, body.tagId);
@@ -121,6 +132,7 @@ export function registerFederationRoutes(
     const spawned = req.method === 'POST' && path === '/api/sessions' && isObject(body) && typeof body.sessionId === 'string'
       ? body.sessionId : null;
     if (spawned !== null) federation.expect(link, spawned);
+    const asked = { bySession: bySession(req) };
     const tagIds = isObject(body) ? body.tagIds : undefined;
     // A read of a member's session is kept, and answered from what was kept while the member is offline.
     let res: ReadResponse | null = null;
@@ -129,7 +141,9 @@ export function registerFederationRoutes(
         ? await federation.setTags(link, sessionId, tagIds.filter((id): id is number => typeof id === 'number'))
         : req.method === 'GET' && sessionId
           ? await federation.read(link, sessionId, url)
-          : await federation.request(link, req.method as HttpMethod, url, body);
+          : req.method === 'POST' && path === '/api/sessions'
+            ? await launchOnMember((method, to, sent) => federation.request(link, method, to, sent, asked), body)
+            : await federation.request(link, req.method as HttpMethod, url, body, asked);
     } finally {
       // A spawn that failed, by answer or by a throw, leaves no id expected of the member.
       if (spawned !== null && (res === null || res.status >= 300)) federation.unexpect(link, spawned);

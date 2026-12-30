@@ -1,0 +1,11 @@
+{"n":30,"t":339,"from":"orbital","message":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"orbital","title":"Orbital","version":"1"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}}
+{"n":32,"t":483,"from":"codex","message":{"id":1,"result":{"userAgent":"orbital/0.180.0"}}}
+{"n":33,"t":484,"from":"orbital","message":{"method":"initialized"}}
+{"n":34,"t":484,"from":"orbital","message":{"id":2,"method":"account/login/start","params":{"type":"chatgptDeviceCode"}}}
+{"n":36,"t":489,"from":"codex","message":{"id":2,"result":{"type":"chatgptDeviceCode","loginId":"00000000-0000-4000-8000-000000000002","verificationUrl":"http://127.0.0.1:1/codex/device","userCode":"ABCD-1234"}}}
+{"n":37,"t":1508,"from":"codex","message":{"method":"account/login/completed","params":{"loginId":"00000000-0000-4000-8000-000000000002","success":true,"error":null,"onboardingEntrypoint":null},"emittedAtMs":1767225601507}}
+{"n":38,"t":1508,"from":"orbital","message":{"id":3,"method":"account/read","params":{"refreshToken":false}}}
+{"n":39,"t":1508,"from":"codex","message":{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus","reason":null},"emittedAtMs":1767225601507}}
+{"n":40,"t":1509,"from":"codex","message":{"id":3,"result":{"requiresOpenaiAuth":true,"account":{"type":"chatgpt","email":"removed-email","planType":"plus","workspaceName":"Personal"}}}}
+{"n":41,"t":1509,"from":"orbital","end":true}
+{"n":45,"t":1559,"from":"codex","exit":"Codex ended with code 0"}

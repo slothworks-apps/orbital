@@ -1,3 +1,4 @@
+import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { canTakeOver, setupStateKey, type ApiSession } from './types'
 
 /**
@@ -63,13 +64,14 @@ export interface MenuShape {
  * its labels wait for a session that runs (canvas 66d).
  */
 export function menuFor(
-  session: Pick<ApiSession, 'source' | 'status' | 'firstAt' | 'setup'>,
+  session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
   asleep: boolean,
   macTakesOver = false,
   /**
    * Labs → Fork and handoff is on and the session's Mac serves it (spec
    * 2026-11-29-fork-and-handoff-design): every session forks, one Orbital
-   * runs hands off too — a terminal's CLI is not Orbital's to end.
+   * runs hands off too — a terminal's CLI is not Orbital's to end. Each only
+   * where its provider can.
    */
   forks = false,
   /**
@@ -79,6 +81,9 @@ export function menuFor(
    */
   inWorktree = false,
 ): MenuShape {
+  // Canvas 84g: nothing is asked of an agent this Orbital does not know, a launch
+  // that has not started included; its labels are Orbital's own.
+  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], terminalNote: false, inert: asleep }
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
   if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], terminalNote: false, inert: asleep }
@@ -87,9 +92,10 @@ export function menuFor(
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
-  if (forks) items.push('fork')
+  if (forks && sessionHas(session, 'fork')) items.push('fork')
   if (!terminal) {
-    if (forks) items.push('handoff')
+    // The handoff's summary is written by the session's own provider.
+    if (forks && sessionHas(session, 'helperQueries')) items.push('handoff')
     if (inWorktree) items.push('move-to-repo')
     items.push('clear')
     if (session.status !== 'ended') items.push('end')

@@ -4,6 +4,24 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.57.0] — 2026-12-30
+### Added
+- Orbital tells you when a newer Claude Code is out: one message on the map per version, with both versions and the command that updates your installation to copy. The Settings sidebar shows the same beside the Claude Code version, and when it last checked. Orbital never updates Claude Code itself.
+- Labs → Dictation, on a Mac with Apple silicon: a mic in the composer and in New session's first prompt. Speak, press Done, and the text lands where your caret was, transcribed on your Mac rather than by an online service. Record again replaces what was just dictated; send when done sends it after a few seconds you can cancel in. Turning it on downloads the speech model once; macOS asks for the microphone the first time you use it.
+- Codex sessions (experimental): start and follow sessions that run on OpenAI's Codex, next to your Claude ones. Turn them on in Settings → Experimental → Providers other than Claude; Codex has to be installed. New session then offers the provider, its models, effort levels and permission modes, and opens on what you last used in the folder. While a Codex session is there, every session says which provider it runs on. Switched off, Codex sessions leave the screen and keep running, and Settings says how many still do.
+- In a Codex session you can approve what leaves its sandbox, with what it needs and why; let it plan first and approve the plan; answer its questions; follow and stop its background commands and subagents; switch its model, effort and mode; rewind, fork and hand it off; send it pictures and see those it makes; use its skills from `/`; and manage its MCP servers, except for adding, editing and removing them.
+- Codex sessions you have in a terminal or an editor are on the map too, to read. Close one there, take it over, and go on in Orbital.
+- Codex has profiles, like Claude: each its own login and plan. Log in or switch the account from Orbital, in the browser or, on another device or where the browser cannot come back to Orbital, with a code. Limits shows each account's windows under its provider, and a session stopped by a limit can go on by itself once it resets.
+- Codex sessions have stats: busy time, tokens and a cost, for the session and for each message you sent. The cost is an estimate from OpenAI's public price list. With sessions on more than one provider, Stats can be filtered by provider, and the cost opens into a table that says how much of it is an estimate and how many sessions have no price.
+- Titles, handoffs, narration and reviews of a Codex session are written by Codex. Orbital sends nothing of it to Claude, nor the other way round.
+- A message that another session sent says which session it is from, instead of looking like your own. This is for Claude sessions too, and works between your devices once each has this version.
+### Changed
+- Updated dependencies, including the Claude Agent SDK.
+### Fixed
+- The Claude Code version in Settings follows an update without restarting Orbital, and new models show up in the menus once Claude Code is updated.
+- Ending a session and its worktree from two devices at once no longer leaves an error about a worktree that is already removed.
+- On Windows, restarting the server waits until the old one has fully closed, not only until it stops answering.
+
 ## [0.56.1] — 2026-12-23
 ### Fixed
 - The `#` mention list no longer jumps back to its top while you scroll it.

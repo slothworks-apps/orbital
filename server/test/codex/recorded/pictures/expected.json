@@ -1,0 +1,540 @@
+[
+  {
+    "callback": "loginPage",
+    "args": [
+      "/oauth/authorize",
+      null
+    ]
+  },
+  {
+    "callback": "loggedIn",
+    "args": [
+      {
+        "ok": true,
+        "account": {
+          "loggedIn": true,
+          "needed": true,
+          "email": "removed-email",
+          "plan": "ChatGPT Plus",
+          "organization": "Personal"
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      false
+    ]
+  },
+  {
+    "callback": "onProviderSession",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "00000000-0000-4000-8000-000000000002"
+    ]
+  },
+  {
+    "callback": "onInit",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "gpt-6-luna"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "image_generation",
+      {},
+      1767225600579,
+      {
+        "kind": "image"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0",
+        "role": "tool_use",
+        "toolName": "image_generation",
+        "toolInput": {},
+        "action": {
+          "kind": "image"
+        },
+        "toolUseId": "call_1_0",
+        "timestamp": "2026-01-01T00:00:00.578Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_1_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_1_0",
+        "text": "",
+        "timestamp": "2026-01-01T00:00:00.882Z",
+        "images": [
+          {
+            "ref": "picture.png",
+            "w": 1,
+            "h": 1,
+            "bytes": 70
+          }
+        ],
+        "picture": {
+          "path": "/work/codex/generated_images/00000000-0000-4000-8000-000000000002/call_1_0.png",
+          "prompt": "A hill at dusk"
+        },
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_2_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_2_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.909Z",
+        "model": "gpt-6-luna",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000002:resp_1",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000004",
+          "at": "2026-01-01T00:00:00.577Z",
+          "tokens": {
+            "input": 1000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000105,
+            "estimated": true
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000002:resp_2",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000004",
+          "at": "2026-01-01T00:00:00.911Z",
+          "tokens": {
+            "input": 2000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000205,
+            "estimated": true
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      2010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "working"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "working"
+    ]
+  },
+  {
+    "callback": "onToolUse",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "image_generation",
+      {},
+      1767225600941,
+      {
+        "kind": "image"
+      }
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0",
+        "role": "tool_use",
+        "toolName": "image_generation",
+        "toolInput": {},
+        "action": {
+          "kind": "image"
+        },
+        "toolUseId": "call_3_0",
+        "timestamp": "2026-01-01T00:00:00.941Z",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "call_3_0:result",
+        "role": "tool_result",
+        "toolUseId": "call_3_0",
+        "text": "The image was not made.",
+        "timestamp": "2026-01-01T00:00:00.942Z",
+        "isError": true,
+        "picture": {
+          "prompt": "A forbidden hill"
+        },
+        "saidBy": "orbital",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "delta",
+      "id": "msg_4_0",
+      "role": "assistant",
+      "offset": 0,
+      "text": "That is done."
+    }
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "message",
+      "message": {
+        "id": "msg_4_0",
+        "role": "assistant",
+        "text": "That is done.",
+        "timestamp": "2026-01-01T00:00:00.969Z",
+        "model": "gpt-6-luna",
+        "cwd": "/work/project"
+      }
+    }
+  },
+  {
+    "callback": "onUsage",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000002:resp_3",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000008",
+          "at": "2026-01-01T00:00:00.939Z",
+          "tokens": {
+            "input": 3000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000305,
+            "estimated": true
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000002:resp_4",
+          "by": "session",
+          "model": "gpt-6-luna",
+          "turn": "00000000-0000-4000-8000-000000000008",
+          "at": "2026-01-01T00:00:00.971Z",
+          "tokens": {
+            "input": 4000,
+            "cachedInput": 0,
+            "cacheWrite": 0,
+            "output": 10,
+            "reasoning": 0
+          },
+          "cost": {
+            "usd": 0.000405,
+            "estimated": true
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "turn_result",
+      "usage": {}
+    }
+  },
+  {
+    "callback": "onTurnUsage",
+    "args": [
+      {
+        "gpt-6-luna": {
+          "contextWindow": 258400
+        }
+      }
+    ]
+  },
+  {
+    "callback": "onContextUsed",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      4010
+    ]
+  },
+  {
+    "hub": "session:00000000-0000-4000-8000-000000999999",
+    "payload": {
+      "event": "status",
+      "status": "needs_input"
+    }
+  },
+  {
+    "callback": "onStatus",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      "needs_input"
+    ]
+  },
+  {
+    "callback": "onTurnEnd",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      {
+        "loginLost": false,
+        "designLoginLost": false
+      }
+    ]
+  },
+  {
+    "callback": "onTurnBoundary",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      true
+    ]
+  },
+  {
+    "callback": "history",
+    "args": [
+      [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "role": "user",
+          "text": "draw a hill",
+          "timestamp": "2026-01-01T00:00:00.566Z",
+          "uuid": "00000000-0000-4000-8000-000000000003"
+        },
+        {
+          "id": "call_1_0",
+          "role": "tool_use",
+          "toolName": "image_generation",
+          "toolInput": {
+            "prompt": "A hill at dusk"
+          },
+          "action": {
+            "kind": "image",
+            "path": "/work/codex/generated_images/00000000-0000-4000-8000-000000000002/call_1_0.png"
+          },
+          "toolUseId": "call_1_0",
+          "timestamp": "2026-01-01T00:00:00.578Z"
+        },
+        {
+          "id": "call_1_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_1_0",
+          "text": "",
+          "timestamp": "2026-01-01T00:00:00.882Z",
+          "images": [
+            {
+              "ref": "picture.png",
+              "w": 1,
+              "h": 1,
+              "bytes": 70
+            }
+          ],
+          "picture": {
+            "path": "/work/codex/generated_images/00000000-0000-4000-8000-000000000002/call_1_0.png",
+            "prompt": "A hill at dusk"
+          }
+        },
+        {
+          "id": "msg_2_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.909Z",
+          "model": "gpt-6-luna"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000009",
+          "role": "user",
+          "text": "try another",
+          "timestamp": "2026-01-01T00:00:00.931Z",
+          "uuid": "00000000-0000-4000-8000-000000000007",
+          "rewindable": true
+        },
+        {
+          "id": "call_3_0",
+          "role": "tool_use",
+          "toolName": "image_generation",
+          "toolInput": {
+            "prompt": "A forbidden hill"
+          },
+          "action": {
+            "kind": "image"
+          },
+          "toolUseId": "call_3_0",
+          "timestamp": "2026-01-01T00:00:00.941Z"
+        },
+        {
+          "id": "call_3_0:result",
+          "role": "tool_result",
+          "toolUseId": "call_3_0",
+          "text": "The image was not made.",
+          "timestamp": "2026-01-01T00:00:00.942Z",
+          "isError": true,
+          "picture": {
+            "prompt": "A forbidden hill"
+          },
+          "saidBy": "orbital"
+        },
+        {
+          "id": "msg_4_0",
+          "role": "assistant",
+          "text": "That is done.",
+          "timestamp": "2026-01-01T00:00:00.969Z",
+          "model": "gpt-6-luna"
+        }
+      ],
+      "start"
+    ]
+  },
+  {
+    "callback": "onOwnership",
+    "args": [
+      "00000000-0000-4000-8000-000000999999",
+      null
+    ]
+  }
+]

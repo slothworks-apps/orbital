@@ -1,3 +1,4 @@
+import { toolActionOf, type ToolActionKind } from '@orbital/shared/toolActions'
 import type { StatsRollup, StatsTotals } from '../lib/types'
 
 /**
@@ -19,9 +20,6 @@ export function showHumanWait(settings: Record<string, string | undefined>): boo
   return settings[STATS_SHOW_HUMAN_WAIT_KEY] === 'true'
 }
 
-export const QUESTION_TOOL = 'AskUserQuestion'
-export const PLAN_TOOL = 'ExitPlanMode'
-
 export interface WaitCounts {
   questions: number
   plans: number
@@ -30,13 +28,18 @@ export interface WaitCounts {
 }
 
 export function sessionWaitCounts(rollup: StatsRollup): WaitCounts {
+  const calls = (kind: ToolActionKind) =>
+    Object.entries(rollup.humanBreakdown ?? {}).reduce(
+      (sum, [tool, stat]) => (toolActionOf(tool).kind === kind ? sum + stat.calls : sum),
+      0
+    )
   const permissions = Object.values(rollup.permissionBreakdown ?? {}).reduce(
     (sum, stat) => sum + stat.calls,
     0
   )
   return {
-    questions: rollup.humanBreakdown?.[QUESTION_TOOL]?.calls ?? 0,
-    plans: rollup.humanBreakdown?.[PLAN_TOOL]?.calls ?? 0,
+    questions: calls('question'),
+    plans: calls('plan'),
     permissions: rollup.permissionTimed ? permissions : null,
   }
 }

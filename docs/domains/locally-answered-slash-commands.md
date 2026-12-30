@@ -140,9 +140,9 @@ Both paths converge on one `ChatMessage` shape, `role: 'notice'` (adr
 
 | where | what it sees | what it makes |
 |---|---|---|
-| `runner.ts` pump | synthetic assistant frame | notice, with `command` from `local_command_run` |
-| `runner.ts` pump | `system`/`local_command_output` | notice |
-| `runner.ts` pump | `system`/`informational` | notice at the SDK's own level |
+| `providers/claude/session.ts` | synthetic assistant frame | notice, with `command` from `local_command_run` |
+| `providers/claude/session.ts` | `system`/`local_command_output` | notice |
+| `providers/claude/session.ts` | `system`/`informational` | notice at the SDK's own level |
 | `parser.ts` (`entriesToMessages`) | `system`/`local_command`, wrapped | notice |
 | `parser.ts` (`entriesToMessages`) | `system`/`local_command`, echo | `user` row — it is what was typed |
 

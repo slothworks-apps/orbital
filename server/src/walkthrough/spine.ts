@@ -1,10 +1,7 @@
+import { actionOf, editedPathOf, fileEditOf, isShownEdit, type FileEdit } from '@orbital/shared/toolActions';
 import type { ChatMessage } from '../types.js';
-import { SUBAGENT_TOOLS } from '../transcript/subagents.js';
 import type { FileSummary, Gap, Spine, Step, StepCall, StepFate, TimelineEntry } from './types.js';
 import type { WalkthroughTag } from './tag.js';
-
-/** Tools whose call is a change to a file. Mirrors `EDITING_TOOLS` in `web/src/lib/fileEdit.ts`. */
-export const WRITING_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'NotebookEdit']);
 
 /** The `Write` tool's creation sentence, as the CLI writes it (mirrors `writeOutcome` on the web). */
 const WRITE_CREATED = /^File created successfully at:/;
@@ -71,16 +68,16 @@ function inputString(input: unknown, key: string): string | null {
   return typeof v === 'string' ? v : null;
 }
 
-function pathOf(call: ChatMessage): string | null {
-  return inputString(call.toolInput, 'file_path') ?? inputString(call.toolInput, 'notebook_path');
+/** What a call does to its file; null when it is no edit, or its input cannot be read as one. */
+function editOf(call: ChatMessage): FileEdit | null {
+  return fileEditOf(actionOf(call), call.toolInput);
 }
 
 export function isWritingCall(m: ChatMessage, subagents: Map<string, ChatMessage[]>): boolean {
-  if (!m.toolName) return false;
-  if (WRITING_TOOLS.has(m.toolName)) return true;
-  if (SUBAGENT_TOOLS.has(m.toolName) && m.toolUseId) {
+  if (isShownEdit(actionOf(m))) return true;
+  if (isDispatch(m) && m.toolUseId) {
     const own = subagents.get(m.toolUseId);
-    return !!own && own.some((x) => x.role === 'tool_use' && !!x.toolName && WRITING_TOOLS.has(x.toolName));
+    return !!own && own.some((x) => x.role === 'tool_use' && isShownEdit(actionOf(x)));
   }
   return false;
 }
@@ -111,7 +108,7 @@ function spanMs(calls: StepCall[]): number | null {
 }
 
 function isDispatch(call: ChatMessage): boolean {
-  return !!call.toolName && SUBAGENT_TOOLS.has(call.toolName);
+  return actionOf(call).kind === 'subagent';
 }
 
 /**
@@ -145,7 +142,8 @@ function gapIsEmpty(g: Gap): boolean {
 }
 
 function subagentName(call: ChatMessage): string {
-  return inputString(call.toolInput, 'description') ?? inputString(call.toolInput, 'prompt')?.split('\n')[0] ?? 'subagent';
+  const action = actionOf(call);
+  return (action.kind === 'subagent' ? action.description : undefined) ?? inputString(call.toolInput, 'prompt')?.split('\n')[0] ?? 'subagent';
 }
 
 /**
@@ -264,26 +262,24 @@ function assignFate(steps: Step[]): void {
   const all = steps.flatMap(writesOf).filter((w) => !w.call.result?.isError);
   for (let i = 0; i < all.length; i++) {
     const a = all[i];
-    const path = pathOf(a.call.call);
-    if (!path) continue;
-    const aOld = inputString(a.call.call.toolInput, 'old_string');
-    const aNew = a.call.call.toolName === 'Write'
-      ? inputString(a.call.call.toolInput, 'content')
-      : inputString(a.call.call.toolInput, 'new_string');
-    if (aNew === null) continue;
+    const path = editedPathOf(a.call.call);
+    const aEdit = editOf(a.call.call);
+    if (!path || (aEdit?.change !== 'replace' && aEdit?.change !== 'write')) continue;
+    const aOld = aEdit.change === 'replace' ? aEdit.before : null;
+    const aNew = aEdit.change === 'replace' ? aEdit.after : aEdit.content;
     for (let j = i + 1; j < all.length; j++) {
       const b = all[j];
-      if (b.step === a.step || pathOf(b.call.call) !== path) continue;
+      if (b.step === a.step || editedPathOf(b.call.call) !== path) continue;
       // Once per later step and path, across all of this step's calls on it.
       if (a.step.fate.some((f) => f.byStep === b.step.id && f.path === path)) continue;
       let kind: StepFate['kind'] | null = null;
-      if (b.call.call.toolName === 'Edit') {
-        const bOld = inputString(b.call.call.toolInput, 'old_string') ?? '';
-        const bNew = inputString(b.call.call.toolInput, 'new_string') ?? '';
+      const bEdit = editOf(b.call.call);
+      if (bEdit?.change === 'replace') {
+        const { before: bOld, after: bNew } = bEdit;
         if (aOld !== null && aOld !== '' && bNew === aOld) kind = 'reverted';
         else if (aNew !== '' && (bOld.includes(aNew) || aNew.includes(bOld)) && bOld !== '') kind = 'revised';
-      } else if (b.call.call.toolName === 'Write') {
-        const content = inputString(b.call.call.toolInput, 'content') ?? '';
+      } else if (bEdit?.change === 'write') {
+        const { content } = bEdit;
         kind = aOld !== null && aOld !== '' && content === aOld ? 'reverted' : 'revised';
       }
       if (!kind) continue;
@@ -295,13 +291,15 @@ function assignFate(steps: Step[]): void {
 function summarizeFiles(steps: Step[]): FileSummary[] {
   const byPath = new Map<string, FileSummary>();
   for (const { call, step } of steps.flatMap(writesOf)) {
-    const path = pathOf(call.call);
+    const path = editedPathOf(call.call);
     if (!path) continue;
     let f = byPath.get(path);
     if (!f) {
       f = { path, steps: [], created: false, fate: null, notApplied: false };
       byPath.set(path, f);
-      if (call.call.toolName === 'Write' && call.result?.text && WRITE_CREATED.test(call.result.text)) f.created = true;
+      const change = editOf(call.call)?.change;
+      if (change === 'create' && call.result && !call.result.isError) f.created = true;
+      if (change === 'write' && call.result?.text && WRITE_CREATED.test(call.result.text)) f.created = true;
     }
     if (!f.steps.includes(step.id)) f.steps.push(step.id);
     // In transcript order: a failure is open until a later call on the path

@@ -145,4 +145,18 @@ describe('the runner', () => {
     await vi.waitFor(() => expect(ends).toHaveLength(2));
     expect(ends[1]).toEqual({ loginLost: false, designLoginLost: false });
   });
+
+  it('puts the design notice right after the row that failed, and every row of the frame out once', async () => {
+    const { script, ends, events } = await started();
+    const call = (id: string) => ({ type: 'tool_use', id, name: 'DesignSync', input: {} });
+    const result = (id: string, extra: object) => ({ type: 'tool_result', tool_use_id: id, ...extra });
+    script.push({ type: 'assistant', message: { role: 'assistant', content: [call('a'), call('b')] } });
+    script.push({ type: 'user', message: { role: 'user', content: [
+      result('a', { is_error: true, content: 'Run /design-login first.' }), result('b', { content: 'fine' }),
+    ] } });
+    script.push({ type: 'result', subtype: 'success', usage: {} });
+    await vi.waitFor(() => expect(ends).toHaveLength(1));
+    const rows = events.filter((e) => e.event === 'message').map((e) => e.message.toolUseId ?? e.message.role);
+    expect(rows).toEqual(['a', 'b', 'a', 'notice', 'b']);
+  });
 });

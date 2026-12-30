@@ -141,8 +141,12 @@ export function tokenArgv(distro: string): string[] {
   return [...inDistro(distro), 'sh', '-c', TOKEN_SCRIPT];
 }
 
-/** Stop a server a crashed shell left behind; its pid is the one its health named, inside WSL. */
-export function killArgv(distro: string, pid: number, signal: 'TERM' | 'KILL'): string[] {
+/**
+ * Stop a server a crashed shell left behind; its pid is the one its health
+ * named, inside WSL. Signal `0` sends nothing: `kill -0` exits 0 while the
+ * process is still there.
+ */
+export function killArgv(distro: string, pid: number, signal: 'TERM' | 'KILL' | '0'): string[] {
   if (!Number.isInteger(pid) || pid <= 0) throw new Error(`not a pid: ${pid}`);
   return [...inDistro(distro), 'kill', `-${signal}`, String(pid)];
 }
