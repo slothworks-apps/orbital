@@ -19,6 +19,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Updated dependencies, including the Claude Agent SDK.
 ### Fixed
 - The Claude Code version in Settings follows an update without restarting Orbital, and new models show up in the menus once Claude Code is updated.
+- Ending a session and its worktree from two devices at once no longer leaves an error about a worktree that is already removed.
 - On Windows, restarting the server waits until the old one has fully closed, not only until it stops answering.
 
 ## [0.56.1] — 2026-12-23

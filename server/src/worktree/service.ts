@@ -534,8 +534,9 @@ export class WorktreeService {
       ? 'worktree_state_changed'
       : this.refusalOf(state, opts.force);
     if (refusal) return { ok: false, error: refusal, ended: false };
-    // Another End got here first (the Mac and a phone at once, say): its removal stands.
-    if (this.removing.has(state.path)) return { ok: false, error: 'not_worktree', ended: await endAnyway() };
+    // Another End got here first (the Mac and a phone at once, say): its removal stands,
+    // whether it still runs or finished while this one was reading the state.
+    if (this.removing.has(state.path) || !existsSync(state.path)) return { ok: false, error: 'not_worktree', ended: await endAnyway() };
     const ended = always || state.endsSession;
     if (opts.stoppedLater) {
       // Claimed before anything is awaited, so a second End sees it.
