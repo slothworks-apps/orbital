@@ -95,6 +95,7 @@ export class Stage {
       }),
       onTurnUsage: logged('onTurnUsage'),
       onUsage: logged('onUsage'),
+      onCompactWindow: logged('onCompactWindow'),
       onContextUsed: logged('onContextUsed', (sessionId, used) => void contextUsed.set(sessionId, used)),
       onInit: logged('onInit'),
       onEntries: logged('onEntries'),

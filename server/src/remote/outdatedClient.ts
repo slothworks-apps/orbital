@@ -22,7 +22,7 @@ function nameAndState(session: ApiSession): ApiSession {
     // Every client there is shows a terminal's session as one it only reads.
     source: 'terminal',
     model: null, resolvedModel: null, effort: null, permissionMode: null,
-    contextUsedTokens: null, contextWindow: null, contextReportAt: null,
+    contextUsedTokens: null, contextWindow: null, compactWindow: null, contextReportAt: null,
     pendingDecision: null,
     // The one way to say that it waits for the user which brings nothing to answer.
     harnessGate: asksForHuman(session) ? 'waiting' : null,

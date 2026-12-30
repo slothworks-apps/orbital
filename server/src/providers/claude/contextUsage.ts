@@ -128,8 +128,21 @@ export function contextUsedFromContextUsage(response: unknown): number | null {
 }
 
 /**
- * How full a session's window is at the end of a turn, or `null` when
- * nothing could measure it.
+ * The window the CLI compacts against, from the same answer: the model's
+ * own, or the smaller one a setting or the CLI's default put in its place.
+ * The CLI learns its default a few seconds after it starts, so a quick first
+ * turn may still be answered with the model's window; the next one corrects it.
+ */
+export function compactWindowFromContextUsage(response: unknown): number | null {
+  if (!response || typeof response !== 'object') return null;
+  const window = (response as { rawMaxTokens?: unknown }).rawMaxTokens;
+  return typeof window === 'number' && Number.isFinite(window) && window > 0 ? window : null;
+}
+
+/**
+ * How full a session's window is at the end of a turn, `tokens` null when
+ * nothing could measure it, and the window it compacts against, null when
+ * the CLI did not say.
  *
  * Two sources, best first:
  *
@@ -148,18 +161,21 @@ export function contextUsedFromContextUsage(response: unknown): number | null {
  * deadline the fallback answers and the late reply, if it ever comes, is
  * dropped.
  */
-export async function measureContextUsed(query: SdkQuery, lastCall: number | null): Promise<number | null> {
+export async function measureContextUsed(
+  query: SdkQuery, lastCall: number | null,
+): Promise<{ tokens: number | null; compactWindow: number | null }> {
+  const fallback = { tokens: lastCall, compactWindow: null };
   const ask = query.getContextUsage;
-  if (!ask) return lastCall;
+  if (!ask) return fallback;
   try {
     const answer = await Promise.race([
       ask.call(query, { detail: 'summary' }),
       new Promise((resolve) => setTimeout(() => resolve(null), CONTEXT_USAGE_TIMEOUT_MS).unref?.()),
     ]);
-    return contextUsedFromContextUsage(answer) ?? lastCall;
+    return { tokens: contextUsedFromContextUsage(answer) ?? lastCall, compactWindow: compactWindowFromContextUsage(answer) };
   } catch {
     // A CLI too old for the control request answers by refusing it. Not
     // worth a log line every turn — the fallback is a good number.
-    return lastCall;
+    return fallback;
   }
 }

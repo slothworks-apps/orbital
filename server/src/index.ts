@@ -12,7 +12,11 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
+import {
+  AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_ENDED, AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_PENDING,
+} from '@orbital/shared/autoCompact';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import { hasOwnAutoCompactWindow } from './providers/claude/autoCompact.js';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
@@ -1031,6 +1035,7 @@ export async function buildServer(overrides: {
     // directory standing in as `envForDir` has.
     claudeDirPath: (claudeDirId) => claudeDirs.claudesFor(claudeDirId)?.path,
     mcpjsonFingerprints: dbFingerprints(db),
+    autoCompactSetting: () => settingsStore.get(AUTO_COMPACT_KEY),
     // Read per start, never captured: every switch and the text hold for a
     // session from its next spawn or revive (spec
     // 2026-09-30-session-instructions-design § 1). Default-on rows read
@@ -1108,6 +1113,10 @@ export async function buildServer(overrides: {
         .where(eq(sessions.id, sessionId))
         .run();
       republish(sessionId);
+    },
+    // Only written: the turn's `onContextUsed` follows at once and republishes.
+    onCompactWindow: (sessionId, tokens) => {
+      db.update(sessions).set({ compactWindow: tokens }).where(eq(sessions.id, sessionId)).run();
     },
     // Records the model the CLI actually started on, then republishes so every
     // surface shows it. Reuses `republish` rather than building the REST shape
@@ -2224,6 +2233,14 @@ export async function buildServer(overrides: {
       hub.publish(TAGS_TOPIC, { event: 'changed' } satisfies TagsChangedFrame);
     },
   });
+  // Someone who set a window in Claude Code itself keeps it, so the message
+  // that Orbital holds the full one would be wrong for them.
+  if (
+    settingsStore.get(AUTO_COMPACT_NOTICE_KEY) === AUTO_COMPACT_NOTICE_PENDING
+    && claudeDirs.list().some((dir) => isClaudes(dir) && hasOwnAutoCompactWindow(dir.path))
+  ) {
+    settingsStore.set(AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_ENDED);
+  }
   // A newer Claude Code than the one this server spawns (spec
   // 2026-12-29-claude-code-update-notice-design). Only for the user's own
   // CLI: with none there is nothing to compare, and the SDK's bundled one

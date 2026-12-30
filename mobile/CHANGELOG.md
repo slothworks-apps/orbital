@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Changed
+- The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.
 
 ## [0.33.0] — 2026-12-30
 ### Added

@@ -48,6 +48,8 @@ export interface SessionRow {
   /** Context tokens at the end of the last turn, or null if never measured.
    * See db/schema.ts. */
   context_used_tokens: number | null;
+  /** The window the session compacts against, or null if the CLI never said. See db/schema.ts. */
+  compact_window: number | null;
   /** When the user pinned this session (epoch ms), or null. See db/schema.ts. */
   pinned_at: number | null;
   /** The Runner's claim on this session, null when it holds none. See db/schema.ts. */

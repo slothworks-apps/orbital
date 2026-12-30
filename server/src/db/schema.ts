@@ -198,6 +198,13 @@ export const sessions = sqliteTable(
      * same reason as `runnerStatus`.
      */
     effort: text('effort'),
+    /**
+     * The window the session compacts against, in tokens, as the CLI said at
+     * the end of its last turn (spec 2026-12-30-auto-compact-window-design);
+     * null when it never said. Declared last for the same reason as
+     * `runnerStatus`.
+     */
+    compactWindow: integer('compact_window'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),

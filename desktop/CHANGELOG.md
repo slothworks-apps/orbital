@@ -3,6 +3,11 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.
+### Changed
+- Claude Code started compacting most 1M-token models at about 400k tokens. Orbital goes back to using the full window, as it did before, unless you set a size in Claude Code yourself; a message on the map says so once and lets you choose otherwise.
+- The context gauge measures against the size at which the session really compacts, so a session about to compact shows as nearly full.
 
 ## [0.57.0] — 2026-12-30
 ### Added

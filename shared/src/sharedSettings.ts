@@ -11,6 +11,7 @@ import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
 import { DICTATION_SETTING } from './dictation.js';
+import { AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_KEY } from './autoCompact.js';
 
 /**
  * The hello capability of a device that takes part: it answers
@@ -29,6 +30,7 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'context_threshold_warn', 'context_threshold_critical',
   'session_instructions_tips', 'session_instructions_custom', 'session_instructions_custom_text',
   'limits_auto_continue', 'limits_continue_text',
+  AUTO_COMPACT_KEY,
   // What the map and header show.
   'map_show_model', 'map_show_trash', 'map_show_context', 'map_show_compact_badge', 'map_state_pills',
   'map_scale_labels', 'header_session_stats', 'header_pull_request', 'header_line_changes',
@@ -86,6 +88,7 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'whats_new_seen', 'models_catalog', 'model_context_windows', 'cli_built_in_commands',
   // The tips this Mac has shown (web `lib/tips` `TIPS_SEEN_KEY`): its dot is about this Mac, as WHAT'S NEW's is.
   'tips_seen',
+  AUTO_COMPACT_NOTICE_KEY,
   // Found after the first list: the terminal's place on this screen, and what this device has shown or unlocked.
   'terminal_placement', 'terminal_dock_height', 'gh_tip', 'experimental_unlocked',
   // The colour theme: a bright room and macOS's appearance belong to this Mac, as text size does.

@@ -140,7 +140,7 @@ The SDK exposes it; Orbital has not wired it up.
 | **Tool scoping per session** | "this session may not run Bash" | `allowedTools`, `disallowedTools`, `tools`, `toolConfig`, `Options.sandbox` | The route to trusting a `bypassPermissions` session without watching it. |
 | **Extra working directories** | `/add-dir` | `Options.additionalDirectories` | A session that needs a sibling repo cannot get one. |
 | **Budget and turn caps** | `--max-budget-usd`, `--max-turns` | `Options.maxBudgetUsd`, `Options.maxTurns`, `taskBudget` | Orbital already prices sessions; capping them is the natural next step for unattended work. |
-| **Auto-compact window** | `/autocompact` | `Query.applyFlagSettings` / settings | Orbital shows a `/compact` badge but cannot set the threshold it is nagging about. |
+| **Auto-compact window** | `/autocompact` | `Query.applyFlagSettings` / settings | Done 2026-12-30: Settings › Sessions › COMPACTION ([[2026-12-30-auto-compact-window-design]]). |
 | **Plan-usage limits** | `/usage`'s 5-hour and weekly windows | `Query.usage_EXPERIMENTAL_...()` (explicitly unstable) | "Am I about to hit my limit" is a reason to open a terminal. **Done** ([[2026-10-03-usage-limits-design]]). |
 | **Programmatic hooks** | Hooks defined by the host, not a settings file | `Options.hooks` (33 `HookEvent`s), `includeHookEvents`, `SDKHookStartedMessage` | Not blocking — file hooks already run — but it is how Orbital would learn about `PreCompact`, `FileChanged`, `WorktreeCreate` without parsing transcripts. |
 | **MCP elicitation and CLI dialogs** | An MCP server, or the CLI, asking the user something | `Options.onElicitation`, `Options.onUserDialog` + `supportedDialogKinds` | Same shape as the permission gap: unanswered, these fail closed. |

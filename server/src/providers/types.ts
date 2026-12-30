@@ -500,6 +500,8 @@ export type DriverEvent =
   /** Where the task a call launched writes its output. */
   | { type: 'taskOutput'; toolUseId: string; path: string }
   | { type: 'contextUsed'; tokens: number }
+  /** The window the session compacts against; told ahead of the turn's `contextUsed`. */
+  | { type: 'compactWindow'; tokens: number }
   /** What answers took that were not told of before; `DriverHistory.usage` has the same. */
   | { type: 'usage'; responses: ResponseUsage[] }
   | CompactionStep

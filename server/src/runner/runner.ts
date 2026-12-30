@@ -469,6 +469,7 @@ export class Runner {
   private onTurnUsage?: (modelUsage: unknown) => void;
   private onUsage?: (sessionId: string, responses: ResponseUsage[]) => void;
   private onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
+  private onCompactWindow?: (sessionId: string, tokens: number) => void;
   private onInit?: (sessionId: string, model: string | null) => void;
   private onEntries?: (sessionId: string, entries: TranscriptEntry[]) => void;
   private onTaskEvent?: (sessionId: string, msg: TaskEvent) => void;
@@ -602,6 +603,8 @@ export class Runner {
      * good reading.
      */
     onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
+    /** The window a session compacts against, told ahead of the turn's `onContextUsed`. */
+    onCompactWindow?: (sessionId: string, tokens: number) => void;
     /** Receives the resolved model a session actually started on (`system/init`). */
     onInit?: (sessionId: string, model: string | null) => void;
     /**
@@ -826,6 +829,11 @@ export class Runner {
      * decide, as in the CLI.
      */
     mcpjsonFingerprints?: McpjsonFingerprints;
+    /**
+     * The `auto_compact_window` setting, read as each session starts (spec
+     * 2026-12-30-auto-compact-window-design). Unwired, the CLI decides.
+     */
+    autoCompactSetting?: () => string | null | undefined;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
@@ -849,6 +857,7 @@ export class Runner {
     this.onTurnUsage = deps.onTurnUsage;
     this.onUsage = deps.onUsage;
     this.onContextUsed = deps.onContextUsed;
+    this.onCompactWindow = deps.onCompactWindow;
     this.onInit = deps.onInit;
     this.onEntries = deps.onEntries;
     this.onTaskEvent = deps.onTaskEvent;
@@ -1325,6 +1334,9 @@ export class Runner {
         return;
       case 'contextUsed':
         this.onContextUsed?.(sessionId, event.tokens);
+        return;
+      case 'compactWindow':
+        this.onCompactWindow?.(sessionId, event.tokens);
         return;
       case 'usage':
         this.onUsage?.(sessionId, event.responses);

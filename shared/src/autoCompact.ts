@@ -1,0 +1,35 @@
+/**
+ * When a session compacts by itself (spec 2026-12-30-auto-compact-window-design).
+ */
+
+/** `AUTO_COMPACT_FULL`, `AUTO_COMPACT_CLAUDE`, or a token count. */
+export const AUTO_COMPACT_KEY = 'auto_compact_window';
+
+/**
+ * The default: the model's whole window, unless the user's Claude Code
+ * settings name one of their own.
+ */
+export const AUTO_COMPACT_FULL = 'full';
+/** Orbital says nothing, and Claude Code decides. */
+export const AUTO_COMPACT_CLAUDE = 'claude';
+
+/** The largest window there is; the CLI caps it at the model's own. */
+export const FULL_WINDOW_TOKENS = 1_000_000;
+/** The smallest the CLI takes. */
+const MIN_WINDOW_TOKENS = 100_000;
+
+/** The setting, read: anything unrecognised is the default. */
+export function parseAutoCompact(raw: string | null | undefined): typeof AUTO_COMPACT_FULL | typeof AUTO_COMPACT_CLAUDE | number {
+  if (raw === AUTO_COMPACT_CLAUDE) return AUTO_COMPACT_CLAUDE;
+  const tokens = Number(raw);
+  return Number.isInteger(tokens) && tokens >= MIN_WINDOW_TOKENS ? Math.min(tokens, FULL_WINDOW_TOKENS) : AUTO_COMPACT_FULL;
+}
+
+/**
+ * The one-time message that Claude Code now compacts sooner: `pending` on an
+ * install from before Orbital kept the window, `ended` once answered and on
+ * every new install.
+ */
+export const AUTO_COMPACT_NOTICE_KEY = 'auto_compact_notice';
+export const AUTO_COMPACT_NOTICE_PENDING = 'pending';
+export const AUTO_COMPACT_NOTICE_ENDED = 'ended';
