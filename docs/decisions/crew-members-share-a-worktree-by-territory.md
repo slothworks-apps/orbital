@@ -24,12 +24,14 @@ the crew being held to one way of working.
 ## Decision
 
 - Every assignment names a **place** and a **territory**: paths it may
-  write to. No territory means it only reads.
+  write to. An assignment that only reads has none; one that writes in a
+  shared worktree must have one. In its own worktree it may write anywhere.
 - By default the place is the lead's worktree. The template or the lead
   can give an assignment **its own worktree** instead, which Orbital makes;
   the lead merges its branch.
 - Orbital refuses an assignment whose territory overlaps an open one in
-  the same worktree, and names the holder.
+  the same worktree, and names the holder. A member can hand a part of its
+  own territory to a member under it, and does not write there meanwhile.
 - Orbital refuses an edit outside the territory, and names the holder if
   there is one. The check runs before the tool, in every permission mode,
   and covers a member's subagents. The lead is held to it too: it does not

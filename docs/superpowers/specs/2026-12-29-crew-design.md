@@ -40,7 +40,7 @@ together.
 |---|---|
 | crew | the lead, its members and their assignments; one body on the map |
 | lead | the session the user talks to |
-| member | an Orbital session with a role, working for the lead |
+| member | an Orbital session with a role, working for the lead or for another member |
 | helper | a subagent of a member |
 | role | what a member is for: instructions, model, rights, territory |
 | assignment | one piece of work the lead gave a member, with its result |
@@ -57,9 +57,12 @@ body on the map and its grouping.
 
 ### Shape
 
-- Lead → members (Orbital sessions) → helpers (their subagents). A member
-  does not start sessions. The data is a tree, so a deeper crew can come
-  later without a migration of what exists.
+- Three levels of sessions: the lead, its members, and the members a
+  member starts itself. Any of them can have helpers, its subagents. How
+  deep a crew goes is the user's choice, not a rule of Orbital's. The data
+  is a tree, so more levels need no migration.
+- On the map, members hang on their parent by a dashed line at both levels;
+  helpers stay moons.
 - Work and results travel only between a parent and its child. Members do
   not write to each other, and nothing skips a level
   ([[a-crew-is-a-tree-of-sessions-with-one-contact]]).
@@ -90,7 +93,7 @@ body on the map and its grouping.
   lead's panel with the member's role and what it wants, and on the crew's
   body as waiting. The lead can never answer it.
 - When the work is done, members fall asleep and stay readable. The user
-  ends the crew, which ends all of it at once.
+  ends the crew, which ends all of it at once. Orbital always asks first.
 
 ### Templates and the editor
 
@@ -127,6 +130,20 @@ get assignments, not checklists.
 These follow from what was agreed but were not discussed. They hold unless
 the review of this spec changes them.
 
+### Members of members
+
+- The user approves it with the crew: each role says whether it may start
+  its own members. It is on unless the template or the user turns it off.
+- **They count.** The crew's limit is the number of all sessions under the
+  lead, at any level. Only the lead can ask to raise it.
+- The parent of a member hands it work, gets its reports and answers its
+  questions, as the lead does for its own members. A permission request
+  still goes to the user, shown at the lead with the whole path of roles.
+- A member's member never gets a wider mode than its parent, and its
+  territory is a part of its parent's.
+- Stopping a member asks about the members under it, as stopping the lead
+  does.
+
 ### Assignments and reports
 
 - The lead's tools: `crew_propose`, `crew_assign`, `crew_send` (an answer
@@ -136,6 +153,8 @@ the review of this spec changes them.
   repeating them.
 - A member has one open assignment at a time. A new one after it goes to
   the same conversation, so the member keeps its context.
+- The lead may put planned assignments on the board, with what they wait
+  for. Orbital does not start them; the lead does, once it is their turn.
 - `crew_assign` returns at once; the lead does not wait. The report comes
   as a message from Orbital once the lead's turn is over. Reports that
   arrive meanwhile are delivered together, as one turn.
@@ -152,7 +171,9 @@ Today any Orbital session can call `spawn_session` and, through
 on any other. Inside a crew that would go around the hierarchy and let a
 model approve another's permission. So:
 
-- members do not get `spawn_session` or `orbital_act`;
+- members do not get `spawn_session` or `orbital_act`; a member that may
+  have its own members gets `crew_assign`, `crew_send` and `crew_stop` for
+  those alone;
 - `orbital_act` refuses an operation on a crew member whoever calls it,
   the lead included;
 - `AskUserQuestion` from a member is refused with a message that points it
@@ -163,8 +184,9 @@ model approve another's permission. So:
 
 - From narrow to wide: `plan`, `acceptEdits`, `auto`,
   `bypassPermissions`. A role is not offered `plan`: its approval would be
-  another thing to ask the user. A lead in `plan` can propose a crew but
-  not start one.
+  another thing to ask the user. A role that only reads is kept from
+  writing by Orbital, and the interface says "only reads" without a mode.
+  A lead in `plan` can propose a crew but not start one.
 - A member's mode is the narrower of its role's and the lead's. When the
   user narrows the lead's mode, running members are narrowed too.
 
@@ -176,6 +198,9 @@ The crew's body shows one state, the first that holds:
    member has a permission request;
 2. **working** — the lead or any member works;
 3. the lead's own state otherwise.
+
+A lead that cannot go on without a member who waits for the user is shown
+as waiting for that member, in a quiet grey, and asks for nothing itself.
 
 A finished turn of the lead while members work is not Done and notifies
 nobody. Members never notify on their own.
@@ -204,8 +229,8 @@ nobody. Members never notify on their own.
   when it next runs.
 - The user's Stop on the lead stops its turn, and offers to stop the
   members too.
-- End on the crew ends the lead and every member; Undo brings all of them
-  back. This keeps
+- End on the crew asks, then ends the lead and every member; Undo brings
+  all of them back, but not a turn that was cut off. This keeps
   [[a-session-ends-only-when-the-user-ends-it]] as it is.
 - Clear, Hand off, Rewind and Move on the lead are refused while it has a
   crew, with a message to end the crew first. A Fork of the lead is an
@@ -224,7 +249,7 @@ stores only what ties them together.
 - Members on other devices of the group.
 - Terminal sessions as members.
 - Adding a session that already runs to a crew. It can be put in a galaxy.
-- Members with members of their own.
+- More than three levels of sessions.
 - Releasing a member from its crew to become an ordinary planet. This is
   the way to go if reading and stopping a member turns out not to be
   enough, rather than letting the user write into a crew.
@@ -282,9 +307,27 @@ the server, which runs on macOS or Linux (WSL on Windows).
 
 ## Design
 
-Not designed yet. How a crew looks on the map in Planets and Desk, the
-lead's panel, the proposal card, the member view and the editor belong to
-Claude Design.
+Claude Design artifact `KFq2bwF8pqjf3W8BWNetG9`, file
+`project/Feature - Crew.dc.html`, artboards 86a–86i. Inside a crew the
+chosen variant is C in 86a: three levels.
+
+Where the design and this spec differ, this spec holds until the design is
+changed:
+
+- **Brainstorming has a Moderator as a member** (86e, 86f). Members do not
+  see each other's work, so the moderator is the lead.
+- **Read-only roles carry the mode `plan`** (86d–86f). See Rights.
+- **An empty territory means anywhere** (86f). That holds only in a
+  member's own worktree. In a shared one a role that writes needs a
+  territory, from the role or from the assignment.
+- **End has no question** (86g). It always asks.
+- **The limit** (86a, 86d): five members and five more under them do not
+  fit "at most 5".
+
+Not drawn yet: whether a role may start its own members, those members in
+the lead's panel, a member's question to its parent, a crew waiting for the
+plan's limit, and a crew paused by the cap. A crew inside a galaxy (86e) is
+two bodies deep; whether a jump leads into each is open.
 
 ## Testing
 
@@ -294,3 +337,4 @@ Claude Design.
 - The refusals under "Staying inside the crew".
 - Delivery of reports: together, after a restart, never twice.
 - Ending and undoing a whole crew.
+- The limit, rights and territories of members under a member.

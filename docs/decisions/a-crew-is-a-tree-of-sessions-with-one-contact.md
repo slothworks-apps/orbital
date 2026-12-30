@@ -22,8 +22,9 @@ are, who may talk to whom, and whom the user talks to.
 ## Decision
 
 - **Members are Orbital sessions.** Each has its own long context, model
-  and possibly its own worktree, and can be read like any session. Their
-  own helpers are subagents.
+  and possibly its own worktree, and can be read like any session. A
+  member may have members of its own, one level down, and any session in
+  the crew may use subagents.
 - **Work travels only between parent and child.** Siblings do not write to
   each other and nothing skips a level. A shared board, kept by Orbital,
   lets them see each other's assignments.
@@ -33,6 +34,10 @@ are, who may talk to whom, and whom the user talks to.
 
 ## Ruled out
 
+- **Only the lead may have members.** The first draft held to it to keep
+  the cost down. How deep to go is the user's to decide: they approve which
+  roles may start their own members, and the crew's limit counts all of
+  them.
 - **Members as subagents.** Cheapest, and their results return by
   themselves, but they exist only inside one session and already work.
 - **The CLI's agent teams.** Experimental, not shown by Orbital today, and
