@@ -85,7 +85,10 @@ export function PinnedNoticeText({ children }: { children: ReactNode }) {
 
 /**
  * A message's lines (2a, the changelog kind): 5 apart, each after a muted
- * dash 9 px from its text, 14 px at 1.4, 14 px clear of the right edge.
+ * dash 9 px from its text, 14 px at 1.4, 14 px clear of the right edge. A long
+ * line is cut short: the card is pinned and does not scroll, so a tall one
+ * would push its own action and the list off the screen. The whole text is
+ * behind the notice's action.
  */
 export function PinnedNoticeList({ items }: { items: readonly string[] }) {
   return (
@@ -95,7 +98,7 @@ export function PinnedNoticeList({ items }: { items: readonly string[] }) {
           <span aria-hidden className="flex-none text-ink-900/55">
             –
           </span>
-          <span className="[text-wrap:pretty]">{item}</span>
+          <span className="line-clamp-2 min-w-0 [text-wrap:pretty]">{item}</span>
         </li>
       ))}
     </ul>

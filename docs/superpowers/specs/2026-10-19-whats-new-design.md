@@ -110,6 +110,11 @@ phone app's own version (canvas 2a, 2b sheet), from
 `mobile/CHANGELOG.md`. It needs nothing from the Mac, so there is no
 `MAC_FEATURES` gate. It ships over the air.
 
+The phone's toast is pinned above the list and does not scroll, so each of
+its lines is cut to two rows. A changelog line can be a whole paragraph,
+and uncut it pushed See all changes and the list off the screen. The sheet
+has the whole text.
+
 ## Design
 
 Canvas "Feature - Notice toast" (1a queue, 1b dialog, 1c kinds; 2a, 2b
