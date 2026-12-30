@@ -33,19 +33,20 @@ Czech sentences with English terms ("pull request", "harness", "rebase").
   Zuzana**: fast, but the English words come out wrong. Ruled out by ear.
 - **Supertonic 3** (31 languages, 385 MB, OpenRAIL): the mix is acceptable, voice M2.
 
-Supertonic's time to make the speech, on an M1 Max under heavy other load, 4 threads:
+Supertonic's time to make the speech, on an M1 Max under heavy other load, the best of 4 and 8 threads:
 
-| steps | short line (about 3 s of speech) | longer line (about 8 s) |
-|---|---|---|
-| 8 (default) | 1.4 s | 2.8 s |
-| 3 | 0.5 s | 1.4 s |
-| 2 | 0.4 s | 0.8 s |
+| steps | short line (about 3 s of speech) | longer line (about 8 s) | by ear |
+|---|---|---|---|
+| 8 (default) | 1.2 s | 2.8 s | acceptable |
+| 5 | 0.9 s | 1.6 s | acceptable |
+| 3 | 0.5 s | 1.4 s | very bad |
+| 2 | 0.4 s | 0.8 s | very bad |
 
-Fewer steps cost quality; how much is to be judged by ear.
+So 5 steps. 4 was not tried.
 
 ## Open
 
-- How few steps still sound good.
+- The time on an idle machine, and playing the first sentence while the next is made.
 - OpenRAIL's terms of use, before anything ships with it.
 - How the model runs beside the server (it was tried from Python), and how the
   speech reaches the phone.
