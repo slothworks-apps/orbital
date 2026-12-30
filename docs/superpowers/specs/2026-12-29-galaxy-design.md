@@ -1,7 +1,7 @@
 ---
 id: 2026-12-29-galaxy-design
 title: Galaxy — several sessions folded into one body on the map
-status: active
+status: done
 type: spec
 domain: map
 related:
