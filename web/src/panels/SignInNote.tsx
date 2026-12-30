@@ -32,9 +32,9 @@ export function SignInNote({ account, onOpenPage, onUseCode }: { account: Signin
       </button>
       {onUseCode && (
         <>
-          {' '}·{' '}
-          <button type="button" onClick={onUseCode} title="For a browser on another computer than this Orbital" className={LINK}>
-            Use a code instead
+          {' '}· Browser on another computer?{' '}
+          <button type="button" onClick={onUseCode} className={LINK}>
+            Use a code
           </button>
         </>
       )}

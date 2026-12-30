@@ -47,7 +47,7 @@ export function PictureBlock({ calls, live, providerName, profile = null }: Pict
   const framed = pictures.filter((p) => p.state === 'making' || p.state === 'done')
   const notMade = pictures
     .filter((p) => !framed.includes(p))
-    .map((p) => <NotMade key={p.key} picture={p} providerName={providerName} profile={profile} />)
+    .map((p) => <NotMade key={p.key} picture={p} oneOf={pictures.length} providerName={providerName} profile={profile} />)
   if (framed.length === 0) return <div className="flex flex-col gap-1.5">{notMade}</div>
   const [first] = pictures
 
@@ -158,12 +158,17 @@ function LimitsLink({ profile }: { profile: string | null }) {
 }
 
 /** Canvas 84d FAILED and OUT OF LIMIT. In no alarm colour: the agent goes on, and usually tries again. */
-function NotMade({ picture, providerName, profile }: { picture: Picture; providerName: string; profile: string | null }) {
+function NotMade({ picture, oneOf, providerName, profile }: { picture: Picture; oneOf: number; providerName: string; profile: string | null }) {
   const usedUp = useUsedUpWindow(profile, picture.limit?.resetsAt ?? null)
+  // Alone, the transcript around it says which picture it was.
+  const which = oneOf > 1 ? (picture.name ?? picture.prompt) : null
   return (
     <div data-picture-failed className="flex items-center gap-3 rounded-[9px] border border-line/16 bg-space/45 px-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="fs-12.5 font-semibold text-ink-100">Image not generated</div>
+        <div className="flex gap-1.5 whitespace-nowrap fs-12.5 text-ink-600/80">
+          <span className="font-semibold text-ink-100">Image not generated</span>
+          {which && <span title={which} className="min-w-0 truncate">· {which}</span>}
+        </div>
         {(picture.limit || picture.reason) && (
           <div className="mt-[3px] fs-12 leading-[1.45] text-ink-600/80 [overflow-wrap:anywhere] [text-wrap:pretty]">
             {picture.limit

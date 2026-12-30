@@ -6,6 +6,9 @@ import { useProfileAccount } from '../store/useProfileAccount'
 import { ProviderCard, type ProviderCardProps, type ProviderProgram } from './ProviderCard'
 import { Row, ScopeSection, SectionLabel, useGroupSharing } from './settingsRows'
 
+/** How often what still runs of a switched off provider is counted again while it is shown. */
+const RUNNING_AGAIN_MS = 10_000
+
 /** What Settings knows of a provider beside what the server says of it. */
 const ABOUT: Record<string, { maker: string; pathKey: string; guide: string }> = {
   codex: { maker: 'OpenAI', pathKey: CODEX_PATH_KEY, guide: 'https://developers.openai.com/codex/cli' },
@@ -36,7 +39,7 @@ export function runningOnLine(providers: readonly ApiProvider[], inGroup: boolea
   const lines = providers.flatMap(({ name, status, running = 0 }) => {
     if (status !== 'off' || running === 0) return []
     const sessions = running === 1 ? `1 ${name} session is` : `${running} ${name} sessions are`
-    return [`${sessions} still running${inGroup ? ' on this device' : ''}.`]
+    return [`${sessions} at work or waiting for you${inGroup ? ' on this device' : ''}.`]
   })
   if (lines.length === 0) return null
   return [...lines, ...(inGroup ? ['The switch is for the whole group.'] : [])].join(' ')
@@ -83,6 +86,12 @@ export function ProviderSettingsRows({
   useEffect(() => {
     void load({ refresh: true })
   }, [load])
+  const counts = !on && runningOn !== null
+  useEffect(() => {
+    if (!counts) return
+    const again = setInterval(() => void load(), RUNNING_AGAIN_MS)
+    return () => clearInterval(again)
+  }, [counts, load])
   const save = async (patch: Record<string, string>) => {
     if (!(await patchAndSet(patch))) return
     // Its profiles come and go with it.
@@ -98,7 +107,7 @@ export function ProviderSettingsRows({
         desc={
           <>
             Start and follow sessions that run on Codex. Claude sessions stay as they are. Switched off, Codex sessions leave the map and keep running.
-            {!on && runningOn && <div className="mt-1">{runningOn}</div>}
+            {counts && <div className="mt-1">{runningOn}</div>}
           </>
         }
       >
