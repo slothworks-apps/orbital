@@ -205,11 +205,13 @@ jobs:
       - run: npm run ${{ matrix.script }} -w desktop
 
   desktop-platforms:
-    # The desktop's tests on the other systems it ships for (spec
+    # The desktop's tests on Windows (spec
     # 2026-12-12-windows-and-linux-desktop-design → Release): its path and
     # argv functions must pass on the system they are for. Linux runs them
-    # in `check (desktop)`. No install scripts: vitest needs none, and the
-    # tests never start Electron or load the server's native modules.
+    # in `check (desktop)`. macOS is left out: no test is only for it, and
+    # its runners are often not given out at all, which holds up the pull
+    # request. No install scripts: vitest needs none, and the tests never
+    # start Electron or load the server's native modules.
     name: test (desktop, ${{ matrix.os }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.filters), 'desktop')
@@ -217,7 +219,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     steps:
       - if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
