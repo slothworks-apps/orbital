@@ -1,6 +1,6 @@
 ---
 id: 2026-12-30-command-orbital-in-words-design
-title: Command Orbital in words — say or type what you want, and Orbital does it
+title: Houston — say or type what you want, and Orbital does it
 type: spec
 status: draft
 domain: control
@@ -17,7 +17,11 @@ tags:
   - mobile
   - desktop
 ---
-# Command Orbital in words
+# Houston
+
+The feature is called **Houston** everywhere: the command field, its Labs row and
+its Settings section. The name does not explain itself, so the Labs row and the
+section carry a line under it: "Say or type what you want, and Orbital does it."
 
 Draft: the behaviour. The look comes from Claude Design (§ Prompt for Claude
 Design); this spec is then updated from the canvas, and only after that built.
@@ -138,7 +142,7 @@ Said in the field, which keeps the text: nobody is signed in, the usage limit is
 reached, the Mac is unreachable, no answer in time. Nothing is retried on its own.
 A step that failed is § Several steps.
 
-## Settings — AI control
+## Settings — Houston
 
 A section of its own, shown once the Labs switch is on.
 
@@ -227,7 +231,7 @@ Typing works on every system. The mic is there only where dictation is.
 
 ## Prompt for Claude Design
 
-> Design a **command field** for Orbital: the user says or types what they want
+> Design **Houston**, a command field for Orbital: the user says or types what they want
 > ("start a session in the relay project and tag it infra") and Orbital does it.
 > It is not a chat and keeps no history. It is separate from the composer, and
 > must never be mistaken for it. Where it sits and how it opens is yours to decide.
@@ -251,8 +255,9 @@ Typing works on every system. The mic is there only where dictation is.
 >     say something else. For one step, and in the middle of a list.
 > 11. Not a command, and an error (limit reached, Mac unreachable). The text stays.
 >
-> Also: the Settings section "AI control" (starting work: ask first / run when it is
-> clear; the shortcut, off by default) and the Labs row that turns the feature on and
+> Also: the Settings section "Houston", with the line "Say or type what you want, and
+> Orbital does it." under the name (starting work: ask first / run when it is
+> clear; the shortcut, off by default) and the Labs row that turns the feature on, with the same line, and
 > says what is sent to Claude.
 >
 > Constraints: calm — nothing blinks, no countdowns, waiting is not an alarm, no sound.
