@@ -21,6 +21,13 @@ export const FETCH_TIMEOUT_MS = 60_000;
 export const WORKTREE_ADD_TIMEOUT_MS = 120_000;
 
 /**
+ * How long `git worktree remove` may take on the Mac. Generous on purpose:
+ * git deletes the files one by one, `node_modules` with them, and one stopped
+ * halfway leaves a broken tree behind.
+ */
+export const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
+
+/**
  * How long a tunnel waits for `POST /api/worktree/fetch`: the fetch, plus
  * the local reads around it.
  */
@@ -31,6 +38,9 @@ export const WORKTREE_FETCH_REQUEST_TIMEOUT_MS = FETCH_TIMEOUT_MS + 30_000;
  * the checkout, plus the naming call and the git reads before and after it.
  */
 export const WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS = WORKTREE_ADD_TIMEOUT_MS + 60_000;
+
+/** How long a tunnel waits for `POST /api/sessions/:id/worktree/remove`: the removal, and the session's end before it. */
+export const WORKTREE_REMOVE_REQUEST_TIMEOUT_MS = WORKTREE_REMOVE_TIMEOUT_MS + 60_000;
 
 /**
  * The longer answer timeout a request to one of the worktree's slow routes
@@ -45,6 +55,7 @@ export function slowRequestTimeoutMs(method: string, path: string, body?: unknow
   const q = path.indexOf('?');
   const pathname = q < 0 ? path : path.slice(0, q);
   if (pathname === '/api/worktree/fetch') return WORKTREE_FETCH_REQUEST_TIMEOUT_MS;
+  if (/^\/api\/sessions\/[^/]+\/worktree\/remove$/.test(pathname)) return WORKTREE_REMOVE_REQUEST_TIMEOUT_MS;
   // A handoff waits for its summary, a fork on another member for the transcript's trip.
   if (pathname === '/api/sessions/fork-in' || /^\/api\/sessions\/[^/]+\/fork$/.test(pathname)) return FORK_REQUEST_TIMEOUT_MS;
   if (pathname === '/api/sessions' && body !== null && typeof body === 'object'

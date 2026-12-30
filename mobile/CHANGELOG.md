@@ -3,6 +3,9 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Fixed
+- Opening a session that is working no longer misses a message that arrives at that very moment.
+- Removing a worktree that takes long no longer reports a failure while the Mac is still removing it.
 
 ## [0.33.0] — 2026-12-30
 ### Added

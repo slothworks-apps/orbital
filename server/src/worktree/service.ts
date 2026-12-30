@@ -600,7 +600,9 @@ export class WorktreeService {
     const repoRoot = dirs ? await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir) : dirname(path);
     const res = await this.cmd.removeWorktree(repoRoot, path, force);
     if (res.code !== 0) {
-      const message = res.stderr.trim() || 'git worktree remove failed.';
+      const message = res.stderr.trim() || (res.timedOut
+        ? 'git worktree remove took too long and was stopped. Part of the folder may already be deleted.'
+        : 'git worktree remove failed.');
       this.record(`The worktree ${path} could not be removed.`, message, { path, force }, sessionId);
       return { ok: false, error: 'worktree_failed', message };
     }

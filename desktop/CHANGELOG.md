@@ -3,6 +3,9 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Fixed
+- Removing a worktree with many files no longer stops halfway and leaves a folder with part of its files gone.
+- Opening a session that is working no longer misses a message that arrives at that very moment.
 
 ## [0.57.0] — 2026-12-30
 ### Added

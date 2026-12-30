@@ -7,7 +7,7 @@
 
 import { GIT_SAFE_CONFIG } from '../files/findByName.js';
 import { checkoutOfCommonDir } from '../git/gitState.js';
-import { FETCH_TIMEOUT_MS, WORKTREE_ADD_TIMEOUT_MS, type WorktreeFetchResult } from '@orbital/shared/worktree';
+import { FETCH_TIMEOUT_MS, WORKTREE_ADD_TIMEOUT_MS, WORKTREE_REMOVE_TIMEOUT_MS, type WorktreeFetchResult } from '@orbital/shared/worktree';
 import { execRunner, gitEnv, type RunResult, type Runner } from '../git/branchStatus.js';
 
 /** How long one local `git` command may take. */
@@ -123,7 +123,7 @@ export class GitCommands {
   }
 
   async removeWorktree(repoRoot: string, path: string, force: boolean): Promise<RunResult> {
-    return this.git(repoRoot, ['worktree', 'remove', ...(force ? ['--force'] : []), path]);
+    return this.git(repoRoot, ['worktree', 'remove', ...(force ? ['--force'] : []), path], WORKTREE_REMOVE_TIMEOUT_MS);
   }
 
   async deleteBranch(repoRoot: string, branch: string): Promise<RunResult> {

@@ -1336,8 +1336,8 @@ function followProviderOf(session: ApiSession, state: Pick<OrbitalState, 'provid
  * Unsubscribe functions for the `session:<id>` topics `launchSession` opened
  * before their session existed.
  *
- * App also subscribes to whichever session is selected, and these overlap with
- * that on purpose: `OrbitalSocket.subscribe` is refcounted and carries several
+ * `select` also subscribes to whichever session is selected, and these overlap
+ * with that on purpose: `OrbitalSocket.subscribe` is refcounted and carries several
  * handlers per topic, so both live side by side and each releases
  * independently. A message delivered twice is harmless — the transcript
  * reducer dedups by message id, and `status`/`turn_result` are idempotent.
@@ -1370,6 +1370,33 @@ export function holdLaunchSubscription(sessionId: string): () => void {
     ),
   )
   return () => releaseLaunchSubscription(sessionId)
+}
+
+/**
+ * The selected session's `session:<id>` subscription. `select()` opens it
+ * before it asks for the history, and the selection leaving closes it
+ * (`dropSelectionSubscription`). Not a component's effect: that runs after a
+ * React commit, and whatever the server published between reading the file
+ * and hearing the subscribe was in neither (fix
+ * a-message-is-lost-while-a-session-opens).
+ */
+let selectionSubscription: { id: string; release: () => void } | null = null
+
+function holdSelectionSubscription(id: string): void {
+  if (selectionSubscription?.id === id) return
+  dropSelectionSubscription()
+  selectionSubscription = {
+    id,
+    release: getSocket().subscribe(`session:${id}`, (msg: SessionEvent) =>
+      useOrbital.getState().applySessionEvent(id, msg),
+    ),
+  }
+}
+
+function dropSelectionSubscription(): void {
+  const held = selectionSubscription
+  selectionSubscription = null
+  held?.release()
 }
 
 /**
@@ -2575,6 +2602,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       },
     }))
 
+    // Before the history is asked for, so nothing falls between the two.
+    holdSelectionSubscription(id)
+
     // Re-selecting the session already open: its subscription never lapsed,
     // so the transcript held is complete. A session coming back after it was
     // left has no history here — the store subscription at the bottom of
@@ -2597,7 +2627,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         // The file's history goes in front of whatever the subscription
         // delivered before the fetch resolved, and the turns the CLI holds
         // queued after it: the file has none of them yet.
-        const existing = state.transcripts[id] ?? []
+        // A message that came both ways has two ids and one entry `uuid`; the
+        // file's copy stays.
+        const inFile = new Set(page.messages.flatMap((m) => m.uuid ?? []))
+        const existing = (state.transcripts[id] ?? []).filter((m) => m.uuid === undefined || !inFile.has(m.uuid))
         const existingIds = new Set(existing.map((m) => m.id))
         const toPrepend = page.messages.filter((m) => !existingIds.has(m.id))
         return {
@@ -3883,6 +3916,7 @@ function sameAnswers(a: AnswerMap | undefined, b: AnswerMap): boolean {
  */
 useOrbital.subscribe((state, prevState) => {
   if (state.ui.selectedId === prevState.ui.selectedId) return
+  if (selectionSubscription && selectionSubscription.id !== state.ui.selectedId) dropSelectionSubscription()
   const panel = state.subagentPanel
   if (panel && panel.sessionId !== state.ui.selectedId) useOrbital.getState().closeSubagent()
   const output = state.taskOutput

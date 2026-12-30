@@ -920,6 +920,32 @@ describe('removing the worktree', () => {
     }
   });
 
+  // fix: removing-a-large-worktree-is-cut-off-halfway
+  it('says that a removal was stopped for taking too long, and gives one longer than other git commands', async () => {
+    const { app, sessionId, path } = await launched('feat/slow');
+    const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree')
+      .mockResolvedValue({ code: null, stdout: '', stderr: '', timedOut: true });
+    try {
+      await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/end`, payload: { removeWorktree: 'clean', worktreePath: path } });
+      await vi.waitFor(async () => {
+        const logged = (await app.inject({ method: 'GET', url: '/api/errors' })).json().errors;
+        expect(logged).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'worktree_failed', sessionId, detail: expect.stringMatching(/took too long/) })]));
+      });
+    } finally {
+      slow.mockRestore();
+      await app.close();
+    }
+
+    const timeouts: number[] = [];
+    const cmd = new GitCommands(async (_file, _args, opts) => {
+      timeouts.push(opts.timeout);
+      return { code: 0, stdout: '', stderr: '', timedOut: false };
+    });
+    await cmd.removeWorktree('/r', '/r/w', false);
+    await cmd.pruneWorktrees('/r');
+    expect(timeouts[0]).toBeGreaterThan(timeouts[1]);
+  });
+
   it('removes once when the first End is done before the second has read the state', async () => {
     const { app, sessionId, path } = await launched('feat/late');
     const read = GitCommands.prototype.unpushedCommits;
