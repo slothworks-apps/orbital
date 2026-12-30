@@ -42,7 +42,8 @@ the middle: understanding a sentence, showing what will happen, and doing it.
 
 ## Non-goals
 
-- A conversation. A command is understood on its own; it has no history.
+- A conversation. A command is understood on its own; only an answer to Orbital's
+  question, about a choice or a failed step, knows what came before it.
 - Answering questions ("what is waiting for me?"). A later idea.
 - Searching inside conversations. Sessions are found by their basics.
 - Always listening, or a wake word.
@@ -115,9 +116,16 @@ it"). Later steps can refer to the session an earlier one started.
 - If every step is *at once*, they run in order. If any waits for a click, the
   whole list is shown and one click runs all of it; steps that cannot be undone
   are marked.
-- *(proposed)* A step that fails stops the list. What was done stays done, the
-  list shows what was done, what failed and why, and what was not run, and the
-  rest can be tried again. Nothing is rolled back on its own.
+- A step that fails stops the list, a single step included. Orbital says in plain
+  words what failed and why, what was done and what was not run, and asks how to
+  go on, with options to click: another way to do it where there is one ("that
+  folder is gone: start it in the main checkout?"), try again, skip the step and
+  do the rest, or leave it. The user can also type or say something else instead.
+- The other ways come from one more model call, given the command, the steps and
+  the error. They are checked and classed like any proposal, and none runs before
+  a click. Without an answer from the model, try again, skip and leave it remain.
+- Skip is not offered when a later step needs the failed one (tagging a session
+  that did not start). What was done stays done; nothing is rolled back on its own.
 
 ### Finding a session
 
@@ -128,6 +136,7 @@ count too. Sessions without a title and those in temporary folders are left out.
 
 Said in the field, which keeps the text: nobody is signed in, the usage limit is
 reached, the Mac is unreachable, no answer in time. Nothing is retried on its own.
+A step that failed is § Several steps.
 
 ## Settings — AI control
 
@@ -237,7 +246,9 @@ Typing works on every system. The mic is there only where dictation is.
 > 7. Something that cannot be undone waiting for a click (end a session, delete a tag).
 > 8. A list of several steps confirmed by one click, those that cannot be undone marked.
 > 9. A question with 2–4 options, and one with none ("no such project").
-> 10. A list that stopped at a failed step: done, failed and why, not run, try the rest again.
+> 10. A step failed: what failed and why, what was done, what was not run, and a question
+>     how to go on, with options (another way, try again, skip it, leave it) and room to
+>     say something else. For one step, and in the middle of a list.
 > 11. Not a command, and an error (limit reached, Mac unreachable). The text stays.
 >
 > Also: the Settings section "AI control" (starting work: ask first / run when it is
