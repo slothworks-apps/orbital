@@ -2,7 +2,7 @@
 id: a-crew-is-a-tree-of-sessions-with-one-contact
 title: A crew is a tree of sessions, and the user talks only to its lead
 type: adr
-status: draft
+status: in-force
 domain: sessions
 related:
   - 2026-12-29-crew-design

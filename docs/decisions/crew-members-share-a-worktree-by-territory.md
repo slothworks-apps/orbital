@@ -2,7 +2,7 @@
 id: crew-members-share-a-worktree-by-territory
 title: Crew members share one worktree and write each in its own territory
 type: adr
-status: draft
+status: in-force
 domain: sessions
 related:
   - 2026-12-29-crew-design
