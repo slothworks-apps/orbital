@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- Labs → Dictation: a large mic in Send's place on a session's screen and in New session's first prompt. Tap it, speak, tap it again: the Mac that runs the session turns what you said into text and puts it in the field. A recording that can't be sent waits on the phone with Try again and Discard, and leaving the app ends a recording without losing it. Settings → Dictation sets what happens after speaking, how a recording ends and the vibration, just for this phone. Needs the update from TestFlight or Google Play, and a Mac with the speech model downloaded.
 
 ## [0.32.1] — 2026-12-23
 ### Fixed

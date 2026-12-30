@@ -1678,6 +1678,9 @@ export type ErrorKind =
   | 'move_failed'
   /** A note was written but publishing the change threw. Mirrors `server/src/types.ts`. */
   | 'notes_publish_failed'
+  /** A dictation could not be transcribed, or its download failed. Mirrors `server/src/types.ts`. */
+  | 'dictation_failed'
+  | 'dictation_download_failed'
 
 export interface ErrorRecord {
   id: number

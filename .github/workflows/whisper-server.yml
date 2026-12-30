@@ -1,0 +1,117 @@
+name: whisper-server
+
+# Builds whisper.cpp's whisper-server for macOS arm64 with Metal and
+# publishes it as an asset of the GitHub release whisper-server-<tag> of the
+# repository slothworks-apps/orbital-whisper-server, from where the server
+# fetches it when dictation is turned on (spec
+# 2026-12-29-voice-dictation-design → Transcription on the Mac, ADR
+# dictation-fetches-its-transcriber). whisper.cpp publishes no macOS program.
+#
+# Not in this repository: the desktop's updater reads this repository's
+# release feed, and on experimental it takes the newest release whatever its
+# tag, so a whisper-server release here would stop its updates.
+#
+# Secret WHISPER_SERVER_RELEASE_TOKEN: a fine-grained token with Contents:
+# read and write on slothworks-apps/orbital-whisper-server only. Creating
+# that repository (public, with one commit, a README, for the release tags
+# to point at) and the secret is the maintainer's one-time step.
+#
+# Run by hand with the whisper.cpp tag `TRANSCRIBER` in
+# server/src/dictation/assets.ts names; then put the asset's SHA-256 and
+# size from the run's summary into `TRANSCRIBER`.
+#
+# One binary, linked statically, the Metal shaders embedded, built for any
+# Apple silicon (not only the runner's), and signed ad hoc: Apple silicon
+# runs nothing unsigned, and a Developer ID signature is not needed for a
+# file the server writes itself (it carries no quarantine).
+on:
+  workflow_dispatch:
+    inputs:
+      whisper_cpp_tag:
+        description: whisper.cpp release tag, e.g. v1.7.6
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.whisper_cpp_tag }}
+      # The commit TAG must point at; a tag can be moved. A new tag needs
+      # its commit here.
+      WHISPER_CPP_SHA: a8d002cfd879315632a579e73f0148d06959de36
+    steps:
+      - name: Check the tag
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::$TAG is not a whisper.cpp release tag"; exit 1 ;;
+          esac
+
+      - name: Fetch whisper.cpp
+        run: |
+          git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/whisper.cpp"
+          sha="$(git -C "$RUNNER_TEMP/whisper.cpp" rev-parse HEAD)"
+          [ "$sha" = "$WHISPER_CPP_SHA" ] || { echo "::error::$TAG is $sha, not WHISPER_CPP_SHA"; exit 1; }
+
+      - name: Build whisper-server
+        working-directory: ${{ runner.temp }}/whisper.cpp
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 \
+            -DGGML_NATIVE=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_METAL=ON \
+            -DGGML_METAL_EMBED_LIBRARY=ON \
+            -DWHISPER_BUILD_SERVER=ON \
+            -DWHISPER_BUILD_TESTS=OFF
+          cmake --build build --config Release --target whisper-server -j "$(sysctl -n hw.ncpu)"
+
+      - name: Strip, sign and check
+        shell: bash
+        run: |
+          name="whisper-server-$TAG-darwin-arm64"
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/whisper.cpp/build/bin/whisper-server" "$out/$name"
+          strip "$out/$name"
+          codesign -s - --force "$out/$name"
+          # Only system libraries: a static build depends on nothing else.
+          if otool -L "$out/$name" | tail -n +2 | grep -vE '^[[:space:]]+/(System/Library|usr/lib)/'; then
+            echo "::error::$name links a library outside the system"; exit 1
+          fi
+          # The server runs it with voice-activity detection.
+          help="$("$out/$name" --help 2>&1 || true)"
+          case "$help" in
+            *--vad-model*) ;;
+            *) echo "::error::$name has no --vad-model"; exit 1 ;;
+          esac
+          (cd "$out" && shasum -a 256 "$name" > "$name.sha256")
+          {
+            echo "### $name"
+            echo
+            echo "- sha256: \`$(cut -d' ' -f1 "$out/$name.sha256")\`"
+            echo "- bytes: $(stat -f%z "$out/$name")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.WHISPER_SERVER_RELEASE_TOKEN }}
+          GH_REPO: slothworks-apps/orbital-whisper-server
+        run: |
+          release="whisper-server-$TAG"
+          if gh release view "$release" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "::error::$release already exists; a pinned asset is never replaced"; exit 1
+          fi
+          gh release create "$release" --repo "$GH_REPO" \
+            "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64" \
+            "$RUNNER_TEMP/out/whisper-server-$TAG-darwin-arm64.sha256" \
+            --title "whisper-server $TAG" \
+            --notes "whisper.cpp $TAG's whisper-server for macOS arm64 (Metal), fetched by Orbital's dictation. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID from $GITHUB_SHA."

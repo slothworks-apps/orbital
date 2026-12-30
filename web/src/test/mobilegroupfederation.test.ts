@@ -47,6 +47,7 @@ function fakeChannel(h: HelloMessage, data: { tags: { id: number; name: string; 
     getBlob: vi.fn(async (_ref: string) => ({ status: 404, bytes: new Uint8Array(0), mediaType: null as string | null })),
     getFile: vi.fn(),
     putBlob: vi.fn(async () => ({ kind: 'ok' as const, entry: { ref: 'r.png', w: 1, h: 1, bytes: 1 } })),
+    putDictation: vi.fn(async (): Promise<{ text: string } | { error: string }> => ({ text: h.name ?? '' })),
     // A member that reports nothing readable: the phone adopts no rules from it.
     getNotifications: vi.fn(async (): Promise<unknown> => undefined),
     setNotifications: vi.fn(async (s: unknown) => s),
@@ -382,6 +383,14 @@ describe('GroupFederation', () => {
     expect(studio.putBlob).not.toHaveBeenCalled()
     await fed.putBlob(new Uint8Array([1]), 'image/png')
     expect(studio.putBlob).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends a recording to the member that runs its session, or the one named, never the default in their place', async () => {
+    const { fed, studio } = await setup()
+    await expect(fed.putDictation(new Uint8Array([1]), { sessionId: 'l1' })).resolves.toEqual({ text: 'laptop' })
+    expect(studio.putDictation).not.toHaveBeenCalled()
+    await expect(fed.putDictation(new Uint8Array([1]), { machine: STUDIO })).resolves.toEqual({ text: 'studio' })
+    await expect(fed.putDictation(new Uint8Array([1]), { machine: 'nobody' })).rejects.toBeInstanceOf(TunnelError)
   })
 
   it('carries an image put on one member to the member a turn goes to', async () => {

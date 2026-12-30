@@ -60,6 +60,15 @@ const SIZES: Record<SegmentedSize, Pick<SegmentedProps<string>, 'options' | 'val
   row: { options: WINDOWS, value: '24h', label: 'Keep history' },
   field: { options: DIRS, value: '0', label: 'Claude directory', className: 'w-[360px]' },
   steps: { options: STEPS, value: 'md', label: 'Text size', className: 'w-[320px]' },
+  'steps-touch': {
+    options: [
+      { value: 'insert', label: 'Into the composer' },
+      { value: 'send', label: 'Send when done' },
+    ],
+    value: 'insert',
+    label: 'After speaking',
+    className: 'w-[340px]',
+  },
 }
 
 const SIZE_NAMES = Object.keys(SIZES) as SegmentedSize[]

@@ -42,6 +42,8 @@ import { HarnessGlyph } from '../../ui/UtilityButton'
 import { refreshQuestionSetting, useMacHarnessSetting } from '../questionSetting'
 import { NewSessionHarness, useHarnessChoice } from './NewSessionHarness'
 import { LOCAL_DEVICE } from '../../lib/devices'
+import { DictationLine } from '../dictation/PhoneDictation'
+import { usePhoneDictation } from '../dictation/usePhoneDictation'
 import { replacedByLaunch, useNewSessionPrefill } from '../../store/setupActions'
 
 /** The device sheet's ages are in minutes at the finest. */
@@ -129,6 +131,8 @@ export function NewSessionScreen() {
   /** What a photo for the first prompt raised: a refused camera, a failed pick. */
   const [photoError, setPhotoError] = useState<string | null>(null)
   const composer = useRef<ComposerControl>(null)
+  // Dictation into the First prompt (83j), transcribed by the device the session will run on; it never starts the session.
+  const dictation = usePhoneDictation({ kind: 'first', machine, disabled: pending || asleep })
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -677,7 +681,9 @@ export function NewSessionScreen() {
           placeholder="What should Claude do?"
           attachments={attachments}
           control={composer}
+          dictation={dictation?.mic.kind === 'none' ? undefined : dictation?.composer}
         />
+        {dictation && <DictationLine d={dictation} below />}
         {/* The session composer's photos and slash (9b), under the field. */}
         <div className="flex items-center gap-0.5">
           <PhotoButtons

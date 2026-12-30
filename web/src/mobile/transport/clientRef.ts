@@ -1,5 +1,5 @@
 import {
-  TunnelError, type BlobResult, type FileResult, type GetFileOptions, type HttpMethod, type PutBlobResult, type TunnelEvent, type TunnelResponse,
+  TunnelError, type BlobResult, type FileResult, type GetFileOptions, type DictationResult, type HttpMethod, type PutBlobResult, type TunnelEvent, type TunnelResponse,
 } from '@orbital/shared/remote/tunnel'
 import type { FileAs, NotificationSettings } from '@orbital/shared/remote/messages'
 
@@ -15,6 +15,12 @@ export interface SwappableClient {
   getFile(session: string, path: string, as: FileAs, opts?: GetFileOptions): Promise<FileResult>
   /** `sessionId`: the session the image is for, so a client over several devices puts it where that session runs. */
   putBlob(bytes: Uint8Array, mediaType: string, sessionId?: string | null): Promise<PutBlobResult>
+  /**
+   * A recording, to be transcribed by the device that runs `to.sessionId`,
+   * or by `to.machine` for a session not started yet (spec
+   * 2026-12-29-voice-dictation-design § Phone).
+   */
+  putDictation(wav: Uint8Array, to: DictationTarget): Promise<DictationResult>
   subscribe(topic: string): void
   unsubscribe(topic: string): void
   getNotifications(): Promise<NotificationSettings>
@@ -24,6 +30,11 @@ export interface SwappableClient {
   recheck(windowMs: number): Promise<boolean>
   pushToken(token: string): void
 }
+
+/** Where a recording goes: the device of a session, or a device named outright (null: the default member). */
+export type DictationTarget = { sessionId: string } | { machine: string | null }
+
+export type { DictationResult }
 
 /** The part the four seams use. */
 export type TunnelClient = Pick<SwappableClient, 'ready' | 'on' | 'request' | 'getBlob' | 'getFile' | 'putBlob' | 'subscribe' | 'unsubscribe'>
@@ -93,6 +104,10 @@ export class ClientRef implements SwappableClient {
 
   putBlob(bytes: Uint8Array, mediaType: string, sessionId?: string | null): Promise<PutBlobResult> {
     return this.current ? this.current.putBlob(bytes, mediaType, sessionId) : Promise.reject(new TunnelError('offline'))
+  }
+
+  putDictation(wav: Uint8Array, to: DictationTarget): Promise<DictationResult> {
+    return this.current ? this.current.putDictation(wav, to) : Promise.reject(new TunnelError('offline'))
   }
 
   subscribe(topic: string): void {

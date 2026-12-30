@@ -51,12 +51,6 @@ export function compactingLabelOpacity(elapsedMs: number): number {
   return Math.min(1, Math.max(0, shown))
 }
 
-/** Elapsed time as the timers read it: `0:14`, `2:36`, past a minute naturally. */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
-
 /** A token count the way the marks print it: `186k`, `1.2M`, `950`. */
 export function formatCompactTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`

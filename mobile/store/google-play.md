@@ -229,7 +229,8 @@ Not collected, with the reason in `mobile/store/app-store.md` → Each of
 Apple's data types: location (no location API; Beam and Firebase see an IP
 address as any server does), personal info, financial info, health, messages
 (they go only to the user's own Mac, end-to-end encrypted), photos and videos
-(the same), audio, files and docs, calendar, contacts, web browsing, in-app
+(the same), audio (dictation recordings: the same, transcribed on the Mac, no
+copy kept), files and docs, calendar, contacts, web browsing, in-app
 search history, installed apps, other user-generated content.
 
 What the store page then shows: "No data shared with third parties"; "This

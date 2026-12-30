@@ -6,7 +6,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
@@ -51,6 +51,11 @@ import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type Rout
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
 import { registerBrowserRoutes } from './browser/routes.js';
+import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation';
+import { transcriberOverride } from './dictation/assets.js';
+import { AssetStore } from './dictation/download.js';
+import { DictationEngine, KILL_GRACE_MS, killOnExit } from './dictation/engine.js';
+import { createDictation, dictationUnavailableReason, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { mergeSessionTools } from './runner/spawnTool.js';
 import { listedBackgroundTasks, listedSubagents, sourceOf, statusOf, toApiSession, type ShapeContext } from './api/shape.js';
@@ -1829,6 +1834,8 @@ export async function buildServer(overrides: {
     foreign,
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
+    // `dictation` is built further down, before `remote.start()`, which is when a channel can first ask.
+    dictation: { transcribeForMember: (wav) => dictation.transcribeForMember(wav) },
   });
   // A connected phone rings from the `sessions` event itself; one that is
   // not connected is woken by the relay, with the armed-alert flag.
@@ -1872,6 +1879,35 @@ export async function buildServer(overrides: {
     ? () => updateBackend.setChannel(parseUpdateChannel(settingsStore.get(UPDATE_CHANNEL_KEY)))
     : undefined;
   updateChannelChanged?.();
+  // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Before
+  // the shared settings, whose changes it follows. Its settings are read
+  // from the rows themselves: a vocabulary never written is the default
+  // list, one cleared by the user stays empty.
+  const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, {
+    transcriber: transcriberOverride(process.env),
+    onFailure: (failure) => errors.record({
+      source: 'server',
+      kind: 'dictation_download_failed',
+      message: `Dictation's download failed (${failure.code})${failure.asset ? ` at ${failure.asset}` : ''}: ${failure.cause}`,
+      context: failure,
+    }),
+  });
+  const dictationEngine = new DictationEngine(dictationStore);
+  const unavailableReason = dictationUnavailableReason(process.platform, process.arch, release());
+  const dictation = createDictation({
+    available: unavailableReason === null,
+    unavailableReason,
+    settings: () => parseDictationSettings(Object.fromEntries(
+      db.select().from(settingsTable).where(inArray(settingsTable.key, Object.values(DICTATION_SETTING))).all()
+        .map((row) => [row.key, row.value]),
+    )),
+    store: dictationStore,
+    engine: dictationEngine,
+    onTranscriptionFailed: (failure) => errors.record({ source: 'server', kind: 'dictation_failed', ...failure }),
+  });
+  // An exit that does not wait for `stop` (a second signal, a close past its
+  // deadline) still takes whisper-server with it.
+  killOnExit(dictationEngine);
   // The settings the group shares (spec 2026-10-24-group-shared-settings-design).
   const sharedSettings = new SharedSettingsSync({
     store: new SharedSettingsStore(db, () => remote.selfId()),
@@ -1880,7 +1916,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -1925,10 +1961,12 @@ export async function buildServer(overrides: {
   });
   registerServerUpdateRoutes(app, updates, remote);
   registerBrowserRoutes(app, browser);
+  // Its `preClose` hook stops the transcriber before `app.close()` waits for requests in flight.
+  registerDictationRoutes(app, dictation);
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows,
+    views, notes, alerts, foreign, browser, contextWindows, dictation,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
@@ -2115,14 +2153,50 @@ function exitWithParent(app: FastifyInstance, parentPid: number): void {
     }
     if (alive) return;
     clearInterval(timer);
+    if (shuttingDown) return;
     console.log('orbital: the desktop app that started this server is gone; stopping');
-    setTimeout(() => process.exit(0), ORPHAN_CLOSE_TIMEOUT_MS).unref();
-    app.close().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
+    shutDown(app, ORPHAN_CLOSE_TIMEOUT_MS);
   }, PARENT_POLL_MS);
   timer.unref();
+}
+
+/**
+ * How long a signalled server gets to close before it just exits. Below the
+ * desktop's `CHILD_EXIT_TIMEOUT_MS` (desktop/src/main.ts), after which it
+ * SIGKILLs this process and no exit path of ours runs: exiting first lets the
+ * `exit` backstop (`killOnExit`) take whisper-server along. Above the
+ * transcriber's `KILL_GRACE_MS`, so a whisper-server that ignores SIGTERM is
+ * SIGKILLed by its own stop, with a little left for the rest of `onClose`.
+ */
+const SIGNAL_CLOSE_TIMEOUT_MS = KILL_GRACE_MS + 1_500;
+
+/** Set once a shutdown has begun, by a signal or by the parent's loss; a second one never starts. */
+let shuttingDown = false;
+
+/** Closes the server, so every `onClose` hook runs, and exits; after `deadlineMs` it exits regardless. */
+function shutDown(app: FastifyInstance, deadlineMs: number): void {
+  shuttingDown = true;
+  setTimeout(() => process.exit(0), deadlineMs).unref();
+  app.close().then(
+    () => process.exit(0),
+    () => process.exit(1),
+  );
+}
+
+/**
+ * The desktop app stops its server with SIGTERM, and Ctrl-C sends SIGINT.
+ * Node's default for both exits at once, skipping `onClose` — and with it the
+ * transcriber's stop, which would leave whisper-server running on its own.
+ * So both close the server first; a second signal exits at once.
+ */
+function closeOnSignals(app: FastifyInstance): void {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, () => {
+      if (shuttingDown) process.exit(0);
+      console.log(`orbital: ${signal}; stopping`);
+      shutDown(app, SIGNAL_CLOSE_TIMEOUT_MS);
+    });
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -2140,6 +2214,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const app = await buildServer({ apiToken });
   const parentPid = desktopParentPid();
   if (parentPid !== null) exitWithParent(app, parentPid);
+  closeOnSignals(app);
   await app.listen({ host: '127.0.0.1', port: CONFIG.port });
   for (const line of startupLines({
     port: CONFIG.port,

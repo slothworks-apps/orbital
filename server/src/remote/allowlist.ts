@@ -120,6 +120,11 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/sessions/:id/mcp/:name/login', 'sessions'],
   ['POST', '/api/sessions/:id/mcp/:name/reconnect', 'sessions'],
   ['GET', '/api/stats/sessions/:id', 'sessions'],
+  // Dictation (spec 2026-12-29-voice-dictation-design § Phone): whether this
+  // Mac is ready, and loading its model on the mic press. The recording
+  // travels as a `blob_put`; downloading and deleting stay this Mac's own.
+  ['GET', '/api/dictation', 'sessions'],
+  ['POST', '/api/dictation/warm', 'sessions'],
   // The detail panel's file preview, a bare file name's lookup (spec
   // 2026-11-02-bare-file-names-and-path-menu-design) and the composer's `@`
   // and `/` completion.

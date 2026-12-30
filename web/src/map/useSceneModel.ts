@@ -111,6 +111,7 @@ export function useSceneModel(): SceneModel {
           liveNotices: {},
           decisionAnswers: {},
           decisionDrafts: {},
+          listUnanswered: [],
           questionCursors: {},
           decisionVerdicts: {},
           viewAnswers: {},

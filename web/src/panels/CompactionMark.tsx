@@ -8,11 +8,10 @@ import {
   compactionDropPercent,
   compactionFailureRecord,
   formatCompactTokens,
-  formatElapsed,
   formatMarkDuration,
 } from '../lib/compaction'
 import { useNow } from '../lib/useNow'
-import { stampTime } from '../lib/format'
+import { formatElapsed, stampTime } from '../lib/format'
 
 /**
  * Context compaction in the transcript (spec

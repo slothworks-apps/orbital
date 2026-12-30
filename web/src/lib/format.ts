@@ -1,6 +1,6 @@
 /**
- * Pure display-formatting helpers for the Sidebar's HISTORY rows (task 10).
- * Kept free of React/store imports so they're trivial to unit-test.
+ * Pure display-formatting helpers, first the Sidebar's HISTORY rows' (task
+ * 10). Kept free of React/store imports so they're trivial to unit-test.
  */
 
 const MINUTE_MS = 60_000
@@ -257,4 +257,10 @@ export function stampTime(at: number, now: number = Date.now()): string {
   const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
   if (date.toDateString() === new Date(now).toDateString()) return time
   return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`
+}
+
+/** Elapsed time as the timers read it — a compaction, a dictation: `0:14`, `2:36`, past a minute naturally. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }

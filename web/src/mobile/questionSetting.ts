@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
 import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts'
+import { DICTATION_SETTING } from '@orbital/shared/dictation'
 import {
   FORK_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, armedAlertsEnabled, forkEnabled, harnessEnabled, sessionNotesEnabled,
   viewsEnabled,
@@ -75,6 +76,16 @@ export function takeMacArmedAlertsSetting(on: boolean): void {
 }
 
 /**
+ * Labs → Dictation (spec 2026-12-29-voice-dictation-design § Phone), when
+ * the Mac transcribes for the phone (`MAC_FEATURES.dictation`): the mic and
+ * Settings → Dictation follow it. Each session's own Mac is asked once more
+ * whether it is ready (`dictation/status`).
+ */
+export function takeMacDictationSetting(on: boolean): void {
+  takeMacLabsSetting(DICTATION_SETTING.enabled, 'dictation', on)
+}
+
+/**
  * Reads the Mac's `questions_review_before_send` into the phone's settings.
  * The phone holds no settings of its own otherwise, so only this key is
  * taken. Best-effort: a Mac too old to have the key, or a pairing without
@@ -102,6 +113,7 @@ export function refreshQuestionSetting(): void {
       takeMacForkSetting(forkEnabled(settings))
       takeMacSessionNotesSetting(sessionNotesEnabled(settings))
       takeMacArmedAlertsSetting(armedAlertsEnabled(settings))
+      takeMacDictationSetting(settings[DICTATION_SETTING.enabled] === 'true')
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

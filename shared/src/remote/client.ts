@@ -26,12 +26,12 @@ import { RelayLink, type LinkStatus, type RelayLinkEvent, type SocketConstructor
 import { capabilitiesOf } from './device.js';
 import {
   Channel, TunnelError, type BlobResult, type ChannelEvent, type FileResult, type GetFileOptions,
-  type HttpMethod, type PutBlobResult, type TunnelResponse,
+  type HttpMethod, type PutBlobResult, type DictationResult, type TunnelResponse,
 } from './channel.js';
 
 export { TunnelError, HANDSHAKE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, TUNNEL_SILENCE_TIMEOUT_MS } from './channel.js';
 export type {
-  HttpMethod, ByeReason, TunnelResponse, BlobResult, FileResult, GetFileOptions, PutBlobResult, TunnelFailure,
+  HttpMethod, ByeReason, TunnelResponse, BlobResult, FileResult, GetFileOptions, PutBlobResult, DictationResult, TunnelFailure,
 } from './channel.js';
 
 export { RECONNECT_DELAY_MS, RECONNECT_MAX_MS, CONNECT_TIMEOUT_MS } from './relayLink.js';
@@ -162,6 +162,11 @@ export class RemoteClient {
   /** Uploads an image into the Mac's store; `Channel.putBlob` says how. */
   putBlob(bytes: Uint8Array, mediaType: string): Promise<PutBlobResult> {
     return this.channel ? this.channel.putBlob(bytes, mediaType) : Promise.reject(new TunnelError('offline'));
+  }
+
+  /** Sends a recording to be transcribed; `Channel.putDictation` says how. */
+  putDictation(wav: Uint8Array): Promise<DictationResult> {
+    return this.channel ? this.channel.putDictation(wav) : Promise.reject(new TunnelError('offline'));
   }
 
   getNotifications(): Promise<NotificationSettings> {

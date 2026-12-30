@@ -232,7 +232,12 @@ export function configureApi(opts: {
   if (opts.taskOutputMaxBytes !== undefined) taskOutputMaxBytes = opts.taskOutputMaxBytes
 }
 
-async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+/**
+ * One request over this app's transport, as every call in this file makes it:
+ * for the few callers outside it that read a refusal's body themselves
+ * (`lib/dictation/api`).
+ */
+export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   const transport = fetchImpl
   const response = await transport(input, init)
   // The page lacks the API token: the entry point swaps the app for the one

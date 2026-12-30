@@ -36,7 +36,7 @@ import { createPhoneFileReader, type PhoneFileReader } from './phoneFiles.js';
 import { GroupExitStore, GroupMembershipStore, PendingRevokes, RosterStore } from './rosterStore.js';
 import type { WorkingTrees } from '../git/workingTrees.js';
 import { openDeviceChannel, type PhoneTooOld } from './deviceChannel.js';
-import type { InjectFn } from './servingHalf.js';
+import type { InjectFn, ServingHalfOptions } from './servingHalf.js';
 import { RelayClient, type RelayClientOptions, type RelayRefusal } from './relayClient.js';
 import { wakeSecret, wakeToken } from './wake.js';
 import type { Presence } from './presence.js';
@@ -140,6 +140,8 @@ export type RemoteServiceOptions = {
   foreign?: (sessionId: string) => boolean;
   /** Where a member's transcript for a fork is staged (spec 2026-11-29-fork-and-handoff-design). */
   forkIn?: { fits(bytes: number): boolean; stage(bytes: Uint8Array): { ref: string; bytes: number } | null };
+  /** Transcribes a member's recording (spec 2026-12-29-voice-dictation-design § Phone). */
+  dictation?: ServingHalfOptions['dictation'];
 };
 
 export class RemoteService {
@@ -815,6 +817,7 @@ export class RemoteService {
       ...(this.opts.foreign ? { foreign: this.opts.foreign } : {}),
       peerKind: device.kind,
       ...(this.opts.forkIn ? { forkIn: this.opts.forkIn } : {}),
+      ...(this.opts.dictation ? { dictation: this.opts.dictation } : {}),
     });
     opened.on((event) => {
       // A closed channel is terminal: the next frame from this device builds a fresh one.

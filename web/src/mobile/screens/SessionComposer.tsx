@@ -17,6 +17,8 @@ import { useMobile } from '../state'
 import { useSessionAsleep, useSessionDeviceName, useSessionReady, useSessionRefusedLine } from '../useDevice'
 import { PhotoButtons, SlashButton, attachPhoto } from './ComposerButtons'
 import { FolderMissingSheet } from './FolderMissingSheet'
+import { DictationLine, DictationRow, PhoneStage, UnsentCard } from '../dictation/PhoneDictation'
+import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -85,6 +87,12 @@ function LiveComposer({ id }: { id: string }) {
   const attachments = useAttachments(id)
   const [stopOpen, setStopOpen] = useState(false)
   const composer = useRef<ComposerControl>(null)
+  // Dictation (artboards 83d, 83e): nothing at all while its Labs switch is off or the
+  // session's Mac cannot serve it. Send when done goes through this screen's own send.
+  const sendRef = useRef<() => void>(() => {})
+  const dictation = usePhoneDictation({ kind: 'session', sessionId: id, onSend: () => sendRef.current() })
+  // A focused field is a phone keyboard up: the row's parts go to their 52 px (83d).
+  const [keyboard, setKeyboard] = useState(false)
   // The phone has no toast surface: what this client's own requests raise (a
   // send, an answer, a verdict on a card) and what its photos raise is said on
   // a line under the well. The Mac's error records (`source: 'log'`) are not.
@@ -162,11 +170,47 @@ function LiveComposer({ id }: { id: string }) {
     })
   }
 
+  sendRef.current = handleSend
+
+  // 83d: the mic offered here (a kept recording alone shows only its card).
+  const mic = dictation && dictation.mic.kind !== 'none' ? dictation : null
+  const toolsDisabled = !ready || locked
+  // 83d's stage: an empty field, the keyboard down, nothing just dictated, no photo in the well.
+  const stage =
+    mic !== null &&
+    !keyboard &&
+    !draft.trim() &&
+    !attachments.armed &&
+    !attachments.uploading &&
+    mic.phase !== 'inserted' &&
+    mic.phase !== 'cancel'
+  const stageUp = stage && (mic.phase === 'listening' || mic.phase === 'transcribing')
+
   // Left the session, or the well, while the picker was open: the photo goes nowhere.
   const stillHere = () => mounted.current && useMobile.getState().sessionId === id
 
   return (
-    <div className="border-t border-line/10 bg-space/94 px-3 pb-1 pt-2.5">
+    <div
+      className="border-t border-line/10 bg-space/94 px-3 pb-1 pt-2.5"
+      onFocus={(e) => {
+        if ((e.target as HTMLElement).closest('[data-composer-field]')) setKeyboard(true)
+      }}
+      onBlur={(e) => {
+        if ((e.target as HTMLElement).closest('[data-composer-field]')) setKeyboard(false)
+      }}
+    >
+      {dictation && (
+        <>
+          <UnsentCard d={dictation} />
+          <DictationLine d={dictation} />
+        </>
+      )}
+      <PhoneStage
+        d={mic}
+        stage={stage}
+        disabled={toolsDisabled}
+        focusField={() => document.querySelector<HTMLElement>('[data-composer-field]')?.focus()}
+      >
       <Composer
         sessionKey={{ session: id }}
         value={draft}
@@ -184,7 +228,10 @@ function LiveComposer({ id }: { id: string }) {
         attachments={attachments}
         aria-label="Prompt"
         control={composer}
+        // On the stage the line is the stage's own; the composer under it draws none.
+        dictation={mic ? (stage ? { ...mic.composer, line: null } : mic.composer) : undefined}
       />
+      </PhoneStage>
       <FolderMissingSheet sessionId={id} onSentence={setError} />
       {error && (
         <div role="alert" className="mt-2 px-1 font-mono fs-11 text-[var(--state-input)]">
@@ -193,12 +240,13 @@ function LiveComposer({ id }: { id: string }) {
       )}
       <Controls
         hint={reopenStep !== null ? reopenHint(reopenStep) : (viewWaitingHint(pending) ?? undefined)}
-        toolsDisabled={!ready || locked}
+        toolsDisabled={toolsDisabled}
         onPhoto={(source) => attachPhoto(source, attachments, stillHere, setError)}
         onSlash={() => composer.current?.startCommand()}
         onStop={status === 'working' ? () => setStopOpen(true) : undefined}
         onSend={handleSend}
         sendDisabled={!canSend}
+        dictation={mic ? { d: mic, keyboard, stage, stageUp } : undefined}
       />
       <StopDialog open={stopOpen} sessionId={id} onClose={() => setStopOpen(false)} />
     </div>
@@ -227,11 +275,27 @@ function Controls(
         onStop?: () => void
         onSend(): void
         sendDisabled: boolean
+        /**
+         * Dictation shows: its row takes Send's place (83d). On the stage the mic stands beside
+         * the field, so the row keeps only the photos, the slash and Stop; while listening, only Stop.
+         */
+        dictation?: { d: PhoneDictation; keyboard: boolean; stage: boolean; stageUp: boolean }
       },
 ) {
   const live = props.inert ? null : props
-  return (
-    <div className={['mt-1 flex items-center gap-0.5', live ? '' : 'opacity-40'].join(' ')}>
+  const stop = live?.onStop && (
+    <button
+      type="button"
+      aria-label="Stop"
+      onClick={live.onStop}
+      className="flex h-11 items-center gap-2 rounded-[12px] border border-warning/50 px-4 fs-14 font-semibold text-warning"
+    >
+      <span aria-hidden className="block h-[9px] w-[9px] rounded-[1.5px] bg-current" />
+      Stop
+    </button>
+  )
+  const left = (
+    <>
       {live?.hint ? (
         // Canvas 10b, third phone: the hint takes the photos' place.
         <span className="min-w-0 flex-1 truncate pl-1.5 font-mono fs-10.5 text-ink-900/55">
@@ -244,17 +308,30 @@ function Controls(
           <span aria-hidden className="flex-1" />
         </>
       )}
-      {live?.onStop && (
-        <button
-          type="button"
-          aria-label="Stop"
-          onClick={live.onStop}
-          className="flex h-11 items-center gap-2 rounded-[12px] border border-warning/50 px-4 fs-14 font-semibold text-warning"
-        >
-          <span aria-hidden className="block h-[9px] w-[9px] rounded-[1.5px] bg-current" />
-          Stop
-        </button>
-      )}
+      {stop}
+    </>
+  )
+  if (live?.dictation?.stage) {
+    if (!live.dictation.stageUp) return <div className="mt-1 flex items-center gap-0.5">{left}</div>
+    // While listening the photos and the slash go, but a working session keeps its Stop
+    // (83a: Stop joins the row when the session works; the mic's own button says Done).
+    return live.onStop ? <div className="mt-1 flex items-center justify-end">{stop}</div> : null
+  }
+  if (live?.dictation) {
+    return (
+      <DictationRow
+        d={live.dictation.d}
+        keyboard={live.dictation.keyboard}
+        canSend={!live.sendDisabled}
+        onSend={live.onSend}
+        rest={left}
+        disabled={live.toolsDisabled}
+      />
+    )
+  }
+  return (
+    <div className={['mt-1 flex items-center gap-0.5', live ? '' : 'opacity-40'].join(' ')}>
+      {left}
       <button
         type="button"
         aria-label="Send"

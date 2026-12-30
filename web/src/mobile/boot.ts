@@ -12,6 +12,7 @@ import { configureTranscriptPages, useOrbital, type ErrorsEvent, type SessionsEv
 import { connect, recheckOnForeground } from './connect'
 import { wireCache } from './cacheWriter'
 import { markSummarized, wireEndedFold } from './endedFold'
+import { keptRecording, pruneAfterResync } from './dictation/keptRecording'
 import { refreshQuestionSetting } from './questionSetting'
 import { PHONE_OUTPUT_TAIL_BYTES, PHONE_SUBAGENT_PAGE, TRANSCRIPT_PAGE_SIZE } from './constants'
 import { fileCache } from './files/fileCache'
@@ -251,6 +252,8 @@ export async function resync(): Promise<void> {
     // The ENDED fold, once opened, is read again with the list: the seat
     // replaces the map, and the fold would close itself otherwise.
     const endedToo = useMobile.getState().endedLoaded
+    // Read before the list: a device that comes up during the read was never asked for its sessions.
+    const readyBefore = useMobile.getState().devices.map((d) => d.ready)
     const endedSummary = await useOrbital.getState().loadSessions({ endedToo })
     // The question card follows the Mac's review setting (canvas 9h PHONE).
     refreshQuestionSetting()
@@ -259,6 +262,11 @@ export async function resync(): Promise<void> {
     seedNotifications(Object.values(useOrbital.getState().sessions))
     // No summary is a Mac that sent every session: nothing is left to read.
     useMobile.setState({ listedAt: Date.now(), endedSummary, endedLoaded: endedToo || endedSummary === null })
+    // A recording kept for a session that is gone would rest the mic everywhere: dropped once
+    // the list is known to be whole.
+    pruneAfterResync(keptRecording, { endedToo, endedSummary, readyBefore, listed: useOrbital.getState() }).catch((err: unknown) =>
+      console.warn('[mobile] could not drop the kept recording of a gone session', err),
+    )
     if (!id) return
     if (useOrbital.getState().historyLoaded[id]) {
       // What ended while the tunnel was down, and the session itself when the list left it out.

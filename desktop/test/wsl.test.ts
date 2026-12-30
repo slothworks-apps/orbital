@@ -108,6 +108,7 @@ describe('argv', () => {
   it('stops an orphan by its pid inside WSL, and refuses anything that is not a pid', () => {
     expect(killArgv('Ubuntu', 4242, 'TERM')).toEqual(['-d', 'Ubuntu', '--exec', 'kill', '-TERM', '4242']);
     expect(killArgv('Ubuntu', 4242, 'KILL').slice(-2)).toEqual(['-KILL', '4242']);
+    expect(killArgv('Ubuntu', 4242, '0').slice(-2)).toEqual(['-0', '4242']);
     for (const pid of [0, -1, 1.5, Number.NaN]) expect(() => killArgv('Ubuntu', pid, 'TERM')).toThrow();
   });
 

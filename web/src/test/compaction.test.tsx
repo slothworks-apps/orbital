@@ -9,9 +9,9 @@ import {
   compactingLabelOpacity,
   compactingOf,
   compactionOrdinals,
-  formatElapsed,
   newestFailedCompactionId,
 } from '../lib/compaction'
+import { formatElapsed } from '../lib/format'
 import { useCompactionUi } from '../store/compaction'
 
 vi.mock('../lib/api', async () => (await import('./apiMock')).mockApiModule())

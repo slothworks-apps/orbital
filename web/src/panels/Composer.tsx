@@ -46,6 +46,8 @@ import { completionKeyId } from '../lib/completionKey'
 import { takeComposerInsert, useComposerInsert } from '../store/composerInsert'
 import { useKnownOrbital, useMentionsServed, useOrbitalAsk } from '../lib/useOrbitalCatalog'
 import { mayHoldOrbitalMention } from '../lib/orbitalMentions'
+import { dictationFieldExtension } from '../lib/dictation/field'
+import type { ComposerDictation } from './dictation/useDictation'
 
 /**
  * The prompt composer — one control, two homes (spec:
@@ -273,6 +275,13 @@ export interface ComposerProps {
   className?: string
   /** What the mount's own controls can do to the field. */
   control?: Ref<ComposerControl>
+  /**
+   * Dictation, when the mount offers it and it is on (`useDictation`; spec
+   * 2026-12-29-voice-dictation-design): its line over the field, its words
+   * in the hint line, its mic before the actions. Absent, the composer is as
+   * it was without it.
+   */
+  dictation?: ComposerDictation
 }
 
 export interface ComposerControl {
@@ -318,6 +327,7 @@ export function Composer({
   fill = false,
   className,
   control,
+  dictation,
   ...aria
 }: ComposerProps) {
   const lockedFor = useContext(ComposerLockContext)
@@ -359,7 +369,8 @@ export function Composer({
   // The last chip that fits hides the placeholder, never the text (canvas
   // 9c-2): a full chip row plus a placeholder is two things competing for the
   // same line.
-  const shownPlaceholder = chips.length >= MAX_ATTACHMENTS ? undefined : placeholder
+  // While dictation listens the placeholder steps aside for its line (83b-1).
+  const shownPlaceholder = chips.length >= MAX_ATTACHMENTS || dictation?.quiet ? undefined : placeholder
 
   /**
    * What the editor's callbacks read. They are wired once, when the editor is
@@ -385,6 +396,8 @@ export function Composer({
         name: 'composerTokens',
         addProseMirrorPlugins: () => [composerDecorationsPlugin(() => tokenSource.current)],
       }),
+      // Where dictated text lands and the tint it wears; inert until a mount dictates.
+      dictationFieldExtension(),
     ],
     editorProps: {
       attributes: {
@@ -472,6 +485,13 @@ export function Composer({
   useEffect(() => {
     if (editor && editor.isEditable === locked) editor.setEditable(!locked, false)
   }, [editor, locked])
+
+  const attachDictation = dictation?.attach
+  useEffect(() => {
+    if (!attachDictation || !editor) return
+    attachDictation(editor)
+    return () => attachDictation(null)
+  }, [attachDictation, editor])
 
   // The root is ProseMirror's element, so its ARIA wiring is set on it
   // directly rather than rendered.
@@ -941,6 +961,7 @@ export function Composer({
 
         <div className={fill ? 'relative flex min-h-0 flex-1 flex-col [--composer-field-max:none]' : 'relative'}>
           <EditorContent editor={editor} className={fill ? 'flex min-h-0 flex-1 flex-col *:flex-1' : undefined} />
+          {dictation?.line}
         </div>
 
         {/* Hint row — 8px above, mono 10 at .06em (9e). Four states, in this
@@ -962,6 +983,9 @@ export function Composer({
               !note &&
               !locked &&
               !actions &&
+              // The phone's dictation draws in its own row: nothing of it here.
+              !dictation?.hint &&
+              !dictation?.control &&
               !(answering || hintBright || hintHeld ? hint : (ideHint ?? hint))) ||
             undefined
           }
@@ -992,6 +1016,9 @@ export function Composer({
               <span className="text-ink-200/80">{refusal.fact}</span>
               {refusal.tail}
             </span>
+          ) : dictation?.hint ? (
+            // Dictation's own line (83c): listening, transcribing, added, and its refusals.
+            dictation.hint
           ) : note ? (
             <span className="flex items-center gap-2 font-mono fs-11 tracking-[0.06em] text-ink-900/50">
               <span
@@ -1033,7 +1060,7 @@ export function Composer({
             </span>
           )}
           <span aria-hidden className="flex-1" />
-          {hintAside && !popupShown && !refusal && !note && (
+          {hintAside && !popupShown && !refusal && !note && !dictation?.hint && (
             // Canvas 9c / 9f D: the aside in the quieter .45 ink; it is the
             // first thing to go when the row runs short (a narrow panel), so
             // the sentence keeps its room.
@@ -1046,6 +1073,7 @@ export function Composer({
               LOCKED
             </span>
           )}
+          {dictation?.control}
           {actions}
         </div>
 

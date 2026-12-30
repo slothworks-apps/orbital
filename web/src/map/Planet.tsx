@@ -107,8 +107,8 @@ import {
   COMPACTING_SWITCH_MS,
   compactingLabelOpacity,
   formatCompactTokens,
-  formatElapsed,
 } from '../lib/compaction'
+import { formatElapsed } from '../lib/format'
 import { CONTEXT_CRITICAL_OKLCH, oklchCss, type ContextLevel, type ContextThresholds, type Oklch } from '../lib/usage'
 import { oklabToLinearSrgb, SCENE_CSS, useSceneColours, type SceneColours } from '../lib/sceneColours'
 

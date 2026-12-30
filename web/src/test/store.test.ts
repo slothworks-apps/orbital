@@ -97,6 +97,7 @@ const initialSnapshot: OrbitalState = {
   liveNotices: {},
   decisionAnswers: {},
   decisionDrafts: {},
+  listUnanswered: [],
   questionCursors: {},
   decisionVerdicts: {},
   viewAnswers: {},
