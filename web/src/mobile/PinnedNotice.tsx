@@ -98,7 +98,7 @@ export function PinnedNoticeList({ items }: { items: readonly string[] }) {
           <span aria-hidden className="flex-none text-ink-900/55">
             –
           </span>
-          <span className="line-clamp-2 min-w-0">{item}</span>
+          <span className="line-clamp-2 min-w-0 [text-wrap:pretty]">{item}</span>
         </li>
       ))}
     </ul>
