@@ -13,6 +13,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Codex sessions have stats: busy time, tokens and a cost, for the session and for each message you sent. The cost is an estimate from OpenAI's public price list. With sessions on more than one provider, Stats can be filtered by provider, and the cost opens into a table that says how much of it is an estimate and how many sessions have no price.
 - Titles, handoffs, narration and reviews of a Codex session are written by Codex. Orbital sends nothing of it to Claude, nor the other way round.
 - A message that another session sent says which session it is from, instead of looking like your own. This is for Claude sessions too, and works between your devices once each has this version.
+### Changed
+- Updated dependencies, including the Claude Agent SDK.
 ### Fixed
 - The Claude Code version in Settings follows an update without restarting Orbital, and new models show up in the menus once Claude Code is updated.
 - On Windows, restarting the server waits until the old one has fully closed, not only until it stops answering.
