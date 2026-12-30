@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DICTATION_DEFAULT_VOCABULARY, DICTATION_PAUSE_MS_DEFAULT, DICTATION_PAUSE_MS_MAX, DICTATION_PAUSE_MS_MIN, DICTATION_SETTING,
+  DICTATION_PAUSE_MS_DEFAULT, DICTATION_PAUSE_MS_MAX, DICTATION_PAUSE_MS_MIN, DICTATION_SETTING,
   parseDictationSettings,
 } from '../src/dictation.js';
 import { AnswerMessage } from '../src/remote/messages.js';
@@ -11,7 +11,7 @@ const pause = (value: string) => parseDictationSettings({ [DICTATION_SETTING.pau
 describe('parseDictationSettings', () => {
   it('gives the defaults for nothing set', () => {
     expect(parseDictationSettings({})).toEqual({
-      enabled: false, language: 'auto', vocabulary: DICTATION_DEFAULT_VOCABULARY, model: 'large-v3-turbo-q5_0',
+      enabled: false, language: 'auto', vocabulary: '', model: 'large-v3-turbo-q5_0',
       after: 'insert', endsWith: 'tap', pauseMs: DICTATION_PAUSE_MS_DEFAULT,
     });
   });
@@ -24,10 +24,6 @@ describe('parseDictationSettings', () => {
       enabled: true, language: 'cs', vocabulary: 'Orbital', model: 'large-v3-turbo',
       after: 'send', endsWith: 'pause', pauseMs: 2500,
     });
-  });
-
-  it('keeps an emptied vocabulary empty', () => {
-    expect(parseDictationSettings({ [DICTATION_SETTING.vocabulary]: '' }).vocabulary).toBe('');
   });
 
   it('puts the pause on its grid and inside its range', () => {

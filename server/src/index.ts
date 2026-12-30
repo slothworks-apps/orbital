@@ -2179,9 +2179,7 @@ export async function buildServer(overrides: {
     : undefined;
   updateChannelChanged?.();
   // Voice dictation, Labs (spec 2026-12-29-voice-dictation-design). Before
-  // the shared settings, whose changes it follows. Its settings are read
-  // from the rows themselves: a vocabulary never written is the default
-  // list, one cleared by the user stays empty.
+  // the shared settings, whose changes it follows.
   const dictationStore = new AssetStore(join(dataDir, 'dictation'), fetch, {
     transcriber: transcriberOverride(process.env),
     onFailure: (failure) => errors.record({

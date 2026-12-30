@@ -31,11 +31,6 @@ export type DictationModel = (typeof MODELS)[number];
 export type DictationAfter = (typeof AFTER)[number];
 export type DictationEndsWith = (typeof ENDS_WITH)[number];
 
-/** The vocabulary until the user writes their own: developer terms, in no language of their own. */
-export const DICTATION_DEFAULT_VOCABULARY =
-  'commit, push, pull request, branch, merge, rebase, deploy, build, release, refactoring, endpoint, frontend, backend, '
-  + 'API, JSON, TypeScript, React, npm, Git, GitHub, Claude, Orbital';
-
 /** The pause that ends a recording when it ends with a pause: the range, its grid from the minimum, and the default. */
 export const DICTATION_PAUSE_MS_MIN = 1000;
 export const DICTATION_PAUSE_MS_MAX = 4000;
@@ -117,7 +112,7 @@ export function parseDictationSettings(raw: Record<string, string | undefined>):
   return {
     enabled: raw[DICTATION_SETTING.enabled] === 'true',
     language: oneOf(LANGUAGES, raw[DICTATION_SETTING.language]),
-    vocabulary: raw[DICTATION_SETTING.vocabulary] ?? DICTATION_DEFAULT_VOCABULARY,
+    vocabulary: raw[DICTATION_SETTING.vocabulary] ?? '',
     model: oneOf(MODELS, raw[DICTATION_SETTING.model]),
     after: oneOf(AFTER, raw[DICTATION_SETTING.after]),
     endsWith: oneOf(ENDS_WITH, raw[DICTATION_SETTING.endsWith]),

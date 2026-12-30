@@ -147,8 +147,8 @@ the Mac not reachable (phone). Nothing is retried on its own.
 - **Language.** Auto by default (the maintainer's decision: the feature is
   for anyone, not only Czech speakers); Czech and English are settings.
 - **Vocabulary.** The user's list is passed as Whisper's initial prompt. It
-  is seeded with a language-neutral list of common developer terms; whoever
-  mixes languages adds their own words (the trial's Czech verb forms, say).
+  starts empty: which words matter differs per person, so everyone writes
+  their own (the trial's Czech verb forms, say).
   Growing it from the project (file and package names) is left for later.
 
 ## Settings
@@ -172,7 +172,7 @@ in its own settings screen.
 | After speaking | into the composer / send when done | into the composer |
 | Ends with | a tap / a pause | a tap |
 | Pause length | `DICTATION_PAUSE_MS_MIN`…`DICTATION_PAUSE_MS_MAX` | `DICTATION_PAUSE_MS_DEFAULT` |
-| Vocabulary | free text | the seeded list |
+| Vocabulary | free text | empty |
 
 ## Server API
 
