@@ -1,3 +1,4 @@
+import { isAutoCompactCommand } from '@orbital/shared/autoCompact'
 import { useSessionHas } from '../../store/useSessionHas'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -163,7 +164,8 @@ function LiveComposer({ id }: { id: string }) {
     if (!canSend) return
     const text = draft.trim()
     setError(null)
-    if (isDesktopCommand(text) && !attachments.armed) {
+    // `/autocompact` with something attached too: the Mac refuses it either way, and what is attached stays.
+    if (isDesktopCommand(text) && (!attachments.armed || isAutoCompactCommand(text))) {
       setComposerDraft(id, '')
       setError(desktopCommandLine(text, { rewind: canRewind, mcp: canMcp }))
       return

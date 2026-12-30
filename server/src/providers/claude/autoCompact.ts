@@ -13,8 +13,11 @@ function namesWindow(settings: Record<string, unknown> | null): boolean {
   return Object.values(perModel).some((m) => m && typeof m === 'object' && (m as Record<string, unknown>).autoCompactWindow !== undefined);
 }
 
-/** The CLI's variables that set the window or switch compacting off, whatever the settings say. */
-const COMPACTION_VARIABLES = ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT'];
+/** Whether one of the CLI's variables sets the window or switches compacting off, whatever the settings say. */
+function variablesDecide(env: Record<string, unknown>): boolean {
+  return Boolean(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)
+    || [env.DISABLE_AUTO_COMPACT, env.DISABLE_COMPACT].some((v) => /^(1|true|yes|on)$/i.test(String(v ?? '')));
+}
 
 /**
  * Whether the user has decided about compaction in Claude Code itself: a
@@ -28,7 +31,7 @@ export function decidesOwnCompaction(claudeDir: string, env: NodeJS.ProcessEnv =
     || settings?.autoCompactEnabled === false
     // Where the CLI's own `/config` kept the switch before it was a setting.
     || readObject(claudeJsonPathFor(claudeDir))?.autoCompactEnabled === false
-    || COMPACTION_VARIABLES.some((name) => Boolean(env[name] || settingsEnv[name]));
+    || variablesDecide(env) || variablesDecide(settingsEnv);
 }
 
 /**

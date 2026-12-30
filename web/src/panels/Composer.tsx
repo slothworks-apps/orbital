@@ -619,12 +619,14 @@ export function Composer({
     setViewingSkill(name)
   }
   const hoveredCommand = commandHover ? commandsByName.get(commandHover.name) : undefined
+  const inSession = 'session' in sessionKey
   const note = useMemo(() => {
     if (commands === null) return null
-    if (isAutoCompactCommand(value)) return AUTO_COMPACT_COMMAND_NOTE
+    // Only a session's send holds it back; a first prompt goes as typed.
+    if (inSession && isAutoCompactCommand(value)) return AUTO_COMPACT_COMMAND_NOTE
     const slug = unknownCommand(value, knownCommands)
     return slug === null ? null : `no command ${slug} — sends as typed`
-  }, [commands, value, knownCommands])
+  }, [commands, value, knownCommands, inSession])
 
   // The paint reads the catalog, the receipts and the hints; tell it when any
   // of them moved.

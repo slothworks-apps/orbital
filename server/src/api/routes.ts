@@ -16,7 +16,6 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { derivedTitle, parseTranscript } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
-import { autoCompactWindowFor } from '../providers/claude/autoCompact.js';
 import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { regenerateRuleTags, matchRule } from '../tags/rules.js';
@@ -370,6 +369,7 @@ export interface RouteClaudeDirContext extends ClaudeDirContext {
 export function settingsChangedEffects(
   keys: Iterable<string>,
   ctx: {
+    db: OrbitalDb;
     limits?: Pick<LimitsService, 'settingsChanged'>;
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
@@ -394,6 +394,9 @@ export function settingsChangedEffects(
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
+  // What sessions compacted against was measured under the old value; each
+  // one's next turn says it again (spec 2026-12-30-auto-compact-window-design § The gauge).
+  if (changed.has(AUTO_COMPACT_KEY)) ctx.db.update(sessions).set({ compactWindow: null }).run();
 }
 
 /** Whether a `views_cdn_hosts` value is a list `readCdnHosts` reads back unchanged; empty is none. */
@@ -2813,12 +2816,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   ): Promise<void> {
     const id = row.id;
     const permissionMode = modeOfRow(row);
-    // It starts under the setting as it is now: a window measured under
-    // another one is not this run's, and its first turn says which is.
-    const window = isClaudes(row) ? autoCompactWindowFor(ctx.settings.get(AUTO_COMPACT_KEY), claudeDirPathOf(row.claude_dir_id), row.cwd) : null;
-    if (window !== null && row.compact_window !== null && row.compact_window !== window) {
-      db.update(sessions).set({ compactWindow: null }).where(eq(sessions.id, id)).run();
-    }
     // Reopened ahead of the start, not after it: the Runner announces the
     // revived session as it starts, and it reads the row for that.
     reopen();
@@ -3378,8 +3375,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       await ctx.runner.setModel(id, model, effort);
     }
     // An ended session keeps the choice too: it is what the revive resumes on.
-    // The window it compacted against was the other model's; the next turn says this one's.
-    db.update(sessions).set({ model, effort: effort ?? null, compactWindow: null }).where(eq(sessions.id, id)).run();
+    // Another model's window is not this one's; the next turn says what is.
+    db.update(sessions).set({ model, effort: effort ?? null, ...(model !== row.model ? { compactWindow: null } : {}) }).where(eq(sessions.id, id)).run();
     const updated = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, updated) });
     return { ok: true };

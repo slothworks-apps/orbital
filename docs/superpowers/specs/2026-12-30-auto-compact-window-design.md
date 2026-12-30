@@ -76,10 +76,10 @@ model, and what Orbital sends beats it in the running session: typed in
 Orbital it would seem to do nothing. So Orbital has the setting instead:
 
 - The command is not in Orbital's list, live or remembered.
-- While it is typed, the composer's hint row says where the setting is. Sent,
+- While it is typed in a session, the hint row says it will not be sent. Sent,
   it goes nowhere: a reply says it works only in the Claude CLI and opens
   Settings › Sessions. A session's own window has no Settings, so there the
-  reply is words alone.
+  reply only names the place. What is attached stays attached.
 - The server refuses it as a message (`local_command`), for a client that
   sends it anyway.
 - A new session's first prompt is not checked, as with `/mcp`.
@@ -101,8 +101,9 @@ Each ends it for good, and so does changing the setting while it shows. It does
 not show once the setting is no longer `full`, or when the user has already
 decided in Claude Code: a window in their settings, compacting by itself
 switched off, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `DISABLE_AUTO_COMPACT` or
-`DISABLE_COMPACT` set. A new install never
-sees it: it has no earlier behaviour to compare with.
+`DISABLE_COMPACT` set. With several Claude profiles it stays away only when
+that holds for all of them. A new install never sees it: it has no earlier
+behaviour to compare with.
 
 ## The gauge
 
@@ -112,9 +113,13 @@ as `compactWindow`), and `contextWindowFor` prefers it to the model's window.
 The arc, the header and the thresholds then measure how close the session is
 to compacting. With the full window nothing looks different.
 
-It is forgotten when the session's model changes, and when a session is
-revived under a setting that sends another window; the model's window stands
-in until the next turn ends.
+It is forgotten when the session's model changes, and for every session when
+the setting does; the model's window stands in until the next turn ends. A
+session running through a change of the setting is measured against its old
+window until the first turn after it is resumed.
+
+Compaction itself comes about 33k tokens before that window, a reserve the CLI
+keeps; the gauge shows the window, as `/context` does.
 
 ## Scope
 
@@ -126,7 +131,8 @@ in until the next turn ends.
   `/autocompact` is gone from the command list.
 - **What can be set:** the window.
 
-Not built: watching the CLI's other defaults for changes.
+Not built: watching the CLI's other defaults for changes, changing the window
+of a running session, and a window per model.
 
 ## Phone
 

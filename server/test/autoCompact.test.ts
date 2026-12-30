@@ -56,6 +56,7 @@ describe('the auto-compact window a session starts with', () => {
 describe('whether the user decided about compaction in Claude Code', () => {
   it('is not so on a plain install', () => {
     expect(decidesOwnCompaction(dirs().claudeDir, {})).toBe(false);
+    expect(decidesOwnCompaction(dirs().claudeDir, { DISABLE_AUTO_COMPACT: '0' })).toBe(false);
   });
 
   it.each([

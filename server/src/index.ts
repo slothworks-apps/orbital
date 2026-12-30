@@ -2218,7 +2218,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
+      settingsChangedEffects(Object.keys(changed), { db, limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -2230,10 +2230,11 @@ export async function buildServer(overrides: {
     },
   });
   // Someone who decided about compaction in Claude Code itself keeps that, so
-  // the message that Orbital holds the full window would be wrong for them.
+  // the message that Orbital holds the full window would be wrong for them —
+  // unless another of their profiles leaves it to Orbital.
   if (
     settingsStore.get(AUTO_COMPACT_NOTICE_KEY) === AUTO_COMPACT_NOTICE_PENDING
-    && claudeDirs.list().some((dir) => isClaudes(dir) && decidesOwnCompaction(dir.path))
+    && claudeDirs.list().filter(isClaudes).every((dir) => decidesOwnCompaction(dir.path))
   ) {
     settingsStore.set(AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_ENDED);
   }

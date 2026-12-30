@@ -708,18 +708,18 @@ export function DetailPanel({
     }
     // `/autocompact` would write Claude Code's own settings and change nothing
     // in this session; Orbital has a setting for it (spec
-    // 2026-12-30-auto-compact-window-design).
-    if (isAutoCompactCommand(text) && !attachments.armed) {
+    // 2026-12-30-auto-compact-window-design). What is attached stays.
+    if (isAutoCompactCommand(text)) {
       setPrompt('')
       useOrbital.setState({
-        toast: {
-          kind: 'info',
-          message: AUTO_COMPACT_COMMAND_LINE,
-          // A session's own window has no Settings; the composer's hint row said where it is.
-          ...(standalone
-            ? {}
-            : { action: { label: 'Open Settings', run: () => openSettingsSection('sessions', { persist: false }) } }),
-        },
+        // A session's own window has no Settings to open.
+        toast: standalone
+          ? { kind: 'info', message: `${AUTO_COMPACT_COMMAND_LINE} See Settings › Sessions.` }
+          : {
+              kind: 'info',
+              message: AUTO_COMPACT_COMMAND_LINE,
+              action: { label: 'Open Settings', run: () => openSettingsSection('sessions', { persist: false }) },
+            },
       })
       return
     }
