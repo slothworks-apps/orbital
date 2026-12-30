@@ -5,7 +5,7 @@ import {
   SUBAGENT_PANEL_DEFAULT_PX,
   WINDOW_PANEL_PAIR_MIN_PX,
 } from './store/store'
-import type { ErrorsEvent, RemoteEvent, SessionEvent, SessionsEvent } from './store/store'
+import type { ErrorsEvent, RemoteEvent, SessionsEvent } from './store/store'
 import { getSocket } from './lib/socket'
 import { api } from './lib/api'
 import { openInMainWindow, setSubagentPanel } from './lib/desktop'
@@ -73,7 +73,6 @@ async function seatSession(id: string): Promise<void> {
 export function SessionWindow({ id }: { id: string }) {
   const loadInitial = useOrbital((s) => s.loadInitial)
   const queueSessionsEvent = useOrbital((s) => s.queueSessionsEvent)
-  const applySessionEvent = useOrbital((s) => s.applySessionEvent)
   const applyErrorsEvent = useOrbital((s) => s.applyErrorsEvent)
   const setWsStatus = useOrbital((s) => s.setWsStatus)
   const refreshRemote = useOrbital((s) => s.refreshRemote)
@@ -120,10 +119,6 @@ export function SessionWindow({ id }: { id: string }) {
     return socket.subscribe('remote', (msg: RemoteEvent) => applyRemoteEvent(msg))
   }, [applyRemoteEvent])
 
-  // Fixed for the window's lifetime, unlike App's, which follows the selection.
-  useEffect(() => {
-    return socket.subscribe(`session:${id}`, (msg: SessionEvent) => applySessionEvent(id, msg))
-  }, [id, applySessionEvent])
   useTranscriptCheck(id)
   // Browser events reach the session open here when this window was focused last.
   useBrowserBridge({ isMainWindow: false })

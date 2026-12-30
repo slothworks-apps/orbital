@@ -320,14 +320,14 @@ describe('App: session subscription follows selection', () => {
     expect(useOrbital.getState().sessions.a.status).toBe('needs_input')
   })
 
-  it('unsubscribes session:<id> on unmount', async () => {
-    const { unmount } = await renderApp()
+  it('unsubscribes session:<id> when the selection is cleared', async () => {
+    await renderApp()
     await act(async () => {
       await useOrbital.getState().select('a')
     })
     expect(socket().activeTopics()).toContain('session:a')
 
-    unmount()
+    act(() => useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: null } })))
     expect(socket().activeTopics()).not.toContain('session:a')
   })
 })

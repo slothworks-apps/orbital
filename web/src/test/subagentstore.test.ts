@@ -110,7 +110,7 @@ describe('openSubagent', () => {
     vi.mocked(api.subagentMessages).mockResolvedValue({ messages: [], droppedCount: 0 })
 
     await useOrbital.getState().openSubagent(SESSION_ID, first)
-    expect(releaseSpy).not.toHaveBeenCalled()
+    expect(releaseSpy).not.toHaveBeenCalledWith(`subagent:${SESSION_ID}:tool-1`)
 
     await useOrbital.getState().openSubagent(SESSION_ID, second)
 
@@ -164,7 +164,7 @@ describe('closeSubagent', () => {
     const subagent = makeSubagent()
     vi.mocked(api.subagentMessages).mockResolvedValue({ messages: [], droppedCount: 0 })
     await useOrbital.getState().openSubagent(SESSION_ID, subagent)
-    expect(releaseSpy).not.toHaveBeenCalled()
+    expect(releaseSpy).not.toHaveBeenCalledWith(`subagent:${SESSION_ID}:tool-1`)
 
     useOrbital.getState().closeSubagent()
 

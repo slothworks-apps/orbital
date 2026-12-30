@@ -10,7 +10,7 @@ import {
   statePullRequest,
 } from './store/store'
 import { useBranchStatusFocusRefresh } from './lib/useBranchStatusFocusRefresh'
-import type { ErrorsEvent, RemoteEvent, SessionEvent, SessionsEvent, SettingsEvent } from './store/store'
+import type { ErrorsEvent, RemoteEvent, SessionsEvent, SettingsEvent } from './store/store'
 import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings'
 import { reloadSharedTags } from './store/sharedTags'
 import { getSocket } from './lib/socket'
@@ -95,7 +95,6 @@ const socket = getSocket()
 export default function App() {
   const loadInitial = useOrbital((s) => s.loadInitial)
   const queueSessionsEvent = useOrbital((s) => s.queueSessionsEvent)
-  const applySessionEvent = useOrbital((s) => s.applySessionEvent)
   const applyErrorsEvent = useOrbital((s) => s.applyErrorsEvent)
   const applyRemoteEvent = useOrbital((s) => s.applyRemoteEvent)
   const applySettingsEvent = useOrbital((s) => s.applySettingsEvent)
@@ -310,16 +309,7 @@ export default function App() {
     })
   }, [applySettingsEvent])
 
-  // `session:<id>` topic follows the current selection: subscribing to the
-  // newly-selected session and unsubscribing the previous one is exactly
-  // what swapping this effect's dependency + cleanup gives for free, via
-  // the refcounted client's own subscribe/unsubscribe pairing.
-  useEffect(() => {
-    if (!selectedId) return
-    return socket.subscribe(`session:${selectedId}`, (msg: SessionEvent) =>
-      applySessionEvent(selectedId, msg)
-    )
-  }, [selectedId, applySessionEvent])
+  // The selected session's `session:<id>` topic is the store's (`select`).
   useTranscriptCheck(selectedId)
   // Browser events reach the session open here when this window was focused last.
   useBrowserBridge({ isMainWindow: true })

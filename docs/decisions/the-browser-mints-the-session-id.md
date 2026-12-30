@@ -56,12 +56,15 @@ and letting `App`'s selection effect do it. Going through React would put a
 commit between the decision and the request — which is the same "usually fast
 enough" this change exists to stop relying on.
 
+Since 2026-12-30 `App` has no such effect: `select()` opens that subscription
+itself, for the same reason ([[a-message-is-lost-while-a-session-opens]]).
+
 That means the connection could no longer live in `App.tsx`, and it now lives
 in `lib/socket` as a lazily-built singleton. Lazy because every test file that
 touches the store imports it transitively, and a socket built at import time
 would have each of them open a WebSocket against jsdom.
 
-The launch subscription overlaps with the one `App` opens for the selected
+The launch subscription overlaps with the one opened for the selected
 session, on purpose. `OrbitalSocket.subscribe` is refcounted and holds several
 handlers per topic, so the two coexist and release independently, and a
 message delivered twice is harmless: the transcript reducer dedups by message

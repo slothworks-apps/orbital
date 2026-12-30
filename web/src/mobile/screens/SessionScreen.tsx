@@ -33,7 +33,6 @@ import { SetupBlock, SetupPending, SetupQueue } from '../../panels/SetupBlock'
 import { setupTranscript } from '../../lib/setup'
 import { startWithoutWorktreeOnPhone } from '../menu/withoutWorktree'
 import { GLINT_ACCENT_HUE } from '../../ui/TopGlint'
-import { getSocket } from '../../lib/socket'
 import { ReplyMediaSession } from '../../panels/ReplyMedia'
 import { PhoneToolRowContext } from '../../panels/ToolRow'
 import { QuestionCardPhoneContext } from '../../panels/QuestionCard'
@@ -43,7 +42,7 @@ import { withUnreadableHistory } from '../../lib/unreadableHistory'
 import type { ViewMaximise } from '../../panels/ViewRow'
 import { viewMediaId } from '@orbital/shared/media'
 import { useMedia } from '../../store/media'
-import { useOrbital, type SessionEvent } from '../../store/store'
+import { useOrbital } from '../../store/store'
 import { useSessionModels } from '../../store/useProviders'
 import { isKnownProvider } from '@orbital/shared/providers'
 import { UnknownProviderScreen } from './UnknownProviderScreen'
@@ -100,7 +99,6 @@ function SessionView({ id }: { id: string }) {
   const tag = useOrbital((s) => (session ? primaryTag(session.tagIds, s.tags) : undefined))
   const select = useOrbital((s) => s.select)
   const loadOlder = useOrbital((s) => s.loadOlder)
-  const applySessionEvent = useOrbital((s) => s.applySessionEvent)
   const ready = useSessionReady(id)
   // Its own device asleep: every other device's sessions work as usual (canvas 50j).
   const offline = useSessionAsleep(id)
@@ -145,11 +143,6 @@ function SessionView({ id }: { id: string }) {
       useOrbital.setState((s) => (s.ui.selectedId === id ? { ui: { ...s.ui, selectedId: null } } : s))
     }
   }, [id, select])
-
-  useEffect(
-    () => getSocket().subscribe(`session:${id}`, (msg: SessionEvent) => applySessionEvent(id, msg)),
-    [id, applySessionEvent],
-  )
 
   // Pages of TRANSCRIPT_PAGE_SIZE, "older" as the reader nears the top.
   const handleLoadOlder = useCallback(async () => {

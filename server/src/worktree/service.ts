@@ -545,12 +545,17 @@ export class WorktreeService {
       await ending;
       return { ok: true, ended };
     }
-    if (ended) await opts.end(row.id);
-    const removed = await this.removePath(state.path, opts.force, row.id);
-    return { ...removed, ended };
+    // Claimed like End's: while git deletes, the tree is not offered again
+    // with its deleted files counted as changes, and the server waits for it.
+    const removing = (async () => {
+      if (ended) await opts.end(row.id);
+      return this.removePath(state.path, opts.force, row.id);
+    })();
+    this.claim(state.path, removing.then(() => {}, () => {}));
+    return { ...await removing, ended };
   }
 
-  /** Waits for the removals End left running, before the server closes. */
+  /** Waits for the removals still running, before the server closes. */
   async settled(): Promise<void> {
     await Promise.all(this.removing.values());
   }
@@ -578,10 +583,16 @@ export class WorktreeService {
       } catch (err) {
         this.record(`The worktree ${path} could not be removed.`, err instanceof Error ? err.message : String(err), { path, force }, sessionId);
       }
-    })().finally(() => {
-      if (this.removing.get(path) === run) this.removing.delete(path);
+    })();
+    this.claim(path, run);
+  }
+
+  /** Marks `path` as being removed until `run`, which never rejects, is over. */
+  private claim(path: string, run: Promise<void>): void {
+    const held = run.finally(() => {
+      if (this.removing.get(path) === held) this.removing.delete(path);
     });
-    this.removing.set(path, run);
+    this.removing.set(path, held);
   }
 
   /** Why removing would be refused, or null when it may go ahead. */
@@ -600,7 +611,9 @@ export class WorktreeService {
     const repoRoot = dirs ? await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir) : dirname(path);
     const res = await this.cmd.removeWorktree(repoRoot, path, force);
     if (res.code !== 0) {
-      const message = res.stderr.trim() || 'git worktree remove failed.';
+      const message = res.stderr.trim() || (res.timedOut
+        ? 'git worktree remove took too long and was stopped. Part of the folder may already be deleted.'
+        : 'git worktree remove failed.');
       this.record(`The worktree ${path} could not be removed.`, message, { path, force }, sessionId);
       return { ok: false, error: 'worktree_failed', message };
     }

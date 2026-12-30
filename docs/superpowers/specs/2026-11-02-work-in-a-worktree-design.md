@@ -401,7 +401,7 @@ phone's New Session posts to the same `POST /api/sessions`.
   - `spawn` group: `GET /api/worktree/options`, `POST /api/worktree/fetch`;
   - `sessions` group: `GET /api/sessions/:id/worktree`, `POST
     /api/sessions/:id/worktree/remove`, plus the new end body field.
-- **Slow routes over the tunnel:** a worktree launch and a fetch can take
+- **Slow routes over the tunnel:** a worktree launch, a fetch and a removal can take
   longer than a tunnel request's usual wait, so the channel waits longer for
   them (`slowRequestTimeoutMs` in `shared/src/worktree.ts`). A launch whose
   answer was lost anyway can be sent again with the same session id: the

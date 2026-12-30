@@ -11,6 +11,8 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 - `/autocompact` is not sent from the phone; it points you to the setting on your computer.
 ### Fixed
 - What's new after an update no longer runs off the bottom of the screen when its lines are long: each is cut to two lines, and See all changes, always in reach, opens the whole text.
+- Opening a session that is working no longer misses a message that arrives at that very moment.
+- Removing a worktree that takes long no longer reports a failure while the Mac is still removing it.
 
 ## [0.33.0] — 2026-12-30
 ### Added

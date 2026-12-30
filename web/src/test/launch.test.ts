@@ -123,12 +123,13 @@ describe('launchSession', () => {
   it('keeps nothing the launch subscription delivers while the session is left, so the return shows each reply once', async () => {
     vi.mocked(api.createSession).mockImplementation(async (body) => body.sessionId!)
     const id = await useOrbital.getState().launchSession({ ...LAUNCH })
+    // The launch's own handler, before `select` takes the topic's slot in the fake.
+    const deliver = handlers.get(`session:${id}`)!
     vi.mocked(api.getMessages).mockResolvedValueOnce([])
     await useOrbital.getState().select(id)
     vi.mocked(api.getMessages).mockResolvedValueOnce([])
     await useOrbital.getState().select('elsewhere')
 
-    const deliver = handlers.get(`session:${id}`)!
     deliver({ event: 'delta', id: `${id}:7:0`, role: 'assistant', offset: 0, text: 'wor' })
     deliver({ event: 'message', message: { id: `${id}:7:0`, role: 'assistant', text: 'worked away' } })
     expect(useOrbital.getState().transcripts[id]).toBeUndefined()

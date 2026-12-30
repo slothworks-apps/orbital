@@ -20,6 +20,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - The buttons in Dictation's settings are the same size as everywhere else in Settings.
 - New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
 - Opening a session with many subagents and images no longer freezes Orbital for several seconds each time you come back to it.
+- Removing a worktree with many files no longer stops halfway and leaves a folder with part of its files gone.
+- Opening a session that is working no longer misses a message that arrives at that very moment.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed
