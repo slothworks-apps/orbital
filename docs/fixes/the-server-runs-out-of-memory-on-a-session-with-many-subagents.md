@@ -44,7 +44,7 @@ Nothing in a release caused it: the session had grown to that size.
   so are the request logs (`api-request-blob`) Claude Code writes to the same
   files, about 600 MB of the 1.8 GB here.
 - A subagent file that has not changed is not read again
-  (`SIDECHAIN_CACHE_FILES`).
+  (`SIDECHAIN_CACHE_SESSIONS`).
 
 The stats come out the same.
 
@@ -52,7 +52,7 @@ The stats come out the same.
 
 The stats are still counted on every write, though they are only read when the
 Stats page or the session's stats row is on screen; a pass on this session now
-takes about 0.4 s of the server's thread, nearly all of it the session's own
+takes about 0.3 s of the server's thread, nearly all of it the session's own
 transcript, parsed whole. Counting at the end of a turn, or when somebody
 looks, would save most of it. The walkthrough still reads every subagent file
 whole.

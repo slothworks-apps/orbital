@@ -32,8 +32,11 @@ const side = [
   // Resumed later: the wait in front of this prompt is not work.
   { type: 'user', isSidechain: true, agentId: 'a1', timestamp: at(60), message: { role: 'user', content: [{ type: 'text', text: 'go on' }] } },
   { type: 'api-request-blob', hash: 'h', message: { role: 'user', content: 'z'.repeat(1000) } },
+  // A type nobody here knows still says the agent was at work.
+  { type: 'new-type', isSidechain: true, agentId: 'a1', timestamp: at(65) },
   { type: 'assistant', isSidechain: true, timestamp: at(70), message: { role: 'assistant', content: [null, { type: 'text', text: 'ok' }] } },
   { type: 'assistant', isSidechain: true, agentId: 'a1', timestamp: at(80), requestId: 's2' },
+  { type: 'new-type', isSidechain: true, agentId: 'a1', timestamp: at(82) },
 ] as unknown as TranscriptEntry[];
 
 describe('forStats', () => {

@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTranscriptFile, type TranscriptEntry } from '../transcript/parser.js';
 import { CHAIN_TYPES } from '../transcript/liveBranch.js';
-import { StampedCache, fileStamp } from '../transcript/stampedCache.js';
+import { fileStamp } from '../transcript/stampedCache.js';
 import { subagentDirOf, subagentMetaFiles } from '../walkthrough/subagents.js';
 
 const SUBAGENT_FILE = /^agent-.*\.jsonl$/;
@@ -21,16 +21,43 @@ export interface SubagentMeta {
   agentType: string;
 }
 
-/**
- * How many subagent files' entries are kept: a working session is counted
- * again on every write, and nearly all of its subagents finished long ago.
- */
-const SIDECHAIN_CACHE_FILES = 1000;
-const sidechainCache = new StampedCache<TranscriptEntry[]>(SIDECHAIN_CACHE_FILES);
+/** A subagent file's entries as `forStats` cut them, under the file's stamp. */
+type SidechainFiles = Map<string, { stamp: string; entries: TranscriptEntry[] }>;
 
-/** One subagent file as `forStats` keeps it, read again only once it changed. Throws when it cannot be read. */
-function readSidechainFile(path: string): TranscriptEntry[] {
-  return sidechainCache.get(path, fileStamp(path) ?? '', () => readTranscriptFile(path, forStats));
+/**
+ * Sessions whose subagent files' entries are kept: a working session is
+ * counted again on every write, and nearly all of its subagents finished long
+ * ago. Counted in sessions, not files, because a pass reads every file of
+ * one: a limit in files that a session exceeds would never hit at all.
+ */
+const SIDECHAIN_CACHE_SESSIONS = 8;
+const sidechainCache = new Map<string, SidechainFiles>();
+
+/** Whether `forStats` left an entry whole, with everything that was said in it. */
+const isWhole = (entry: TranscriptEntry) => entry.isSidechain !== true && CHAIN_TYPES.has(entry.type);
+
+/** The files kept for a session, which becomes the last to be dropped. */
+function keptSidechains(dir: string): SidechainFiles {
+  const kept: SidechainFiles = sidechainCache.get(dir) ?? new Map();
+  sidechainCache.delete(dir);
+  sidechainCache.set(dir, kept);
+  while (sidechainCache.size > SIDECHAIN_CACHE_SESSIONS) sidechainCache.delete(sidechainCache.keys().next().value as string);
+  return kept;
+}
+
+/**
+ * One subagent file as `forStats` keeps it, read again only once it changed.
+ * A file with whole entries is not kept: they have no bound. Throws when it
+ * cannot be read.
+ */
+function readSidechainFile(kept: SidechainFiles, path: string): TranscriptEntry[] {
+  const stamp = fileStamp(path);
+  const hit = kept.get(path);
+  if (hit && hit.stamp === stamp) return hit.entries;
+  kept.delete(path);
+  const entries = readTranscriptFile(path, forStats);
+  if (stamp !== null && !entries.some(isWhole)) kept.set(path, { stamp, entries });
+  return entries;
 }
 
 /**
@@ -43,11 +70,11 @@ function readSidechainFile(path: string): TranscriptEntry[] {
  * A line that is no part of a conversation keeps only its place: the CLI logs
  * every request it makes in the same file (`api-request-blob`), which can be
  * a third of it. One that is, yet is not marked as a sidechain, is counted as
- * the session's own and stays whole.
+ * the session's own and stays whole (`isWhole`).
  */
 export function forStats(entry: TranscriptEntry): TranscriptEntry {
-  if (!CHAIN_TYPES.has(entry.type)) return { type: entry.type };
-  if (entry.isSidechain !== true) return entry;
+  if (isWhole(entry)) return entry;
+  if (entry.isSidechain !== true) return { type: entry.type };
   const { type, agentId, timestamp, requestId, message } = entry;
   const usage = message?.usage;
   return {
@@ -91,11 +118,12 @@ export function readSubagentEntries(transcriptPath: string): TranscriptEntry[] {
     return [];
   }
   const entries: TranscriptEntry[] = [];
+  const kept = keptSidechains(dir);
   for (const file of files) {
     try {
       // A loop rather than `push(...)`: spreading a large file's entries as
       // arguments overflows the call stack.
-      for (const entry of readSidechainFile(join(dir, file))) entries.push(entry);
+      for (const entry of readSidechainFile(kept, join(dir, file))) entries.push(entry);
     } catch {
       // One agent's file being unreadable costs that agent's tokens, not the
       // whole session's stats.
