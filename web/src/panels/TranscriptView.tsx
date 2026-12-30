@@ -569,6 +569,8 @@ export interface TranscriptViewProps {
    * surface, absent means no ⤢.
    */
   onMaximiseView?: (view: ViewMaximise) => void
+  /** False while the rows stand in for a history still being read; the ones that replace them do not play as arrivals. */
+  seated?: boolean
 }
 
 /**
@@ -880,6 +882,7 @@ export function TranscriptView({
   waitCaption,
   afterFirstTurn,
   onMaximiseView,
+  seated = true,
 }: TranscriptViewProps) {
   const [visibleCount, setVisibleCount] = useState(MAX_VISIBLE_MESSAGES)
   // The row under the pointer in pick mode. Forgotten when the mode ends, so
@@ -972,6 +975,7 @@ export function TranscriptView({
   // render and a layout effect would clear them a beat too late: the first
   // render after a switch would diff the new backlog against the
   // old resetKey's keys and light the whole thing up.
+  const arrivalKey = `${resetKey}:${seated}`
   const seenRef = useRef<{ resetKey: string; keys: string[] } | null>(null)
 
   useLayoutEffect(() => {
@@ -983,6 +987,11 @@ export function TranscriptView({
     jumpNextRef.current = true
     scrollerRef.current?.cancel()
   }, [resetKey])
+
+  // The history landing is an arrival too, not rows coming in: no easing down.
+  useLayoutEffect(() => {
+    jumpNextRef.current = true
+  }, [resetKey, seated])
 
   // A layout effect, and declared above the auto-scroll one, so the scroller
   // exists before the first paint's scroll-to-bottom needs it.
@@ -1078,12 +1087,12 @@ export function TranscriptView({
   // can't consume the arrivals before the first one has painted them; the
   // layout effect below is what moves the window forward, once per commit.
   const entering = useMemo(() => {
-    const prev = seenRef.current?.resetKey === resetKey ? seenRef.current.keys : null
+    const prev = seenRef.current?.resetKey === arrivalKey ? seenRef.current.keys : null
     return new Set(enteringKeys(prev, groups.map((g) => g.key)))
-  }, [groups, resetKey])
+  }, [groups, arrivalKey])
   useLayoutEffect(() => {
-    seenRef.current = { resetKey, keys: groups.map((g) => g.key) }
-  }, [groups, resetKey])
+    seenRef.current = { resetKey: arrivalKey, keys: groups.map((g) => g.key) }
+  }, [groups, arrivalKey])
 
   // What just arrived, for the jump-to-bottom indicator. The user's own turn
   // means they chose to continue the conversation, so it takes them back to

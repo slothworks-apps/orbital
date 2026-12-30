@@ -108,6 +108,8 @@ export function useSceneModel(): SceneModel {
           settings,
           transcripts: {},
           historyLoaded: {},
+          transcriptPreviews: {},
+          historyLoading: null,
           transcriptErrors: {},
           lastTurnResultAt: {},
           statsRevision: {},

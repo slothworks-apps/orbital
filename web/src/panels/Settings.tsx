@@ -1,4 +1,5 @@
 import { othersOn } from '../lib/providers'
+import { TRANSCRIPT_PREVIEW_CHOICES, TRANSCRIPT_PREVIEWS_KEY, transcriptPreviewChoice } from '../lib/transcriptPreviews'
 import { swatch } from '../lib/palette'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -189,6 +190,12 @@ export interface SettingsProps {
   open: boolean
   onClose: () => void
 }
+
+/** Settings → General → "Sessions kept ready" (spec 2026-12-30-transcript-previews-design). */
+const PREVIEW_OPTIONS = TRANSCRIPT_PREVIEW_CHOICES.map((value) => ({
+  value,
+  label: value === '0' ? 'Off' : `${value} sessions`,
+}))
 
 /**
  * Settings → General → "Delete sessions older than" (spec
@@ -399,7 +406,7 @@ type SectionKey = (typeof NAV_ITEMS)[number]['key']
  */
 const SECTION_KEYS = {
   claudeCode: ['claude_executable_path'],
-  data: ['delete_sessions_older_than_days'],
+  data: ['delete_sessions_older_than_days', TRANSCRIPT_PREVIEWS_KEY],
   notifyWhen: [
     NOTIFICATION_SETTING_KEYS.needsInput,
     NOTIFICATION_SETTING_KEYS.sessionEnded,
@@ -1420,6 +1427,22 @@ export function Settings({ open, onClose }: SettingsProps) {
                           </Row>
                         </>
                       )}
+
+                      <Row
+                        title="Sessions kept ready"
+                        setting={TRANSCRIPT_PREVIEWS_KEY}
+                        desc="Going back to one of the sessions you left last shows its conversation at once, while the newest messages load. More sessions take more memory."
+                      >
+                        <Select
+                          id="settings-transcript-previews"
+                          aria-label="Sessions kept ready"
+                          font="sans"
+                          options={PREVIEW_OPTIONS}
+                          value={transcriptPreviewChoice(settings)}
+                          onChange={(next) => void patchAndSet({ [TRANSCRIPT_PREVIEWS_KEY]: next })}
+                          className="w-[220px]"
+                        />
+                      </Row>
 
                       {/* The one row in this dialog that destroys anything. The
                     description has to carry the distinction the whole design

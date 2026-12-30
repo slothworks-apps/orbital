@@ -24,6 +24,8 @@ import { ReplyMediaSession } from './ReplyMedia'
 import { pickRewindTarget, useRewindUi } from '../store/rewind'
 import { sessionProviderName } from '../lib/providers'
 import { rewindTargetIds } from '../lib/rewind'
+import { PREVIEW_STALE, previewed } from '../lib/transcriptPreviews'
+import { MoonLoader } from '../ui/MoonLoader'
 import { withUnreadableHistory } from '../lib/unreadableHistory'
 import { setupTranscript } from '../lib/setup'
 import { SetupBlock, SetupPending, SetupQueue } from './SetupBlock'
@@ -74,7 +76,23 @@ export interface TranscriptProps {
  * history and the SDK-crash error banner.
  */
 export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
-  const messages = useOrbital(useShallow((s) => s.transcripts[sessionId] ?? []))
+  const held = useOrbital(useShallow((s) => s.transcripts[sessionId] ?? []))
+  // Until the history is seated, what the session showed when it was left
+  // (spec 2026-12-30-transcript-previews-design).
+  const preview = useOrbital((s) => (s.historyLoaded[sessionId] ? undefined : s.transcriptPreviews[sessionId]))
+  const loading = useOrbital((s) => s.historyLoading === sessionId)
+  const seated = useOrbital((s) => Boolean(s.historyLoaded[sessionId]))
+  const unreadable = useOrbital((s) => s.historyUnavailable?.[sessionId])
+  // The device's name while its history could not be read (`historyUnkept`).
+  const unkeptFrom = useOrbital((s) =>
+    s.historyUnkept?.[sessionId] ? (s.sessions[sessionId]?.machine?.name ?? null) : null,
+  )
+  // Still a preview with no read under way: the read failed, and the rows
+  // must not pass for the conversation as it is now.
+  const gap = !preview || loading
+    ? undefined
+    : unreadable ?? (unkeptFrom !== null ? `Nothing newer from ${unkeptFrom} is kept here yet.` : PREVIEW_STALE)
+  const messages = useMemo(() => (preview ? previewed(preview, held, gap) : held), [preview, held, gap])
   const loadOlder = useOrbital((s) => s.loadOlder)
   // Drives 1b's blinking caret on the turn that's still being written.
   const isWorking = useOrbital((s) => s.sessions[sessionId]?.status === 'working')
@@ -119,11 +137,6 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   )
 
   const [exhausted, setExhausted] = useState(false)
-  // The device's name while its history could not be read (`historyUnkept`).
-  const unkeptFrom = useOrbital((s) =>
-    s.historyUnkept?.[sessionId] ? (s.sessions[sessionId]?.machine?.name ?? null) : null,
-  )
-
   // Context compaction (spec 2026-09-28-context-compaction-design): what the
   // marks draw against, and the live block while one runs.
   const session = useOrbital((s) => s.sessions[sessionId])
@@ -176,8 +189,9 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   const sending = useOrbital((s) => Boolean(s.rewindSending[sessionId]))
   const pendingHidden = !sending ? (session?.rewindPending?.hiddenCount ?? null) : null
   const targets = useMemo(
-    () => (picking || picked ? rewindTargetIds(messages) : null),
-    [picking, picked, messages],
+    // None in a preview: a rewind counts and cuts the seated history.
+    () => ((picking || picked) && !preview ? rewindTargetIds(messages) : null),
+    [picking, picked, preview, messages],
   )
   const handlePick = useCallback(
     (message: ChatMessage, hiddenCount: number) => pickRewindTarget(sessionId, message, hiddenCount),
@@ -218,11 +232,10 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   // took over.
   const progress = useProgressFold(sessionId)
   const { frozenAt } = useProgressFrozen(sessionId)
-  const unreadable = useOrbital((s) => s.historyUnavailable?.[sessionId])
   const shown = useMemo(() => {
     const harnesses = [harness, removedHarness].filter((h): h is SessionHarness => h != null)
-    return withUnreadableHistory(withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt), unreadable)
-  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt, unreadable])
+    return withUnreadableHistory(withProgressRows(withHarnessRows(messages, harnessEvents, harnesses, since), progress, frozenAt), preview ? undefined : unreadable)
+  }, [messages, harnessEvents, harness, removedHarness, since, progress, frozenAt, preview, unreadable])
   const openProgress = useCallback(() => {
     // Beside, not toggled: a second press leaves it open.
     if (useOrbital.getState().progressPanel?.sessionId !== sessionId) useOrbital.getState().openProgress(sessionId)
@@ -284,7 +297,17 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
   return (
     // Reply thumbnails read named files through this session (24f A).
     <ReplyMediaSession.Provider value={sessionId}>
+    <div className="relative h-full">
+    {/* Nothing to draw yet: the moon, which waits `LOADER_DELAY_MS` before it
+        shows, so an ordinary open never flashes it. Keyed, so that the wait
+        starts over for each session. Over the view, whose footer still shows. */}
+    {loading && shown.length === 0 && !setup && (
+      <div key={sessionId} role="status" aria-label="Loading the conversation" className="pointer-events-none absolute inset-0">
+        <MoonLoader size="viewer" />
+      </div>
+    )}
     <TranscriptView
+      seated={seated}
       messages={pending ? NO_MESSAGES : shown}
       afterFirstTurn={setup && !pending ? <SetupBlock sessionId={sessionId} setup={setup} /> : undefined}
       jumpTo={jumpTo}
@@ -293,7 +316,8 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
       resetKey={sessionId}
       sessionId={sessionId}
       pendingDecisionId={pendingDecisionId}
-      onLoadOlder={handleLoadOlder}
+      // A preview has no cursor to page from: the store holds none of it.
+      onLoadOlder={preview ? undefined : handleLoadOlder}
       exhausted={exhausted}
       observerFactory={observerFactory}
       subagents={subagents}
@@ -373,6 +397,7 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
         </>
       }
     />
+    </div>
     </ReplyMediaSession.Provider>
   )
 }

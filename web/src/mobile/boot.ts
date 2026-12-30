@@ -9,7 +9,7 @@ import { hostsToReread } from '../lib/providers'
 import { configurePdf } from '../lib/pdf'
 import { configureSocket, getSocket } from '../lib/socket'
 import { configureViewSource } from '../lib/views/source'
-import { configureTranscriptPages, rereadProviders, rereadProvidersOf, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
+import { configureTranscriptPages, configureTranscriptPreviews, rereadProviders, rereadProvidersOf, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
 import { connect, recheckOnForeground } from './connect'
 import { wireCache } from './cacheWriter'
 import { markSummarized, wireEndedFold } from './endedFold'
@@ -85,6 +85,7 @@ export async function boot(): Promise<void> {
   // Armed alerts that ring while the phone is connected (spec 2026-12-21-armed-alert-design § 6).
   wireArmedAlerts()
   configureTranscriptPages(TRANSCRIPT_PAGE_SIZE)
+  configureTranscriptPreviews(false)
   applySystemTextScale()
   configureApi({
     fetch: makeTunnelFetch(clientRef),

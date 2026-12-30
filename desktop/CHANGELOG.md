@@ -5,6 +5,9 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [Unreleased]
 ### Added
 - Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.
+- Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
+- Going back to a session shows its conversation at once, while the newest messages load. Settings → General → Sessions kept ready sets how many sessions this covers, 10 unless you change it, or turns it off.
+- A conversation that takes a moment to load shows an orbiting moon instead of an empty panel.
 ### Changed
 - Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation, Views and Browser bridge have their own sections, and the fork and handoff instructions are in Sessions.
 - Settings uses the height of the window, and closes with a click outside it.
@@ -15,11 +18,11 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ### Fixed
 - The buttons in Dictation's settings are the same size as everywhere else in Settings.
 - New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
+- Opening a session with many subagents and images no longer freezes Orbital for several seconds each time you come back to it.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed
 - Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.
-- Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
 
 ## [0.57.0] — 2026-12-30
 ### Added

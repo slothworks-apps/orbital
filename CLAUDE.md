@@ -128,6 +128,9 @@ before and after, scope, design, demo, the phone decision and any version
 bump. `gh pr create --body` does not fill the template in, so write the
 body to its sections. Leave a placeholder you cannot fill (a screenshot, a
 design link) in place, so what is missing stays visible.
+Screenshots let the maintainer see a contributor's change; the
+maintainer's own PRs (author `tominek`) do not need them, so leave the
+placeholder there without mentioning it in the report.
 Labels: `desktop`, `relay`, `mobile` for each app the change reaches (the
 same mapping as Versions above), `site` for a change that reaches the
 website (a change under `web/src` can reach it too, through its demos),
@@ -138,6 +141,10 @@ existing label fits, ask before creating one (`gh label list` shows them).
 After opening a PR that adds or changes a feature the user sees, run
 `/orbital-code-review` on it. Its feature review is posted to the PR as an
 `ORBITAL FEATURE REVIEW` comment, where the maintainer reads it.
+
+`main` requires the maintainer's approval, so GitHub shows every open PR as
+`BLOCKED`. The maintainer merges their own PRs with a bypass. With CI green
+and no conflicts, report such a PR as ready to merge.
 
 ### Every feature has a scope answer
 
