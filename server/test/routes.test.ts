@@ -2375,6 +2375,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
       close();
     });
 
+    it('puts both in one group while groups are on, and leaves them apart otherwise', async () => {
+      const off = await withParent();
+      await off.runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(off.db, SERVER_MINTED)?.galaxy_id).toBeNull();
+      off.close();
+      const { db, runner, close } = await withParent();
+      db.insert(settings).values({ key: 'galaxies_enabled', value: 'true' }).run();
+      await runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(db, SERVER_MINTED)?.galaxy_id).toBeTruthy();
+      expect(rowOf(db, CLIENT_ID)?.galaxy_id).toBe(rowOf(db, SERVER_MINTED)?.galaxy_id);
+      close();
+    });
+
     // Spec 2026-12-29-more-than-one-ai-provider-design § 2c.
     it('starts the child on the parent\'s provider', async () => {
       const acme = fakeDriver('acme');

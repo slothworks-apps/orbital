@@ -93,6 +93,8 @@ import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarne
 import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
+import { registerGalaxyRoutes } from './galaxies.js';
+import { GalaxyService } from '../galaxies/service.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
@@ -701,6 +703,16 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
     if (row) ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
   };
+  /** The groups of sessions (spec 2026-12-29-galaxy-design). */
+  const galaxies = new GalaxyService({
+    db,
+    setting: (key) => ctx.settings.get(key),
+    isOpen: (row) => statusOf(ctx, row) !== 'ended',
+    branchOf: (row) => {
+      const git = ctx.git.locate(row.cwd);
+      return git && !git.detached && !git.defaultBranch ? git.ref : null;
+    },
+  });
   /** Parsed transcripts by path, so paging back does not re-parse per page. */
   const transcriptMessages = new StampedCache<BranchRead>(TRANSCRIPT_CACHE_SESSIONS);
   /** Pending and sent rewinds (spec 2026-09-29-rewind-design § Pending rewind). */
@@ -2587,6 +2599,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .onConflictDoNothing()
         .run();
     }
+    if (spawnedBy && galaxies.joinParent(spawnedBy, sessionId)) publishSession(spawnedBy);
     // A browser that minted the id subscribed before this row existed, when
     // its `cwd` could not be looked up yet — so the watch starts here. A
     // setup's session was watched in the main checkout while it was set up:
@@ -3456,6 +3469,22 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
   }
 
+  /** Ends a session without removing its worktree, which is the user's *Keep* of it. */
+  async function endKeepingWorktree(row: SessionRow, end: (id: string) => Promise<void>): Promise<void> {
+    const tree = worktrees.linkedTreeOf(row);
+    await end(row.id);
+    if (tree) worktrees.dismiss(tree.dirs.root);
+  }
+
+  registerGalaxyRoutes(app, {
+    galaxies,
+    sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+    statusOf: (row) => statusOf(ctx, row),
+    sourceOf: (row) => sourceOf(ctx, row),
+    end: (row) => endKeepingWorktree(row, endSession),
+    publish: publishSession,
+  });
+
   // End session (spec 2026-09-23-end-session-design): the header's plain
   // "close this session" — the same `endSession` that `/clear` makes, under
   // a name that says what the button does. `{ unpin: true }` is the trash's
@@ -3487,9 +3516,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (discardSession(id)) return { ok: true } satisfies EndSessionResult;
     const end = (sid: string) => endSession(sid, { unpin: unpin === true });
     if (!removeWorktree) {
-      const tree = worktrees.linkedTreeOf(row);
-      await end(id);
-      if (tree) worktrees.dismiss(tree.dirs.root);
+      await endKeepingWorktree(row, end);
       return { ok: true } satisfies EndSessionResult;
     }
     const res = await worktrees.remove(row, {
@@ -3538,13 +3565,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * 2026-09-24-sessions-end-only-by-hand-design § 3). The session comes back
    * `idle`, with no process — the next message revives it, as for any
    * sleeping session. A terminal session is refused: its end is the CLI
-   * exiting, which no stamp here can take back.
+   * exiting, which no stamp here can take back. `cutOff: true` says the End
+   * stopped it mid-turn: that turn does not come back, and the session says
+   * so until it runs another.
    */
   app.post('/api/sessions/:id/reopen', (req, reply) => {
     const { id } = req.params as { id: string };
+    const { cutOff } = (req.body ?? {}) as { cutOff?: unknown };
     const row = db.select({ source: sessions.source }).from(sessions).where(eq(sessions.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not found' });
     if (row.source !== 'web') return reply.code(409).send({ error: 'terminal_session' });
+    if (cutOff === true) db.update(sessions).set({ interruptedAt: Date.now() }).where(eq(sessions.id, id)).run();
     stampEnded(id, null);
     return { ok: true };
   });
@@ -3654,6 +3685,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // The manual picks and the rule tags taken off by hand; the rule tags
     // themselves follow from the folder once the rules are applied below.
     copyManualTags(id, newId);
+    galaxies.succeed(id, newId);
     const newRow = db.select(sessionColumns).from(sessions).where(eq(sessions.id, newId)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, newRow) });
     if (carryHarness !== true) return { ok: true, sessionId: newId };
