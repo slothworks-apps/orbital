@@ -8,6 +8,8 @@ import { machineOffline } from '../lib/devices'
 import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
+import { canGroup, galaxiesEnabled, groupsOf } from '../lib/galaxies'
+import { addToGroup, pickWith, takeOutOfGroup } from '../store/galaxies'
 import { forkEnabled } from '../lib/experimental'
 import { workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
@@ -137,8 +139,15 @@ function SessionMenu({
   })
   const retitling = useSessionActions((s) => s.retitling.includes(sessionId))
   const setSessionPinned = useOrbital((s) => s.setSessionPinned)
-  /** Change tag swaps the tag list in for the actions, as the phone's sheet does. */
-  const [view, setView] = useState<'actions' | 'tag'>('actions')
+  // The groups shown, or null while the session cannot be in one.
+  const sessions = useOrbital((s) => s.sessions)
+  const settings = useOrbital((s) => s.settings)
+  const groups = useMemo(
+    () => (session && galaxiesEnabled(settings) && canGroup(session) ? groupsOf(sessions, settings) : null),
+    [session, sessions, settings],
+  )
+  /** Change tag and Add to group swap their list in for the actions, as the phone's sheet does. */
+  const [view, setView] = useState<'actions' | 'tag' | 'group'>('actions')
   // Remove worktree is listed for every worktree session and pressable once
   // the worktree is known to be removable — never while another session is in it (C3).
   const { state: worktree } = useSessionWorktree(session, true)
@@ -154,6 +163,7 @@ function SessionMenu({
   const tag = primaryTag(session.tagIds, tags)
   const pinned = session.pinnedAt != null
   const path = workingDirOf(session)
+  const ownGroup = session.galaxy ? groups?.get(session.galaxy.id) : undefined
 
   function item(action: ContextAction, disabled: boolean): MenuItem {
     const id = sessionId
@@ -176,6 +186,10 @@ function SessionMenu({
         }
       case 'tag':
         return { key: action, label: 'Change tag', icon: tag && <TagDot hue={tag.hue} />, disabled, keepsOpen: true, onSelect: () => setView('tag') }
+      case 'group':
+        return { key: action, label: ownGroup ? 'Move to group' : 'Add to group', disabled, keepsOpen: true, onSelect: () => setView('group') }
+      case 'ungroup':
+        return { key: action, label: 'Take out of group', detail: ownGroup?.name, disabled, onSelect: () => void takeOutOfGroup(id) }
       case 'pin':
         return {
           key: action,
@@ -260,16 +274,33 @@ function SessionMenu({
         }),
       ),
     ]
+  } else if (view === 'group') {
+    // The groups with sessions of the same tag come first: the likely ones.
+    const tagOf = (s: typeof session) => primaryTag(s.tagIds, tags)?.id
+    const near = (g: { sessions: Array<typeof session> }) => (g.sessions.some((s) => tagOf(s) === tag?.id) ? 0 : 1)
+    const others = [...(groups?.values() ?? [])]
+      .filter((g) => g !== ownGroup)
+      .sort((a, b) => near(a) - near(b) || a.name.localeCompare(b.name))
+    entries = [
+      { key: 'back', label: 'Back', icon: '‹', keepsOpen: true, onSelect: () => setView('actions') },
+      MENU_SEPARATOR,
+      ...others.map(
+        (g): MenuItem => ({ key: `group-${g.id}`, label: g.name, onSelect: () => void addToGroup(g.id, [sessionId]) }),
+      ),
+      ...(others.length > 0 ? ([MENU_SEPARATOR] as const) : []),
+      { key: 'new-group', label: 'New group…', onSelect: () => pickWith(sessionId) },
+    ]
   } else {
-    const groups = contextMenuGroups(session, {
+    const rows = contextMenuGroups(session, {
       offline,
       detachable: hasDesktopBridge(),
       worktree: session.git?.worktree === true,
       forks,
+      group: groups && (ownGroup ? 'in' : 'none'),
     })
     entries = []
-    moves = groups.some((group) => group.some((row) => row.action === 'move-to-repo'))
-    for (const [i, group] of groups.entries()) {
+    moves = rows.some((group) => group.some((row) => row.action === 'move-to-repo'))
+    for (const [i, group] of rows.entries()) {
       if (i > 0) entries.push(MENU_SEPARATOR)
       for (const row of group) entries.push(item(row.action, row.disabled))
     }

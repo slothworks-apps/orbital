@@ -78,6 +78,8 @@ export function MapShell(props: {
   children?: React.ReactNode
   showZoomColumn?: boolean
   showCameraReadout?: boolean
+  /** False inside a group, whose bar says what its sessions do. */
+  showReadout?: boolean
   onZoomIn?: () => void
   onZoomOut?: () => void
   onFit?: () => void
@@ -121,7 +123,7 @@ export function MapShell(props: {
   return (
     <div className="pointer-events-none absolute inset-0 z-[6]">
       {/* Aggregate readout (1a, right:24px/top:24px) */}
-      <div
+      {props.showReadout !== false && <div
         data-overlay="aggregate"
         className={[
           'pointer-events-none absolute top-6 flex flex-col items-end gap-2',
@@ -145,7 +147,7 @@ export function MapShell(props: {
             )
           })}
         </div>
-      </div>
+      </div>}
 
       {/* Camera readout */}
       {props.showCameraReadout !== false && (

@@ -1428,6 +1428,17 @@ body {
   }
 }
 
+/* The Desk's mats coming back after the inside of a group (`Feature - Galaxy` 85g). */
+@keyframes orbital-desk-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.orbital-desk-in {
+  animation: orbital-desk-in 0.24s ease-out;
+}
+
 .orbital-jump-rays {
   animation: orbital-jump-rays 1.05s ease-in both;
 }

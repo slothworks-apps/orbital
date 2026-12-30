@@ -1,5 +1,5 @@
 import { swatch } from '../lib/palette'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -13,7 +13,10 @@ import {
 import { api } from '../lib/api'
 import { shortcutLabel } from '../lib/keymap'
 import { useCommand } from '../lib/commands'
-import { partitionSessions } from '../lib/sidebarOrder'
+import { activeRows, partitionSessions } from '../lib/sidebarOrder'
+import { groupState, type SessionGroup } from '../lib/galaxies'
+import { clickPicks, toggleFold, unfoldGroup, useGalaxyUi } from '../store/galaxies'
+import { useGroups } from './GroupLayer'
 import { reportError } from '../lib/errors'
 import { hasDesktopBridge } from '../lib/desktop'
 import { TopGlint } from '../ui/TopGlint'
@@ -347,6 +350,7 @@ function SessionRow({
   history = false,
   detached = false,
   deviceName = null,
+  nested = false,
 }: {
   session: ApiSession
   tags: Tag[]
@@ -359,13 +363,16 @@ function SessionRow({
   deviceName?: string | null
   /** Open in a detached window (spec: 2026-09-23-detached-session-windows-design). */
   detached?: boolean
-  onSelect: (id: string) => void
+  onSelect: (id: string, shift?: boolean) => void
   onTogglePin: (id: string, pinned: boolean) => void
   right: ReactNode
+  /** Under its group's row (canvas `Feature - Galaxy` 85f): indented, and the name alone. */
+  nested?: boolean
   /** History rows sit a notch tighter and lighter than active ones (1a). */
   history?: boolean
 }) {
   const hue = rowHue(session, tags)
+  const picked = useGalaxyUi((s) => s.picked.includes(session.id))
   const pinned = session.pinnedAt != null
   const dirMark = useClaudeDirMark(localClaudeDirId(session))
   const providerMark = useProviderMark(session)
@@ -397,21 +404,24 @@ function SessionRow({
         offline ? 'opacity-50' : history ? 'opacity-75' : '',
         selected
           ? 'border border-line/12 bg-line/7'
-          : 'border border-transparent',
+          : picked
+            ? 'border border-ink-100/45'
+            : 'border border-transparent',
       ].join(' ')}
     >
       <button
         type="button"
-        onClick={() => onSelect(session.id)}
+        onClick={(e) => onSelect(session.id, e.shiftKey)}
         aria-current={selected ? 'true' : undefined}
         aria-label={session.title}
         className="absolute inset-0 h-full w-full rounded-lg"
       />
       <div
         className={[
-          'pointer-events-none relative flex w-full items-center gap-2.5 px-2.5 text-left',
+          'pointer-events-none relative flex w-full items-center gap-2.5 pr-2.5 text-left',
+          nested ? 'pl-[26px]' : 'pl-2.5',
           // 1a: 9px vertical on active rows, 8px on history rows.
-          history ? 'py-2' : 'py-[9px]',
+          nested ? 'py-1.5' : history ? 'py-2' : 'py-[9px]',
         ].join(' ')}
       >
         <RowDot hue={hue} status={shownStatus(session)} offline={offline} />
@@ -423,7 +433,7 @@ function SessionRow({
             <span
               className={[
                 'min-w-0 truncate fs-13 text-ink-100',
-                history ? 'font-medium' : 'font-semibold',
+                history || nested ? 'font-medium' : 'font-semibold',
               ].join(' ')}
             >
               {session.title}
@@ -437,7 +447,7 @@ function SessionRow({
             )}
             {!history && isReadOnly(session) && <ReadOnlyBadge />}
           </span>
-          {dirMark || providerMark ? (
+          {nested ? null : dirMark || providerMark ? (
             // Canvas 44b: the directory's mark opens the meta line, before the
             // path, at the same x on every row so a column of them can be
             // scanned. It takes the pointer for its tooltip and passes the
@@ -468,6 +478,46 @@ function SessionRow({
         </span>
         <span className="shrink-0">{right}</span>
       </div>
+    </li>
+  )
+}
+
+/**
+ * A group's row in ACTIVE (canvas `Feature - Galaxy` 85f): a press unfolds
+ * it into its sessions, for reaching one without going inside; a right-click
+ * opens the group's menu, which has Open.
+ */
+function GroupRow({ group, unfolded }: { group: SessionGroup; unfolded: boolean }) {
+  const { word } = groupState(group.sessions)
+  const inside = useGalaxyUi((s) => s.openId === group.id)
+  const menuSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  return (
+    <li
+      onContextMenu={(e) => {
+        e.preventDefault()
+        useGalaxyUi.setState({ menu: { id: group.id, at: { x: e.clientX, y: e.clientY } } })
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={unfolded}
+        onClick={() => toggleFold(group.id)}
+        className={[
+          'flex w-full items-center gap-[9px] rounded-lg border border-transparent px-[9px] py-[9px] text-left transition-colors hover:bg-ink-50/5',
+          inside ? 'bg-line/7' : menuSubject ? 'bg-ink-50/5' : '',
+        ].join(' ')}
+      >
+        <span aria-hidden className="block w-[9px] shrink-0 fs-8 text-ink-900/60">
+          {unfolded ? '▾' : '▸'}
+        </span>
+        <span className="min-w-0 flex-1 truncate fs-13 font-semibold text-ink-100">{group.name}</span>
+        <span
+          className="shrink-0 whitespace-nowrap font-mono fs-9.5 uppercase tracking-[0.08em]"
+          style={{ color: stateColor(word) }}
+        >
+          {stateWord(word, 0)}
+        </span>
+      </button>
     </li>
   )
 }
@@ -642,11 +692,22 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
   )
 
   const handleSelect = useCallback(
-    (id: string) => {
+    (id: string, shift = false) => {
+      if (clickPicks(id, shift)) return
       void select(id)
     },
     [select]
   )
+
+  // ACTIVE with its groups folded into rows of their own. Opening a session
+  // of one, from anywhere, unfolds it, so the selection is never hidden.
+  const groups = useGroups()
+  const unfolded = useGalaxyUi((s) => s.unfolded)
+  const rows = useMemo(() => activeRows(active, groups, search), [active, groups, search])
+  const selectedGroupId = useOrbital((s) => (selectedId ? s.sessions[selectedId]?.galaxy?.id : undefined))
+  useEffect(() => {
+    if (selectedGroupId) unfoldGroup(selectedGroupId)
+  }, [selectedId, selectedGroupId])
 
   // Right-click on a row, pinned ones included: the session's context menu,
   // whose Open is the row's click (spec 2026-10-24-session-context-menu-design).
@@ -722,6 +783,23 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
     observer.observe(el)
     return () => observer.disconnect()
   }, [observerFactory, loadMore, exhausted])
+
+  const activeRow = (s: ApiSession, nested: boolean) => (
+    <SessionRow
+      key={s.id}
+      session={s}
+      tags={tags}
+      selected={s.id === selectedId}
+      detached={detachedIds.includes(s.id)}
+      onSelect={handleSelect}
+      onTogglePin={handleTogglePin}
+      onContextMenu={handleContextMenu ?? undefined}
+      menuSubject={s.id === menuSubjectId}
+      deviceName={deviceNameOf(s)}
+      nested={nested}
+      right={<RowStatus session={s} />}
+    />
+  )
 
   // Both layers stay mounted inside one width-animating Panel and cross-fade,
   // per the canvas export's collapse transition (width .42s cubic-bezier +
@@ -932,21 +1010,16 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
           />
         </SectionHeading>
         <ul className="flex flex-col gap-0.5 px-2" aria-label="Active sessions">
-          {active.map((s) => (
-            <SessionRow
-              key={s.id}
-              session={s}
-              tags={tags}
-              selected={s.id === selectedId}
-              detached={detachedIds.includes(s.id)}
-              onSelect={handleSelect}
-              onTogglePin={handleTogglePin}
-              onContextMenu={handleContextMenu ?? undefined}
-              menuSubject={s.id === menuSubjectId}
-              deviceName={deviceNameOf(s)}
-              right={<RowStatus session={s} />}
-            />
-          ))}
+          {rows.map((row) => {
+            if (row.kind === 'session') return activeRow(row.session, false)
+            const open = unfolded.includes(row.group.id)
+            return (
+              <Fragment key={`group-${row.group.id}`}>
+                <GroupRow group={row.group} unfolded={open} />
+                {open && row.sessions.map((s) => activeRow(s, true))}
+              </Fragment>
+            )
+          })}
         </ul>
 
         <SectionHeading label="HISTORY" headingRef={historyHeadingRef} />

@@ -19,6 +19,8 @@ interface GalaxyUi {
   picked: readonly string[]
   /** *Add sessions…*: the picked ones go to this group, and a plain click picks. */
   addingTo: string | null
+  /** *New group…* in a session's menu: a plain click picks what goes with it. */
+  picking: boolean
   /** A group just made, whose name is still a field (85d MAKE 3). */
   namingId: string | null
   /** The planets on their way together, before the group is made (85d MAKE 2). */
@@ -36,6 +38,7 @@ export const useGalaxyUi = create<GalaxyUi>(() => ({
   finishJump: null,
   picked: [],
   addingTo: null,
+  picking: false,
   namingId: null,
   gathering: [],
   endingId: null,
@@ -55,7 +58,7 @@ export function groupNow(id: string): SessionGroup | undefined {
 /** Goes into a group, where the map's theme draws groups at all. */
 export function openGroup(id: string): void {
   if (mapTheme(useOrbital.getState().settings) === 'archipelago') return
-  if (groupNow(id)) set({ openId: id, menu: null, picked: [], addingTo: null, namingId: null })
+  if (groupNow(id)) set({ openId: id, menu: null, picked: [], addingTo: null, picking: false, namingId: null })
 }
 
 export function closeGroup(): void {
@@ -68,9 +71,9 @@ export function closeGroup(): void {
  * no session open the inside is left. False when it had nothing to do.
  */
 export function escapeGroup(sessionOpen: boolean): boolean {
-  const { finishJump, picked, addingTo, openId } = get()
+  const { finishJump, picked, openId } = get()
   if (finishJump) finishJump()
-  else if (picked.length > 0 || addingTo !== null) dropPicked()
+  else if (picked.length > 0 || clicksPick()) dropPicked()
   else if (openId !== null && !sessionOpen) closeGroup()
   else return false
   return true
@@ -86,9 +89,17 @@ export function togglePicked(sessionId: string): void {
   }))
 }
 
-export function dropPicked(): void {
-  set({ picked: [], addingTo: null })
+/** *New group…*: the session is picked, and the next clicks pick what goes with it. */
+export function pickWith(sessionId: string): void {
+  set({ picked: [sessionId], openId: null, picking: true, addingTo: null })
 }
+
+export function dropPicked(): void {
+  set({ picked: [], addingTo: null, picking: false })
+}
+
+/** Whether a plain click picks now instead of opening. */
+export const clicksPick = (s: Pick<GalaxyUi, 'addingTo' | 'picking'> = get()): boolean => s.addingTo !== null || s.picking
 
 /**
  * What a click on a session does before it opens it: with ⇧, or while
@@ -96,14 +107,14 @@ export function dropPicked(): void {
  */
 export function clickPicks(sessionId: string, shift: boolean): boolean {
   if (!galaxiesEnabled(useOrbital.getState().settings)) return false
-  if (!shift && get().addingTo === null) return false
+  if (!shift && !clicksPick()) return false
   togglePicked(sessionId)
   return true
 }
 
 /** *Add sessions…*: back to the map, where the next clicks pick what goes in. */
 export function pickForGroup(id: string): void {
-  set({ openId: null, menu: null, picked: [], addingTo: id })
+  set({ openId: null, menu: null, picked: [], addingTo: id, picking: false })
 }
 
 /**
@@ -120,7 +131,7 @@ export function groupPicked(): void {
   }
   if (picked.length < GALAXY_MIN_SESSIONS) return
   if (openId === null && mapTheme(useOrbital.getState().settings) === 'planets') {
-    set({ gathering: picked, picked: [] })
+    set({ gathering: picked, picked: [], picking: false })
   } else void makeGroup(picked)
 }
 
@@ -128,7 +139,7 @@ export function groupPicked(): void {
 export async function makeGroup(sessionIds: readonly string[]): Promise<void> {
   try {
     const { id } = await api.createGroup([...sessionIds])
-    set({ namingId: id, picked: [] })
+    set({ namingId: id, picked: [], picking: false })
   } catch (err) {
     reportError(err, 'Could not make the group')
   }
@@ -191,6 +202,11 @@ export async function endGroup(id: string): Promise<void> {
       },
     },
   })
+}
+
+/** Opens a group's row in the sidebar; nothing when it is open already. */
+export function unfoldGroup(id: string): void {
+  set((s) => (s.unfolded.includes(id) ? s : { unfolded: [...s.unfolded, id] }))
 }
 
 export function toggleFold(id: string): void {

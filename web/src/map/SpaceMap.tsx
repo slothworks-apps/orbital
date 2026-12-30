@@ -53,7 +53,9 @@ import { groupBodyId, type SceneLabel, type SceneModel } from './sceneModel'
 import { GalaxyBody, GalaxyHaze, GatherMarks, JoinEdge, groupPill } from './GalaxyBody'
 import { JumpLight, useGroupJump } from './useGroupJump'
 import { canGroup, galaxiesEnabled } from '../lib/galaxies'
-import { addToGroup, clickPicks, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../store/galaxies'
+import { ReleaseChip } from '../panels/GroupLayer'
+import { atMapEdge } from './takeOut'
+import { addToGroup, clickPicks, clicksPick, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../store/galaxies'
 import {
   HOLE_DROP_RADIUS,
   bodyUnderDrag,
@@ -526,8 +528,6 @@ function useFlyTo(setCamera: (next: CameraState) => void) {
 const JOIN_HOLD_MS = 500
 /** How long picked planets drift to their middle (85d MAKE 2). */
 const GATHER_MS = 900
-/** Inside a group: how near the edge of the open map a planet is let go to be taken out. */
-const TAKE_OUT_EDGE_PX = 48
 
 /** The body in hand has been held over this one long enough. */
 interface Join {
@@ -604,7 +604,7 @@ export function SpaceMap({
   const inside = shownId !== null
   const model = useSceneModel('map', shownId)
   const picked = useGalaxyUi((s) => s.picked)
-  const picking = useGalaxyUi((s) => s.picked.length > 0 || s.addingTo !== null)
+  const picking = useGalaxyUi((s) => s.picked.length > 0 || clicksPick(s))
   const namingId = useGalaxyUi((s) => s.namingId)
   const gathering = useGalaxyUi((s) => s.gathering)
   const groupMenuId = useGalaxyUi((s) => (s.menu && !(s.menu.at instanceof Element) ? s.menu.id : null))
@@ -925,7 +925,7 @@ export function SpaceMap({
     [selectPlanet]
   )
   const handleOpenGroup = useCallback((id: string) => {
-    if (draggedRef.current || shiftRef.current || useGalaxyUi.getState().addingTo !== null) return
+    if (draggedRef.current || shiftRef.current || clicksPick()) return
     openGroup(id)
   }, [])
   const handleGroupMenu = useCallback((id: string, e: MouseEvent) => {
@@ -1086,15 +1086,7 @@ export function SpaceMap({
 
   /** Inside a group: whether the pointer is at the edge of the open map, where letting go takes the planet out. */
   const atEdge = useCallback(
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect()
-      return (
-        e.clientX - rect.left < mapInsets.left + TAKE_OUT_EDGE_PX ||
-        rect.right - e.clientX < mapInsets.right + TAKE_OUT_EDGE_PX ||
-        e.clientY - rect.top < mapInsets.top + TAKE_OUT_EDGE_PX ||
-        rect.bottom - e.clientY < TAKE_OUT_EDGE_PX
-      )
-    },
+    (e: ReactPointerEvent<HTMLDivElement>) => atMapEdge(e, e.currentTarget, mapInsets),
     [mapInsets],
   )
 
@@ -1346,7 +1338,7 @@ export function SpaceMap({
     (e: ReactWheelEvent<HTMLDivElement>) => {
       // The map holds still under an open context menu: the menu is about
       // a planet, and zooming would carry it away from under the menu.
-      if (useSessionActions.getState().menu) return
+      if (useSessionActions.getState().menu || useGalaxyUi.getState().menu) return
       cancelCameraMotion()
       // Read the geometry out here, not inside the updater: React may run the
       // updater after the event has been handed back, when `currentTarget` is
@@ -1712,11 +1704,9 @@ export function SpaceMap({
 
         {/* What letting go would do (canvas `Feature - Galaxy` 85d). */}
         {(join || takingOut) && (
-          <div className="absolute flex justify-center" style={{ bottom: overlayBottomPx + 54, left: mapInsets.left, right: mapInsets.right }}>
-            <span className="flex h-10 items-center rounded-[11px] border border-line/20 bg-panel/96 px-3.5 fs-12.5 text-ink-100">
-              {takingOut ? 'Release to take it out' : join?.group ? `Release to add to ${join.group.name}` : 'Release to group'}
-            </span>
-          </div>
+          <ReleaseChip>
+            {takingOut ? 'Release to take it out' : join?.group ? `Release to add to ${join.group.name}` : 'Release to group'}
+          </ReleaseChip>
         )}
 
         {/* Aggregate readout (1a, right:24px/top:24px), plain text end to end.

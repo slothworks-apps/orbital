@@ -35,6 +35,11 @@ import { loginWaitLabels } from '../../lib/profileLogin'
 import { LoginCardBlock } from '../../panels/LoginNotice'
 import { useSessionMenu, useSessionMenuSubject } from '../../panels/SessionContextMenu'
 import { useSessionActions } from '../../store/sessionActions'
+import { addToGroup, clickPicks, clicksPick, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../../store/galaxies'
+import { canGroup, galaxiesEnabled, groupHoverLine } from '../../lib/galaxies'
+import { GroupNameField, ReleaseChip } from '../../panels/GroupLayer'
+import { atMapEdge } from '../takeOut'
+import { Button } from '../../ui/Button'
 import { contextLevelOklch, oklchCss, CONTEXT_CRITICAL_OKLCH } from '../../lib/usage'
 import { reportError } from '../../lib/errors'
 import { useNow } from '../../lib/useNow'
@@ -42,7 +47,7 @@ import { useDocumentHidden, useWindowFocused } from '../../lib/useWindowFocused'
 import { ProviderLine } from '../../ui/ProviderMark'
 import { StateDot } from '../../ui/StateDot'
 import { useSceneModel } from '../useSceneModel'
-import { deskCardMeta, type ScenePlanet } from '../sceneModel'
+import { deskCardMeta, groupBodyId, type SceneGroup, type ScenePlanet } from '../sceneModel'
 import { WithAge } from '../WithAge'
 import { prefersReducedMotion } from '../transition'
 import { OFFLINE_OPACITY } from '../visuals'
@@ -50,7 +55,7 @@ import { isMemberOffline } from '../../lib/devices'
 import { COMPACT_COMMAND } from '../Planet'
 import { MapShell, useMapInsets } from '../shell/MapShell'
 import { swatch } from '../../lib/palette'
-import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from './order'
+import { anchorForMatMove, deskOrder, matDropSlot, matOrder } from './order'
 import { toolWord } from '../../lib/toolWords'
 
 const DRAG_THRESHOLD_PX = 3
@@ -60,6 +65,9 @@ const MAT_GAP_PX = 14
 const STRIP_WINDOW_MS = 120_000
 /** The card column's gap (`gap-2.5`), which a folded card gives back. */
 const CARD_GAP_PX = 10
+/** Canvas `Feature - Galaxy` 85g: a stack spreads into its cards in 400 ms, 18 px apart. */
+const SPREAD_MS = 400
+const SPREAD_GAP_PX = 18
 /** Canvas 50h: a card whose device chip goes off folds away in 240 ms. */
 const CARD_FOLD_MS = 240
 
@@ -113,7 +121,13 @@ type Drag =
  * the desk scrolls sideways. The only continuous motion is the tool strip.
  */
 export function DeskMap() {
-  const model = useSceneModel()
+  const openId = useGalaxyUi((s) => s.openId)
+  // The inside drawn now: it trails `openId` while the cards go back under their stack.
+  const [shownId, setShownId] = useState(openId)
+  const spreadFrom = useRef<DOMRect | null>(null)
+  const model = useSceneModel('map', shownId)
+  const picked = useGalaxyUi((s) => s.picked)
+  const [join, setJoin] = useState<string | 'out' | null>(null)
   const settings = useOrbital((s) => s.settings)
   const select = useOrbital((s) => s.select)
   const trashSession = useOrbital((s) => s.trashSession)
@@ -134,12 +148,13 @@ export function DeskMap() {
   const drawerRef = useRef<HTMLButtonElement>(null)
 
   const mats = useMemo(() => {
-    const byTag = new Map<number, ScenePlanet[]>()
-    for (const p of model.planets) byTag.set(p.tagId, [...(byTag.get(p.tagId) ?? []), p])
+    const byTag = new Map<number, DeskItem[]>()
+    for (const item of [...model.planets, ...model.groups])
+      byTag.set(item.tagId, [...(byTag.get(item.tagId) ?? []), item])
     return matOrder(model.anchors.filter((a) => byTag.has(a.tagId))).map((a) => ({
       anchor: a,
       label: model.labels.find((l) => l.tagId === a.tagId)?.text ?? '',
-      cards: cardOrder(byTag.get(a.tagId)!),
+      cards: deskOrder(byTag.get(a.tagId)!, idOf),
     }))
   }, [model])
 
@@ -156,13 +171,65 @@ export function DeskMap() {
   // ⌘F on the desk brings the selected card into view; there is no camera to fit.
   const fit = useCallback(() => {
     const id = useOrbital.getState().ui.selectedId
-    const card = id ? scrollRef.current?.querySelector(`[data-card="${CSS.escape(id)}"]`) : null
+    const find = (key: string) => scrollRef.current?.querySelector(`[data-card="${CSS.escape(key)}"]`)
+    const group = id ? useOrbital.getState().sessions[id]?.galaxy?.id : undefined
+    const card = id ? (find(id) ?? (group ? find(groupBodyId(group)) : null)) : null
     card?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
   }, [])
 
   useEffect(() => {
     if (selectedId) fit()
   }, [selectedId, fit])
+
+  // --- Groups (canvas `Feature - Galaxy` 85d, 85g) --------------------------
+  const groupsRef = useRef(model.groups)
+  groupsRef.current = model.groups
+  const groupAt = useCallback((bodyId: string) => groupsRef.current.find((g) => g.bodyId === bodyId)?.group ?? null, [])
+
+  // Going in: where the stack stands is where its cards come from.
+  useLayoutEffect(() => {
+    if (openId === shownId) return
+    const floor = scrollRef.current
+    if (openId !== null) {
+      const stack = floor?.querySelector(`[data-card="${CSS.escape(groupBodyId(openId))}"]`)
+      spreadFrom.current = stack?.getBoundingClientRect() ?? null
+      setShownId(openId)
+      return
+    }
+    const cards = floor ? spread(floor, spreadFrom.current, 'reverse') : []
+    if (cards.length === 0) {
+      setShownId(null)
+      return
+    }
+    let live = true
+    void Promise.allSettled(cards.map((a) => a.finished)).then(() => live && setShownId(null))
+    return () => {
+      live = false
+      for (const a of cards) a.cancel()
+    }
+  }, [openId, shownId])
+  useLayoutEffect(() => {
+    if (shownId === null || !scrollRef.current) return
+    scrollRef.current.scrollTo(0, 0)
+    spread(scrollRef.current, spreadFrom.current, 'normal')
+  }, [shownId])
+
+  /** What letting the card go here would join: another card or a stack; or, inside, taking it out. */
+  const joinAt = useCallback(
+    (id: string, e: ReactPointerEvent<HTMLDivElement>): string | 'out' | null => {
+      const { sessions, settings } = useOrbital.getState()
+      const s = sessions[id]
+      if (!s || !galaxiesEnabled(settings) || !canGroup(s)) return null
+      if (shownId !== null) return atMapEdge(e, e.currentTarget, insets, 0) ? 'out' : null
+      const over = document
+        .elementsFromPoint(e.clientX, e.clientY)
+        .map((el) => el.closest<HTMLElement>('[data-card]')?.dataset.card)
+        .find((card) => card && card !== id)
+      if (!over) return null
+      return groupAt(over) || (sessions[over] && canGroup(sessions[over])) ? over : null
+    },
+    [shownId, insets, groupAt],
+  )
 
   const dropAt = useCallback((id: string, x: number, y: number): DrawerState => {
     const r = drawerRef.current?.getBoundingClientRect()
@@ -190,6 +257,15 @@ export function DeskMap() {
   // Right-click on a card: the session's context menu, whose Open is the
   // card's click (spec 2026-10-24-session-context-menu-design). Null without
   // a host. A field in the card keeps the browser's own menu.
+  const pickOrSelect = useCallback(
+    (id: string, shift: boolean) => {
+      const group = groupAt(id)
+      if (group) {
+        if (!shift && !clicksPick()) openGroup(group.id)
+      } else if (!clickPicks(id, shift)) selectSession(id)
+    },
+    [groupAt, selectSession],
+  )
   const openMenu = useSessionMenu('map', selectSession)
   const onContextMenu = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -200,9 +276,15 @@ export function DeskMap() {
       // A ctrl+click on a Mac arrives as a left press first: it is not also
       // a click that selects the card on its release.
       dragRef.current = null
+      const group = groupAt(card.dataset.card!)
+      if (group) {
+        e.preventDefault()
+        useGalaxyUi.setState({ menu: { id: group.id, at: { x: e.clientX, y: e.clientY } } })
+        return
+      }
       openMenu(card.dataset.card!, e)
     },
-    [openMenu],
+    [openMenu, groupAt],
   )
 
   // The desk holds still under an open context menu, as the Planets map does:
@@ -212,7 +294,7 @@ export function DeskMap() {
     const el = scrollRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
-      if (useSessionActions.getState().menu) e.preventDefault()
+      if (useSessionActions.getState().menu || useGalaxyUi.getState().menu) e.preventDefault()
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -234,11 +316,13 @@ export function DeskMap() {
       d.dx = e.clientX - d.startX
       if (d.kind === 'card') {
         d.dy = e.clientY - d.startY
-        setDrop(dropAt(d.id, e.clientX, e.clientY))
+        const drawer = dropAt(d.id, e.clientX, e.clientY)
+        setDrop(drawer)
+        setJoin(drawer === 'armed' || drawer === 'refused' ? null : joinAt(d.id, e))
       }
       setDrag({ ...d })
     },
-    [dropAt],
+    [dropAt, joinAt],
   )
 
   const onPointerUp = useCallback(
@@ -248,13 +332,28 @@ export function DeskMap() {
       dragRef.current = null
       setDrag(null)
       setDrop('resting')
+      setJoin(null)
       if (d.moved) e.currentTarget.releasePointerCapture(e.pointerId)
       if (!d.moved) {
-        if (d.kind === 'card') selectSession(d.id)
+        if (d.kind === 'card' && e.type !== 'pointercancel') pickOrSelect(d.id, e.shiftKey)
         return
       }
       if (d.kind === 'card') {
-        if (dropAt(d.id, e.clientX, e.clientY) !== 'armed') return
+        if (e.type === 'pointercancel') return
+        const drawer = dropAt(d.id, e.clientX, e.clientY)
+        const group = groupAt(d.id)
+        if (drawer !== 'armed') {
+          const over = drawer === 'refused' ? null : joinAt(d.id, e)
+          const into = over && groupAt(over)
+          if (over === 'out') void takeOutOfGroup(d.id)
+          else if (into) void addToGroup(into.id, [d.id])
+          else if (over) void makeGroup([over, d.id])
+          return
+        }
+        if (group) {
+          useGalaxyUi.setState({ endingId: group.id })
+          return
+        }
         const s = useOrbital.getState().sessions[d.id]
         if (!s) return
         const how = trashDropFor(s.source, s.status, s.provider)
@@ -273,7 +372,7 @@ export function DeskMap() {
       const next = landing && anchorForMatMove(ordered, from, landing.to)
       if (next) void setTagAnchor(d.tagId, next)
     },
-    [dropAt, mats, selectSession, setTagAnchor, trashSession],
+    [dropAt, joinAt, groupAt, mats, pickOrSelect, setTagAnchor, trashSession],
   )
 
   const statePills = mapStatePills(settings)
@@ -281,6 +380,8 @@ export function DeskMap() {
   const thresholds = parseContextThresholds(settings)
   const trash = showTrash(settings)
   const historyCount = model.hole.count
+  const cardDrag = drag?.kind === 'card' && drag.moved ? drag : null
+  const cardProps = { statePills, compactBadge, thresholds, onSelect: selectSession }
 
   // A lifted mat leaves the row and follows the pointer; a dashed placeholder
   // stands where it would land (41a, "mat drag").
@@ -321,7 +422,7 @@ export function DeskMap() {
       <div
         ref={scrollRef}
         data-desk-floor
-        className="absolute inset-y-0 left-0 overflow-x-auto overflow-y-hidden transition-[right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+        className={`absolute inset-y-0 left-0 ${shownId === null ? 'overflow-x-auto overflow-y-hidden' : 'overflow-y-auto overflow-x-hidden'} transition-[right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]`}
         style={{
           right: insets.right,
           paddingLeft: insets.left,
@@ -330,9 +431,21 @@ export function DeskMap() {
           paddingBottom: 88,
         }}
       >
+        {shownId !== null ? (
+          // 85g OPENED: the group's sessions as ordinary cards, three beside each other.
+          <div
+            data-desk-floor
+            className="grid content-start items-start"
+            style={{ gap: SPREAD_GAP_PX, gridTemplateColumns: `repeat(auto-fill, minmax(max(300px, (100% - ${2 * SPREAD_GAP_PX}px) / 3), 1fr))` }}
+          >
+            {deskOrder(model.planets, idOf).map((p) => (
+              <DeskCard key={p.session.id} planet={p} {...cardProps} picked={picked.includes(p.session.id)} joining={false} lift={liftOf(cardDrag, p.session.id)} />
+            ))}
+          </div>
+        ) : (
         <div
           data-desk-floor
-          className="relative flex h-full items-stretch"
+          className="orbital-desk-in relative flex h-full items-stretch"
           style={{ gap: MAT_GAP_PX }}
         >
           {row.map((m) =>
@@ -347,11 +460,10 @@ export function DeskMap() {
               <Mat
                 key={m.anchor.tagId}
                 mat={m}
-                statePills={statePills}
-                compactBadge={compactBadge}
-                thresholds={thresholds}
-                cardDrag={drag?.kind === 'card' && drag.moved ? drag : null}
-                onSelect={selectSession}
+                {...cardProps}
+                picked={picked}
+                joinId={join}
+                cardDrag={cardDrag}
               />
             ),
           )}
@@ -359,18 +471,28 @@ export function DeskMap() {
             <Mat
               key={mats[liftedFrom].anchor.tagId}
               mat={mats[liftedFrom]}
-              statePills={statePills}
-              compactBadge={compactBadge}
-              thresholds={thresholds}
+              {...cardProps}
+              picked={picked}
+              joinId={null}
               cardDrag={null}
-              onSelect={selectSession}
               liftedLeft={liftedFrom * (MAT_WIDTH_PX + MAT_GAP_PX) + matDrag.dx}
             />
           )}
         </div>
+        )}
       </div>
 
-      {trash && (
+      {join && (
+        <ReleaseChip>
+          {join === 'out'
+            ? 'Release to take it out'
+            : groupAt(join)
+              ? `Release to add to ${groupAt(join)!.name}`
+              : 'Release to group'}
+        </ReleaseChip>
+      )}
+
+      {trash && shownId === null && (
         <HistoryDrawer
           ref={drawerRef}
           state={drag?.kind === 'card' && drag.moved ? drop : 'resting'}
@@ -385,6 +507,7 @@ export function DeskMap() {
         camera={{ x: 0, y: 0, zoom: 60 }}
         showZoomColumn={false}
         showCameraReadout={false}
+        showReadout={shownId === null}
         onFit={fit}
         onNewSession={() => setDialog('new')}
         onErrorsClick={() => setDialog('errors')}
@@ -399,7 +522,42 @@ export function DeskMap() {
 interface MatData {
   anchor: { tagId: number; hue: number }
   label: string
-  cards: ScenePlanet[]
+  cards: DeskItem[]
+}
+
+/** What stands on a mat: a session's card, or a group's stack. */
+type DeskItem = ScenePlanet | SceneGroup
+
+/**
+ * The id an item is ordered by. A group goes by the first of its sessions, so
+ * folding them leaves the stack where that one's card was.
+ */
+const idOf = (item: DeskItem): string =>
+  'group' in item ? item.group.sessions.reduce((min, s) => (s.id < min ? s.id : min), item.group.sessions[0].id) : item.session.id
+
+const liftOf = (drag: { id: string; dx: number; dy: number } | null, id: string) =>
+  drag && drag.id === id ? { x: drag.dx, y: drag.dy } : null
+
+/**
+ * Moves every card between its own place and the stack's (85g OPENING): out
+ * from under it, or back. With no stack to come from, or reduced motion, they
+ * only fade. The animations, so the caller can wait for them.
+ */
+function spread(floor: HTMLElement, from: DOMRect | null, direction: 'normal' | 'reverse'): Animation[] {
+  const still = from === null || prefersReducedMotion()
+  return [...floor.querySelectorAll<HTMLElement>('[data-card]')].flatMap((card) => {
+    if (typeof card.animate !== 'function') return []
+    const own = card.getBoundingClientRect()
+    const start: Keyframe = { opacity: 0 }
+    if (!still) start.transform = `translate(${from.left - own.left}px, ${from.top - own.top}px)`
+    return card.animate([start, {}], {
+      duration: still ? CARD_FOLD_MS : SPREAD_MS,
+      easing: 'cubic-bezier(.2,.8,.2,1)',
+      direction,
+      // Back under the stack, they stay there until the mats are drawn.
+      fill: direction === 'reverse' ? 'both' : 'backwards',
+    })
+  })
 }
 
 function Mat({
@@ -409,6 +567,8 @@ function Mat({
   thresholds,
   cardDrag,
   onSelect,
+  picked,
+  joinId,
   liftedLeft,
 }: {
   mat: MatData
@@ -417,6 +577,9 @@ function Mat({
   thresholds: { warn: number; critical: number }
   cardDrag: { id: string; dx: number; dy: number } | null
   onSelect: (id: string) => void
+  picked: readonly string[]
+  /** The card or stack the one in hand would join. */
+  joinId: string | null
   /** Set while the mat is being dragged: its x within the row. */
   liftedLeft?: number
 }) {
@@ -443,19 +606,29 @@ function Mat({
         cards={mat.cards}
       />
       <MatBody>
-        {mat.cards.map((p) => (
-          <DeskCard
-            key={p.session.id}
-            planet={p}
-            statePills={statePills}
-            compactBadge={compactBadge}
-            thresholds={thresholds}
-            lift={
-              cardDrag && cardDrag.id === p.session.id ? { x: cardDrag.dx, y: cardDrag.dy } : null
-            }
-            onSelect={onSelect}
-          />
-        ))}
+        {mat.cards.map((item) =>
+          'group' in item ? (
+            <DeskStack
+              key={item.bodyId}
+              stack={item}
+              statePills={statePills}
+              lift={liftOf(cardDrag, item.bodyId)}
+              joining={joinId === item.bodyId}
+            />
+          ) : (
+            <DeskCard
+              key={item.session.id}
+              planet={item}
+              statePills={statePills}
+              compactBadge={compactBadge}
+              thresholds={thresholds}
+              lift={liftOf(cardDrag, item.session.id)}
+              picked={picked.includes(item.session.id)}
+              joining={joinId === item.session.id}
+              onSelect={onSelect}
+            />
+          ),
+        )}
       </MatBody>
     </section>
   )
@@ -507,15 +680,17 @@ function MatHeader({
   tagId: number
   hue: number
   label: string
-  cards: ScenePlanet[]
+  cards: DeskItem[]
 }) {
   const counts = useMemo(() => {
     const c: Partial<Record<SessionStateKey, number>> = {}
     for (const p of cards) {
       // A card folded away with its device chip is not counted.
       if (p.deviceOff) continue
-      const k = sessionStateKey(p.session)
-      c[k] = (c[k] ?? 0) + 1
+      for (const s of 'group' in p ? p.group.sessions : [p.session]) {
+        const k = sessionStateKey(s)
+        c[k] = (c[k] ?? 0) + 1
+      }
     }
     return (['needs_input', 'working', 'setting_up', 'waiting', 'done', 'interrupted', 'not_started'] as const)
       .filter((k) => c[k])
@@ -578,12 +753,92 @@ const TICK_OF_KIND: Partial<Record<ToolActionKind, keyof typeof TICK>> = { edit:
 /** A server or group member from before actions sends the name alone. */
 const recentToolKind = (tool: RecentTool): ToolActionKind => tool.kind ?? toolActionOf(tool.name).kind
 
+/**
+ * A group on the Desk (canvas `Feature - Galaxy` 85g): one card with two
+ * edges under it, its name and the state its sessions share. How many they
+ * are comes on hover, with Open.
+ */
+const DeskStack = memo(function DeskStack({
+  stack,
+  statePills,
+  lift,
+  joining,
+}: {
+  stack: SceneGroup
+  statePills: 'dot' | 'label'
+  lift: { x: number; y: number } | null
+  joining: boolean
+}) {
+  const { group, hue, state } = stack
+  const naming = useGalaxyUi((s) => s.namingId === group.id)
+  const menuSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  const ref = useRef<HTMLElement>(null)
+  useFold(ref, stack.deviceOff)
+  const tint = (over: 'raised' | 'panel-solid') => `color-mix(in srgb, ${tagInk(hue)} 5%, ${swatch(over)})`
+  const edge = 'pointer-events-none absolute block h-[26px] rounded-b-xl border'
+  return (
+    <article
+      ref={ref}
+      data-card={stack.bodyId}
+      className={[
+        'group/stack relative shrink-0 cursor-pointer pb-3 text-ink-100',
+        lift ? 'z-30' : 'transition-[opacity,transform] duration-[240ms] ease-out',
+      ].join(' ')}
+      style={{
+        transform: lift ? `translate(${lift.x}px, ${lift.y - 6}px)` : undefined,
+        opacity: stack.leaving ? 0 : stack.muted ? 0.28 : 1,
+      }}
+    >
+      <span aria-hidden className={`${edge} inset-x-[18px] bottom-0 border-line/12`} style={{ background: tint('panel-solid') }} />
+      <span aria-hidden className={`${edge} inset-x-[9px] bottom-1.5 border-line/16`} style={{ background: tint('panel-solid') }} />
+      <div
+        className={['relative rounded-xl border px-3.5 py-[13px]', joining || lift ? 'border-line/50' : 'border-line/20'].join(' ')}
+        style={{ background: tint('raised'), boxShadow: lift ? LIFTED_SHADOW('26px 60px', 0.6) : undefined }}
+      >
+        {naming ? (
+          <GroupNameField group={group} />
+        ) : (
+          <div className="flex items-start gap-[9px]">
+            <span className="mt-1.5 block h-[7px] w-[7px] flex-none rounded-full" style={{ background: tagInk(hue) }} />
+            <span className="line-clamp-2 min-w-0 flex-1 fs-13 font-semibold leading-[1.4]" title={group.name}>
+              {group.name}
+            </span>
+            <Pill
+              sessionKey={state.word}
+              label={stateWord(state.word, 0)}
+              colour={stateColor(state.word)}
+              mode={statePills}
+              gate={false}
+              offline={false}
+            />
+          </div>
+        )}
+        {!naming && !lift && !joining && (
+          <div
+            className={[
+              'ml-4 mt-2.5 items-center font-mono fs-10.5 text-ink-900/85',
+              menuSubject ? 'flex' : 'hidden group-hover/stack:flex',
+            ].join(' ')}
+          >
+            <span className="min-w-0 flex-1 truncate">{groupHoverLine(group.sessions)}</span>
+            <Button variant="outline" size="bar-open" className="flex-none" onClick={() => openGroup(group.id)}>
+              Open
+            </Button>
+          </div>
+        )}
+      </div>
+    </article>
+  )
+})
+
 const DeskCard = memo(function DeskCard({
   planet,
   statePills,
   compactBadge,
   thresholds,
   lift,
+  picked,
+  joining,
   onSelect,
 }: {
   planet: ScenePlanet
@@ -591,6 +846,10 @@ const DeskCard = memo(function DeskCard({
   compactBadge: boolean
   thresholds: { warn: number; critical: number }
   lift: { x: number; y: number } | null
+  /** ⇧-clicked, to be put in a group. */
+  picked: boolean
+  /** The card in hand would make a group with this one. */
+  joining: boolean
   onSelect: (id: string) => void
 }) {
   const s = planet.session
@@ -645,6 +904,8 @@ const DeskCard = memo(function DeskCard({
   let border = `1px solid ${swatch('line', 0.12)}`
   let shadow = INSET_LIGHT
   if (needs) border = `1px solid color-mix(in oklch, ${stateColor('needs_input')} 30%, transparent)`
+  if (picked) border = `1px solid ${swatch('ink-100', 0.7)}`
+  if (joining) border = `1px solid ${swatch('line', 0.5)}`
   if (lift) {
     border = `1px solid ${LIFTED_BORDER}`
     shadow = LIFTED_SHADOW('26px 60px', 0.6)

@@ -38,6 +38,20 @@ function order(list: ApiSession[], over: Partial<OrbitalUiState> = {}): string[]
 }
 
 describe('sidebarOrder', () => {
+  it('keeps a group’s sessions together where its row stands, and apart while searching', () => {
+    const galaxy = { id: 'g', name: 'checkout' }
+    const list = [
+      makeSession({ id: 'g1', lastAt: 90, galaxy }),
+      makeSession({ id: 'alone', lastAt: 80 }),
+      makeSession({ id: 'g2', lastAt: 10, galaxy }),
+    ]
+    const sessions = Object.fromEntries(list.map((s) => [s.id, s]))
+    const ids = (search: string) =>
+      sidebarOrder({ sessions, ui: { ...ui, search }, settings: { galaxies_enabled: 'true' } }).map((s) => s.id)
+    expect(ids('')).toEqual(['g1', 'g2', 'alone'])
+    expect(ids('Session')).toEqual(['g1', 'alone', 'g2'])
+  })
+
   it('lists PINNED (pin order) before ACTIVE (newest first), and leaves HISTORY out', () => {
     expect(
       order([

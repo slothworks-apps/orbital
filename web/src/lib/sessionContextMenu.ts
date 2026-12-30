@@ -15,6 +15,8 @@ export type ContextAction =
   | 'regenerate'
   | 'tag'
   | 'pin'
+  | 'group'
+  | 'ungroup'
   | 'retry'
   | 'without-worktree'
   | 'copy-prompt'
@@ -48,6 +50,8 @@ export interface ContextMenuOptions {
    * offered, 3). Whether it can be removed now is the caller's to say.
    */
   worktree?: boolean
+  /** Groups are on and this session can be in one (`canGroup`), and whether it is in one that is shown. */
+  group?: 'none' | 'in' | null
   /** Labs → Fork and handoff is on (spec 2026-11-29-fork-and-handoff-design). */
   forks?: boolean
 }
@@ -66,7 +70,7 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  */
 export function contextMenuGroups(
   session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
-  { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
+  { offline, detachable, worktree = false, forks = false, group = null }: ContextMenuOptions,
 ): ContextRow[][] {
   const { items } = menuFor(session, offline, true, forks, worktree)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
@@ -78,6 +82,8 @@ export function contextMenuGroups(
     if (item === 'rename') labels.push(...(regenerates ? (['rename', 'regenerate'] as const) : (['rename'] as const)))
     else if (item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item)) labels.push(item)
   }
+  if (group) labels.push('group')
+  if (group === 'in') labels.push('ungroup')
   // 79f: the id leads the copy items — the menu is about the session, the
   // path belongs to its folder. It is on the row already, so it needs no machine.
   labels.push('copy-id', 'copy-path')

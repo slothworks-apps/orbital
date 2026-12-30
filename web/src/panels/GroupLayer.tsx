@@ -1,5 +1,5 @@
 import { GALAXY_MIN_SESSIONS } from '@orbital/shared/galaxies'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { reportError } from '../lib/errors'
 import {
   endGroupQuestion,
@@ -193,7 +193,7 @@ export function GroupNameField({ group }: { group: SessionGroup }) {
 
 /** 85d MAKE 1: what is picked and what will happen to it, above New session. */
 function PickBar({ groups }: { groups: ReadonlyMap<string, SessionGroup> }) {
-  const { picked, addingTo } = useGalaxyUi()
+  const { picked, addingTo, picking } = useGalaxyUi()
   const sessions = useOrbital((s) => s.sessions)
   const { insets } = useMapInsets()
   const bottom = MAP_OVERLAY_BOTTOM_PX + useDockClearancePx() + PICK_BAR_LIFT_PX
@@ -218,7 +218,7 @@ function PickBar({ groups }: { groups: ReadonlyMap<string, SessionGroup> }) {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [ready])
 
-  if (!ready && !target) return null
+  if (!ready && !target && !picking) return null
   return (
     <div
       className="pointer-events-none absolute z-[8] flex justify-center transition-[left,right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]"
@@ -226,7 +226,7 @@ function PickBar({ groups }: { groups: ReadonlyMap<string, SessionGroup> }) {
     >
       <div className="pointer-events-auto flex h-10 items-center gap-2.5 whitespace-nowrap rounded-[11px] border border-line/20 bg-panel/96 pl-3.5 pr-1.5 fs-12.5 text-ink-100">
         <span className="mr-1.5">
-          {picked.length === 0 ? 'Click the sessions to add' : `${picked.length} ${picked.length === 1 ? 'session' : 'sessions'}`}
+          {picked.length === 0 || !ready ? 'Click the sessions to add' : `${picked.length} ${picked.length === 1 ? 'session' : 'sessions'}`}
         </span>
         {ready && (
           <>
@@ -236,12 +236,25 @@ function PickBar({ groups }: { groups: ReadonlyMap<string, SessionGroup> }) {
             <span className="rounded border border-line/20 px-1.5 py-0.5 font-mono fs-10.5 text-ink-500/80">{chordLabel(GROUP_CHORD)}</span>
           </>
         )}
-        {target && (
+        {(target || picking) && (
           <Button variant="quiet" size="bar" onClick={dropPicked}>
             Cancel
           </Button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** What letting go of a dragged session would do (85d), where the picking bar stands. */
+export function ReleaseChip({ children }: { children: ReactNode }) {
+  const { insets } = useMapInsets()
+  const bottom = MAP_OVERLAY_BOTTOM_PX + useDockClearancePx() + PICK_BAR_LIFT_PX
+  return (
+    <div className="pointer-events-none absolute z-[8] flex justify-center" style={{ bottom, left: insets.left, right: insets.right }}>
+      <span className="flex h-10 items-center rounded-[11px] border border-line/20 bg-panel/96 px-3.5 fs-12.5 text-ink-100">
+        {children}
+      </span>
     </div>
   )
 }

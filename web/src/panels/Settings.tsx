@@ -1,3 +1,4 @@
+import { GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY, galaxiesEnabled, groupsSpawned } from '../lib/galaxies'
 import { othersOn } from '../lib/providers'
 import { swatch } from '../lib/palette'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -398,6 +399,7 @@ const SECTION_KEYS = {
   labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING, ...Object.values(DICTATION_SETTING)] as string[],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
+    GALAXIES_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
     NARRATE_MODEL_KEY,
     NARRATE_COMMENTARY_KEY,
@@ -436,6 +438,7 @@ const SECTION_KEYS = {
     'default_project_dir',
     'name_sessions_automatically',
     'session_name_rules',
+    GROUP_SPAWNED_KEY,
   ],
   worktrees: ['worktree_auto_on_when_occupied', 'worktree_copy_patterns'],
   clear: ['confirm_before_clear'],
@@ -1661,6 +1664,19 @@ export function Settings({ open, onClose }: SettingsProps) {
                         />
                       </Row>
                       <Row
+                        title="Groups"
+                        setting={GALAXIES_ENABLED_KEY}
+                        desc="Fold the sessions of one task into one body on the map and the Desk. ⇧-click sessions and press Group, or hold one over another."
+                      >
+                        <Toggle
+                          aria-label="Groups"
+                          checked={galaxiesEnabled(settings)}
+                          onChange={(checked) =>
+                            void patchAndSet({ [GALAXIES_ENABLED_KEY]: checked ? 'true' : 'false' })
+                          }
+                        />
+                      </Row>
+                      <Row
                         title="Walkthrough"
                         setting={WALKTHROUGH_ENABLED_KEY}
                         desc="The step-by-step review of what a session changed. Narrate reads the session's record separately and groups the steps under titles; the session itself is never touched."
@@ -2308,6 +2324,21 @@ export function Settings({ open, onClose }: SettingsProps) {
                           className="w-full"
                         />
                       </Row>
+                      {galaxiesEnabled(settings) && (
+                        <Row
+                          title="Group a session with the one it starts"
+                          setting={GROUP_SPAWNED_KEY}
+                          desc="When a session outside any group starts another, put both in a new group."
+                        >
+                          <Toggle
+                            aria-label="Group a session with the one it starts"
+                            checked={groupsSpawned(settings)}
+                            onChange={(checked) =>
+                              void patchAndSet({ [GROUP_SPAWNED_KEY]: checked ? 'true' : 'false' })
+                            }
+                          />
+                        </Row>
+                      )}
                       <Row
                         title="Name sessions automatically"
                         setting="name_sessions_automatically"
