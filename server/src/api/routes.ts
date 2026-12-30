@@ -326,7 +326,7 @@ export interface RouteContext {
 
 /** What the routes use of one Claude directory's running context. */
 export interface RouteClaudeDirContext extends ClaudeDirContext {
-  models: Pick<ModelCatalog, 'list' | 'learnedContextWindows' | 'validate'>;
+  models: Pick<ModelCatalog, 'list' | 'learnedContextWindows' | 'validate' | 'refresh'>;
 }
 
 /**
