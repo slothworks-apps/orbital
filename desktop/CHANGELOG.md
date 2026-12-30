@@ -19,6 +19,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [0.57.1] — 2026-12-30
 ### Fixed
 - Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.
+- Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
 
 ## [0.57.0] — 2026-12-30
 ### Added

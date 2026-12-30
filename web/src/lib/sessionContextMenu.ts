@@ -28,6 +28,7 @@ export type ContextAction =
   | 'clear'
   | 'end'
   | 'discard'
+  | 'hide'
   | 'remove-worktree'
 
 export interface ContextRow {
@@ -50,10 +51,18 @@ export interface ContextMenuOptions {
   worktree?: boolean
   /** Labs → Fork and handoff is on (spec 2026-11-29-fork-and-handoff-design). */
   forks?: boolean
+  /**
+   * Hide until the session's offline device is back (`offersHide`): in the
+   * place of what ends the session, which that device would have to do.
+   */
+  hides?: boolean
 }
 
 /** What an offline machine's session can still do: nothing of it is asked of that machine. */
-const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path', 'copy-id'])
+const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path', 'copy-id', 'hide'])
+
+/** The rows Hide stands in for. */
+const HIDE_REPLACES: ReadonlySet<ContextAction> = new Set(['clear', 'end', 'discard'])
 
 /**
  * Three groups, the phone's ⋯ sheet's order with the desktop's openings in
@@ -66,7 +75,7 @@ const NEEDS_NO_MACHINE: ReadonlySet<ContextAction> = new Set(['open', 'copy-path
  */
 export function contextMenuGroups(
   session: Pick<ApiSession, 'provider' | 'source' | 'status' | 'firstAt' | 'setup' | 'capabilities'>,
-  { offline, detachable, worktree = false, forks = false }: ContextMenuOptions,
+  { offline, detachable, worktree = false, forks = false, hides = false }: ContextMenuOptions,
 ): ContextRow[][] {
   const { items } = menuFor(session, offline, true, forks, worktree)
   const openings: ContextAction[] = detachable ? ['open', 'detach'] : ['open']
@@ -83,7 +92,8 @@ export function contextMenuGroups(
   labels.push('copy-id', 'copy-path')
   // 75d: under Copy path, with the repository named on the right.
   if (items.includes(MOVE_ITEM)) labels.push(MOVE_ITEM)
-  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item))
+  const deliberate: ContextAction[] = items.filter((item) => DELIBERATE_ITEMS.has(item) && !(hides && HIDE_REPLACES.has(item)))
+  if (hides) deliberate.push('hide')
   if (worktree) deliberate.push('remove-worktree')
   return [openings, labels, deliberate]
     .filter((group) => group.length > 0)

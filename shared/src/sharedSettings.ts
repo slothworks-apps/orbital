@@ -84,6 +84,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'notify_only_when_background', 'notify_tip',
   // The armed alert's sound is a sound of this Mac (spec 2026-12-21-armed-alert-design § 8).
   ARMED_ALERT_SOUND_KEY,
+  // Sessions of offline devices hidden here (web `lib/offlineHides`): what this screen shows.
+  'hidden_offline_sessions',
   // Bookkeeping.
   'whats_new_seen', 'models_catalog', 'model_context_windows', 'cli_built_in_commands',
   // The tips this Mac has shown (web `lib/tips` `TIPS_SEEN_KEY`): its dot is about this Mac, as WHAT'S NEW's is.

@@ -74,6 +74,27 @@ const STATES: { name: string; props: ChipProps }[] = [
     props: { label: 'Pixel 9', glyph: <KindGlyph kind="phone" untitled />, note: 'update', onClick: noop },
   },
   {
+    name: 'some hidden',
+    props: {
+      label: 'MacBook Air', glyph: <KindGlyph kind="desktop" untitled />, hidden: 2, active: true, onClick: noop,
+      title: '2 sessions hidden until MacBook Air is back. Click to show them.',
+    },
+  },
+  {
+    name: 'all hidden',
+    props: {
+      label: 'MacBook Air', glyph: <KindGlyph kind="desktop" untitled />, hidden: 3, onClick: noop,
+      title: '3 sessions hidden until MacBook Air is back. Click to show them.',
+    },
+  },
+  {
+    name: 'hidden · long name',
+    props: {
+      label: 'Design studio MacBook Pro 16-inch, second floor', glyph: <KindGlyph kind="desktop" untitled />, hidden: 12, active: true, onClick: noop,
+      title: '12 sessions hidden until Design studio MacBook Pro 16-inch, second floor is back. Click to show them.',
+    },
+  },
+  {
     name: 'dimmed',
     props: { label: 'Mac Studio', glyph: <KindGlyph kind="desktop" untitled />, dimmed: true, onClick: noop },
   },

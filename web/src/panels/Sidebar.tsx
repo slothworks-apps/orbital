@@ -50,6 +50,9 @@ import {
   asOfLabel, chipsOfKey, deviceChipsKey, devicesOn, localClaudeDirId, machineOffline, namesShown,
   showDeviceRow, toggleDevice,
 } from '../lib/devices'
+import { hidesByDevice, offlineHides, type DeviceHides } from '../lib/offlineHides'
+import { showDevice } from '../store/offlineHides'
+import { plural } from './harness/templates'
 import type { DeviceChip } from '../lib/devices'
 
 /** How many sessions `loadMore` asks for per infinite-scroll page. */
@@ -472,8 +475,11 @@ function SessionRow({
   )
 }
 
-/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`). */
-function deviceChipTitle(chip: DeviceChip): string {
+/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`), or what it hides and how to show it (87e). */
+function deviceChipTitle(chip: DeviceChip, hides: DeviceHides | undefined): string {
+  if (hides) {
+    return `${plural(hides.count, 'session')} hidden until ${chip.name} is back. Click to show ${hides.count === 1 ? 'it' : 'them'}.`
+  }
   const state = chip.update ? 'update' : chip.offline ? 'offline' : 'online'
   return `${chip.name} · ${chip.kind} · ${state}`
 }
@@ -549,6 +555,9 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
   const hiddenDeviceIds = useOrbital((s) => s.ui.hiddenDeviceIds ?? NONE_HIDDEN)
   const setHiddenDeviceIds = useOrbital((s) => s.setHiddenDeviceIds)
   const chips = useMemo(() => chipsOfKey(chipsKey), [chipsKey])
+  // What is hidden until its offline device is back, as the chips say it; one string for the same reason.
+  const hidesKey = useOrbital((s) => JSON.stringify(hidesByDevice(s.sessions, offlineHides(s.settings))))
+  const hides = useMemo(() => JSON.parse(hidesKey) as Record<string, DeviceHides>, [hidesKey])
   const showNames = namesShown(chips, hiddenDeviceIds)
   const deviceNameOf = (session: ApiSession): string | null =>
     showNames ? (session.machine?.name ?? chips[0].name) : null
@@ -571,6 +580,18 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
     const value = String(Math.round(clampSidebarWidth(next, viewportWidth)))
     useOrbital.setState((state) => ({ settings: { ...state.settings, sidebar_width: value } }))
     return value
+  }
+
+  const handleDeviceChip = (id: string) => {
+    if (hides[id]) {
+      // Whatever hid its sessions, the click shows them all.
+      showDevice(id)
+      setHiddenDeviceIds(hiddenDeviceIds.filter((h) => h !== id))
+      return
+    }
+    // A device hidden whole is not one left on: the last chip that is stays on.
+    const shown = chips.filter((c) => !hides[c.id]?.all)
+    setHiddenDeviceIds(toggleDevice(hiddenDeviceIds, id, shown))
   }
 
   const saveWidth = (value: string) => {
@@ -868,10 +889,11 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
               label={chip.label}
               glyph={<KindGlyph kind={chip.kind} untitled />}
               note={chip.update ? 'update' : undefined}
+              hidden={hides[chip.id]?.count}
               dimmed={chip.offline}
-              title={deviceChipTitle(chip)}
-              active={devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
-              onClick={() => setHiddenDeviceIds(toggleDevice(hiddenDeviceIds, chip.id, chips))}
+              title={deviceChipTitle(chip, hides[chip.id])}
+              active={!hides[chip.id]?.all && devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
+              onClick={() => handleDeviceChip(chip.id)}
             />
           ))}
         </div>

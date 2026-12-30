@@ -49,6 +49,7 @@ import { OFFLINE_OPACITY } from '../visuals'
 import { isMemberOffline } from '../../lib/devices'
 import { COMPACT_COMMAND } from '../Planet'
 import { MapShell, useMapInsets } from '../shell/MapShell'
+import { useReturning } from '../shell/useReturning'
 import { swatch } from '../../lib/palette'
 import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from './order'
 import { toolWord } from '../../lib/toolWords'
@@ -121,6 +122,7 @@ export function DeskMap() {
   const revealHistory = useOrbital((s) => s.revealHistory)
   const setDialog = useOrbital((s) => s.setDialog)
   const selectedId = useOrbital((s) => s.ui.selectedId)
+  const isReturning = useReturning()
   const { insets } = useMapInsets()
   const focused = useWindowFocused(true)
   const hidden = useDocumentHidden()
@@ -351,6 +353,7 @@ export function DeskMap() {
                 compactBadge={compactBadge}
                 thresholds={thresholds}
                 cardDrag={drag?.kind === 'card' && drag.moved ? drag : null}
+                isReturning={isReturning}
                 onSelect={selectSession}
               />
             ),
@@ -363,6 +366,7 @@ export function DeskMap() {
               compactBadge={compactBadge}
               thresholds={thresholds}
               cardDrag={null}
+              isReturning={isReturning}
               onSelect={selectSession}
               liftedLeft={liftedFrom * (MAT_WIDTH_PX + MAT_GAP_PX) + matDrag.dx}
             />
@@ -408,6 +412,7 @@ function Mat({
   compactBadge,
   thresholds,
   cardDrag,
+  isReturning,
   onSelect,
   liftedLeft,
 }: {
@@ -416,6 +421,7 @@ function Mat({
   compactBadge: boolean
   thresholds: { warn: number; critical: number }
   cardDrag: { id: string; dx: number; dy: number } | null
+  isReturning: (id: string) => boolean
   onSelect: (id: string) => void
   /** Set while the mat is being dragged: its x within the row. */
   liftedLeft?: number
@@ -447,6 +453,7 @@ function Mat({
           <DeskCard
             key={p.session.id}
             planet={p}
+            unfolds={isReturning(p.session.id)}
             statePills={statePills}
             compactBadge={compactBadge}
             thresholds={thresholds}
@@ -580,6 +587,7 @@ const recentToolKind = (tool: RecentTool): ToolActionKind => tool.kind ?? toolAc
 
 const DeskCard = memo(function DeskCard({
   planet,
+  unfolds,
   statePills,
   compactBadge,
   thresholds,
@@ -587,6 +595,8 @@ const DeskCard = memo(function DeskCard({
   onSelect,
 }: {
   planet: ScenePlanet
+  /** Back from a hide (`useReturning`). */
+  unfolds: boolean
   statePills: 'dot' | 'label'
   compactBadge: boolean
   thresholds: { warn: number; critical: number }
@@ -640,7 +650,7 @@ const DeskCard = memo(function DeskCard({
   // With a provider's name the family leaves the line for the name (canvas 84b).
   const meta = deskCardMeta(gitRef, providerMark === null ? planet.modelFamily : null, planet.deviceName)
   const cardRef = useRef<HTMLElement>(null)
-  useFold(cardRef, planet.deviceOff)
+  useFold(cardRef, planet.deviceOff || planet.leaving, unfolds)
 
   let border = `1px solid ${swatch('line', 0.12)}`
   let shadow = INSET_LIGHT
@@ -662,18 +672,14 @@ const DeskCard = memo(function DeskCard({
         'relative shrink-0 cursor-pointer rounded-xl text-ink-100',
         lift
           ? 'z-30'
-          : 'transition-[opacity,transform,box-shadow,border-color,max-height] duration-[240ms] ease-out',
+          : 'transition-[opacity,transform,box-shadow,border-color] duration-[240ms] ease-out',
       ].join(' ')}
       style={{
         background: lift ? CARD_LIFTED : CARD_GLASS,
         border,
         boxShadow: shadow,
         transform: lift ? `translate(${lift.x}px, ${lift.y - 6}px)` : undefined,
-        opacity: planet.leaving
-          ? 0
-          : (planet.muted ? 0.28 : ended ? 0.6 : 1) * (planet.offline ? OFFLINE_OPACITY : 1),
-        maxHeight: planet.leaving ? 0 : undefined,
-        overflow: planet.leaving ? 'hidden' : undefined,
+        opacity: (planet.muted ? 0.28 : ended ? 0.6 : 1) * (planet.offline ? OFFLINE_OPACITY : 1),
       }}
       onClick={(e) => {
         if ((e.target as Element).closest('button, input')) e.stopPropagation()
@@ -900,21 +906,24 @@ const DeskCard = memo(function DeskCard({
 })
 
 /**
- * Folds a card away when its device chip goes off, and back out when it
- * comes on (canvas 50h: 240 ms), mats keeping their place. Measured, because
+ * Folds a card away when its device chip goes off or it leaves the map, and
+ * back out when it comes on (canvas 50h: 240 ms; 87g for a hidden one), mats
+ * keeping their place. `unfolds`, read on mount: a session back from a hide
+ * folds out too. Measured, because
  * a height cannot transition to or from `auto`; it runs on the Web
  * Animations API, and where there is none (jsdom) or motion is reduced the
  * card simply goes or comes. Folded, it is `display: none`.
  */
-function useFold(ref: React.RefObject<HTMLElement | null>, folded: boolean) {
+function useFold(ref: React.RefObject<HTMLElement | null>, folded: boolean, unfolds: boolean) {
   const mounted = useRef(false)
+  const [opensOnMount] = useState(unfolds)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     if (!mounted.current) {
       mounted.current = true
       el.style.display = folded ? 'none' : ''
-      return
+      if (folded || !opensOnMount) return
     }
     el.style.display = ''
     if (typeof el.animate !== 'function' || prefersReducedMotion()) {
@@ -923,15 +932,13 @@ function useFold(ref: React.RefObject<HTMLElement | null>, folded: boolean) {
     }
     const open = { height: `${el.offsetHeight}px`, opacity: getComputedStyle(el).opacity, marginBottom: '0px' }
     const shut = { height: '0px', opacity: '0', marginBottom: `-${CARD_GAP_PX}px` }
-    // Restored to what it was, not cleared: a leaving card holds its own.
-    const overflow = el.style.overflow
     el.style.overflow = 'hidden'
     const animation = el.animate(folded ? [open, shut] : [shut, open], {
       duration: CARD_FOLD_MS,
       easing: 'ease-out',
     })
     const settle = () => {
-      el.style.overflow = overflow
+      el.style.overflow = ''
       el.style.display = folded ? 'none' : ''
     }
     animation.onfinish = settle
@@ -940,7 +947,7 @@ function useFold(ref: React.RefObject<HTMLElement | null>, folded: boolean) {
       animation.cancel()
       settle()
     }
-  }, [ref, folded])
+  }, [ref, folded, opensOnMount])
 }
 
 /** The state pill (41b): a hairline chip in the state's colour; in dot mode only the dot, the word slides out on hover. */

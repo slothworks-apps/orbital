@@ -8,6 +8,7 @@ import type { OrbitalState } from '../store/store'
 import { moonOrbits, progressListEnabled } from '../lib/experimental'
 import { placeMoons, type MoonSlot } from './moonSlots'
 import { asOfLabel, deviceOf, machineOffline } from '../lib/devices'
+import { isHiddenOffline, offlineHides } from '../lib/offlineHides'
 import {
   absorptionFor,
   mapSessions,
@@ -443,8 +444,9 @@ export function buildSceneModel(
   const anchorByTag = clusterAnchors(stable)
   const counts = statusCounts(state, nowMs, hidden)
   const selectedId = state.ui.selectedId
+  const hides = offlineHides(state.settings)
   const isLeaving = (session: ApiSession) =>
-    absorptionFor(session, nowMs, state.leavingSince[session.id]) === 'leaving'
+    absorptionFor(session, nowMs, state.leavingSince[session.id], isHiddenOffline(session, hides)) === 'leaving'
   const isDeviceOff = (session: ApiSession) => hidden.length > 0 && hidden.includes(deviceOf(session))
   const showModel = state.settings.map_show_model !== 'false'
   const progressOn = progressListEnabled(state.settings)

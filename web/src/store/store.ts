@@ -50,6 +50,7 @@ import { isContextCommand } from '../lib/contextReport'
 import { isContextAnswer, useContextReport } from './contextReport'
 import type { MachineEvent } from '@orbital/shared/remote/device'
 import { VIEW_DOMAINS_EVENT, type ViewDomainsEvent, type ViewResult } from '@orbital/shared/views'
+import { isHiddenOffline, offlineHides } from '../lib/offlineHides'
 import { LOCAL_DEVICE, deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
 import type {
   ApiSession,
@@ -267,6 +268,13 @@ export interface Toast {
   kind: 'error' | 'info' | 'rewind_refused'
   message: string
   /**
+   * `message` in the pieces it is drawn from, where a long name must be cut
+   * in the middle of the line and not the words after it (canvas `Feature -
+   * Hide offline sessions` 87f). `cut` ends in … first; `name` only past a
+   * width of its own.
+   */
+  parts?: { text: string; fit?: 'cut' | 'name' }[]
+  /**
    * One optional action button ("Undo" on an absorption toast). `run` is
    * called on click; the toast is cleared by the caller of `run`, not here.
    */
@@ -293,9 +301,9 @@ export interface OrbitalUiState {
   hiddenDeviceIds?: string[]
   wsStatus: string
   /** `tips`: All tips (spec 2026-11-16-tips-design); the one-tip card is not a dialog. */
-  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips' | 'fork' | 'handoff'
+  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips' | 'fork' | 'handoff' | 'hide'
   /**
-   * The session Clear, End or Take over is open for when it is not the
+   * The session Clear, End, Hide or Take over is open for when it is not the
    * selected one — the context menu opens them over the map without
    * selecting (spec 2026-10-24-session-context-menu-design). Absent or null:
    * the selected session, as the header opens them. Every `setDialog` sets it.
@@ -4252,15 +4260,17 @@ function newestFirst(sessions: Record<string, ApiSession>): ApiSession[] {
 }
 
 /**
- * What the sidebar lists: the tag filter and the search, newest first. The
+ * What the sidebar lists: the tag filter and the search, newest first, less
+ * what is hidden until its offline device is back (`isHiddenOffline`). The
  * map does NOT derive from this — it keeps non-matching sessions in place and
  * mutes them (see `mapSessions`, ADR `search-mutes-planets-instead-of-hiding-them`).
  */
 export function visibleSessions(
-  state: Pick<OrbitalState, 'sessions' | 'ui'> & Partial<Pick<OrbitalState, 'remote'>>,
+  state: Pick<OrbitalState, 'sessions' | 'ui'> & Partial<Pick<OrbitalState, 'remote' | 'settings'>>,
 ): ApiSession[] {
   const hidden = hiddenDevices(state)
-  return listableSessions(state).filter((s) => matchesSidebarFilters(s, state.ui, hidden))
+  const hides = offlineHides(state.settings)
+  return listableSessions(state).filter((s) => matchesSidebarFilters(s, state.ui, hidden) && !isHiddenOffline(s, hides))
 }
 
 /**
@@ -4315,6 +4325,9 @@ export function holdsMapPlace(session: ApiSession): boolean {
  *   `MAP_LEAVE_GRACE_MS`; still in the scene, drawn fading out in place.
  * - `gone` — not on the map. Still whole in the sidebar and search.
  *
+ * `hidden`: the user hid it until its offline device is back
+ * (`isHiddenOffline`), so it leaves as an ended one does, from the sidebar too.
+ *
  * No `leavingSince` means this tab never saw the session leave (it was
  * already ended at load): gone outright, since animating ancient history off
  * the map on every load would be noise. A `leavingSince` newer than `nowMs`
@@ -4325,8 +4338,9 @@ export function absorptionFor(
   session: ApiSession,
   nowMs: number,
   leavingSince: number | undefined,
+  hidden = false,
 ): 'none' | 'leaving' | 'gone' {
-  if (holdsMapPlace(session)) return 'none'
+  if (holdsMapPlace(session) && !hidden) return 'none'
   if (leavingSince != null && nowMs - leavingSince < MAP_LEAVE_GRACE_MS) return 'leaving'
   return 'gone'
 }
@@ -4746,8 +4760,8 @@ export function mapTheme(settings: Record<string, string>): MapTheme {
 /**
  * What the space map draws: every session minus the ones the origin filter
  * excludes, minus the sessions of every device whose chip is off (`hidden`,
- * `hiddenDevices` by default), minus every session that has left the map
- * (`absorptionFor`). `buildSceneModel` passes no hidden devices: it keeps
+ * `hiddenDevices` by default), minus every session that has left the map,
+ * ended or hidden until its offline device is back (`absorptionFor`). `buildSceneModel` passes no hidden devices: it keeps
  * theirs in the layout and marks them `deviceOff` instead. The
  * sidebar's tag filter and search are deliberately NOT applied: narrowing
  * must not reflow the layout, so a non-matching session stays on the map and
@@ -4779,8 +4793,9 @@ export function mapSessions(
   const list = all.filter((session) =>
     (origin === 'all' || session.source === origin) && !hidden.includes(deviceOf(session)))
 
+  const hides = offlineHides(state.settings)
   return list.filter(
-    (session) => absorptionFor(session, nowMs, state.leavingSince[session.id]) !== 'gone',
+    (session) => absorptionFor(session, nowMs, state.leavingSince[session.id], isHiddenOffline(session, hides)) !== 'gone',
   )
 }
 

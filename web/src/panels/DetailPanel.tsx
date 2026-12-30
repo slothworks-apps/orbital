@@ -94,6 +94,8 @@ import {
   deviceChips, deviceLock, ideHere, localClaudeDirId, machineOffline, namesShown, stateAsOf,
   type DeviceLock,
 } from '../lib/devices'
+import { isHiddenOffline, offersHide, offlineHides } from '../lib/offlineHides'
+import { askToHide } from '../store/offlineHides'
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
@@ -277,6 +279,16 @@ export function DetailPanel({
     return x ? machineOffline(x, s.remote?.group?.members) : false
   })
   const deviceNow = useAsOfNow(deviceOffline)
+  // Its device is offline: Hide stands in for Clear and End.
+  const hides = useOrbital((s) => {
+    const x = id ? s.sessions[id] : undefined
+    return x ? offersHide(x, s.remote?.group?.members) : false
+  })
+  // Still open in a detached window after its hide: nothing more to hide.
+  const alreadyHidden = useOrbital((s) => {
+    const x = id ? s.sessions[id] : undefined
+    return x ? isHiddenOffline(x, offlineHides(s.settings)) : false
+  })
   const lock: DeviceLock | null = useOrbital(
     useShallow((s) => {
       const x = id ? s.sessions[id] : undefined
@@ -568,7 +580,7 @@ export function DetailPanel({
     () => {
       if (shown) askToClear(shown.id)
     },
-    driven?.source === 'web' && !pendingSetup(driven)
+    driven?.source === 'web' && !pendingSetup(driven) && !hides
   )
   // ⌘⇧H toggles the harness panel, as the pill and the strip button do;
   // terminal sessions cannot take a harness.
@@ -590,7 +602,7 @@ export function DetailPanel({
   useCommand(
     'session.end',
     () => setDialog('end'),
-    driven?.source === 'web' && driven.status !== 'ended'
+    driven?.source === 'web' && driven.status !== 'ended' && !hides
   )
   useCommand(
     'session.pin',
@@ -1010,6 +1022,8 @@ export function DetailPanel({
             }}
             onClear={() => askToClear(id)}
             onEnd={() => setDialog('end')}
+            hides={hides}
+            onHide={hides && !alreadyHidden ? () => askToHide(id, { standalone }) : undefined}
             onCollapse={() => useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: null } }))}
             walkthroughEntry={walkthroughEntry}
             pathBudgetPx={standalone ? standaloneWidth : detailWidth}

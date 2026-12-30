@@ -177,6 +177,28 @@ export function EndGlyph() {
 }
 
 /**
+ * Hide: a closed eye, one lid and three lashes (canvas `Feature - Hide offline
+ * sessions` 87b). `size` for the device chip, which draws it a step smaller (87e).
+ */
+export function HideGlyph({ size = 13 }: { size?: number }) {
+  return (
+    <svg aria-hidden viewBox="0 0 13 13" width={size} height={size} className="block flex-none" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 3.9C2.4 6.5 4.2 7.6 6.5 7.6S10.6 6.5 12 3.9M3.1 6.7 1.9 8.6M6.5 7.8V10.2M9.9 6.7 11.1 8.6" />
+    </svg>
+  )
+}
+
+/** The same eye open: what a click on a device chip that hides something does (canvas 87e). */
+export function ShowGlyph({ size = 13 }: { size?: number }) {
+  return (
+    <svg aria-hidden viewBox="0 0 13 13" width={size} height={size} className="block flex-none" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinejoin="round">
+      <path d="M.8 6.5C2.3 3.9 4.2 2.7 6.5 2.7S10.7 3.9 12.2 6.5C10.7 9.1 8.8 10.3 6.5 10.3S2.3 9.1 .8 6.5Z" />
+      <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+/**
  * Collapse: two chevrons pointing off-canvas — the sidebar rail's `»` redrawn
  * in the strip's stroke (canvas 23b), so the header says "slide the panel
  * away" rather than "close something". The sidebar's own toggles draw it too,

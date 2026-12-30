@@ -93,6 +93,7 @@ import {
 } from './camera'
 import { useDockClearancePx, useSideSlotWidth } from '../terminal/useTerminalHost'
 import { MAP_OVERLAY_BOTTOM_PX } from './shell/MapShell'
+import { useReturning } from './shell/useReturning'
 import { TipsButton, columnButtonClass, columnDimClass, useColumnDim } from '../tips/TipsButton'
 
 /**
@@ -571,6 +572,7 @@ export function SpaceMap({
   // selector would allocate a fresh object on every call and never settle —
   // the same trap `useSceneModel` documents at length.
   const settings = useOrbital((s) => s.settings)
+  const isReturning = useReturning()
   const contextThresholds = useMemo(() => parseContextThresholds(settings), [settings])
   const compactBadgeAllowed = showContext(settings) && showCompactBadge(settings)
 
@@ -1309,6 +1311,7 @@ export function SpaceMap({
               scaleMultiplier={planetScale}
               selected={planet.selected}
               hidden={planet.leaving}
+              fadesIn={isReturning(planet.session.id)}
               muted={planet.muted}
               secondLine={planet.secondLine}
               providerMark={planet.providerMark}
