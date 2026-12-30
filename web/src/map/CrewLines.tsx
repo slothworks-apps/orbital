@@ -26,6 +26,8 @@ const OPACITY = 0.55
 const CLEARANCE = 1.75
 const HANDED_OVER_SEC = 2
 const Z = -0.05
+/** One array for good: a new one makes `<Line>` a new geometry, and the frame would not know to place it again. */
+const START: [number, number, number][] = [[0, 0, Z], [1, 0, Z]]
 
 export function CrewLines({
   crew,
@@ -121,7 +123,7 @@ function CrewLine({
   return (
     <Line
       ref={ref}
-      points={[[0, 0, Z], [1, 0, Z]]}
+      points={START}
       color={colour}
       lineWidth={WIDTH_PX}
       transparent

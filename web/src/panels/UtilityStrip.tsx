@@ -351,8 +351,9 @@ export function UtilityStrip({
   const bellShown = useOrbital((s) => session != null && armedAlertShown(s.settings, session.alert))
   // A lead's members go by its conversation: it is not cleared (canvas `Feature - Crew` 86g).
   const crewsOn = useOrbital((s) => crewEnabled(s.settings))
-  const leads = crewsOn && leadsCrew(session)
-  const makesCrew = crewsOn && session !== undefined && canBecomeCrew(session)
+  // Asked of the store: the panel's own session is the lead without its crew (`withoutCrew`).
+  const leads = useOrbital((s) => crewsOn && session != null && leadsCrew(s.sessions[session.id]))
+  const makesCrew = useOrbital((s) => crewsOn && session != null && s.sessions[session.id] !== undefined && canBecomeCrew(s.sessions[session.id]))
   const present: StripPresence = {
     bell: bellShown && !setup,
     stats: Boolean(session) && statsVariant === 'button' && !setup,

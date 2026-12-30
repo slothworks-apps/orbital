@@ -952,14 +952,14 @@ function CrewColumns({
           <div className={`${label} mt-1`}>MEMBERS</div>
           <div
             data-desk-floor
-            className="grid items-start gap-x-[18px] gap-y-2.5 overflow-x-auto pb-3"
+            className="grid gap-x-[18px] gap-y-2.5 overflow-x-auto pb-3"
             style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(${COLUMN_MIN_PX}px, ${2 * COLUMN_MIN_PX}px))` }}
           >
             {columns.map(({ head }, i) => {
               const assignment = assignmentOf(crew, head)
               const asks = head.session.pendingDecision
               return (
-                <div key={head.session.id} className="row-start-1 min-w-0" style={{ gridColumn: i + 1 }}>
+                <div key={head.session.id} className="row-start-1 grid min-w-0" style={{ gridColumn: i + 1 }}>
                   <DeskCard
                     planet={drawn.get(head.session.id)!}
                     {...cardProps}
@@ -1169,18 +1169,19 @@ const DeskCard = memo(function DeskCard({
         </div>
       ) : (
         <div className="flex flex-col gap-[9px] px-[15px] pb-3.5 pt-[13px]">
-          <div className="flex items-start gap-[9px]">
+          {/* A column is narrow: there the title has its line whole, and the pill goes under it (86a `.dkc`). */}
+          <div className={`flex items-start gap-[9px] ${inCrew?.title ? 'flex-wrap gap-y-1.5' : ''}`}>
             <span
               className="mt-1.5 block h-[7px] w-[7px] flex-none rounded-full"
               style={{ background: tagInk(planet.hue) }}
             />
             <span
-              className="line-clamp-2 min-w-0 flex-1 fs-13.5 font-semibold leading-[1.38] tracking-[-0.005em] [text-wrap:pretty]"
+              className={`${inCrew?.title ? 'basis-[calc(100%-16px)]' : ''} line-clamp-2 min-w-0 flex-1 fs-13.5 font-semibold leading-[1.38] tracking-[-0.005em] [text-wrap:pretty]`}
               title={title}
             >
               {title}
             </span>
-            <div className="flex flex-none items-center gap-1.5 pt-px">
+            <div className={`flex flex-none items-center gap-1.5 pt-px ${inCrew?.title ? 'ml-4' : ''}`}>
               {detached && <DetachedBadge />}
               {pillLabel && (
                 <Pill
