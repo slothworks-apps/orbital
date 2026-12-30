@@ -145,6 +145,11 @@ export interface ApiSession {
    */
   contextWindow?: number | null
   /**
+   * The window the session compacts against, as the CLI last said, or null.
+   * Absent from an older Mac. Mirrors `server/src/api/shape.ts`.
+   */
+  compactWindow?: number | null
+  /**
    * When the session's kept `/context` report was taken (epoch ms), or null
    * when the Mac keeps none — the newer of a typed `/context` and one taken
    * from the context read-out. Absent from an older Mac, which keeps none and

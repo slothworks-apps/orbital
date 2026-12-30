@@ -5,6 +5,8 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ## [Unreleased]
 ### Changed
 - When the speech model is missing on your Mac, the phone points to Dictation in the Mac's Settings, where the download now is.
+- The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.
+- `/autocompact` is not sent from the phone; it points you to the setting on your computer.
 ### Fixed
 - What's new after an update no longer runs off the bottom of the screen when its lines are long: each is cut to two lines, and See all changes, always in reach, opens the whole text.
 

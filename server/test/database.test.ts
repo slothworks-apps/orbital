@@ -232,6 +232,10 @@ describe('openDb', () => {
       // An install from before notifications started off: the migration ended
       // the tip and kept the old values (spec 2026-10-08-notifications-off-by-default-design § 2).
       notify_tip: 'ended',
+      // The window is Orbital's again, and an install from before is told once
+      // (spec 2026-12-30-auto-compact-window-design § The message).
+      auto_compact_window: 'full',
+      auto_compact_notice: 'pending',
       session_instructions_tips: 'true',
       session_instructions_custom: 'true',
       session_instructions_custom_text: '',
@@ -440,6 +444,7 @@ describe('notifications off by default', () => {
       notify_only_when_background: 'true',
       notify_sound: 'false',
       notify_tip: 'pending',
+      auto_compact_notice: 'ended',
     });
     db.$client.close();
   });

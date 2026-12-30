@@ -122,14 +122,9 @@ Tomin has ruled out. If that call ever fails or changes shape, nothing breaks:
 every turn falls through to the last-call reading, which is the number this
 fix was written to produce.
 
-## Still open
+## The denominator
 
-The denominator was not touched. `contextWindowFor` draws against the model's
-nominal window (1M for a `[1m]` variant), while `get_context_usage` reports
-`rawMaxTokens` — the *resolved autocompact window*, which on a 1M-window
-model is often the 200k compaction boundary instead. If those disagree, the
-arc is measuring against the wrong denominator even now that its numerator is
-right. `rawMaxTokens` is already in the response this fix reads; wiring it
-through is a separate change against
-[[context-usage-has-one-source]], which is where the denominator's single
-source is decided.
+Closed 2026-12-30. This fix left `contextWindowFor` drawing against the model's
+nominal window while the CLI compacts against `rawMaxTokens`, which can be
+smaller. The gauge now measures against `rawMaxTokens`
+([[2026-12-30-auto-compact-window-design]]).

@@ -12,7 +12,11 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
+import {
+  AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_ENDED, AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_PENDING,
+} from '@orbital/shared/autoCompact';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import { decidesOwnCompaction } from './providers/claude/autoCompact.js';
 import { CONFIG } from './config.js';
 import { applyLoginShellPath } from './env/loginPath.js';
 import { isExecutableFile } from './env/shell.js';
@@ -1031,6 +1035,7 @@ export async function buildServer(overrides: {
     // directory standing in as `envForDir` has.
     claudeDirPath: (claudeDirId) => claudeDirs.claudesFor(claudeDirId)?.path,
     mcpjsonFingerprints: dbFingerprints(db),
+    autoCompactSetting: () => settingsStore.get(AUTO_COMPACT_KEY),
     // Read per start, never captured: every switch and the text hold for a
     // session from its next spawn or revive (spec
     // 2026-09-30-session-instructions-design § 1). Default-on rows read
@@ -1102,9 +1107,9 @@ export async function buildServer(overrides: {
     // An update that lands before `POST /api/sessions` has inserted the row is
     // a no-op, and `republish` finds nothing to send; the next turn's result
     // writes the number anyway.
-    onContextUsed: (sessionId, usedTokens) => {
+    onContextUsed: (sessionId, usedTokens, compactWindow) => {
       db.update(sessions)
-        .set({ contextUsedTokens: usedTokens })
+        .set({ contextUsedTokens: usedTokens, ...(compactWindow !== undefined ? { compactWindow } : {}) })
         .where(eq(sessions.id, sessionId))
         .run();
       republish(sessionId);
@@ -2213,7 +2218,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
+      settingsChangedEffects(Object.keys(changed), { db, limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -2224,6 +2229,15 @@ export async function buildServer(overrides: {
       hub.publish(TAGS_TOPIC, { event: 'changed' } satisfies TagsChangedFrame);
     },
   });
+  // Someone who decided about compaction in Claude Code itself keeps that, so
+  // the message that Orbital holds the full window would be wrong for them —
+  // unless another of their profiles leaves it to Orbital.
+  if (
+    settingsStore.get(AUTO_COMPACT_NOTICE_KEY) === AUTO_COMPACT_NOTICE_PENDING
+    && claudeDirs.list().filter(isClaudes).every((dir) => decidesOwnCompaction(dir.path))
+  ) {
+    settingsStore.set(AUTO_COMPACT_NOTICE_KEY, AUTO_COMPACT_NOTICE_ENDED);
+  }
   // A newer Claude Code than the one this server spawns (spec
   // 2026-12-29-claude-code-update-notice-design). Only for the user's own
   // CLI: with none there is nothing to compare, and the SDK's bundled one

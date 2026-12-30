@@ -47,6 +47,7 @@ import { useFeedbackNotice } from './ui/FeedbackNotice'
 import { MapNoticeHost } from './ui/MapNoticeHost'
 import { useNotificationsTip } from './panels/NotificationsTip'
 import { useGhTip } from './panels/GhTip'
+import { useAutoCompactNotice } from './panels/AutoCompactNotice'
 import { useAppUpdateNotice } from './panels/UpdateNotice'
 import { useClaudeCodeUpdateNotice } from './panels/ClaudeCodeNotice'
 import { useWhatsNewNotice } from './panels/WhatsNew'
@@ -115,6 +116,9 @@ export default function App() {
   // The one-time gh tip, on a launch where gh is not installed (spec
   // 2026-10-20-report-to-github-design § Telling people about gh).
   useGhTip()
+  // Said once: Claude Code compacts sooner now, Orbital keeps the full window
+  // (spec 2026-12-30-auto-compact-window-design).
+  useAutoCompactNotice()
   // The desktop app's update prompt, the toast's UPDATE kind (canvas
   // `Feature - App update`). Nothing outside the desktop app.
   useAppUpdateNotice()

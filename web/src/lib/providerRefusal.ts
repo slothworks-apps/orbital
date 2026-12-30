@@ -2,6 +2,11 @@ import {
   CLIENT_TOO_OLD, HISTORY_UNAVAILABLE, INVALID_EFFORT, PROVIDER_UNAVAILABLE, STILL_OPEN, UNKNOWN_MODEL, UNSUPPORTED_BY_PROVIDER,
 } from '@orbital/shared/providers'
 
+/** `/autocompact`, which Orbital answers with a setting (spec 2026-12-30-auto-compact-window-design). */
+export const AUTO_COMPACT_COMMAND_LINE = '/autocompact works only in the Claude CLI.'
+/** The same in a session's hint row, while it is typed. */
+export const AUTO_COMPACT_COMMAND_NOTE = 'Claude CLI only — not sent'
+
 /** What a command says in a session whose provider lacks what it does. */
 export const NO_REWIND_LINE = 'Rewinding the conversation is not available in this session.'
 export const NO_MCP_LINE = 'Managing MCP servers is not available in this session.'

@@ -135,6 +135,12 @@ export interface ApiSession {
    */
   contextWindow?: number | null;
   /**
+   * The window the session compacts against, as the CLI said at the end of
+   * its last turn: smaller than `contextWindow` when a setting or the CLI's
+   * default compacts sooner. Null when it never said. Absent from an older Mac.
+   */
+  compactWindow?: number | null;
+  /**
    * When the session's kept `/context` report was taken (epoch ms), or null
    * when none is kept (`contextReport/store.ts`). With a live Orbital session,
    * which can always take one, it is what tells the client whether the
@@ -503,6 +509,7 @@ export function toApiSession(
     model: row.model, resolvedModel: row.resolved_model,
     contextUsedTokens: row.context_used_tokens,
     contextWindow: row.resolved_model && ctx.contextWindows ? learnedContextWindow(row.resolved_model, ctx.contextWindows()) : null,
+    compactWindow: row.compact_window,
     contextReportAt: contextReportAt(ctx.db, row.id),
     pinnedAt: row.pinned_at,
     endedAt: row.ended_at,

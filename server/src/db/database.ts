@@ -6,6 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from '@orbital/shared/providers';
+import {
+  AUTO_COMPACT_FULL, AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_ENDED, AUTO_COMPACT_NOTICE_KEY,
+} from '@orbital/shared/autoCompact';
 import { DATA_DIR_MODE } from '@orbital/shared/dataDir';
 import { fileURLToPath } from 'node:url';
 import * as schema from './schema.js';
@@ -286,6 +289,13 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
    */
   [AUTO_CONTINUE_KEY]: 'true',
   [CONTINUE_TEXT_KEY]: DEFAULT_CONTINUE_TEXT,
+  /**
+   * Settings › Sessions › COMPACTION (spec
+   * 2026-12-30-auto-compact-window-design). The message about it is for an
+   * install that knew Orbital before: its migration wrote `pending` there.
+   */
+  [AUTO_COMPACT_KEY]: AUTO_COMPACT_FULL,
+  [AUTO_COMPACT_NOTICE_KEY]: AUTO_COMPACT_NOTICE_ENDED,
   /**
    * Settings › Updates › "Download updates automatically" (spec
    * 2026-10-08-builds-for-testers-design § Download: asked first, or

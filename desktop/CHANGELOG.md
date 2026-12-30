@@ -3,18 +3,22 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.
 ### Changed
 - Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation, Views and Browser bridge have their own sections, and the fork and handoff instructions are in Sessions.
 - Settings uses the height of the window, and closes with a click outside it.
 - In Settings' sidebar, a line separates Send feedback from the list of sections that scrolls above it.
+- Claude Code started compacting most 1M-token models at about 400k tokens. Orbital goes back to using the full window, as it did before, unless you set a size in Claude Code yourself; a message on the map says so once and lets you choose otherwise.
+- The context gauge measures against the size at which the session really compacts, so a session about to compact shows as nearly full.
+- `/autocompact` is no longer offered in Orbital, where it would change nothing in the running session. Typed anyway, it is not sent and points you to the new setting.
 ### Fixed
 - The buttons in Dictation's settings are the same size as everywhere else in Settings.
+- New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed
 - Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.
-### Fixed
-- New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
 
 ## [0.57.0] — 2026-12-30
 ### Added

@@ -1,3 +1,4 @@
+import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
@@ -368,6 +369,7 @@ export interface RouteClaudeDirContext extends ClaudeDirContext {
 export function settingsChangedEffects(
   keys: Iterable<string>,
   ctx: {
+    db: OrbitalDb;
     limits?: Pick<LimitsService, 'settingsChanged'>;
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
@@ -392,6 +394,9 @@ export function settingsChangedEffects(
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
+  // What sessions compacted against was measured under the old value; each
+  // one's next turn says it again (spec 2026-12-30-auto-compact-window-design § The gauge).
+  if (changed.has(AUTO_COMPACT_KEY)) ctx.db.update(sessions).set({ compactWindow: null }).run();
 }
 
 /** Whether a `views_cdn_hosts` value is a list `readCdnHosts` reads back unchanged; empty is none. */
@@ -503,6 +508,15 @@ function withOrbitalCommands<T extends { name: string }>(commands: T[], capabili
   const own = new Set(ORBITAL_COMMANDS.map((c) => c.name));
   return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS.filter((c) => capabilities[ORBITAL_COMMAND_NEEDS[c.name]])]
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * A command list without what the CLI has and Orbital answers with a setting
+ * (spec 2026-12-30-auto-compact-window-design § `/autocompact`). Left out of
+ * the answer rather than of what is remembered: older lists hold it already.
+ */
+function offered<T extends { name: string }>(commands: T[]): T[] {
+  return commands.filter((c) => c.name !== AUTO_COMPACT_COMMAND);
 }
 
 /** The only kinds `POST /api/errors` will accept, mirroring `ErrorKind`. */
@@ -1614,7 +1628,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const known = new Set(scanned.map((c) => c.name));
       const merged = [...scanned, ...(claudes ? rememberedBuiltIns(ctx.settings) : []).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
+      return { commands: offered(sessionId ? withOrbitalCommands(merged, capabilities) : merged) };
     }
     const byName = new Map(scanned.map((c) => [c.name, c]));
     const commands = live
@@ -1635,7 +1649,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     if (claudes) rememberBuiltIns(ctx.settings, commands);
-    return { commands: withOrbitalCommands(commands, capabilities) };
+    return { commands: offered(withOrbitalCommands(commands, capabilities)) };
   });
 
   /**
@@ -2975,7 +2989,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // The client opens pick mode on `/rewind`; one that sends it anyway must
     // not hand the agent the word (spec 2026-09-29-rewind-design § Behaviour 1).
-    if (typeof text === 'string' && LOCAL_COMMANDS.has(text.trim())) {
+    if (typeof text === 'string' && (LOCAL_COMMANDS.has(text.trim()) || isAutoCompactCommand(text))) {
       return reply.code(400).send({ error: 'local_command' });
     }
     // A session waiting for a limit reset does not take the message now: it
@@ -3361,7 +3375,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       await ctx.runner.setModel(id, model, effort);
     }
     // An ended session keeps the choice too: it is what the revive resumes on.
-    db.update(sessions).set({ model, effort: effort ?? null }).where(eq(sessions.id, id)).run();
+    // Another model's window is not this one's; the next turn says what is.
+    db.update(sessions).set({ model, effort: effort ?? null, ...(model !== row.model ? { compactWindow: null } : {}) }).where(eq(sessions.id, id)).run();
     const updated = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, updated) });
     return { ok: true };

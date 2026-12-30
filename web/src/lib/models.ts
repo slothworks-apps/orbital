@@ -148,12 +148,17 @@ export function sessionModelLabel(session: ApiSession, models: OrbitalModel[]): 
  * resolved id is the one the session STARTED on: a session switched to
  * another model keeps its old `resolvedModel` (no new init), and its window
  * would be the old model's.
+ *
+ * Before all of them comes `compactWindow`, what the CLI said the session
+ * compacts against: with a 400k window on a 1M model, a session about to
+ * compact is full, not at 37% (spec 2026-12-30-auto-compact-window-design).
  */
 export function contextWindowFor(
   session: ApiSession,
   models: OrbitalModel[],
   learned: Record<string, number> = {}
 ): number | null {
+  if (session.compactWindow != null && session.compactWindow > 0) return session.compactWindow
   const byValue = modelByValue(session.model, models)?.contextWindow
   if (byValue != null) return byValue
   if (session.contextWindow != null && session.contextWindow > 0) return session.contextWindow

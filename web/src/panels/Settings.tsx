@@ -38,6 +38,7 @@ import {
 } from '../map/frameSchedule'
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { AUTO_COMPACT_CLAUDE, AUTO_COMPACT_FULL, AUTO_COMPACT_KEY, parseAutoCompact } from '@orbital/shared/autoCompact'
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
@@ -111,6 +112,7 @@ import { CustomModelField } from '../ui/CustomModelField'
 import { Select } from '../ui/Select'
 import { Checkbox, Toggle } from '../ui/Checkbox'
 import { Segmented } from '../ui/Segmented'
+import { formatContextWindow } from '../lib/format'
 import { modelByValue } from '../lib/models'
 import type { GhAvailability, PermissionMode } from '../lib/types'
 import { lineGroups, type LinesMode } from '../lib/branchStatus'
@@ -199,6 +201,15 @@ const RETENTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '30', label: '30 days' },
   { value: '90', label: '90 days' },
   { value: '365', label: '1 year' },
+]
+
+const AUTO_COMPACT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: AUTO_COMPACT_FULL, label: 'Full window' },
+  { value: '800000', label: '800k tokens' },
+  { value: '600000', label: '600k tokens' },
+  { value: '400000', label: '400k tokens' },
+  { value: '200000', label: '200k tokens' },
+  { value: AUTO_COMPACT_CLAUDE, label: 'Claude Code’s default' },
 ]
 
 /**
@@ -444,6 +455,7 @@ const SECTION_KEYS = {
   worktrees: ['worktree_auto_on_when_occupied', 'worktree_copy_patterns'],
   clear: ['confirm_before_clear'],
   instructions: ['session_instructions_tips', 'session_instructions_custom', 'session_instructions_custom_text'],
+  compaction: [AUTO_COMPACT_KEY],
   limits: [AUTO_CONTINUE_KEY, CONTINUE_TEXT_KEY],
 } satisfies Record<string, readonly string[]>
 
@@ -1018,6 +1030,11 @@ export function Settings({ open, onClose }: SettingsProps) {
   const instructionTips = settings.session_instructions_tips !== 'false'
   const instructionCustom = settings.session_instructions_custom !== 'false'
   const autoContinue = limitSettings(settings).autoContinue
+  // A count set outside this list (`update_settings`) is offered as it is.
+  const autoCompact = String(parseAutoCompact(settings[AUTO_COMPACT_KEY]))
+  const autoCompactOptions = AUTO_COMPACT_OPTIONS.some((o) => o.value === autoCompact)
+    ? AUTO_COMPACT_OPTIONS
+    : [...AUTO_COMPACT_OPTIONS, { value: autoCompact, label: `${formatContextWindow(Number(autoCompact))} tokens` }]
   const continueIsDefault = continueDraft === DEFAULT_CONTINUE_TEXT
   // Off unless the stored value is one of the offered policies: an absent or
   // unreadable row must show as "Never", the same way the server parses it.
@@ -2541,6 +2558,25 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <div data-settings-group="fork">
                         <ForkInstructionsGroup settings={settings} patchAndSet={patchAndSet} />
                       </div>
+                      {/* spec 2026-12-30-auto-compact-window-design § The setting. */}
+                      <ScopeSection keys={SECTION_KEYS.compaction}>
+                      <SectionLabel>COMPACTION</SectionLabel>
+                      <Row
+                        title="Compact automatically at"
+                        setting={AUTO_COMPACT_KEY}
+                        desc="How large a Claude session’s context may grow before it is summarised, up to what its model holds. A larger one keeps more of the conversation and uses up your plan’s limits faster. Full window steps aside, for every model, once Claude Code’s own settings hold a size, even for one model. Applies when a session next starts or resumes."
+                      >
+                        <Select
+                          id="settings-auto-compact"
+                          aria-label="Compact automatically at"
+                          font="sans"
+                          options={autoCompactOptions}
+                          value={autoCompact}
+                          onChange={(next) => void patchAndSet({ [AUTO_COMPACT_KEY]: next })}
+                          className="w-[220px]"
+                        />
+                      </Row>
+                      </ScopeSection>
                       {/* `Feature - Plan limits` 31c (spec
                           2026-10-03-usage-limits-design § 1 "Settings"). */}
                       <ScopeSection keys={SECTION_KEYS.limits}>

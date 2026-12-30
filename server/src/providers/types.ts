@@ -499,7 +499,8 @@ export type DriverEvent =
   | { type: 'task'; event: TaskEvent }
   /** Where the task a call launched writes its output. */
   | { type: 'taskOutput'; toolUseId: string; path: string }
-  | { type: 'contextUsed'; tokens: number }
+  /** `compactWindow` is the window the session compacts against, absent where the provider did not say. */
+  | { type: 'contextUsed'; tokens: number; compactWindow?: number }
   /** What answers took that were not told of before; `DriverHistory.usage` has the same. */
   | { type: 'usage'; responses: ResponseUsage[] }
   | CompactionStep

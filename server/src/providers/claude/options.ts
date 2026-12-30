@@ -4,6 +4,7 @@ import { orbitalTools } from '../../runner/orbitalTools.js';
 import { sessionEnv, shellIntentHooks } from '../../runner/shellIntentHook.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { DriverStart } from '../types.js';
+import { autoCompactWindowFor } from './autoCompact.js';
 import { claudeSessionTools } from './sessionTools.js';
 import { orbitalMcpServer } from './toolServer.js';
 
@@ -28,6 +29,8 @@ export interface OptionsContext {
   dirEnv: Record<string, string> | undefined;
   mcpjsonFingerprints?: McpjsonFingerprints;
   executablePath?: string | null;
+  /** The `auto_compact_window` setting, read as each session starts. Absent, the window is the CLI's to decide. */
+  autoCompactSetting?: () => string | null | undefined;
   canUseTool: CanUseTool;
 }
 
@@ -112,6 +115,18 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
   // not yet decided are kept out of all of them — flag tier, in memory,
   // nothing written (spec 2026-10-08-mcpjson-approval-design § Behaviour 1).
   const undecided = undecidedServers(start.cwd, ctx.claudeDir, { fingerprints: ctx.mcpjsonFingerprints }).map((s) => s.name);
-  if (undecided.length > 0) options.settings = { disabledMcpjsonServers: undecided };
+  // The window is Orbital's to hold still: the CLI's own default has moved
+  // under running installs (spec 2026-12-30-auto-compact-window-design).
+  const compactWindow = ctx.autoCompactSetting ? autoCompactWindowFor(ctx.autoCompactSetting(), ctx.claudeDir, start.cwd) : null;
+  const settings = {
+    ...(undecided.length > 0 ? { disabledMcpjsonServers: undecided } : {}),
+    ...(compactWindow !== null ? { autoCompactWindow: compactWindow } : {}),
+  };
+  if (Object.keys(settings).length > 0) {
+    options.settings = settings;
+    // On the command line, as until now: the user's own CLI may be older than
+    // the one that reads them over stdin, and nothing in them is secret.
+    options.settingsDelivery = 'argv';
+  }
   return options;
 }
