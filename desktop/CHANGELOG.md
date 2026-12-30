@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.57.0] — 2026-12-30
 ### Added
 - Orbital tells you when a newer Claude Code is out: one message on the map per version, with both versions and the command that updates your installation to copy. The Settings sidebar shows the same beside the Claude Code version, and when it last checked. Orbital never updates Claude Code itself.
 - Labs → Dictation, on a Mac with Apple silicon: a mic in the composer and in New session's first prompt. Speak, press Done, and the text lands where your caret was, transcribed on your Mac rather than by an online service. Record again replaces what was just dictated; send when done sends it after a few seconds you can cancel in. Turning it on downloads the speech model once; macOS asks for the microphone the first time you use it.
