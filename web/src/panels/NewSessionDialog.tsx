@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_PROVIDER, providerNameOf, sessionHas, type Capability } from '@orbital/shared/providers'
+import { repoOfWorktreeDir } from '@orbital/shared/worktree'
 import { openSettingsSection, useOrbital } from '../store/store'
 import { useProviders } from '../store/useProviders'
 import {
@@ -44,7 +45,7 @@ import {
 } from './ClaudeDirChoice'
 import { useClaudeDirCatalog, useHeldCardSource } from '../lib/useClaudeDirModels'
 import { permissionMode as permissionModeDescriptor } from '../lib/permissionModes'
-import type { OrbitalModel, PermissionMode, Tag } from '../lib/types'
+import type { ApiSession, OrbitalModel, PermissionMode, Tag } from '../lib/types'
 import {
   answerSummary,
   decisionsOf,
@@ -71,7 +72,7 @@ import { NOTICE_FADE_MS } from '../ui/motion'
 import { KindGlyph } from '../ui/KindGlyph'
 import { useWorktreeChoice } from '../lib/useWorktreeChoice'
 import { useLaunchAttempt } from '../lib/useLaunchAttempt'
-import { recentDirectories, worktreeLaunchError, worktreeSummary } from '../lib/worktree'
+import { recentDirectories, repoOfSession, worktreeLaunchError, worktreeSummary } from '../lib/worktree'
 import { WorktreeGroup } from './WorktreeGroup'
 import { harnessEnabled } from '../lib/experimental'
 import { HarnessGlyph } from '../ui/UtilityButton'
@@ -146,7 +147,8 @@ function rememberDevice(id: string) {
  * `bypassPermissions` is never carried over: a mode that never asks is picked
  * on purpose each time, not inherited from the last sandbox. The tag is only
  * stored when it was a manual pick, and belongs to the directory it was picked
- * for — anywhere else the rules decide.
+ * for — anywhere else the rules decide. A launch in a worktree counts as one
+ * in its repository.
  */
 export function lastLaunch(settings: Record<string, string | undefined>): {
   cwd: string
@@ -155,7 +157,7 @@ export function lastLaunch(settings: Record<string, string | undefined>): {
 } {
   const fallbackMode = (settings.default_permission_mode as PermissionMode) || 'acceptEdits'
   const storedMode = settings.new_session_last_mode as PermissionMode | undefined
-  const lastCwd = settings.new_session_last_cwd || ''
+  const lastCwd = repoOfWorktreeDir(settings.new_session_last_cwd || '')
   const tagId = Number(settings.new_session_last_tag)
   return {
     cwd: lastCwd || settings.default_project_dir || '',
@@ -169,15 +171,15 @@ export function lastLaunch(settings: Record<string, string | undefined>): {
 
 /**
  * What an open starts from: `lastLaunch`, unless a planet is selected — then
- * that session's directory and its tag (the first that still exists), so the
- * new planet lands next to it. The mode stays the last launch's. The planet's
+ * that session's directory (its repository's, for one in a worktree) and its
+ * tag (the first that still exists), so the new planet lands next to it. The mode stays the last launch's. The planet's
  * tag is not a hand pick (`pickedByHand` is false), so a launch does not store
  * it. A planet without a tag falls back to the remembered tag when the
  * directory is the same, and to the rules otherwise.
  */
 export function openingLaunch(
   settings: Record<string, string | undefined>,
-  selected: { cwd: string; tagIds: number[] } | null,
+  selected: Pick<ApiSession, 'cwd' | 'workingDir' | 'git' | 'tagIds'> | null,
   tags: Array<{ id: number }>,
 ): {
   cwd: string
@@ -185,7 +187,7 @@ export function openingLaunch(
   tag: { cwd: string; tagId: number; pickedByHand: boolean } | null
 } {
   const last = lastLaunch(settings)
-  const cwd = selected?.cwd || last.cwd
+  const cwd = selected?.cwd ? repoOfSession(selected) : last.cwd
   const planetTagId = selected?.cwd ? selected.tagIds.find((id) => tags.some((t) => t.id === id)) : undefined
   if (planetTagId != null) {
     return { cwd, permissionMode: last.permissionMode, tag: { cwd, tagId: planetTagId, pickedByHand: false } }

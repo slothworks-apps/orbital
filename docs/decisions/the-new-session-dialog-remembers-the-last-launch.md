@@ -46,6 +46,14 @@ The model has no key of its own. `remember_model_per_project` already
 preselects the model last used in the directory, and the remembered directory
 brings that model with it.
 
+### A worktree stands for its repository
+
+When the selected planet or the last launch is in a worktree, the dialog
+opens on the repository's main checkout, never in the worktree: two sessions
+in one worktree would edit the same files. Whether the new session gets a
+worktree of its own is the dialog's Worktree switch. The path can still be
+typed by hand to join a worktree on purpose.
+
 ### A selected planet comes first
 
 When a planet is selected as the dialog opens (`openingLaunch`), the
