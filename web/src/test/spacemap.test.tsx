@@ -107,6 +107,8 @@ function makeState(overrides: Partial<OrbitalState> = {}): OrbitalState {
     settings: {},
     transcripts: {},
     historyLoaded: {},
+    transcriptPreviews: {},
+    historyLoading: null,
     transcriptErrors: {},
     lastTurnResultAt: {},
     statsRevision: {},

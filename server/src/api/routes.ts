@@ -1253,11 +1253,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // `?views=1`: the client reads view items (spec 2026-11-18-generated-views-design
   // § Phone) — a shipped phone would take one for an image. Listed only while
   // the Labs switch is on, as the transcript draws them only then.
-  app.get('/api/sessions/:id/media', { preHandler: readFirst }, (req, reply) => {
+  app.get('/api/sessions/:id/media', { preHandler: readFirst }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const views = (req.query as { views?: unknown }).views === '1' && ctx.views !== undefined
       && ctx.settings.get(VIEWS_ENABLED_KEY) === 'true';
-    const items = sessionMedia(mediaCtx, id, { views });
+    const items = await sessionMedia(mediaCtx, id, { views });
     if (!items) return reply.code(404).send({ error: 'not found' });
     return { items };
   });

@@ -3,6 +3,11 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Going back to a session shows its conversation at once, while the newest messages load. Settings → General → Sessions kept ready sets how many sessions this covers, 10 unless you change it, or turns it off.
+- A conversation that takes a moment to load shows an orbiting moon instead of an empty panel.
+### Fixed
+- Opening a session with many subagents and images no longer freezes Orbital for several seconds each time you come back to it.
 
 ## [0.57.0] — 2026-12-30
 ### Added

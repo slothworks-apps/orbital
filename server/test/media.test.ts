@@ -202,6 +202,19 @@ describe('written images', () => {
   });
 });
 
+describe('locateOnDisk', () => {
+  // Finding a cwd's sandboxes opens every transcript file of the session.
+  it('asks for the sandboxes of a cwd once, however many paths were written in it', () => {
+    const cwd = makeTmpDir('media-locate');
+    writeFileSync(join(cwd, 'a.png'), 'png');
+    const asked: Array<string | undefined> = [];
+    const locate = locateOnDisk((c) => { asked.push(c); return [c ?? cwd]; }, () => false);
+    const kinds = ['a.png', 'b.png', 'a.png'].map((path) => locate(path, cwd).kind);
+    expect([...kinds, locate('a.png', undefined).kind]).toEqual(['ok', 'not_found', 'ok', 'ok']);
+    expect(asked).toEqual([cwd, undefined]);
+  });
+});
+
 describe('sessionMedia', () => {
   const row = { id: 's', cwd: '/w' } as SessionRow;
   const msg = (m: Partial<ChatMessage> & { id: string; role: ChatMessage['role'] }): ChatMessage => m;
@@ -212,8 +225,8 @@ describe('sessionMedia', () => {
   ];
   const sub = (ref: string, ts: string): MediaItem => ({ id: `${ref}:0`, kind: 'image', source: 'tool', messageId: ref, ts, ref, toolRun: 'toolu_s' });
 
-  it("puts a subagent's items between the parent's by time, marked with the subagent and its Agent call", () => {
-    const items = sessionMedia({
+  it("puts a subagent's items between the parent's by time, marked with the subagent and its Agent call", async () => {
+    const items = await sessionMedia({
       row: () => row,
       presentTranscript: () => parent,
       locate: () => () => ({ kind: 'not_found' }),
@@ -231,9 +244,9 @@ describe('sessionMedia', () => {
     expect(items?.[1].subagent).toEqual({ toolUseId: 'toolu_a', name: 'Explore' });
   });
 
-  it("folds a file a subagent saved into the parent's reply naming it", () => {
+  it("folds a file a subagent saved into the parent's reply naming it", async () => {
     const saved: MediaItem = { id: 'w:0', kind: 'image', source: 'written', messageId: 'w', ts: T2, path: 'out/shot.png', cwd: '/w', tool: 'Write' };
-    const items = sessionMedia({
+    const items = await sessionMedia({
       row: () => row,
       presentTranscript: () => [
         ...parent.slice(0, 2),
@@ -248,8 +261,8 @@ describe('sessionMedia', () => {
     ]);
   });
 
-  it('is null for an unknown session', () => {
-    expect(sessionMedia({
+  it('is null for an unknown session', async () => {
+    expect(await sessionMedia({
       row: () => undefined, presentTranscript: () => null, locate: () => () => ({ kind: 'not_found' }), subagents: () => new Map(),
     }, 'nope')).toBeNull();
   });

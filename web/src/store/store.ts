@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { transcriptPreviewLimit, trimPreviews, withPreview, type TranscriptPreviews } from '../lib/transcriptPreviews'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
 import { asksToLeaveSandbox } from '../lib/crossing'
 import { errorMessage, historyUnavailableIn, providerRefusalIn } from '../lib/providerRefusal'
@@ -428,6 +429,10 @@ export interface OrbitalState {
    * `select()` only ever fetches once per session regardless of how many
    * live messages have already arrived over the WS for that session. */
   historyLoaded: Record<string, boolean>
+  /** What the sessions left last showed, drawn on the way back until the history is seated (`lib/transcriptPreviews`). */
+  transcriptPreviews: TranscriptPreviews
+  /** The session whose history `select()` is reading now, or null. */
+  historyLoading: string | null
   /**
    * Sessions of an offline member whose history this device has no copy of:
    * their first read answered 409 `member_offline` (spec 2026-10-16
@@ -1631,6 +1636,16 @@ export function configureTranscriptPages(size: number | undefined): void {
   transcriptPageSize = size
 }
 
+/** Off on the phone, which keeps its own copies on disk (`mobile/cacheWriter`). */
+let keepsPreviews = true
+
+export function configureTranscriptPreviews(on: boolean): void {
+  keepsPreviews = on
+}
+
+/** The newest `select()` that reads a history: an older one's end must not clear `historyLoading`. */
+let historyRead = 0
+
 /** One page of a transcript: the newest, or the one before `before`. */
 function messagesPage(id: string, before?: string): Promise<MessagesPage> {
   if (before === undefined) {
@@ -1660,6 +1675,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   settings: {},
   transcripts: {},
   historyLoaded: {},
+  transcriptPreviews: {},
+  historyLoading: null,
   transcriptErrors: {},
   lastTurnResultAt: {},
   statsRevision: {},
@@ -2586,6 +2603,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
     // Its subagents and tasks too: the list carries only the running ones.
     void get().loadSessionHistory(id)
+    const read = ++historyRead
+    set({ historyLoading: id })
     try {
       const asked = liveNoticeStamp(id)
       const page = await messagesPage(id)
@@ -2622,6 +2641,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       }
       const why = err instanceof Error ? historyUnavailableIn(err.message) : null
       if (why !== null) set((state) => ({ historyUnavailable: { ...state.historyUnavailable, [id]: why } }))
+    } finally {
+      if (read === historyRead) set({ historyLoading: null })
     }
   },
 
@@ -3882,6 +3903,11 @@ function sameAnswers(a: AnswerMap | undefined, b: AnswerMap): boolean {
  * module's lifetime, not per component mount).
  */
 useOrbital.subscribe((state, prevState) => {
+  if (state.settings !== prevState.settings) {
+    // A lower limit lets go at once, not at the next switch.
+    const kept = trimPreviews(state.transcriptPreviews, transcriptPreviewLimit(state.settings))
+    if (kept !== state.transcriptPreviews) useOrbital.setState({ transcriptPreviews: kept })
+  }
   if (state.ui.selectedId === prevState.ui.selectedId) return
   const panel = state.subagentPanel
   if (panel && panel.sessionId !== state.ui.selectedId) useOrbital.getState().closeSubagent()
@@ -4101,7 +4127,7 @@ function flushSessionsEvents() {
  * a-reopened-session-shows-the-transcript-it-was-left-with). Its
  * `session:<id>` subscription lapses with the selection, so what is held
  * would only go stale, and `select()` refetches it from the file on the
- * way back anyway. Same seam as the panel guard above, for the same reason:
+ * way back anyway; its last page stays as a preview to draw meanwhile. Same seam as the panel guard above, for the same reason:
  * it sees every writer of `ui.selectedId`.
  *
  * An optimistic `local:` turn goes with it; the file's echo of it, or the
@@ -4118,7 +4144,12 @@ function dropTranscript(id: string) {
   forgetStreamEnds(state.transcripts[id] ?? [])
   const { [id]: _transcript, ...transcripts } = state.transcripts
   const { [id]: _loaded, ...historyLoaded } = state.historyLoaded
-  useOrbital.setState({ transcripts, historyLoaded })
+  // Only a seated history: the live rows of one left mid-read are no page,
+  // and the preview from before stands.
+  const transcriptPreviews = keepsPreviews && _loaded
+    ? withPreview(state.transcriptPreviews, id, _transcript ?? [], transcriptPreviewLimit(state.settings))
+    : state.transcriptPreviews
+  useOrbital.setState({ transcripts, historyLoaded, transcriptPreviews })
 }
 
 // ---------------------------------------------------------------------------

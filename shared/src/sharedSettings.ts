@@ -72,6 +72,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'claude_code_check_failed', 'claude_code_skipped',
   // History: a shared value would delete another Mac's sessions without the confirmation the local dialog asks for.
   'delete_sessions_older_than_days',
+  // How many left sessions stay in memory: that memory is this device's.
+  'transcript_previews',
   // The layout.
   'sidebar_collapsed', 'sidebar_width', 'detail_panel_width', 'planet_scale',
   // Text size: a laptop and a desk monitor want different sizes.

@@ -27,10 +27,21 @@ export type LocateMedia = (path: string, cwd: string | undefined) => MediaLocati
  * Locates a named path within the bounds the file routes read in: the
  * sandboxes `fileSandboxes` gives for the message's `cwd`, each widened by
  * `named` as `resolveForSession` does. One `stat`, no read.
+ *
+ * One of these serves one request: a `cwd`'s sandboxes are asked for once and
+ * kept, since finding them opens every transcript file of the session, and a
+ * session names over a thousand paths from a handful of directories (fix
+ * opening-a-session-with-many-subagents-stalls-the-server).
  */
 export function locateOnDisk(sandboxes: (cwd: string | undefined) => string[], named: NamedCheck): LocateMedia {
+  const known = new Map<string | undefined, string[]>();
+  const sandboxesFor = (cwd: string | undefined): string[] => {
+    let dirs = known.get(cwd);
+    if (!dirs) known.set(cwd, (dirs = sandboxes(cwd)));
+    return dirs;
+  };
   return (path, cwd) =>
-    readInSandboxes<MediaLocation>(sandboxes(cwd), (dir) => {
+    readInSandboxes<MediaLocation>(sandboxesFor(cwd), (dir) => {
       const confined = resolveForSession(dir, path, named);
       if (confined.kind !== 'ok') return confined;
       try {
@@ -171,29 +182,19 @@ export function withoutRepeatedFiles(items: readonly MediaItem[]): MediaItem[] {
 }
 
 /**
- * Candidates with their files looked at: an `agent` item gets its `disk`,
- * and is left out where the session may not show it; a `written` item stays
- * only while its file is there to show.
+ * One candidate with its file looked at, or null when it is left out: an
+ * `agent` item gets its `disk`, and goes where the session may not show it;
+ * a `written` item stays only while its file is there to show.
  */
-export function locateMedia(candidates: readonly MediaItem[], locate: LocateMedia): MediaItem[] {
-  const out: MediaItem[] = [];
-  for (const item of candidates) {
-    if (item.source !== 'agent' && item.source !== 'written') {
-      out.push(item);
-      continue;
-    }
-    const location = locate(item.path ?? '', item.cwd);
-    if (location.kind === 'outside') continue;
-    if (item.source === 'written') {
-      if (location.kind === 'ok') out.push(item);
-      continue;
-    }
-    out.push({ ...item, disk: location.kind === 'not_found' ? 'missing' : diskState(location, item.ts) });
-  }
-  return out;
+export function locateItem(item: MediaItem, locate: LocateMedia): MediaItem | null {
+  if (item.source !== 'agent' && item.source !== 'written') return item;
+  const location = locate(item.path ?? '', item.cwd);
+  if (location.kind === 'outside') return null;
+  if (item.source === 'written') return location.kind === 'ok' ? item : null;
+  return { ...item, disk: location.kind === 'not_found' ? 'missing' : diskState(location, item.ts) };
 }
 
 /** The media of one transcript's messages, oldest first: `mediaCandidates`, located, one tile per file. */
 export function mediaItems(messages: readonly ChatMessage[], locate: LocateMedia): MediaItem[] {
-  return withoutRepeatedFiles(locateMedia(mediaCandidates(messages), locate));
+  return withoutRepeatedFiles(mediaCandidates(messages).flatMap((item) => locateItem(item, locate) ?? []));
 }

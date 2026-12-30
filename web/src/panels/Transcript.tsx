@@ -24,6 +24,8 @@ import { ReplyMediaSession } from './ReplyMedia'
 import { pickRewindTarget, useRewindUi } from '../store/rewind'
 import { sessionProviderName } from '../lib/providers'
 import { rewindTargetIds } from '../lib/rewind'
+import { previewed } from '../lib/transcriptPreviews'
+import { MoonLoader } from '../ui/MoonLoader'
 import { withUnreadableHistory } from '../lib/unreadableHistory'
 import { setupTranscript } from '../lib/setup'
 import { SetupBlock, SetupPending, SetupQueue } from './SetupBlock'
@@ -74,7 +76,12 @@ export interface TranscriptProps {
  * history and the SDK-crash error banner.
  */
 export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
-  const messages = useOrbital(useShallow((s) => s.transcripts[sessionId] ?? []))
+  const held = useOrbital(useShallow((s) => s.transcripts[sessionId] ?? []))
+  // Until the history is seated, what the session showed when it was left
+  // (spec 2026-12-30-transcript-previews-design).
+  const preview = useOrbital((s) => (s.historyLoaded[sessionId] ? undefined : s.transcriptPreviews[sessionId]))
+  const messages = useMemo(() => (preview ? previewed(preview, held) : held), [preview, held])
+  const loading = useOrbital((s) => s.historyLoading === sessionId)
   const loadOlder = useOrbital((s) => s.loadOlder)
   // Drives 1b's blinking caret on the turn that's still being written.
   const isWorking = useOrbital((s) => s.sessions[sessionId]?.status === 'working')
@@ -281,6 +288,16 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
     )
   }
 
+  // Nothing to draw yet: the moon, which waits `LOADER_DELAY_MS` before it
+  // shows, so an ordinary open never flashes it.
+  if (loading && shown.length === 0 && !setup) {
+    return (
+      <div role="status" aria-label="Loading the conversation" className="relative h-full">
+        <MoonLoader size="viewer" />
+      </div>
+    )
+  }
+
   return (
     // Reply thumbnails read named files through this session (24f A).
     <ReplyMediaSession.Provider value={sessionId}>
@@ -293,7 +310,8 @@ export function Transcript({ sessionId, observerFactory }: TranscriptProps) {
       resetKey={sessionId}
       sessionId={sessionId}
       pendingDecisionId={pendingDecisionId}
-      onLoadOlder={handleLoadOlder}
+      // A preview has no cursor to page from: the store holds none of it.
+      onLoadOlder={preview ? undefined : handleLoadOlder}
       exhausted={exhausted}
       observerFactory={observerFactory}
       subagents={subagents}
