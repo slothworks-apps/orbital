@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { ChatMessage } from '../types.js';
-import { entriesToMessages, parseTranscript, type ImageWriter } from '../transcript/parser.js';
+import { entriesToMessages, readTranscriptFile, type ImageWriter } from '../transcript/parser.js';
 
 const SUBAGENT_DIR = 'subagents';
 const META_FILE = /^(agent-.*)\.meta\.json$/;
@@ -87,7 +87,7 @@ export function subagentFiles(transcriptPath: string): SubagentFile[] {
 /** One subagent's messages, as the parent's own would read; null when its file is unreadable. */
 export function readSubagentFile(path: string, images?: ImageWriter): ChatMessage[] | null {
   try {
-    const entries = parseTranscript(readFileSync(path, 'utf8')).map((e) => ({ ...e, isSidechain: false }));
+    const entries = readTranscriptFile(path).map((e) => ({ ...e, isSidechain: false }));
     return entriesToMessages(entries, images);
   } catch {
     // This agent's file is unreadable; the parent's story goes on without it.

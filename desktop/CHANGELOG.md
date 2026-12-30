@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.57.1] — 2026-12-30
+### Fixed
+- Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.
+
 ## [0.57.0] — 2026-12-30
 ### Added
 - Orbital tells you when a newer Claude Code is out: one message on the map per version, with both versions and the command that updates your installation to copy. The Settings sidebar shows the same beside the Claude Code version, and when it last checked. Orbital never updates Claude Code itself.

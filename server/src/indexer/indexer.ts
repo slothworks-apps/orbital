@@ -1,11 +1,11 @@
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import type { OrbitalDb } from '../db/database.js';
 import { harnessMessages, sessionHarnesses, sessions, sweptSessions, sessionStats } from '../db/schema.js';
-import { parseTranscript, extractMeta } from '../transcript/parser.js';
+import { readTranscriptFile, extractMeta } from '../transcript/parser.js';
 import { liveBranch } from '../transcript/liveBranch.js';
 import { regenerateRuleTags } from '../tags/rules.js';
 import { computeStats } from '../stats/compute.js';
@@ -281,7 +281,7 @@ function writePass(
           existing.indexedSize === stat.size &&
           existing.statsVersion === STATS_VERSION
         ) continue;
-        const entries = parseTranscript(readFileSync(path, 'utf8'));
+        const entries = readTranscriptFile(path);
         // The title, the count and the timestamps come off the live branch
         // (spec 2026-09-29-rewind-design); stats take every entry and split
         // it themselves, since a dead branch was still billed.

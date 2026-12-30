@@ -13,7 +13,7 @@ import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { derivedTitle, parseTranscript } from '../transcript/parser.js';
+import { derivedTitle, readTranscriptFile } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
 import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
@@ -1065,7 +1065,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (stamp === null) return empty;
     return transcriptMessages.get(path, stamp, () => {
       try {
-        return readTranscriptBranch(parseTranscript(readFileSync(path, 'utf8')), ctx.images);
+        return readTranscriptBranch(readTranscriptFile(path), ctx.images);
       } catch {
         return empty;
       }
