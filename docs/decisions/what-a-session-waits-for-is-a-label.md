@@ -8,6 +8,7 @@ related:
   - a-turn-that-launched-an-agent-reads-as-needs-input
   - subagent-liveness-from-sdk-task-events
   - background-agents-retire-their-moon-at-launch
+  - 2026-12-30-done-says-pull-request-design
 tags:
   - server
   - subagents
@@ -108,6 +109,10 @@ One thing had to move on the server for it. `decision_pending` and
 SELECTED is listening to — and the map, where nothing is selected, needs the
 answer too. So `Runner` announces both edges of a park through `onDecision`,
 and the snapshot carrying `pendingDecision` is republished on each.
+
+DONE itself takes a modifier the same way: `DONE · PR` when the work is in a
+pull request (`2026-12-30-done-says-pull-request-design`). The status, the
+colour and the counts stay DONE's.
 
 ### What was NOT done
 

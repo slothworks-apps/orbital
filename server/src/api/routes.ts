@@ -74,6 +74,8 @@ import type { Hub } from './hub.js';
 import { shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
 import type { GitStore } from '../git/store.js';
 import { LINES_SETTING, PR_SETTING, type BranchStatusStore } from '../git/branchStatusStore.js';
+import type { DeliveryStore } from '../git/deliveryStore.js';
+import { DELIVERY_SETTING } from '@orbital/shared/delivery';
 import type { IdeStore } from '../ide/store.js';
 import type { SubagentStore, SubagentTranscripts } from '../transcript/subagents.js';
 import type { BackgroundTaskStore } from '../transcript/backgroundTasks.js';
@@ -191,6 +193,8 @@ export interface RouteContext {
    * (spec 2026-09-30-branch-pr-and-line-changes-design). Read through
    * `toApiSession`. */
   branchStatus: BranchStatusStore;
+  /** The pull request beside DONE (spec 2026-12-30-done-says-pull-request-design). Read through `toApiSession`. */
+  delivery?: DeliveryStore;
   /** `update_channel` changed: a headless server writes it for the root updater; absent elsewhere. */
   updateChannelChanged?: () => void;
   /** The providers' settings changed: a switch, a path. */
@@ -370,6 +374,7 @@ export function settingsChangedEffects(
   ctx: {
     limits?: Pick<LimitsService, 'settingsChanged'>;
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
+    delivery?: Pick<DeliveryStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
     alerts?: Pick<AlertsService, 'settingsChanged'>;
@@ -387,6 +392,7 @@ export function settingsChangedEffects(
   // Without a reload: a switch turned off drops the field from the open
   // sessions, one turned on starts reading and fills it.
   if (changed.has(PR_SETTING) || changed.has(LINES_SETTING)) ctx.branchStatus.settingsChanged();
+  if (changed.has(DELIVERY_SETTING)) ctx.delivery?.settingsChanged();
   // Turned off, the browser bridge drops every extension connected.
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
   // Turned off, the transcriber stops at once rather than after its idle wait.
@@ -4459,11 +4465,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   /**
    * The app regained focus: look again at the PR and the lines of every
-   * working tree a window has open. Answers at once; the readings arrive as
+   * working tree a window has open, and at the pull requests beside DONE. Answers at once; the readings arrive as
    * session upserts.
    */
   app.post('/api/branch-status/refresh', () => {
     ctx.branchStatus.refreshAll();
+    ctx.delivery?.refreshAll();
     return { ok: true };
   });
 

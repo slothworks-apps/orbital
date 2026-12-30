@@ -50,6 +50,7 @@ import { dbFingerprints } from './mcp/approvals.js';
 import { GitStore } from './git/store.js';
 import { WorkingTrees } from './git/workingTrees.js';
 import { BranchStatusStore } from './git/branchStatusStore.js';
+import { DeliveryStore } from './git/deliveryStore.js';
 import { IdeStore } from './ide/store.js';
 import { IDE_TOPIC, type IdeEditorsEvent } from '@orbital/shared/ide';
 import { ideApprovals } from './ide/approvals.js';
@@ -638,7 +639,7 @@ export async function buildServer(overrides: {
     transcriptPath: (id, projectDir, claudeDirId) => transcriptPath(id, projectDir, claudeDirId),
     git,
   });
-  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, limits, logins, trees, progress, notes, alerts, setups, contextWindows });
+  const publishCtx = (): PublishContext => ({ hub, db, registry, runner, subagents, backgroundTasks, recentTools, git, ide, branchStatus, delivery, limits, logins, trees, progress, notes, alerts, setups, contextWindows });
   const republish = (sessionId: string) => publishSession(publishCtx(), sessionId);
   const rowOf = (sessionId: string): SessionRow | undefined =>
     db.select(sessionColumns).from(sessions).where(eq(sessions.id, sessionId)).get();
@@ -676,7 +677,19 @@ export async function buildServer(overrides: {
   // Settings → Editors follows the connected editors live (spec 2026-12-01-editor-setup-hint-design).
   ide.on('editors', () =>
     hub.publish(IDE_TOPIC, { type: 'ide_editors', editors: ide.connectedEditors() } satisfies IdeEditorsEvent));
-  branchStatus.on('change', (_root: string, cwds: string[]) => republishCwds(publishCtx(), cwds));
+  branchStatus.on('change', (root: string, cwds: string[]) => {
+    republishCwds(publishCtx(), cwds);
+    delivery.headerRead(root, branchStatus.get(root)?.pr);
+  });
+  // The pull request beside DONE, for every session that finished its turn
+  // (spec 2026-12-30-done-says-pull-request-design).
+  const delivery = new DeliveryStore({ git, settings: settingsStore, cwdOf: workingDirOf });
+  delivery.on('change', republish);
+  /** Follows a session while the Runner holds it DONE: its turn over and nothing parked on the user. */
+  const followDelivery = (sessionId: string): void => {
+    if (runner.status(sessionId) === 'needs_input' && !runner.pendingDecision(sessionId)) delivery.follow(sessionId);
+    else delivery.unfollow(sessionId);
+  };
 
   // One store for both message producers, so a live image and its reloaded
   // twin land as the same file and the same ref.
@@ -1066,6 +1079,7 @@ export async function buildServer(overrides: {
         if (clearCompactionFailure(sessionId)) republish(sessionId);
       }
       hub.publish('sessions', { event: 'status', sessionId, status });
+      followDelivery(sessionId);
       // A setup's queue waiting for the first turn to end looks again at every edge.
       setups.settled(sessionId);
       pendingMoves.settled(sessionId);
@@ -1077,6 +1091,7 @@ export async function buildServer(overrides: {
     onOwnership: (sessionId, status) => {
       db.update(sessions).set({ runnerStatus: status }).where(eq(sessions.id, sessionId)).run();
       if (status === null) {
+        delivery.unfollow(sessionId);
         released(sessionId);
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
@@ -1189,6 +1204,7 @@ export async function buildServer(overrides: {
     // Both edges of a parked question, for the map: `pendingDecision` rides
     // the snapshot, and it is what separates NEEDS INPUT from DONE.
     onDecision: (sessionId) => {
+      followDelivery(sessionId);
       republish(sessionId);
       setups.settled(sessionId);
       pendingMoves.settled(sessionId);
@@ -2213,7 +2229,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, updateChannelChanged, alerts, dictation, providersChanged });
+      settingsChangedEffects(Object.keys(changed), { limits, branchStatus, delivery, updateChannelChanged, alerts, dictation, providersChanged });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -2271,7 +2287,7 @@ export async function buildServer(overrides: {
   registerDictationRoutes(app, dictation);
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
-    images, imagesDir, files, titler, narrator, git, ide, branchStatus, harness, remote, presence, trees, progress,
+    images, imagesDir, files, titler, narrator, git, ide, branchStatus, delivery, harness, remote, presence, trees, progress,
     views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden,
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
@@ -2394,6 +2410,7 @@ export async function buildServer(overrides: {
     for (const driver of runner.providers.list()) driver.dispose?.();
     registry.close();
     branchStatus.close();
+    delivery.close();
     git.close();
     ide.close();
     browser.dispose();

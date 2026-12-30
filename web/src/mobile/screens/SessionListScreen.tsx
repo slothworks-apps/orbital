@@ -6,7 +6,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { timeAgo } from '../../lib/format'
 import { toggleTag } from '../../lib/tagFilter'
 import { sessionViewTransitionName, withViewTransition } from '../../lib/viewTransition'
-import { isReadOnly, pendingSetup, tagColor, type ApiSession, type Tag } from '../../lib/types'
+import { stateColor } from '../../lib/stateStyle'
+import { doneLabel, isReadOnly, pendingSetup, sessionStateKey, tagColor, type ApiSession, type Tag } from '../../lib/types'
 import { useNow } from '../../lib/useNow'
 import { ClaudeDirMark, useClaudeDirMark } from '../../ui/ClaudeDirMark'
 import { isKnownProvider } from '@orbital/shared/providers'
@@ -566,6 +567,8 @@ function SessionRow({
   // none once a harness has frozen it and taken its place.
   const progress =
     session.progress && !session.progress.frozen && sessionSupports('progressList', session.id) ? figureOf(session.progress) : null
+  // The list shows no word for DONE; a pull request ready to look at is worth one.
+  const delivered = idle && sessionStateKey(session) === 'done' && session.delivery ? doneLabel(session.delivery, true) : null
   const summary = moonsSummary(session)
   const hasMoons = known && (summary.subagents !== null || summary.tasks !== null)
   // Canvas 10a asleep: a row with moons trades its where line for the counts, and the
@@ -658,7 +661,7 @@ function SessionRow({
           {/* Canvas `Feature - Armed alert` 81f SESSION LIST: the bell and what still waits. */}
           <ArmedListLine session={session} />
         </span>
-        {(time !== null || progress !== null) && (
+        {(time !== null || progress !== null || delivered !== null) && (
           // Canvas 67g: the progress figure under the time, in muted mono; it costs the row no height.
           <span className="flex shrink-0 flex-col items-end gap-1.5 self-start whitespace-nowrap pt-[3px] font-mono fs-11">
             {time !== null && (
@@ -668,6 +671,11 @@ function SessionRow({
                 }
               >
                 {time}
+              </span>
+            )}
+            {delivered !== null && (
+              <span className="fs-10.5 tracking-[0.06em]" style={{ color: stateColor('done'), opacity: offline ? 0.6 : 1 }}>
+                {delivered}
               </span>
             )}
             {progress !== null && <span className="fs-10.5 text-ink-900/70">{progress}</span>}

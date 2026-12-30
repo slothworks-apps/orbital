@@ -1,11 +1,11 @@
 import { isKnownProvider } from '@orbital/shared/providers'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
-import { api } from '../lib/api'
 import { detachSession, hasDesktopBridge, openInMainWindow } from '../lib/desktop'
 import { shortenPath } from '../lib/format'
 import { useCommand } from '../lib/commands'
-import { headerLineChanges, headerPullRequest, useOrbital } from '../store/store'
+import { headerLineChanges, headerPullRequest, statePullRequest, useOrbital } from '../store/store'
+import { useBranchStatusFocusRefresh } from '../lib/useBranchStatusFocusRefresh'
 import { pendingSetup, workingDirOf } from '../lib/types'
 import { discardLabel, setupGit } from '../lib/setup'
 import type { ApiSession, WalkthroughSummary } from '../lib/types'
@@ -265,24 +265,6 @@ function useStripForm(
   return { form, motion, cellPx }
 }
 
-/**
- * The app regained focus: ask the server to look again at the PR and the lines
- * of every working tree a window has open (spec § When it refreshes) — once
- * per focus, and only while either setting is on.
- */
-function useBranchStatusFocusRefresh(enabled: boolean): void {
-  useEffect(() => {
-    if (!enabled) return
-    const onFocus = () => {
-      api.refreshBranchStatus().catch(() => {
-        /* the next focus or the server's own interval tries again */
-      })
-    }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [enabled])
-}
-
 export interface UtilityStripProps {
   session: ApiSession | undefined
   /**
@@ -393,7 +375,9 @@ export function UtilityStrip({
   const prOn = headerPullRequest(settings)
   const linesMode = headerLineChanges(settings)
   const [foldReservePx, setFoldReservePx] = useState(0)
-  useBranchStatusFocusRefresh(Boolean(session) && (prOn || linesMode !== 'off'))
+  // The pull request beside DONE already asks from `App`, for every session.
+  const askedByApp = !standalone && statePullRequest(settings)
+  useBranchStatusFocusRefresh(Boolean(session) && !askedByApp && (prOn || linesMode !== 'off'))
 
   const { form, motion, cellPx } = useStripForm(
     cellRef,

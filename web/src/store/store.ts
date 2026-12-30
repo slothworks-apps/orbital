@@ -45,6 +45,7 @@ import { isListable } from '../lib/harnessSession'
 import type { ContextThresholds } from '../lib/usage'
 import type { MapStatePills } from '../lib/stateStyle'
 import type { LinesMode } from '../lib/branchStatus'
+import { DELIVERY_SETTING } from '@orbital/shared/delivery'
 import { archipelagoEnabled } from '../lib/experimental'
 import { isContextCommand } from '../lib/contextReport'
 import { isContextAnswer, useContextReport } from './contextReport'
@@ -4673,6 +4674,11 @@ export function headerSessionStats(settings: Record<string, string>): HeaderSess
 /** `header_pull_request`, default off: only the literal `true` turns it on (spec 2026-09-30-branch-pr-and-line-changes-design § Settings). */
 export function headerPullRequest(settings: Record<string, string>): boolean {
   return settings.header_pull_request === 'true'
+}
+
+/** The pull request beside DONE, default off: only the literal `true` turns it on (spec 2026-12-30-done-says-pull-request-design). */
+export function statePullRequest(settings: Record<string, string>): boolean {
+  return settings[DELIVERY_SETTING] === 'true'
 }
 
 /** `header_line_changes`, default off: an unknown value reads as off. */

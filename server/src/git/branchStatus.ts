@@ -42,6 +42,8 @@ export interface BranchPr {
   checks: PrChecks | null;
   /** `baseRefName` — the parent the line count is taken against. */
   base: string;
+  /** `headRefOid` — the newest commit GitHub has of the PR. */
+  head?: string;
 }
 
 export interface BranchStatus {
@@ -256,7 +258,7 @@ function countLines(buf: Buffer): number {
 // ---------------------------------------------------------------------------
 // Pull request
 
-const PR_FIELDS = 'number,url,state,isDraft,baseRefName,reviewDecision,statusCheckRollup';
+const PR_FIELDS = 'number,url,state,isDraft,baseRefName,headRefOid,reviewDecision,statusCheckRollup';
 
 const REVIEWS: Record<string, PrReview> = {
   APPROVED: 'approved',
@@ -333,6 +335,7 @@ export function parsePrView(json: unknown): BranchPr | null {
     review: typeof view.reviewDecision === 'string' ? (REVIEWS[view.reviewDecision] ?? null) : null,
     checks: tallyChecks(view.statusCheckRollup),
     base: view.baseRefName,
+    ...(typeof view.headRefOid === 'string' ? { head: view.headRefOid } : {}),
   };
 }
 

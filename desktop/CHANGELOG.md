@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- A finished session can say that its work is in a pull request: DONE · PR, DRAFT or MERGED, with + CHANGES when something in the folder is not in it yet. On the map, in the sidebar, in the session's header and in notifications. Off by default: Settings → Appearance → Pull request beside DONE. Needs the gh CLI.
 
 ## [0.57.0] — 2026-12-30
 ### Added

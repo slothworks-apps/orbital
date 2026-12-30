@@ -10,6 +10,7 @@ import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } fro
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
+import { DELIVERY_SETTING } from './delivery.js';
 import { DICTATION_SETTING } from './dictation.js';
 
 /**
@@ -31,7 +32,7 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'limits_auto_continue', 'limits_continue_text',
   // What the map and header show.
   'map_show_model', 'map_show_trash', 'map_show_context', 'map_show_compact_badge', 'map_state_pills',
-  'map_scale_labels', 'header_session_stats', 'header_pull_request', 'header_line_changes',
+  'map_scale_labels', 'header_session_stats', 'header_pull_request', 'header_line_changes', DELIVERY_SETTING,
   // The look.
   'map_theme', 'map_limit_sun_style', 'map_limit_sun_colors',
   // The feature switches.

@@ -211,6 +211,12 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
    */
   header_line_changes: 'off',
   /**
+   * Settings → Appearance → the pull request beside DONE (spec
+   * 2026-12-30-done-says-pull-request-design). Read as `=== 'true'`: it runs
+   * `gh` for every session that finished its turn, not only the open ones.
+   */
+  state_pull_request: 'false',
+  /**
    * Settings → Appearance → MAP → "State on the map" (canvas `Feature - State
    * colours` 24a / 24e, ADR state-labels-are-dots-first-on-the-map). `dot`
    * draws each planet's state pill as a small coloured disc that spells the

@@ -7,7 +7,9 @@ import {
   resolvePanelPairWidths,
   PANEL_GUTTER_PX,
   openSettingsSection,
+  statePullRequest,
 } from './store/store'
+import { useBranchStatusFocusRefresh } from './lib/useBranchStatusFocusRefresh'
 import type { ErrorsEvent, RemoteEvent, SessionEvent, SessionsEvent, SettingsEvent } from './store/store'
 import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings'
 import { reloadSharedTags } from './store/sharedTags'
@@ -124,6 +126,8 @@ export default function App() {
   // WHAT'S NEW after the version changed, the toast's changelog kind (spec
   // 2026-10-19-whats-new-design).
   useWhatsNewNotice()
+  // The pull requests beside DONE, whether or not a session is open.
+  useBranchStatusFocusRefresh(useOrbital((s) => statePullRequest(s.settings)))
   // The reply to what the user just did, ahead of every notice.
   useFeedbackNotice()
 
