@@ -19,7 +19,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
-import { DICTATION_REQUEST_TIMEOUT_MS, IDLE_STOP_MS, MAX_RECORDING_MS, type DictationModel } from '@orbital/shared/dictation';
+import { DICTATION_REQUEST_TIMEOUT_MS, IDLE_STOP_MS, type DictationModel } from '@orbital/shared/dictation';
 import { MODELS, TRANSCRIBER, VAD_MODEL } from './assets.js';
 import type { AssetStore } from './download.js';
 import { dropHallucinations } from './hallucinations.js';

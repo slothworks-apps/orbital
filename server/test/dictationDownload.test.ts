@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import { makeTmpDir } from './tmp.js';
 
 // Small stand-ins for the pinned assets, so a fake fetch can serve their bytes.
-const fake = vi.hoisted(() => {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
+const fake = await vi.hoisted(async () => {
+  const { createHash } = await import('node:crypto');
   const bytesOf = (seed: string, length: number) => Buffer.alloc(length, seed);
   const asset = (name: string, body: Buffer, executable?: true) => ({
     name,
@@ -61,16 +61,17 @@ const { AssetStore } = await import('../src/dictation/download.js');
 const MODEL = 'large-v3-turbo-q5_0' as const;
 const TOTAL = 300 + 200 + 500;
 
-function nameOf(url: string): string {
+function nameOf(input: string | URL | Request): string {
+  const url = input instanceof Request ? input.url : input.toString();
   return url.slice(url.lastIndexOf('/') + 1);
 }
 
 /** Serves each asset's bytes, passed through `tamper` first. */
 function serving(tamper: (name: string, body: Buffer) => Buffer = (_, body) => body): typeof fetch {
   return (async (input: string | URL | Request) => {
-    const name = nameOf(String(input));
+    const name = nameOf(input);
     return new Response(new Uint8Array(tamper(name, fake.bodies[name])));
-  }) as typeof fetch;
+  });
 }
 
 /**
@@ -79,7 +80,7 @@ function serving(tamper: (name: string, body: Buffer) => Buffer = (_, body) => b
  */
 function stalling(stallAt: string, head: number): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
-    const name = nameOf(String(input));
+    const name = nameOf(input);
     const body = fake.bodies[name];
     if (name !== stallAt) return new Response(new Uint8Array(body));
     const stream = new ReadableStream<Uint8Array>({
@@ -89,7 +90,7 @@ function stalling(stallAt: string, head: number): typeof fetch {
       },
     });
     return new Response(stream);
-  }) as typeof fetch;
+  });
 }
 
 async function settled(store: InstanceType<typeof AssetStore>) {
@@ -194,7 +195,7 @@ describe('AssetStore', () => {
     const stallOnce = stalling('small.bin', 120);
     let stalled = false;
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (nameOf(String(input)) !== 'small.bin' || stalled) return serving()(input, init);
+      if (nameOf(input) !== 'small.bin' || stalled) return serving()(input, init);
       stalled = true;
       return stallOnce(input, init);
     }) as typeof fetch;
@@ -246,7 +247,7 @@ describe('AssetStore', () => {
     const fetched: string[] = [];
     const base = serving();
     const recording = (async (input: string | URL | Request, init?: RequestInit) => {
-      fetched.push(nameOf(String(input)));
+      fetched.push(nameOf(input));
       return base(input, init);
     }) as typeof fetch;
     const store = new AssetStore(dir, recording, { transcriber: '/opt/whisper/whisper-server' });

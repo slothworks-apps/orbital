@@ -56,7 +56,7 @@ function setup(
     return proc;
   });
   const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
+    const url = new URL(input instanceof Request ? input.url : input);
     if (url.pathname.endsWith('/health')) {
       const healthy = options.healthy?.() ?? true;
       return Response.json({ status: healthy ? 'ok' : 'loading model' }, { status: healthy ? 200 : 503 });
@@ -72,7 +72,7 @@ function setup(
     return Response.json({ text: segments.map((s) => s.text).join(''), segments });
   });
   const store = { path: (asset: DictationAsset) => `/data/dictation/${asset.name}` };
-  const engine = new DictationEngine(store, spawnImpl as never, fetchImpl as never);
+  const engine = new DictationEngine(store, spawnImpl as never, fetchImpl);
   return { engine, spawned, inferences, spawnImpl };
 }
 
@@ -123,7 +123,7 @@ describe('DictationEngine', () => {
       prompt: 'commit, branch',
     });
     expect(engine.running()).toBe(true);
-    engine.stop();
+    void engine.stop();
   });
 
   it('sends each call its own language without a restart', async () => {
@@ -132,13 +132,13 @@ describe('DictationEngine', () => {
     await engine.transcribe('large-v3-turbo-q5_0', wav, { language: 'auto', prompt: '' });
     expect(spawned).toHaveLength(1);
     expect(inferences[1].fields).toMatchObject({ language: 'auto', prompt: '' });
-    engine.stop();
+    void engine.stop();
   });
 
   it('drops the invented ending from the text', async () => {
     const { engine } = setup({ segments: [' Commitni to.', ' Titulky vytvořil JohnyX.'] });
     expect(await engine.transcribe('large-v3-turbo-q5_0', wav, opts)).toBe('Commitni to.');
-    engine.stop();
+    void engine.stop();
   });
 
   it('stops the process after IDLE_STOP_MS without a recording', async () => {
@@ -179,7 +179,7 @@ describe('DictationEngine', () => {
     expect(await other).toBe('Ahoj.');
     expect(spawned).toHaveLength(2);
     expect(spawned[0].killed).toBe(true);
-    engine.stop();
+    void engine.stop();
   });
 
   it('stops the process and starts another when the model changes', async () => {
@@ -190,7 +190,7 @@ describe('DictationEngine', () => {
     expect(spawned[0].killed).toBe(true);
     expect(spawned[1].arg('-m')).toBe('/data/dictation/ggml-large-v3-turbo.bin');
     expect(spawned[1].killed).toBe(false);
-    engine.stop();
+    void engine.stop();
     expect(spawned[1].killed).toBe(true);
   });
 
@@ -208,7 +208,7 @@ describe('DictationEngine', () => {
     await vi.waitFor(() => expect(spawned).toHaveLength(2));
     expect(spawned[0].killed).toBe(true);
     expect(spawned[1].arg('-m')).toBe('/data/dictation/ggml-large-v3-turbo.bin');
-    engine.stop();
+    void engine.stop();
   });
 
   it('rejects every waiting call when the process exits while it starts', async () => {
@@ -230,7 +230,7 @@ describe('DictationEngine', () => {
     expect(engine.running()).toBe(false);
     expect(await engine.transcribe('large-v3-turbo-q5_0', wav, opts)).toBe('Ahoj.');
     expect(spawned).toHaveLength(2);
-    engine.stop();
+    void engine.stop();
   });
 
   it('rejects the calls waiting for the start as stopped when the engine is stopped', async () => {
@@ -238,7 +238,7 @@ describe('DictationEngine', () => {
     const pending = engine.transcribe('large-v3-turbo-q5_0', wav, opts);
     const queued = engine.transcribe('large-v3-turbo-q5_0', wav, opts);
     await vi.waitFor(() => expect(spawned).toHaveLength(1));
-    engine.stop();
+    void engine.stop();
     await expect(pending).rejects.toMatchObject({ code: 'stopped' });
     await expect(queued).rejects.toMatchObject({ code: 'stopped' });
     expect(spawned).toHaveLength(1);
@@ -249,7 +249,7 @@ describe('DictationEngine', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { engine, spawned } = setup({ ignoresTerm: true });
     await engine.transcribe('large-v3-turbo-q5_0', wav, opts);
-    engine.stop();
+    void engine.stop();
     expect(spawned[0].signals).toEqual(['SIGTERM']);
     vi.advanceTimersByTime(KILL_GRACE_MS - 1);
     expect(spawned[0].signals).toEqual(['SIGTERM']);
@@ -303,7 +303,7 @@ describe('DictationEngine', () => {
     expect(spawned[0].killed).toBe(true);
     expect(await engine.transcribe('large-v3-turbo-q5_0', wav, opts)).toBe('Ahoj.');
     expect(spawned).toHaveLength(2);
-    engine.stop();
+    void engine.stop();
   });
 
   it("treats Node's own headers timeout as a timeout: the run is stopped and the next call starts fresh", async () => {
@@ -347,7 +347,7 @@ describe('DictationEngine', () => {
     const error = await refusing.engine.transcribe('large-v3-turbo-q5_0', wav, opts).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TranscriberError);
     expect(error).toMatchObject({ code: 'inference' });
-    refusing.engine.stop();
+    void refusing.engine.stop();
   });
 
   it('rejects when the binary cannot be started', async () => {
