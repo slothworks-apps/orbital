@@ -16,7 +16,7 @@ function namesWindow(settings: Record<string, unknown> | null): boolean {
 /** Whether one of the CLI's variables sets the window or switches compacting off, whatever the settings say. */
 function variablesDecide(env: Record<string, unknown>): boolean {
   return Boolean(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)
-    || [env.DISABLE_AUTO_COMPACT, env.DISABLE_COMPACT].some((v) => /^(1|true|yes|on)$/i.test(String(v ?? '')));
+    || [env.DISABLE_AUTO_COMPACT, env.DISABLE_COMPACT].some((v) => typeof v === 'string' && /^(1|true|yes|on)$/i.test(v));
 }
 
 /**
