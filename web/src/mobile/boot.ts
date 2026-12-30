@@ -40,6 +40,7 @@ import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, use
 import { clientRef } from './transport/clientRef'
 import { groupRef, type GroupHandle } from './transport/groupRef'
 import { makeImageResolver } from './transport/imageResolver'
+import { withMemberPage } from './transport/memberPage'
 import { makeTunnelFetch } from './transport/tunnelFetch'
 import { TunnelSocket } from './transport/tunnelSocket'
 import { anySupports, sessionSupports } from './version'
@@ -87,7 +88,7 @@ export async function boot(): Promise<void> {
   configureTranscriptPages(TRANSCRIPT_PAGE_SIZE)
   applySystemTextScale()
   configureApi({
-    fetch: makeTunnelFetch(clientRef),
+    fetch: withMemberPage(makeTunnelFetch(clientRef)),
     upload: makeTunnelUpload(clientRef),
     // Each answer must fit one relay frame (spec 2026-10-05-mobile-next § 3).
     subagentPageSize: PHONE_SUBAGENT_PAGE,

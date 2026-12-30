@@ -3,6 +3,9 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- Crews: a session that leads a crew is one row in the list, with how many members it has and whether one needs your OK. On its screen you answer what its members ask one after another, approve or refuse the crew it proposes, stop its members or let a paused crew go on, and open any member to read what it does. Needs a Mac that has crews too, with Crew switched on there.
+- A group of sessions is one row in the list, which opens into its sessions. Needs a Mac that has groups too, with Groups switched on there.
 
 ## [0.33.0] — 2026-12-30
 ### Added

@@ -58,6 +58,8 @@ export function composerPlaceholder(input: {
   tellWhy?: string | null
   /** The provider's name, which a reply goes to; Claude's while left out. */
   provider?: string
+  /** It leads a crew: what is written goes to the lead, not to its members. */
+  leads?: boolean
 }): { text: string; answering: boolean } {
   const { pending, target } = input
   if (input.tellWhy) return { text: reasonPlaceholder(input.tellWhy), answering: true }
@@ -80,6 +82,7 @@ export function composerPlaceholder(input: {
   if (input.limitWait) {
     return { text: `Queue a message for ${formatResetAt(input.limitWait.resetsAt, input.now)}…`, answering: false }
   }
+  if (input.leads && !input.ended) return { text: 'Message the lead…', answering: false }
   return { text: input.ended ? 'Continue conversation…' : `Reply to ${input.provider ?? 'Claude'}…`, answering: false }
 }
 
@@ -126,6 +129,8 @@ const ERROR_WORDS: Readonly<Record<string, string>> = {
   local_command: 'That command needs the desktop app.',
   terminal_session: 'This session is live in a terminal.',
   folder_missing: FOLDER_MISSING_MESSAGE,
+  crew_lead: 'This session leads a crew. End the crew first.',
+  crew_member: 'Members of a crew are written to through their lead.',
 }
 
 /** A `TunnelError`'s message when the Mac could not be reached. */

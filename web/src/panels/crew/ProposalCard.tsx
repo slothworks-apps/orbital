@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { CREW_LIMIT_MAX, CREW_ROLES_MAX, type CrewProposal, type CrewRole } from '@orbital/shared/crew'
 import { roleLine, type Crew } from '../../lib/crew'
+import { isPhone } from '../../lib/platform'
 import { answerProposal, newRole } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
@@ -10,7 +11,7 @@ import { ModeDot } from '../../ui/ModeDot'
 import { Segmented } from '../../ui/Segmented'
 import { Stepper } from '../../ui/Stepper'
 import { CloseGlyph } from '../../ui/UtilityButton'
-import { useCrewTalk } from './parts'
+import { answerSize, useCrewTalk } from './parts'
 import { RoleForm, withAccess } from './RoleForm'
 
 /** One role of a proposal or a template (86d, 86e ROLES). `end` is what stands at its right. */
@@ -53,7 +54,8 @@ export function ProposalBody({ proposal }: { proposal: CrewProposal }) {
 /**
  * What the lead asks to be approved before anyone starts (86d): a crew, or
  * more of it than was allowed. Edited in place; a role's name opens the rest
- * of it.
+ * of it. The phone only approves or refuses: editing roles and keeping them as
+ * a template stay on the computer.
  */
 export function ProposalCard({ leadId, crew, proposal, readOnly = false }: { leadId: string; crew: Crew; proposal: CrewProposal; readOnly?: boolean }) {
   const leadMode = useLeadMode()
@@ -164,17 +166,19 @@ export function ProposalCard({ leadId, crew, proposal, readOnly = false }: { lea
       )}
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="lit" size="answer" disabled={busy || !ready} onClick={() => void answer(true)}>Approve</Button>
+          <Button variant="lit" size={answerSize()} disabled={busy || !ready} onClick={() => void answer(true)}>Approve</Button>
           {draft ? (
-            <Button variant="outline" size="answer" disabled={busy} onClick={() => { setDraft(null); setOpened(null) }}>Cancel</Button>
+            <Button variant="outline" size={answerSize()} disabled={busy} onClick={() => { setDraft(null); setOpened(null) }}>Cancel</Button>
           ) : (
             <>
-              <Button variant="outline" size="answer" disabled={busy} onClick={() => setDraft({ roles: proposal.roles, limit: proposal.limit })}>Edit…</Button>
-              <Button variant="outline" size="answer" disabled={busy} onClick={() => void answer(false)}>Refuse</Button>
+              {!isPhone() && (
+                <Button variant="outline" size={answerSize()} disabled={busy} onClick={() => setDraft({ roles: proposal.roles, limit: proposal.limit })}>Edit…</Button>
+              )}
+              <Button variant="outline" size={answerSize()} disabled={busy} onClick={() => void answer(false)}>Refuse</Button>
             </>
           )}
           <span className="flex-1" />
-          {!more && (
+          {!more && !isPhone() && (
             <button type="button" className="fs-12 text-sky" onClick={() => setSaving((s) => (s === null ? '' : null))}>
               {saving === null ? 'save as template' : 'don’t save'}
             </button>

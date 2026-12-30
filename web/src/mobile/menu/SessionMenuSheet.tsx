@@ -22,12 +22,13 @@ import { BottomSheet, ConfirmBody } from '../ui'
 import { noteOutcome } from './MenuOutcome'
 import { RenameSheet } from './RenameSheet'
 import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor, type MenuItem } from '../../lib/sessionMenu'
+import { useCrewStore } from '../../store/crew'
 import { repoOfWorktreeDir } from '@orbital/shared/worktree'
 import { workingDirOf } from '../../lib/types'
 import { discardLabel, discardSentence } from '../../lib/setup'
 import { copySetupPrompt, discardSetup, retrySetup } from '../../store/setupActions'
 import { startWithoutWorktreeOnPhone } from './withoutWorktree'
-import { carriesHarness, clearKeepsLines, endStopsLines } from './sessionMenu'
+import { carriesHarness, clearKeepsLines, endCrewSentence, endStopsLines, withoutLeaving } from './sessionMenu'
 import { SHEET_LABEL, TagSheet } from './TagSheet'
 import { MOVE_TO_MAIN_CHECKOUT, folderName, moveOutcome } from '../../lib/relocation'
 
@@ -67,7 +68,11 @@ export function SessionMenuSheet({
   // Move to the main checkout, for a worktree session whose Mac serves it (spec
   // 2026-12-08-move-a-session-to-another-folder-design § Phone).
   const movable = session.git?.worktree === true && sessionSupports('relocate', session.id)
-  const shape = menuFor(session, offline, sessionSupports('takeOver', session.id), forks, movable)
+  // A crew approved a moment ago has nobody in it yet, which only the read of it can tell from a proposal.
+  const approved = useCrewStore((s) => s.views[session.id]?.crew != null)
+  const crew = session.crew && (approved || session.crew.members > 0) ? session.crew : null
+  const offered = menuFor(session, offline, sessionSupports('takeOver', session.id), forks, movable)
+  const shape = crew ? { ...offered, items: withoutLeaving(offered.items) } : offered
   const [note, setNote] = useState('')
   const canTakeOver = shape.items.includes('takeover')
   const pinned = session.pinnedAt != null
@@ -247,12 +252,12 @@ export function SessionMenuSheet({
       <ConfirmBody
         // Copy from canvas 10i End confirm, the desktop EndDialog's words with the phone's "Ended".
         eyebrow="/END"
-        title="End this session?"
+        title={crew ? 'End the crew?' : 'End this session?'}
         // The title on a line of its own, then the sentence (canvas 63i).
         body={
           <>
             <span className="block font-mono text-ink-100 [overflow-wrap:anywhere]">{title}</span>
-            <span className="mt-0.5 block">Stops and moves to Ended — the transcript stays readable there.</span>
+            <span className="mt-0.5 block">{crew ? endCrewSentence(crew) : 'Stops and moves to Ended — the transcript stays readable there.'}</span>
           </>
         }
         detail={stops.length > 0 ? <Lines lines={stops} /> : undefined}
@@ -411,7 +416,7 @@ export function SessionMenuSheet({
         <Row
           key="end"
           glyph={<span className="box-border block h-[9px] w-[9px] rounded-[1.5px] border-[1.5px] border-ink-500/70" />}
-          label="End session"
+          label={crew ? 'End crew' : 'End session'}
           hint={<AsksFirst />}
           onPress={() => setView('end')}
         />

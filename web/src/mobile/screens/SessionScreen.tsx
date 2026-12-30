@@ -25,6 +25,7 @@
  *   tool rows: chips, images   session/TranscriptChip.tsx        Z1, through `PhoneToolRowContext`
  *   path and image presses     files/open.ts (`installFileOpen`) T2.1
  *   composer focus + hint      `focusComposer` (state)           T1.1 calls it on Reopen
+ *   header row 2, after moons  crew/MembersChip.tsx              86h: "10 members ›"; the crew's requests stand above the composer
  *   worktree cleanup row       where/WorktreeCleanup.tsx         under an ended session's tail (canvas 63g)
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -78,6 +79,13 @@ import { WhereLine } from '../where/WhereLine'
 import { WorktreeCleanupRow, WorktreeCleanupSheet, useWorktreeCleanup } from '../where/WorktreeCleanup'
 import { phoneLoginSurface } from '../session/loginSurface'
 import { SessionComposer } from './SessionComposer'
+import { pendingProposals, withoutCrew } from '../../lib/crew'
+import { CrewTalkProvider, type CrewTalk } from '../../panels/crew/parts'
+import { CrewQueue } from '../../panels/crew/CrewQueue'
+import { ProposalCard } from '../../panels/crew/ProposalCard'
+import { MembersChip } from '../crew/MembersChip'
+import { landsOn } from '../crew/model'
+import { useCrewRows, usePhoneCrew } from '../crew/usePhoneCrew'
 import { primaryTag } from '../../lib/primaryTag'
 
 const EMPTY: ChatMessage[] = []
@@ -88,12 +96,21 @@ const NO_TASKS: BackgroundTask[] = []
 export function SessionScreen() {
   const id = useMobile((s) => s.sessionId)
   const unknown = useOrbital((s) => id !== null && s.sessions[id] !== undefined && !isKnownProvider(s.sessions[id].provider))
-  if (!id) return null
+  // A member of a crew is not written to: a notice, a link or a mention that names one opens its
+  // lead. Not known until its row is read, so this may come a moment after the screen.
+  const lead = useOrbital((s) => (id && s.sessions[id] ? landsOn(s.sessions[id]) : id))
+  useEffect(() => {
+    if (lead && lead !== id) useMobile.getState().openSession(lead)
+  }, [lead, id])
+  if (!id || lead !== id) return null
   return unknown ? <UnknownProviderScreen key={id} id={id} /> : <SessionView key={id} id={id} />
 }
 
 function SessionView({ id }: { id: string }) {
-  const session = useOrbital((s) => s.sessions[id])
+  const whole = useOrbital((s) => s.sessions[id])
+  // The screen is the lead's own: what the rest of its crew does is the chip's to say (canvas `Feature - Crew` 86h).
+  const session = useMemo(() => (whole ? withoutCrew(whole) : undefined), [whole])
+  const crew = usePhoneCrew(whole)
   const messages = useOrbital((s) => s.transcripts[id] ?? EMPTY)
   const models = useSessionModels(session)
   const pendingDecisionId = useOrbital((s) => s.pendingDecisions[id]?.id)
@@ -159,7 +176,11 @@ function SessionView({ id }: { id: string }) {
     return added.length
   }, [loadOlder, id])
 
-  const rows = useProgressRows(session, useHarnessRows(session, messages, exhausted, ready))
+  const own = useCrewRows(id, crew, messages, exhausted)
+  const rows = useProgressRows(session, useHarnessRows(session, own, exhausted, ready))
+  const proposals = pendingProposals(crew)
+  const openMember = useMobile((s) => s.openMember)
+  const talk = useMemo<CrewTalk>(() => ({ leadId: id, parent: null, openMember: (memberId) => openMember({ leadId: id, memberId }) }), [id, openMember])
   const unreadable = useOrbital((s) => s.historyUnavailable?.[id])
   const shown = useMemo(() => withUnreadableHistory(rows, unreadable), [rows, unreadable])
 
@@ -188,7 +209,7 @@ function SessionView({ id }: { id: string }) {
 
   // Removing the session's worktree (canvas 63g CLEANUP): one read for the row and its sheet.
   const cleanup = useWorktreeCleanup(session, offline)
-  const tailKey = `${useTranscriptTailKey({ session, offline })}|${cleanup.tailKey}`
+  const tailKey = `${useTranscriptTailKey({ session, offline })}|${cleanup.tailKey}|${proposals.map((p) => p.id).join()}`
   const { liveRow, isWaiting, waitCaption } = useLiveHookRow({ session, offline })
 
   // ↩ Show in chat from the media viewer (canvas 24g): page back to the message and scroll to it.
@@ -232,7 +253,7 @@ function SessionView({ id }: { id: string }) {
         </div>
         {session && <ContextReadout session={session} offline={offline} />}
         {session && <AlertBell session={session} offline={offline} />}
-        {session && <SessionMenuButton session={session} offline={offline} />}
+        {whole && <SessionMenuButton session={whole} offline={offline} />}
       </div>
       {session && (
         <div className="flex h-11 min-w-0 items-center gap-0.5 pl-2.5">
@@ -240,6 +261,7 @@ function SessionView({ id }: { id: string }) {
           <HarnessProgress session={session} offline={offline} />
           <ProgressReadout session={session} offline={offline} />
           <MoonsChip session={session} offline={offline} />
+          {whole && <MembersChip session={whole} />}
           <span aria-hidden className="flex-1" />
           <ModelSwitch session={session} offline={offline} />
           <ModeSwitch session={session} offline={offline} />
@@ -250,12 +272,24 @@ function SessionView({ id }: { id: string }) {
     </div>
   )
 
+  const footer = whole && !codeFocused && (
+    <>
+      {crew && (
+        <QuestionCardPhoneContext.Provider value>
+          <CrewQueue session={whole} crew={crew} offline={offline} className="px-3 pb-2" />
+        </QuestionCardPhoneContext.Provider>
+      )}
+      <SessionComposer id={id} />
+    </>
+  )
+
   return (
     // No footer until the row exists: 9d opens a session before its upsert lands,
     // and a footer then would flash the terminal line.
     // While the sign-in code field has the keyboard, the composer steps aside
     // so Submit sits above it (spec 2026-10-21-log-in-from-orbital-design § 6).
-    <MobileScreen header={header} footer={session && !codeFocused ? <SessionComposer id={id} /> : undefined} scroll={false}>
+    <MobileScreen header={header} footer={footer} scroll={false}>
+      <CrewTalkProvider value={talk}>
       <LoginNoticeContext.Provider value={loginSurface}>
       {/* The phone's tool rows: 10g's chips, 10d's wide image results. */}
       <PhoneToolRowContext.Provider value={phoneRows}>
@@ -299,6 +333,9 @@ function SessionView({ id }: { id: string }) {
                   onWithoutWorktree={() => startWithoutWorktreeOnPhone(id)}
                 />
               )}
+              {crew && proposals.map((p) => (
+                <ProposalCard key={p.id} leadId={id} crew={crew} proposal={p} readOnly={offline || session.status === 'ended'} />
+              ))}
               <TranscriptTail session={session} offline={offline} />
               {setupQueued && <SetupQueue setup={setupQueued} hue={tag?.hue ?? GLINT_ACCENT_HUE} surface="phone" />}
               {cleanup.shown && <WorktreeCleanupRow cleanup={cleanup} className="my-3" />}
@@ -315,6 +352,7 @@ function SessionView({ id }: { id: string }) {
       </QuestionCardPhoneContext.Provider>
       </PhoneToolRowContext.Provider>
       </LoginNoticeContext.Provider>
+      </CrewTalkProvider>
       <SheetPresence>{cleanup.sheet && <WorktreeCleanupSheet cleanup={cleanup} />}</SheetPresence>
       {session && <ProgressSheetHost session={session} />}
       {session && <NotesSheetHost session={session} />}

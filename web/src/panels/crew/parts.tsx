@@ -7,7 +7,8 @@ import type { StopAsk } from '../../store/crew'
 import { letThemFinish, stopThemToo } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { numberWord, workingLine } from '../../lib/crew'
-import { Button } from '../../ui/Button'
+import { isPhone } from '../../lib/platform'
+import { Button, type ButtonProps } from '../../ui/Button'
 import { headerChipClass } from '../../ui/Chip'
 
 /** The crew's colour is its lead's tag: a member has no tag of its own to show. */
@@ -70,6 +71,9 @@ export function CrewChip({ session }: { session: ApiSession }) {
   )
 }
 
+/** The size of an answer on the crew's cards: under a finger on the phone. */
+export const answerSize = (): ButtonProps['size'] => (isPhone() ? 'answer-touch' : 'answer')
+
 /** The card of the crew's own questions and notes (86g, 86j): no needs-you colour, nothing is blocked on it. */
 export function CrewCard({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
   return (
@@ -92,10 +96,10 @@ export function StopAskCard({ ask, members, who }: { ask: StopAsk; members: numb
       title={lead ? 'The lead has stopped. Stop the members too?' : `${who} has stopped. Stop ${labels.length === 1 ? labels[0] : 'its members'} too?`}
       actions={
         <>
-          <Button variant="lit" size="answer" onClick={() => void stopThemToo(ask)}>
+          <Button variant="lit" size={answerSize()} onClick={() => void stopThemToo(ask)}>
             {lead ? 'Stop members' : labels.length === 1 ? 'Stop it' : labels.length === 2 ? 'Stop both' : 'Stop them'}
           </Button>
-          <Button variant="outline" size="answer" onClick={letThemFinish}>
+          <Button variant="outline" size={answerSize()} onClick={letThemFinish}>
             {labels.length === 1 ? 'Let it finish' : 'Let them finish'}
           </Button>
         </>

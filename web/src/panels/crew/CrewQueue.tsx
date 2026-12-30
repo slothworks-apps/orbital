@@ -4,13 +4,14 @@ import { api } from '../../lib/api'
 import { crewRequests, limitWaiters, requestShort, type Crew, type CrewRequest } from '../../lib/crew'
 import { reportError } from '../../lib/errors'
 import { formatResetAt } from '../../lib/limits'
+import { isPhone } from '../../lib/platform'
 import type { ApiSession, ChatMessage, PendingDecision } from '../../lib/types'
 import { noteAnswer, openRequest, pauseCrew, useCrewStore } from '../../store/crew'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
 import { AskCard } from '../AskCard'
 import { QuestionCard } from '../QuestionCard'
-import { CrewCard, StopAskCard } from './parts'
+import { answerSize, CrewCard, StopAskCard } from './parts'
 
 /** The call a request is about, as the decision cards take one: a member's transcript is not here. */
 function askedCall(decision: PendingDecision): ChatMessage {
@@ -45,7 +46,7 @@ function useNotedAnswer(leadId: string, { decision, who }: CrewRequest): boolean
   return answered
 }
 
-function Request({ leadId, request, open }: { leadId: string; request: CrewRequest; open: boolean }) {
+function Request({ leadId, request, open, offline }: { leadId: string; request: CrewRequest; open: boolean; offline: boolean }) {
   const { member, decision, who, forWhat } = request
   const answered = useNotedAnswer(leadId, request)
   if (answered) return null
@@ -53,12 +54,13 @@ function Request({ leadId, request, open }: { leadId: string; request: CrewReque
     return (
       <button
         type="button"
+        disabled={offline}
         onClick={() => openRequest(leadId, decision.id)}
-        className="flex h-[38px] w-full items-center gap-2.5 rounded-[9px] border border-line/16 bg-panel/50 px-[13px] text-left fs-12.5 text-ink-100 hover:border-line/35"
+        className={`flex w-full flex-none items-center gap-2.5 border border-line/16 bg-panel/50 text-left text-ink-100 hover:border-line/35 ${isPhone() ? 'min-h-12 rounded-[12px] px-3.5 fs-13.5' : 'h-[38px] rounded-[9px] px-[13px] fs-12.5'}`}
       >
         <span className="flex-none font-semibold whitespace-nowrap">{who}</span>
         <span className="min-w-0 flex-1 truncate text-ink-600/85">{requestShort(decision)}</span>
-        <span aria-hidden className="fs-9 text-ink-900/60">▸</span>
+        {!offline && <span aria-hidden className="fs-9 text-ink-900/60">▸</span>}
       </button>
     )
   }
@@ -80,17 +82,18 @@ function Request({ leadId, request, open }: { leadId: string; request: CrewReque
  * a new message does not push them away. The lead's own question is in its
  * conversation and comes first: while it stands, none of these is open.
  * Under them what the crew says about itself: a limit, a pause, and whom a
- * Stop left working (86g, 86j).
+ * Stop left working (86g, 86j). `offline`: the Mac it runs on is out of a
+ * phone's reach, so what waits is only told.
  */
-export function CrewQueue({ session, crew, className = '' }: { session: ApiSession; crew: Crew; className?: string }) {
+export function CrewQueue({ session, crew, offline = false, className = '' }: { session: ApiSession; crew: Crew; offline?: boolean; className?: string }) {
   const leadAsks = useOrbital((s) => s.pendingDecisions[session.id] !== undefined)
   const picked = useCrewStore((s) => s.openRequest[session.id])
-  const ask = useCrewStore((s) => (s.stopAsk?.leadId === session.id && s.stopAsk.memberId === null ? s.stopAsk : null))
+  const ask = useCrewStore((s) => (!offline && s.stopAsk?.leadId === session.id && s.stopAsk.memberId === null ? s.stopAsk : null))
   const requests = crewRequests(crew)
   // A string, so an unrelated write to the store does not draw the queue again.
   const settled = useOrbital((s) => requests.map((r) => (r.decision.id in s.decisionVerdicts || r.decision.id in s.decisionAnswers ? '1' : '0')).join(''))
   const standing = requests.filter((_, i) => settled[i] === '0')
-  const openId = (standing.find((r) => r.decision.id === picked) ?? (leadAsks ? undefined : standing[0]))?.decision.id
+  const openId = offline ? undefined : (standing.find((r) => r.decision.id === picked) ?? (leadAsks ? undefined : standing[0]))?.decision.id
   const limit = limitWaiters(crew, session)
   const paused = session.status === 'ended' ? null : (crew.crew?.paused ?? null)
   if (requests.length === 0 && !limit && !paused && !ask) return null
@@ -98,27 +101,32 @@ export function CrewQueue({ session, crew, className = '' }: { session: ApiSessi
     <div data-crew-queue className={`flex max-h-[55vh] flex-col gap-[7px] overflow-y-auto border-t border-line/10 px-[15px] pt-3 ${className}`}>
       {standing.length > 0 && <div className="px-[7px] font-mono fs-10 tracking-[0.14em] text-ink-900/60">WAITING FOR YOU</div>}
       {/* An answered one stays mounted, drawn as nothing, until the crew is read without it: it is what notes the answer. */}
-      {requests.map((r) => <Request key={r.decision.id} leadId={session.id} request={r} open={r.decision.id === openId} />)}
+      {requests.map((r) => <Request key={r.decision.id} leadId={session.id} request={r} open={r.decision.id === openId} offline={offline} />)}
       {limit && (
         <div className="flex items-center gap-3 rounded-[11px] border border-line/20 bg-panel/60 px-3.5 py-[11px]">
           <div className="flex-1">
             <div className="fs-13.5 font-semibold text-ink-100">Limit reached, the crew continues at {formatResetAt(limit.resetsAt)}</div>
             <div className="mt-[3px] fs-12 leading-[1.5] text-ink-600/88">{limit.line}</div>
           </div>
-          <Button variant="outline" size="answer" onClick={() => void api.cancelLimitWait(session.id).catch((err) => reportError(err, 'Could not cancel the auto-continue'))}>
-            Cancel
-          </Button>
+          {!offline && (
+            <Button variant="outline" size={answerSize()} onClick={() => void api.cancelLimitWait(session.id).catch((err) => reportError(err, 'Could not cancel the auto-continue'))}>
+              Cancel
+            </Button>
+          )}
         </div>
       )}
       {paused && (
         <CrewCard
           title={paused === 'rounds' ? `Paused after ${CREW_ROUNDS_CAP} rounds without you` : 'The crew is paused'}
-          actions={
+          actions={!offline && (
             <>
-              <Button variant="lit" size="answer" onClick={() => void pauseCrew(session.id, false)}>Continue</Button>
-              <Button variant="outline" size="answer" onClick={() => useOrbital.getState().openCrew(session.id, { tab: 'board' })}>Open the board</Button>
+              <Button variant="lit" size={answerSize()} onClick={() => void pauseCrew(session.id, false)}>Continue</Button>
+              {/* The phone has no board to open. */}
+              {!isPhone() && (
+                <Button variant="outline" size={answerSize()} onClick={() => useOrbital.getState().openCrew(session.id, { tab: 'board' })}>Open the board</Button>
+              )}
             </>
-          }
+          )}
         >
           {paused === 'rounds'
             ? `Since your last message the lead and its members handed work back and forth ${CREW_ROUNDS_CAP} times. Continue lets them go on and counts from zero; so does any message to the lead.`

@@ -129,6 +129,12 @@ export const MAC_FEATURES = {
    * words and starts Claude, so against it the phone offers no choice of agent.
    */
   providers: '0.57.0',
+  /**
+   * Crews: `crew` on a lead and `crewLeadId` on a member, and the crew's routes under the lead's
+   * id (spec 2026-12-29-crew-design § Phone). Against an older Mac the phone shows no crew and
+   * asks for none.
+   */
+  crew: '0.58.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES
