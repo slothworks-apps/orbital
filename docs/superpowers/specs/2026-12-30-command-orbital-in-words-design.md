@@ -150,9 +150,16 @@ A section of its own, shown once the Labs switch is on.
 |---|---|---|
 | Starting work | ask first / run when it is clear | ask first *(proposed)* |
 | Shortcut from anywhere | off / a key combination | off |
+| Radio chatter | off / on | off |
 
 "When it is clear" means one matching project or session and no option to
 choose from. It never covers the *confirm* class. More settings come from use.
+
+**Radio chatter** is an easter egg: Houston's own lines sound like mission radio
+("Roger, session is go", "Orbital, we have a problem"). Only the wording changes,
+never the look, and there is no sound. What failed and why, the options, and what
+a confirmation is about to do keep their plain words beside it. It is left to the
+implementation and is not part of the design.
 
 ## From anywhere on the desktop *(proposed)*
 
@@ -261,5 +268,6 @@ Typing works on every system. The mic is there only where dictation is.
 > says what is sent to Claude.
 >
 > Constraints: calm — nothing blinks, no countdowns, waiting is not an alarm, no sound.
-> Take no height from the transcript. No permanent new panel. All colour themes, and
+> Take no height from the transcript. No permanent new panel. The name is a light touch:
+> no mascots, messages in plain words. All colour themes, and
 > both the Planets and Desk map themes.
