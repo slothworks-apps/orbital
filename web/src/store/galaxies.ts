@@ -23,12 +23,14 @@ interface GalaxyUi {
   picking: boolean
   /** A group just made, whose name is still a field (85d MAKE 3). */
   namingId: string | null
+  /** *Rename…* from a row of the sidebar: the field is in the row, wherever the group's body is. */
+  rowNamingId: string | null
   /** The planets on their way together, before the group is made (85d MAKE 2). */
   gathering: readonly string[]
   /** End group asks about this one (85j). */
   endingId: string | null
   /** A group's open menu: at the pointer, or under the ⋯ of the bar inside, which leaves out what the bar has. */
-  menu: { id: string; at: { x: number; y: number } | Element } | null
+  menu: { id: string; at: { x: number; y: number } | Element; fromRow?: boolean } | null
   /** Rows of the sidebar left unfolded. */
   unfolded: readonly string[]
 }
@@ -40,6 +42,7 @@ export const useGalaxyUi = create<GalaxyUi>(() => ({
   addingTo: null,
   picking: false,
   namingId: null,
+  rowNamingId: null,
   gathering: [],
   endingId: null,
   menu: null,
@@ -49,6 +52,16 @@ export const useGalaxyUi = create<GalaxyUi>(() => ({
 const set = useGalaxyUi.setState
 const get = useGalaxyUi.getState
 
+/** Whether the map draws groups now: the feature is on, and the theme has a drawing for them. */
+export const drawsGroups = (settings: Record<string, string>): boolean =>
+  galaxiesEnabled(settings) && mapTheme(settings) !== 'archipelago'
+
+/** Groups are not drawn any more: whatever the user was doing with them is over. */
+export function leaveGroups(): void {
+  get().finishJump?.()
+  set({ openId: null, picked: [], addingTo: null, picking: false, namingId: null, rowNamingId: null, gathering: [], endingId: null, menu: null })
+}
+
 /** The group shown under `id` now, or undefined. */
 export function groupNow(id: string): SessionGroup | undefined {
   const { sessions, settings } = useOrbital.getState()
@@ -57,7 +70,7 @@ export function groupNow(id: string): SessionGroup | undefined {
 
 /** Goes into a group, where the map's theme draws groups at all. */
 export function openGroup(id: string): void {
-  if (mapTheme(useOrbital.getState().settings) === 'archipelago') return
+  if (!drawsGroups(useOrbital.getState().settings)) return
   if (groupNow(id)) set({ openId: id, menu: null, picked: [], addingTo: null, picking: false, namingId: null })
 }
 
@@ -83,7 +96,7 @@ export function escapeGroup(sessionOpen: boolean): boolean {
 export function togglePicked(sessionId: string): void {
   const { sessions, settings } = useOrbital.getState()
   const session = sessions[sessionId]
-  if (!session || !galaxiesEnabled(settings) || !canGroup(session)) return
+  if (!session || !drawsGroups(settings) || !canGroup(session)) return
   set((s) => ({
     picked: s.picked.includes(sessionId) ? s.picked.filter((id) => id !== sessionId) : [...s.picked, sessionId],
   }))
@@ -106,7 +119,7 @@ export const clicksPick = (s: Pick<GalaxyUi, 'addingTo' | 'picking'> = get()): b
  * sessions are being added to a group, it picks. True when it did.
  */
 export function clickPicks(sessionId: string, shift: boolean): boolean {
-  if (!galaxiesEnabled(useOrbital.getState().settings)) return false
+  if (!drawsGroups(useOrbital.getState().settings)) return false
   if (!shift && !clicksPick()) return false
   togglePicked(sessionId)
   return true
@@ -139,7 +152,8 @@ export function groupPicked(): void {
 export async function makeGroup(sessionIds: readonly string[]): Promise<void> {
   try {
     const { id } = await api.createGroup([...sessionIds])
-    set({ namingId: id, picked: [], picking: false })
+    // Inside another group its body is not drawn, and a field nobody sees would wait there.
+    set({ namingId: get().openId === null ? id : null, picked: [], picking: false })
   } catch (err) {
     reportError(err, 'Could not make the group')
   }

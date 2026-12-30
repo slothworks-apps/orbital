@@ -68,6 +68,8 @@ const CARD_GAP_PX = 10
 /** Canvas `Feature - Galaxy` 85g: a stack spreads into its cards in 400 ms, 18 px apart. */
 const SPREAD_MS = 400
 const SPREAD_GAP_PX = 18
+/** What the Desk leaves free at its right edge. */
+const EDGE_PADDING_PX = 24
 /** Canvas 50h: a card whose device chip goes off folds away in 240 ms. */
 const CARD_FOLD_MS = 240
 
@@ -127,7 +129,7 @@ export function DeskMap() {
   const spreadFrom = useRef<DOMRect | null>(null)
   const model = useSceneModel('map', shownId)
   const picked = useGalaxyUi((s) => s.picked)
-  const [join, setJoin] = useState<string | 'out' | null>(null)
+  const [join, setJoin] = useState<string | null>(null)
   const settings = useOrbital((s) => s.settings)
   const select = useOrbital((s) => s.select)
   const trashSession = useOrbital((s) => s.trashSession)
@@ -208,19 +210,22 @@ export function DeskMap() {
       for (const a of cards) a.cancel()
     }
   }, [openId, shownId])
+  const wasInside = useRef(false)
   useLayoutEffect(() => {
-    if (shownId === null || !scrollRef.current) return
+    if (shownId === null) return
+    wasInside.current = true
+    if (!scrollRef.current) return
     scrollRef.current.scrollTo(0, 0)
     spread(scrollRef.current, spreadFrom.current, 'normal')
   }, [shownId])
 
   /** What letting the card go here would join: another card or a stack; or, inside, taking it out. */
   const joinAt = useCallback(
-    (id: string, e: ReactPointerEvent<HTMLDivElement>): string | 'out' | null => {
+    (id: string, e: ReactPointerEvent<HTMLDivElement>): string | null => {
       const { sessions, settings } = useOrbital.getState()
       const s = sessions[id]
       if (!s || !galaxiesEnabled(settings) || !canGroup(s)) return null
-      if (shownId !== null) return atMapEdge(e, e.currentTarget, insets, 0) ? 'out' : null
+      if (shownId !== null) return atMapEdge(e, e.currentTarget, insets, { left: 0, right: EDGE_PADDING_PX }) ? 'out' : null
       const over = document
         .elementsFromPoint(e.clientX, e.clientY)
         .map((el) => el.closest<HTMLElement>('[data-card]')?.dataset.card)
@@ -426,7 +431,7 @@ export function DeskMap() {
         style={{
           right: insets.right,
           paddingLeft: insets.left,
-          paddingRight: 24,
+          paddingRight: EDGE_PADDING_PX,
           paddingTop: insets.top + 68,
           paddingBottom: 88,
         }}
@@ -445,7 +450,7 @@ export function DeskMap() {
         ) : (
         <div
           data-desk-floor
-          className="orbital-desk-in relative flex h-full items-stretch"
+          className={`${wasInside.current ? 'orbital-desk-in ' : ''}relative flex h-full items-stretch`}
           style={{ gap: MAT_GAP_PX }}
         >
           {row.map((m) =>
@@ -773,6 +778,7 @@ const DeskStack = memo(function DeskStack({
   const { group, hue, state } = stack
   const naming = useGalaxyUi((s) => s.namingId === group.id)
   const menuSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  const picking = useGalaxyUi((s) => s.picked.length > 0 || clicksPick(s))
   const ref = useRef<HTMLElement>(null)
   useFold(ref, stack.deviceOff)
   const tint = (over: 'raised' | 'panel-solid') => `color-mix(in srgb, ${tagInk(hue)} 5%, ${swatch(over)})`
@@ -822,9 +828,11 @@ const DeskStack = memo(function DeskStack({
             ].join(' ')}
           >
             <span className="min-w-0 flex-1 truncate">{groupHoverLine(group.sessions, true)}</span>
-            <Button variant="outline" size="bar-open" className="flex-none" onClick={() => openGroup(group.id)}>
-              Open
-            </Button>
+            {!picking && (
+              <Button variant="outline" size="bar-open" className="flex-none" onClick={() => openGroup(group.id)}>
+                Open
+              </Button>
+            )}
           </div>
         )}
       </div>

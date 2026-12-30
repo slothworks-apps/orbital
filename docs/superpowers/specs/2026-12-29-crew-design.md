@@ -289,7 +289,8 @@ Galaxies come first, with their own spec. Then:
 
 ## Phone
 
-Built for the phone in part. A crew is one row in the list. The user
+Built for the phone in part. A crew is one row in the list, and so is an
+ordinary group, which unfolds to its sessions. The user
 writes to the lead, answers members' permission requests and reads the
 list of members with their state. The template editor and starting a crew
 stay on the computer: setting one up is desk work, and the feature is an

@@ -13,6 +13,8 @@ export interface GalaxyRouteDeps {
   sourceOf: (row: SessionRow) => SessionSource;
   /** The user's End, its worktree kept. */
   end: (row: SessionRow) => Promise<void>;
+  /** A session of an End group that would not end. */
+  failed: (sessionId: string, err: unknown) => void;
   publish: (sessionId: string) => void;
 }
 
@@ -26,13 +28,13 @@ const nameOf = (body: unknown): unknown => (body as { name?: unknown } | null)?.
 
 export function registerGalaxyRoutes(app: FastifyInstance, deps: GalaxyRouteDeps): void {
   const { galaxies, publish } = deps;
-  const publishMembers = (id: string) => { for (const row of galaxies.members(id)) publish(row.id); };
+  // One that has ended is told of when it is reopened.
+  const publishMembers = (id: string) => { for (const row of galaxies.open(id)) publish(row.id); };
 
   app.post('/api/galaxies', (req, reply) => {
     const ids = idsOf(req.body);
-    const name = nameOf(req.body);
-    if (!ids || (name !== undefined && typeof name !== 'string')) return reply.code(400).send({ error: 'invalid_body' });
-    const galaxy = galaxies.create(ids, name);
+    if (!ids) return reply.code(400).send({ error: 'invalid_body' });
+    const galaxy = galaxies.create(ids);
     if (!galaxy) return reply.code(400).send({ error: 'invalid_sessions', message: 'A group takes at least two sessions of this device.' });
     publishMembers(galaxy.id);
     return reply.code(201).send(galaxy);
@@ -77,11 +79,16 @@ export function registerGalaxyRoutes(app: FastifyInstance, deps: GalaxyRouteDeps
   app.post('/api/galaxies/:id/end', async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!galaxies.exists(id)) return reply.code(404).send({ error: 'not found' });
-    const open = galaxies.members(id).filter((row) => deps.sourceOf(row) === 'web' && deps.statusOf(row) !== 'ended');
+    const open = galaxies.open(id).filter((row) => deps.sourceOf(row) === 'web');
     const cutOff = open.filter((row) => deps.statusOf(row) === 'working').map((row) => row.id);
-    await Promise.all(open.map((row) => deps.end(row)));
+    // One that would not end takes nobody's Undo away.
+    const failed = new Set<string>();
+    await Promise.all(open.map((row) => deps.end(row).catch((err: unknown) => {
+      failed.add(row.id);
+      deps.failed(row.id, err);
+    })));
     // One still being set up was discarded, not ended: there is nothing to reopen.
-    const ended = open.map((row) => row.id).filter(deps.sessionExists);
+    const ended = open.map((row) => row.id).filter((sid) => !failed.has(sid) && deps.sessionExists(sid));
     return { ended, cutOff: cutOff.filter((sid) => ended.includes(sid)) } satisfies EndGalaxyResult;
   });
 }

@@ -2,6 +2,7 @@ import { GALAXY_MIN_SESSIONS } from '@orbital/shared/galaxies'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { reportError } from '../lib/errors'
 import {
+  canGroup,
   endGroupQuestion,
   galaxiesEnabled,
   groupParts,
@@ -21,6 +22,8 @@ import {
   pickForGroup,
   renameGroup,
   ungroup,
+  drawsGroups,
+  leaveGroups,
   useGalaxyUi,
 } from '../store/galaxies'
 import { mapTheme, useOrbital } from '../store/store'
@@ -39,6 +42,9 @@ const BAR_TOP_PX = 15
 /** The picking bar's bottom above the map's own: clear of New session. */
 const PICK_BAR_LIFT_PX = 54
 
+/** How long the inside of a group with one session left stays: a Clear's new session is started in it. */
+const CLEAR_GRACE_MS = 5000
+
 /** The groups shown now. */
 export function useGroups(): Map<string, SessionGroup> {
   const sessions = useOrbital((s) => s.sessions)
@@ -53,27 +59,45 @@ export function useGroups(): Map<string, SessionGroup> {
  */
 export function GroupLayer() {
   const enabled = useOrbital((s) => galaxiesEnabled(s.settings))
+  const drawn = useOrbital((s) => drawsGroups(s.settings))
+  // Turned off, or a theme without groups: no inside and no picking may be left standing.
+  useEffect(() => {
+    if (!drawn) leaveGroups()
+  }, [drawn])
   return enabled ? <Groups /> : null
 }
 
 function Groups() {
   const groups = useGroups()
-  const drawn = useOrbital((s) => mapTheme(s.settings) !== 'archipelago')
+  const drawn = useOrbital((s) => drawsGroups(s.settings))
   const { openId, menu, endingId } = useGalaxyUi()
   const open = openId === null ? undefined : groups.get(openId)
 
   // Down to one session, taken apart or ended: there is no inside left to show.
-  const lost = openId !== null && (!open || !drawn)
+  // One that is left waits a moment: a Clear ends a session before the one that takes its place is there.
+  const lost = openId !== null && !open
+  const oneLeft = useOrbital((s) =>
+    lost && Object.values(s.sessions).some((one) => one.galaxy?.id === openId && canGroup(one)))
   useEffect(() => {
-    if (lost) closeGroup()
-  }, [lost])
+    if (!lost) return
+    if (!oneLeft) return closeGroup()
+    const timer = setTimeout(closeGroup, CLEAR_GRACE_MS)
+    return () => clearTimeout(timer)
+  }, [lost, oneLeft])
 
   const menuGroup = menu && groups.get(menu.id)
+  // What was open about a group that is gone does not come back with it.
+  const menuLost = menu !== null && !menuGroup
+  const endingLost = endingId !== null && !groups.has(endingId)
+  useEffect(() => {
+    if (menuLost) useGalaxyUi.setState({ menu: null })
+    if (endingLost) useGalaxyUi.setState({ endingId: null })
+  }, [menuLost, endingLost])
   return (
     <>
       {open && drawn && <GroupBar key={open.id} group={open} />}
       {drawn && <PickBar groups={groups} />}
-      {menu && menuGroup && <GroupMenu group={menuGroup} at={menu.at} />}
+      {menu && menuGroup && <GroupMenu group={menuGroup} at={menu.at} fromRow={menu.fromRow === true} />}
       <GroupEndDialog group={(endingId && groups.get(endingId)) || null} />
     </>
   )
@@ -154,7 +178,7 @@ function GroupTitle({ group }: { group: SessionGroup }) {
  * (85d MAKE 3). The suggested name is selected; Enter or a press elsewhere
  * keeps what it holds, Esc keeps the name it had.
  */
-export function GroupNameField({ group }: { group: SessionGroup }) {
+export function GroupNameField({ group, inRow = false }: { group: SessionGroup; inRow?: boolean }) {
   const [draft, setDraft] = useState(group.name)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
@@ -162,7 +186,8 @@ export function GroupNameField({ group }: { group: SessionGroup }) {
     if (done.current) return
     done.current = true
     if (keep) void renameGroup(group.id, draft)
-    useGalaxyUi.setState((s) => (s.namingId === group.id ? { namingId: null } : s))
+    const key = inRow ? 'rowNamingId' : 'namingId'
+    useGalaxyUi.setState((s) => (s[key] === group.id ? { [key]: null } : s))
   }
   useEscapeLayer(true, () => close(false))
   useEffect(() => {
@@ -179,14 +204,16 @@ export function GroupNameField({ group }: { group: SessionGroup }) {
         value={draft}
         aria-label="Name of the group"
         spellCheck={false}
-        style={{ width: 200 }}
+        style={{ width: inRow ? '100%' : 200 }}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') close(true)
         }}
         onBlur={() => close(true)}
       />
-      <span className="whitespace-nowrap font-mono fs-10 tracking-[0.06em] text-ink-900/60">⏎ keep · type to rename</span>
+      {!inRow && (
+        <span className="whitespace-nowrap font-mono fs-10 tracking-[0.06em] text-ink-900/60">{chordLabel('Enter')} keep · type to rename</span>
+      )}
     </div>
   )
 }
@@ -231,7 +258,7 @@ function PickBar({ groups }: { groups: ReadonlyMap<string, SessionGroup> }) {
         {ready && (
           <>
             <Button variant="lit" size="bar" onClick={groupPicked}>
-              {target ? `Add to ${target.name}` : 'Group'}
+              <span className="max-w-[260px] truncate">{target ? `Add to ${target.name}` : 'Group'}</span>
             </Button>
             <span className="rounded border border-line/20 px-1.5 py-0.5 font-mono fs-10.5 text-ink-500/80">{chordLabel(GROUP_CHORD)}</span>
           </>
@@ -252,8 +279,8 @@ export function ReleaseChip({ children }: { children: ReactNode }) {
   const bottom = MAP_OVERLAY_BOTTOM_PX + useDockClearancePx() + PICK_BAR_LIFT_PX
   return (
     <div className="pointer-events-none absolute z-[8] flex justify-center" style={{ bottom, left: insets.left, right: insets.right }}>
-      <span className="flex h-10 items-center rounded-[11px] border border-line/20 bg-panel/96 px-3.5 fs-12.5 text-ink-100">
-        {children}
+      <span className="flex h-10 max-w-[360px] items-center rounded-[11px] border border-line/20 bg-panel/96 px-3.5 fs-12.5 text-ink-100">
+        <span className="truncate">{children}</span>
       </span>
     </div>
   )
@@ -267,7 +294,7 @@ const explained = (label: string, line: string) => (
   </span>
 )
 
-function GroupMenu({ group, at }: { group: SessionGroup; at: { x: number; y: number } | Element }) {
+function GroupMenu({ group, at, fromRow }: { group: SessionGroup; at: { x: number; y: number } | Element; fromRow: boolean }) {
   const { id } = group
   const close = () => useGalaxyUi.setState({ menu: null })
   const row = (key: string, label: string, line: string, onSelect: () => void): MenuItem => ({
@@ -286,7 +313,7 @@ function GroupMenu({ group, at }: { group: SessionGroup; at: { x: number; y: num
   if (!(at instanceof Element)) {
     entries.unshift(
       { key: 'open', label: 'Open', onSelect: () => openGroup(id) },
-      { key: 'rename', label: 'Rename…', icon: '✎', onSelect: () => useGalaxyUi.setState({ namingId: id }) },
+      { key: 'rename', label: 'Rename…', icon: '✎', onSelect: () => useGalaxyUi.setState(fromRow ? { rowNamingId: id } : { namingId: id }) },
       MENU_SEPARATOR,
     )
   }

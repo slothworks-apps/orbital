@@ -101,7 +101,9 @@ session. Transcripts are not touched.
 ## Scope
 
 - **Who it is for:** anyone who runs more than one session per task.
-- **Where it lives:** Settings → Experimental → Groups, off by default.
+- **Where it lives:** Settings → Experimental → Groups, off by default. It is
+  the base of Crew and may still change with it; it can move to Labs once
+  the crew stands on it.
 - **What someone updating notices:** nothing until they turn it on.
 - **What can be set:** the feature, and under Sessions automatic grouping.
 - **Turning it off:** every session is its own planet again; the galaxies

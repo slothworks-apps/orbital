@@ -341,16 +341,29 @@ export interface SceneModel {
   hole: SceneHole
 }
 
+/** Whether two builds of a group's body say the same: the sessions are compared by reference, as `Planet`'s are. */
+function sameGroup(a: SceneGroup, b: SceneGroup): boolean {
+  return a.x === b.x && a.y === b.y && a.hue === b.hue && a.tagId === b.tagId && a.muted === b.muted
+    && a.leaving === b.leaving && a.deviceOff === b.deviceOff && a.group.name === b.group.name
+    && a.members.length === b.members.length
+    && a.members.every((m, i) => m.session === b.members[i].session && m.muted === b.members[i].muted)
+}
+
 /**
  * Hands each planet of a freshly built `model` the `contextFill` object the
  * `previous` model gave it, wherever the two say the same thing. `Planet` is
  * memoised on shallow props, and `buildSceneModel` allocates a new fill for
  * every gauged planet on every build — so without this one session's event
  * re-rendered every gauged planet on the map. Writes into `model`, which the
- * caller has only just built and nobody else holds yet.
+ * caller has only just built and nobody else holds yet. A group's body is
+ * memoised on its `SceneGroup`, so an unchanged one is the previous object.
  */
 export function reuseContextFills(model: SceneModel, previous: SceneModel | null): SceneModel {
   if (!previous) return model
+  model.groups = model.groups.map((group) => {
+    const before = previous.groups.find((g) => g.bodyId === group.bodyId)
+    return before && sameGroup(before, group) ? before : group
+  })
   const held = new Map<string, ContextFill>()
   for (const p of previous.planets) if (p.contextFill) held.set(p.session.id, p.contextFill)
   for (const p of model.planets) {

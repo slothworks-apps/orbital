@@ -6,8 +6,6 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ### Added
 - Groups (experimental): put the sessions of one task together, and they take one place on the map: a small galaxy on Planets, a stack of cards on the Desk, one row that unfolds in the sidebar. It says whether something in it works, waits for you or is done. ⇧-click sessions and press Group, or hold one over another; open the group to see its sessions alone, and drag one to the edge to take it out. Ungroup lets them go on side by side; End group asks first and can be undone. Turn it on in Settings → Experimental → Groups.
 - With Groups on, a session that another one starts joins its group, or the two make a new one. Settings → Sessions turns the second part off.
-### Changed
-- The note on a session whose turn was cut off no longer says that a server restart did it when you ended the session yourself.
 
 ## [0.57.0] — 2026-12-30
 ### Added

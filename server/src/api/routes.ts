@@ -707,7 +707,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const galaxies = new GalaxyService({
     db,
     setting: (key) => ctx.settings.get(key),
-    isOpen: (row) => statusOf(ctx, row) !== 'ended',
+    isOpen: (row) => statusOf(ctx, row) !== 'ended'
+      && !ctx.hidden?.providers().includes(row.provider) && ctx.claudeDirs.shows(row.provider, row.claude_dir_id),
     branchOf: (row) => {
       const git = ctx.git.locate(row.cwd);
       return git && !git.detached && !git.defaultBranch ? git.ref : null;
@@ -3482,6 +3483,14 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     statusOf: (row) => statusOf(ctx, row),
     sourceOf: (row) => sourceOf(ctx, row),
     end: (row) => endKeepingWorktree(row, endSession),
+    failed: (sessionId, err) => {
+      ctx.errors.record({
+        source: 'server', kind: 'api_request', sessionId,
+        message: `The session could not be ended with its group: ${err instanceof Error ? err.message : String(err)}`,
+        detail: err instanceof Error ? (err.stack ?? null) : null,
+        context: { while: 'ending a group' },
+      });
+    },
     publish: publishSession,
   });
 

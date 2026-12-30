@@ -110,12 +110,57 @@ it('ends what Orbital runs and leaves a terminal\'s alone, saying what it cut of
   const ended: string[] = [];
   const app = Fastify();
   registerGalaxyRoutes(app, {
-    galaxies: service, sessionExists: () => true, publish: () => {},
+    galaxies: service, sessionExists: () => true, failed: () => {}, publish: () => {},
     statusOf: (row) => status[row.id], sourceOf: (row) => row.source,
     end: async (row) => { ended.push(row.id); },
   });
   const res = await app.inject({ method: 'POST', url: `/api/galaxies/${galaxy.id}/end` });
   expect(res.json()).toEqual({ ended: ['working', 'idle'], cutOff: ['working'] });
   expect(ended).toEqual(['working', 'idle']);
+  await app.close();
+});
+
+it('leaves a session that is not shown alone: it is neither ended nor told of', async () => {
+  const { db, add } = setup();
+  add('a'); add('b'); add('hidden', { provider: 'codex' });
+  const service = new GalaxyService({
+    db, setting: () => 'true', isOpen: (r) => r.provider !== 'codex', branchOf: () => null,
+  });
+  const galaxy = service.create(['a', 'b', 'hidden'])!;
+  const ended: string[] = [];
+  const published: string[] = [];
+  const app = Fastify();
+  registerGalaxyRoutes(app, {
+    galaxies: service, sessionExists: () => true, failed: () => {}, publish: (id) => { published.push(id); },
+    statusOf: () => 'working', sourceOf: (r) => r.source, end: async (r) => { ended.push(r.id); },
+  });
+  await app.inject({ method: 'PATCH', url: `/api/galaxies/${galaxy.id}`, payload: { name: 'other' } });
+  const res = await app.inject({ method: 'POST', url: `/api/galaxies/${galaxy.id}/end` });
+  expect(res.json()).toEqual({ ended: ['a', 'b'], cutOff: ['a', 'b'] });
+  expect(ended).toEqual(['a', 'b']);
+  expect(published).toEqual(['a', 'b']);
+  await app.close();
+});
+
+it('takes a group apart for good, and says when there is none', async () => {
+  const { db, add, row, service } = setup();
+  for (const id of ['a', 'b']) add(id);
+  const app = Fastify();
+  registerGalaxyRoutes(app, {
+    galaxies: service, sessionExists: (id) => id !== 'gone', failed: () => {}, publish: () => {},
+    statusOf: () => 'idle', sourceOf: (r) => r.source, end: async () => {},
+  });
+  const call = async (method: 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
+    (await app.inject({ method, url, ...(payload ? { payload } : {}) })).statusCode;
+  expect(await call('POST', '/api/galaxies', { sessionIds: ['a'] })).toBe(400);
+  expect(await call('POST', '/api/galaxies', { sessionIds: ['a', 'b'] })).toBe(201);
+  const id = row('a').galaxy_id!;
+  expect(await call('POST', `/api/galaxies/${id}/sessions`, { sessionIds: ['gone'] })).toBe(404);
+  expect(await call('PATCH', `/api/galaxies/${id}`, { name: ' ' })).toBe(400);
+  expect(await call('PATCH', '/api/galaxies/none', { name: 'x' })).toBe(404);
+  expect(await call('DELETE', `/api/galaxies/${id}`)).toBe(200);
+  expect(row('a')).toMatchObject({ galaxy_id: null, ungrouped_at: expect.any(Number) });
+  expect(db.select().from(galaxies).all()).toEqual([]);
+  expect(await call('DELETE', `/api/galaxies/${id}`)).toBe(404);
   await app.close();
 });

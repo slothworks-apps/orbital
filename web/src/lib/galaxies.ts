@@ -49,15 +49,6 @@ export function groupsOf(
   return groups
 }
 
-/** The group a session is shown in, or null. */
-export function groupOf(
-  session: ApiSession | undefined,
-  sessions: Record<string, ApiSession>,
-  settings: Record<string, string>,
-): SessionGroup | null {
-  return session?.galaxy ? (groupsOf(sessions, settings).get(session.galaxy.id) ?? null) : null
-}
-
 /** The four things a group's session can be, of the many words a session has. */
 export type GroupWord = 'needs_input' | 'working' | 'done' | 'idle'
 

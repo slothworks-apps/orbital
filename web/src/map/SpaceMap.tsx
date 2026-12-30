@@ -543,7 +543,7 @@ interface Join {
  * that made it, a session taken out of a group from the group, and inside a
  * group a session from the one that started it.
  */
-function birthplaces(sim: SimState, model: SceneModel, before: SceneModel | null): Map<string, Position> {
+function birthplaces(sim: SimState, model: SceneModel, before: SceneModel | null, inside: boolean): Map<string, Position> {
   const starts = new Map<string, Position>()
   if (sim.bodies.size === 0) return starts
   for (const { bodyId, members } of model.groups) {
@@ -557,7 +557,7 @@ function birthplaces(sim: SimState, model: SceneModel, before: SceneModel | null
   for (const { session } of model.planets) {
     if (sim.bodies.has(session.id)) continue
     const left = before?.groups.find((g) => g.members.some((m) => m.session.id === session.id))
-    const from = sim.bodies.get(left?.bodyId ?? session.spawnedBy ?? '')
+    const from = sim.bodies.get(left?.bodyId ?? (inside ? session.spawnedBy : null) ?? '')
     if (!from) continue
     // Never on the very spot of another: two bodies there have no way to part.
     nudge += 1
@@ -842,7 +842,7 @@ export function SpaceMap({
         ? { x: model.hole.x, y: model.hole.y, label: holeLabelSizePx(model.hole.count) }
         : null,
     }
-    const starts = birthplaces(simRef.current, model, lastModel.current)
+    const starts = birthplaces(simRef.current, model, lastModel.current, shownId !== null)
     lastModel.current = model
     reconcileSimulation(simRef.current, input)
     startFrom(simRef.current, starts)
@@ -928,6 +928,9 @@ export function SpaceMap({
   const handleOpenGroup = useCallback((id: string) => {
     if (draggedRef.current || shiftRef.current || clicksPick()) return
     openGroup(id)
+  }, [])
+  const handleOpenGroupNow = useCallback((id: string) => {
+    if (!clicksPick()) openGroup(id)
   }, [])
   const handleGroupMenu = useCallback((id: string, e: MouseEvent) => {
     e.preventDefault()
@@ -1460,9 +1463,9 @@ export function SpaceMap({
   onSwap.current = (id) => {
     cancelCameraMotion()
     if (id !== null) mapCamera.current ??= cameraRef.current
-    const next = id !== null ? fitCamera() : mapCamera.current
+    // None is held where the map was opened on the inside.
+    const next = (id === null ? mapCamera.current : null) ?? fitCamera()
     if (id === null) mapCamera.current = null
-    if (!next) return
     cameraRef.current = next
     setCamera(next)
   }
@@ -1619,6 +1622,7 @@ export function SpaceMap({
               menuSubject={groupMenuId === group.group.id}
               quiet={dragging || picking}
               onOpen={handleOpenGroup}
+              onOpenNow={handleOpenGroupNow}
               onContextMenu={handleGroupMenu}
               onBodyPointerDown={handleBodyPointerDown}
             />

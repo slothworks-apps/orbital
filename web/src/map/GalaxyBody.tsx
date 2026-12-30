@@ -133,6 +133,8 @@ export interface GalaxyBodyProps {
   /** Something is in hand or being picked: hovering says nothing then. */
   quiet: boolean
   onOpen: (groupId: string) => void
+  /** The card's Open and the pill: their press never reaches the map, which so cannot tell a click from a drag for them. */
+  onOpenNow: (groupId: string) => void
   onContextMenu: (groupId: string, e: MouseEvent) => void
   onBodyPointerDown: (bodyId: string, e: ThreeEvent<PointerEvent>) => void
 }
@@ -147,6 +149,7 @@ function GalaxyBodyView({
   menuSubject,
   quiet,
   onOpen,
+  onOpenNow,
   onContextMenu,
   onBodyPointerDown,
 }: GalaxyBodyProps) {
@@ -179,7 +182,7 @@ function GalaxyBodyView({
 
   const [over, setOver] = useState(false)
   const [overCard, setOverCard] = useState(false)
-  const hovered = useLingering((over || overCard) && !quiet, CARD_LINGER_MS) && !quiet && !gone
+  const hovered = useLingering((over || overCard) && !quiet, CARD_LINGER_MS, false) && !quiet && !gone
   const card = hovered && !naming && !menuSubject
 
   const groupRef = useRef<THREE.Group>(null)
@@ -287,7 +290,7 @@ function GalaxyBodyView({
           innerRef={pillRef}
           clearsGauge={false}
           initialOpacity={presence.value * mutedOpacity(muteFade.value)}
-          onClick={() => onOpen(group.id)}
+          onClick={() => onOpenNow(group.id)}
           above={GROUP_PILL_Y}
         />
       )}
@@ -334,7 +337,7 @@ function GalaxyBodyView({
                   size="bar-open"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onOpen(group.id)
+                    onOpenNow(group.id)
                   }}
                 >
                   Open

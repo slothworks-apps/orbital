@@ -34,7 +34,7 @@ const ui: OrbitalUiState = {
 
 function order(list: ApiSession[], over: Partial<OrbitalUiState> = {}): string[] {
   const sessions = Object.fromEntries(list.map((s) => [s.id, s]))
-  return sidebarOrder({ sessions, ui: { ...ui, ...over } }).map((s) => s.id)
+  return sidebarOrder({ sessions, settings: {}, ui: { ...ui, ...over } }).map((s) => s.id)
 }
 
 describe('sidebarOrder', () => {

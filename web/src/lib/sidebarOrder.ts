@@ -69,10 +69,10 @@ export function activeRows(
  * row stands, folded or not: landing on one unfolds it.
  */
 export function sidebarOrder(
-  state: Pick<OrbitalState, 'sessions' | 'ui'> & Partial<Pick<OrbitalState, 'settings'>>
+  state: Pick<OrbitalState, 'sessions' | 'ui' | 'settings'>
 ): ApiSession[] {
   const { pinned, active } = partitionSessions(visibleSessions(state), state.ui.sourceFilter)
-  const rows = activeRows(active, groupsOf(state.sessions, state.settings ?? {}), state.ui.search)
+  const rows = activeRows(active, groupsOf(state.sessions, state.settings), state.ui.search)
   return [...pinned, ...rows.flatMap((row) => (row.kind === 'group' ? row.sessions : [row.session]))]
 }
 

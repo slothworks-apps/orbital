@@ -49,7 +49,7 @@ export function suggestGalaxyName(members: NamedMember[]): string {
 export interface GalaxyDeps {
   db: OrbitalDb;
   setting: (key: string) => string | undefined | null;
-  /** Whether a session stands on the map: not ended. */
+  /** Whether a session stands on the map: not ended, and of a provider and a profile that are shown. */
   isOpen: (row: SessionRow) => boolean;
   branchOf: (row: SessionRow) => string | null;
 }
@@ -60,7 +60,12 @@ export class GalaxyService {
   /** The sessions of a group, ended ones included, oldest first. */
   members(id: string): SessionRow[] {
     return this.deps.db.select(sessionColumns).from(sessions).where(eq(sessions.galaxyId, id))
-      .orderBy(sessions.firstAt, sessions.id).all() as SessionRow[];
+      .orderBy(sessions.firstAt, sessions.id).all();
+  }
+
+  /** Those of them that stand on the map: what the user sees of the group, and all that is done to it. */
+  open(id: string): SessionRow[] {
+    return this.members(id).filter((row) => this.deps.isOpen(row));
   }
 
   exists(id: string): boolean {
@@ -112,9 +117,9 @@ export class GalaxyService {
     return kept !== '' && this.deps.db.update(galaxies).set({ name: kept }).where(eq(galaxies.id, id)).run().changes > 0;
   }
 
-  /** Ungroup: the user took every session out at once. The ids of those it held. */
+  /** Ungroup: the user took every session out at once. The ids of those that stood in it. */
   dissolve(id: string): string[] {
-    const ids = this.members(id).map((r) => r.id);
+    const ids = this.open(id).map((r) => r.id);
     this.deps.db.transaction((tx) => {
       tx.update(sessions).set({ galaxyId: null, ungroupedAt: Date.now() }).where(eq(sessions.galaxyId, id)).run();
       tx.delete(galaxies).where(eq(galaxies.id, id)).run();
@@ -135,8 +140,8 @@ export class GalaxyService {
     if (!parent || parent.purpose !== null) return false;
     const held = parent.galaxy_id;
     // A group its other sessions left stands for nothing: the parent is alone.
-    const grouped = held !== null && this.members(held)
-      .filter((r) => r.id !== childId && this.deps.isOpen(r)).length >= GALAXY_MIN_SESSIONS;
+    const grouped = held !== null && this.open(held)
+      .filter((r) => r.id !== childId).length >= GALAXY_MIN_SESSIONS;
     if (!grouped && (setting(GROUP_SPAWNED_KEY) === 'false' || parent.ungrouped_at !== null)) return false;
     if (held !== null) {
       db.update(sessions).set({ galaxyId: held }).where(eq(sessions.id, childId)).run();
@@ -154,12 +159,16 @@ export class GalaxyService {
     this.deps.db.update(sessions).set({ galaxyId: null }).where(eq(sessions.id, oldId)).run();
   }
 
-  /** Drops the groups no session names any more. */
   private prune(): void {
-    this.deps.db.delete(galaxies)
-      .where(notExists(this.deps.db.select({ one: sql`1` }).from(sessions).where(eq(sessions.galaxyId, galaxies.id))))
-      .run();
+    pruneGalaxies(this.deps.db);
   }
+}
+
+/** Drops the groups no session names any more. */
+export function pruneGalaxies(db: Pick<OrbitalDb, 'delete' | 'select'>): void {
+  db.delete(galaxies)
+    .where(notExists(db.select({ one: sql`1` }).from(sessions).where(eq(sessions.galaxyId, galaxies.id))))
+    .run();
 }
 
 /** The group a row names, as the session carries it. */

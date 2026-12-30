@@ -16,7 +16,7 @@ import { useCommand } from '../lib/commands'
 import { activeRows, partitionSessions } from '../lib/sidebarOrder'
 import { groupState, type SessionGroup } from '../lib/galaxies'
 import { clickPicks, toggleFold, unfoldGroup, useGalaxyUi } from '../store/galaxies'
-import { useGroups } from './GroupLayer'
+import { GroupNameField, useGroups } from './GroupLayer'
 import { reportError } from '../lib/errors'
 import { hasDesktopBridge } from '../lib/desktop'
 import { TopGlint } from '../ui/TopGlint'
@@ -491,11 +491,19 @@ function GroupRow({ group, unfolded }: { group: SessionGroup; unfolded: boolean 
   const { word } = groupState(group.sessions)
   const inside = useGalaxyUi((s) => s.openId === group.id)
   const menuSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  const naming = useGalaxyUi((s) => s.rowNamingId === group.id)
+  if (naming) {
+    return (
+      <li className="px-[9px] py-1">
+        <GroupNameField group={group} inRow />
+      </li>
+    )
+  }
   return (
     <li
       onContextMenu={(e) => {
         e.preventDefault()
-        useGalaxyUi.setState({ menu: { id: group.id, at: { x: e.clientX, y: e.clientY } } })
+        useGalaxyUi.setState({ menu: { id: group.id, at: { x: e.clientX, y: e.clientY }, fromRow: true } })
       }}
     >
       <button

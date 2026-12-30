@@ -84,8 +84,10 @@ one. That is the mode doing what it says.
 
 A session started by `spawn_session` carries a mark: `spawned_by`, the
 id of the session that started it (a new nullable column on
-`sessions`). The mark is not drawn anywhere; the map, the lists and the
-detail panel ignore it.
+`sessions`). The mark is not drawn anywhere; the lists and the detail
+panel ignore it. With groups on, both sessions end up in one group
+([[2026-12-29-galaxy-design]]), and inside it the new one appears at the
+one that started it.
 
 For now the mark limits nothing. A spawned session has the tool on the
 same terms as any other, so a chain can grow — under

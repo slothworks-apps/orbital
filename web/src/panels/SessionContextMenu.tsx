@@ -8,8 +8,8 @@ import { machineOffline } from '../lib/devices'
 import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
-import { canGroup, galaxiesEnabled, groupsOf } from '../lib/galaxies'
-import { addToGroup, pickWith, takeOutOfGroup } from '../store/galaxies'
+import { canGroup, groupsOf } from '../lib/galaxies'
+import { addToGroup, drawsGroups, pickWith, takeOutOfGroup } from '../store/galaxies'
 import { forkEnabled } from '../lib/experimental'
 import { workingDirOf } from '../lib/types'
 import { useSessionWorktree } from '../lib/useSessionWorktree'
@@ -143,7 +143,7 @@ function SessionMenu({
   const sessions = useOrbital((s) => s.sessions)
   const settings = useOrbital((s) => s.settings)
   const groups = useMemo(
-    () => (session && galaxiesEnabled(settings) && canGroup(session) ? groupsOf(sessions, settings) : null),
+    () => (session && drawsGroups(settings) && canGroup(session) ? groupsOf(sessions, settings) : null),
     [session, sessions, settings],
   )
   /** Change tag and Add to group swap their list in for the actions, as the phone's sheet does. */
