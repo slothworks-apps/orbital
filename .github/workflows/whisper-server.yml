@@ -1,0 +1,152 @@
+name: whisper-server
+
+# Builds whisper.cpp's whisper-server for macOS arm64 with Metal and uploads
+# it to https://apt.slothworks.io/dictation/, a prefix in the bucket that
+# holds the apt repository and the Windows update feed (release.yml), from
+# where the server fetches it when dictation is turned on. whisper.cpp
+# publishes no macOS program.
+#
+# Not a release of this repository: the desktop's updater reads the release
+# feed, and on experimental it takes the newest release whatever its tag, so
+# a whisper-server release here would stop its updates.
+#
+# Run by hand with the whisper.cpp tag `TRANSCRIBER` in
+# server/src/dictation/assets.ts names; then put the file's SHA-256 and size
+# from the run's summary into `TRANSCRIBER`.
+#
+# One binary, linked statically, the Metal shaders embedded, built for any
+# Apple silicon (not only the runner's), and signed ad hoc: Apple silicon
+# runs nothing unsigned, and a Developer ID signature is not needed for a
+# file the server writes itself (it carries no quarantine).
+on:
+  workflow_dispatch:
+    inputs:
+      whisper_cpp_tag:
+        description: whisper.cpp release tag, e.g. v1.7.6
+        required: true
+        type: string
+
+permissions: {}
+
+# Two runs for one tag must not both find the file missing.
+concurrency:
+  group: whisper-server
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.whisper_cpp_tag }}
+      # The commit TAG must point at; a tag can be moved. A new tag needs
+      # its commit here.
+      WHISPER_CPP_SHA: a8d002cfd879315632a579e73f0148d06959de36
+    steps:
+      - name: Check the tag
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::$TAG is not a whisper.cpp release tag"; exit 1 ;;
+          esac
+
+      - name: Fetch whisper.cpp
+        run: |
+          git clone --depth 1 --branch "$TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/whisper.cpp"
+          sha="$(git -C "$RUNNER_TEMP/whisper.cpp" rev-parse HEAD)"
+          [ "$sha" = "$WHISPER_CPP_SHA" ] || { echo "::error::$TAG is $sha, not WHISPER_CPP_SHA"; exit 1; }
+
+      - name: Build whisper-server
+        working-directory: ${{ runner.temp }}/whisper.cpp
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 \
+            -DGGML_NATIVE=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_METAL=ON \
+            -DGGML_METAL_EMBED_LIBRARY=ON \
+            -DWHISPER_BUILD_SERVER=ON \
+            -DWHISPER_BUILD_TESTS=OFF
+          cmake --build build --config Release --target whisper-server -j "$(sysctl -n hw.ncpu)"
+
+      - name: Strip, sign and check
+        shell: bash
+        run: |
+          name="whisper-server-$TAG-darwin-arm64"
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/whisper.cpp/build/bin/whisper-server" "$out/$name"
+          strip "$out/$name"
+          codesign -s - --force "$out/$name"
+          # Only system libraries: a static build depends on nothing else.
+          if otool -L "$out/$name" | tail -n +2 | grep -vE '^[[:space:]]+/(System/Library|usr/lib)/'; then
+            echo "::error::$name links a library outside the system"; exit 1
+          fi
+          # The server runs it with voice-activity detection.
+          help="$("$out/$name" --help 2>&1 || true)"
+          case "$help" in
+            *--vad-model*) ;;
+            *) echo "::error::$name has no --vad-model"; exit 1 ;;
+          esac
+          (cd "$out" && shasum -a 256 "$name" > "$name.sha256")
+          {
+            echo "### $name"
+            echo
+            echo "- sha256: \`$(cut -d' ' -f1 "$out/$name.sha256")\`"
+            echo "- bytes: $(stat -f%z "$out/$name")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whisper-server
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # The only job here that holds the bucket's key; it builds nothing.
+    needs: build
+    runs-on: ubuntu-22.04
+    env:
+      NAME: whisper-server-${{ inputs.whisper_cpp_tag }}-darwin-arm64
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: whisper-server
+          path: ${{ runner.temp }}/out
+
+      - name: Upload it once
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          # Kept from sending headers an S3-compatible store may refuse.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          aws configure set default.s3.addressing_style path
+          (cd "$RUNNER_TEMP/out" && sha256sum --check "$NAME.sha256")
+          key="dictation/$NAME"
+          # Only a plain 404 means it is not there yet: installed apps pin the hash.
+          if answer="$(aws s3api head-object --endpoint-url "$S3_ENDPOINT" --bucket "$S3_BUCKET" --key "$key" 2>&1)"; then
+            echo "::error::$key already exists; a pinned file is never replaced"; exit 1
+          elif ! printf '%s' "$answer" | grep -q '(404)'; then
+            echo "$answer"; exit 1
+          fi
+          aws s3 --endpoint-url "$S3_ENDPOINT" cp "$RUNNER_TEMP/out/$NAME" "s3://$S3_BUCKET/$key" \
+            --content-type application/octet-stream --cache-control 'public, max-age=31536000, immutable'
+
+      # Through the public address, as Orbital fetches it.
+      - name: Check it downloads whole
+        run: |
+          url="https://apt.slothworks.io/dictation/$NAME"
+          mkdir -p "$RUNNER_TEMP/got"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 "$url" -o "$RUNNER_TEMP/got/$NAME"
+          (cd "$RUNNER_TEMP/got" && sha256sum --check "$RUNNER_TEMP/out/$NAME.sha256")
+          echo "Published at $url" >> "$GITHUB_STEP_SUMMARY"
