@@ -48,11 +48,16 @@ brings that model with it.
 
 ### A worktree stands for its repository
 
-When the selected planet or the last launch is in a worktree, the dialog
-opens on the repository's main checkout, never in the worktree: two sessions
-in one worktree would edit the same files. Whether the new session gets a
-worktree of its own is the dialog's Worktree switch. The path can still be
-typed by hand to join a worktree on purpose.
+When the selected planet or the last launch is in a worktree under
+`<repo>/.claude/worktrees/`, the dialog opens on the repository instead: two
+sessions in one worktree would edit the same files. Whether the new session
+gets a worktree of its own is the dialog's Worktree switch. The path can
+still be typed by hand to join a worktree on purpose.
+
+A worktree anywhere else is recognised only for a selected planet that still
+works in its home, where git has already named the main checkout. Otherwise
+the dialog opens on that worktree: asking git for the repository is not worth
+it for so rare a case.
 
 ### A selected planet comes first
 
