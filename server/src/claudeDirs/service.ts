@@ -134,6 +134,11 @@ export class ClaudeDirsService<C extends ClaudeDirContext = ClaudeDirContext> {
     return dir && this.offered(dir) ? dir : undefined;
   }
 
+  /** `get`, also while its provider is switched off: what a session that goes on meanwhile runs under. */
+  known(id: number): ClaudeDir | undefined {
+    return this.all().find((dir) => dir.id === id);
+  }
+
   /** Those of a provider that is switched off included. */
   private all(): ClaudeDir[] {
     return this.deps.db.select().from(claudeDirs).orderBy(asc(claudeDirs.id)).all().map((row) => this.shape(row));

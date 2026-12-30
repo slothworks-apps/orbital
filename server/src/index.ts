@@ -476,8 +476,7 @@ export async function buildServer(overrides: {
   const providerOf = (sessionId: string): string =>
     db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider ?? DEFAULT_PROVIDER;
   /** The account of a profile that is another provider's; null for Claude's, and where the driver has no accounts. */
-  const otherAccount = (claudeDirId: number) => {
-    const dir = claudeDirs.get(claudeDirId);
+  const otherAccount = (claudeDirId: number, dir = claudeDirs.get(claudeDirId)) => {
     const account = dir && !isClaudes(dir) ? runner.providers.list().find(({ id }) => id === dir.provider)?.account : undefined;
     return account ? { provider: dir!.provider, account } : null;
   };
@@ -526,7 +525,8 @@ export async function buildServer(overrides: {
       envFor: envForDir,
       dirOf: (sessionId) => {
         const id = dirOfSession(sessionId);
-        if (!isClaudes({ provider: providerOf(sessionId) })) return otherAccount(id) ? id : null;
+        // One whose provider was switched off goes on, and can still run into its limit.
+        if (!isClaudes({ provider: providerOf(sessionId) })) return otherAccount(id, claudeDirs.known(id)) ? id : null;
         const dir = claudeDirs.get(id);
         return dir && !isClaudes(dir) ? null : id;
       },
@@ -1850,7 +1850,7 @@ export async function buildServer(overrides: {
           branchStatus.transcriptActivity(rows.map((row) => trees.workingDir(row)));
         },
         // Those found for the first time have no stats yet.
-        onComplete: () => { void keptStats.fill(); },
+        onComplete: () => { void keptStats.fill(claudeDirId); },
         // Said once: Codex that is not installed yet is asked again with every change.
         onError: (err) => {
           if (!failed) console.warn(`orbital: the sessions of ${provider} could not be listed:`, err);

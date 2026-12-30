@@ -27,7 +27,8 @@ the more the longer it is. So a short conversation is counted after every turn, 
 past `STATS_LIVE_RECOMPUTE_TURNS` turns once in that many, as Claude's are; and either
 when the session ends and when somebody opens its stats. A script's session is counted
 once it is over, or has been silent for a while. A conversation the provider no longer
-has keeps what was counted of it.
+has keeps what was counted of it, as old as it is: when its profile is listed again, it is
+asked for again.
 
 `session_stats.counted_at` says when the conversation was read. A session that did
 something later is counted again when the server starts or its profile is listed: turns

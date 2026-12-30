@@ -183,6 +183,8 @@ export class LimitsService {
   private waits = new Map<string, StoredWait>();
   /** Per account (`readingKey`), made on first use. */
   private readings = new Map<string, AccountReading>();
+  /** What was last read of a directory that is gone, for the sessions that go on in it hidden. */
+  private lastWindows = new Map<number, LimitWindow[]>();
   /** The reads of other providers' profiles, from the account on. */
   private preparing = new Map<number, Promise<void>>();
   /** Each directory's account as last read, and when. */
@@ -408,9 +410,10 @@ export class LimitsService {
     return r.refreshing;
   }
 
-  /** A directory was removed: its reading goes with it, unless another directory of its account still reads it. */
+  /** A directory was removed, or its provider switched off: its reading goes with it, unless another directory of its account still reads it. */
   forgetDir(claudeDirId: number): void {
     const key = this.readingKey(claudeDirId);
+    this.lastWindows.set(claudeDirId, this.reading(key).windows);
     this.accounts.delete(claudeDirId);
     this.lastWorking.delete(claudeDirId);
     if (!this.dirs.list().some(({ id }) => id !== claudeDirId && this.readingKey(id) === key)) this.readings.delete(key);
@@ -517,7 +520,7 @@ export class LimitsService {
    */
   rateLimitEvent(sessionId: string, usage: EventUsage | null = null): void {
     const dir = this.dirs.dirOf(sessionId);
-    if (dir === null || !this.isTracked(dir)) return;
+    if (dir === null || this.isHidden?.(sessionId) || !this.isTracked(dir)) return;
     if (usage) {
       const key = this.readingKey(dir);
       const w = probeWindowFor(usage.rateLimitType, this.reading(key).windows);
@@ -552,18 +555,25 @@ export class LimitsService {
   /**
    * A main turn ended after a rejected event. Makes the wait when the turn
    * ended on the limit error and a reset time is known — from the event, else
-   * from a fresh probe read, which only a session on a Claude plan has. A wait already standing keeps what the user
+   * from a fresh read of the plan. A wait already standing keeps what the user
    * queued on it. True when a wait was made.
+   *
+   * A hidden session's provider is asked nothing: its last reading has the
+   * reset, and without one the wait is over once the session is shown. If the
+   * limit still holds then, the session runs into it again and is told until when.
    */
   async limitHit(sessionId: string, rejected: RejectedLimit, turnError: string | null): Promise<boolean> {
     if (turnError !== 'rate_limit') return false;
     // The session's own account's windows: a work session waits for the
     // work plan's reset, not the personal one's.
     const dir = this.dirs.dirOf(sessionId);
-    if (dir === null ? !this.deps.tracked : !this.isTracked(dir)) return false;
-    if (rejected.resetsAt === null && dir !== null) await this.refresh(dir);
+    const hidden = this.isHidden?.(sessionId) === true;
+    if (dir === null ? !this.deps.tracked : !hidden && !this.isTracked(dir)) return false;
+    if (rejected.resetsAt === null && dir !== null && !hidden) await this.refresh(dir);
     const made = waitFromLimitHit(rejected, turnError, (type) =>
-      dir === null ? null : probeResetFor(type, this.reading(this.readingKey(dir)).windows));
+      dir === null ? null
+        : hidden ? probeResetFor(type, this.lastWindows.get(dir) ?? []) ?? this.now()
+          : probeResetFor(type, this.reading(this.readingKey(dir)).windows));
     if (!made) return false;
     const prior = this.waits.get(sessionId);
     this.store({

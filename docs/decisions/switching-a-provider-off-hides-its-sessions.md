@@ -44,5 +44,7 @@ short, though all the user wanted was the screen as it was before.
 - An alert armed on a hidden session waits: a moment that came meanwhile rings once the
   switch is on again, since a ring nobody could hear would have used it up.
 - A hidden session stopped by a usage limit is not continued at the reset, and what was
-  queued for it is kept. Both happen once the switch is on again.
+  queued for it is kept. Both happen once the switch is on again. One that runs into the
+  limit while hidden waits too; its provider is not asked for the reset, the last reading
+  has it, and without one the session is continued when it is shown.
 - An update of the server still counts hidden sessions among those it would cut off.

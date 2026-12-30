@@ -58,9 +58,11 @@ describe('what the answers took', () => {
 });
 
 describe('KeptSessionStats', () => {
+  const PROFILE = 2;
+  const OTHER_PROFILE = 3;
   function stage() {
     const db = openTmpDb('orbital-kept-stats-');
-    db.insert(sessions).values({ id: 's', projectDir: '', title: '', cwd: '/', source: 'web', provider: 'x', providerSessionId: 'thread' }).run();
+    db.insert(sessions).values({ id: 's', projectDir: '', title: '', cwd: '/', source: 'web', provider: 'x', providerSessionId: 'thread', claudeDirId: PROFILE }).run();
     const s = { reads: 0, taken: 1, gone: false, onRead: () => {} };
     const history: DriverHistory = {
       page: async () => { s.reads++; s.onRead(); return s.gone ? { rows: [], before: null, gone: true } : { rows: [row('user', 0)], before: null }; },
@@ -135,14 +137,21 @@ describe('KeptSessionStats', () => {
     await Promise.all([next.fill(), next.fill()]);
     expect(s.reads).toBe(2);
     expect(stored()).toMatchObject({ turns: 2 });
-    // One the provider has nothing of is not asked about with every start.
+    // One the provider has nothing of is asked about once, and again where its profile is back.
     Object.assign(s, { gone: true });
     didSomethingAt(3000);
     Object.assign(clock, { now: 4000 });
-    await again().fill();
-    await again().fill();
+    const later = again();
+    await later.fill();
+    await later.fill();
+    await later.fill(OTHER_PROFILE);
     expect(s.reads).toBe(3);
-    expect(stored()).toMatchObject({ turns: 2 });
+    expect(stored()).toMatchObject({ turns: 2, countedAt: 2000 });
+    Object.assign(s, { gone: false, taken: 3 });
+    await later.fill(PROFILE);
+    await later.fill(PROFILE);
+    expect(s.reads).toBe(4);
+    expect(stored()).toMatchObject({ turns: 3, countedAt: 4000 });
   });
 
   it('stops filling in once the provider is switched off', async () => {

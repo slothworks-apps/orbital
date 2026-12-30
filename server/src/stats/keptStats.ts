@@ -40,6 +40,8 @@ export class KeptSessionStats {
   private readonly uncounted = new Map<string, number>();
   /** The sessions that had at least the cadence's turns when they were last counted: a shorter one is read after each. */
   private readonly long = new Set<string>();
+  /** Those the provider had nothing of when it was last asked, which a filling does not ask about again (`fill`). */
+  private readonly gone = new Set<string>();
   private filling: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -99,16 +101,23 @@ export class KeptSessionStats {
    * came since: turns the cadence left for later when the server stopped, and
    * those somebody had in a terminal without it. One session after another,
    * and one filling after another: the next one finds what the last has done.
+   *
+   * A conversation the provider had nothing of is left out, as nothing of it
+   * is stored as current and every filling would ask about it. `claudeDirId`:
+   * that profile was listed, so those of its sessions may be back.
    */
-  fill(): Promise<void> {
-    const filled = this.filling.then(() => this.fillOnce());
+  fill(claudeDirId?: number): Promise<void> {
+    const filled = this.filling.then(() => this.fillOnce(claudeDirId));
     this.filling = filled.catch(() => {});
     return filled;
   }
 
-  private async fillOnce(): Promise<void> {
+  private async fillOnce(claudeDirId?: number): Promise<void> {
     if (this.closed) return;
     const { db } = this.opts;
+    if (claudeDirId !== undefined && this.gone.size > 0) {
+      for (const { id } of db.select({ id: sessions.id }).from(sessions).where(eq(sessions.claudeDirId, claudeDirId)).all()) this.gone.delete(id);
+    }
     const stale = db.select({ id: sessions.id, provider: sessions.provider }).from(sessions)
       .leftJoin(sessionStats, eq(sessionStats.sessionId, sessions.id))
       .where(and(
@@ -122,7 +131,7 @@ export class KeptSessionStats {
     for (const { id, provider } of stale) {
       if (this.closed) return;
       // Switched off meanwhile: asking would start its program again.
-      if (this.opts.providers().includes(provider)) await this.recompute(id);
+      if (!this.gone.has(id) && this.opts.providers().includes(provider)) await this.recompute(id);
     }
   }
 
@@ -138,12 +147,17 @@ export class KeptSessionStats {
     // Closed, or deleted, while it was read.
     if (!kept || this.closed || !this.opts.keeps(sessionId)) return;
     if (kept.gone) {
-      // What was counted while it was there is all there is to know of it.
-      const known = this.opts.db.update(sessionStats).set({ countedAt, statsVersion: STATS_VERSION }).where(eq(sessionStats.sessionId, sessionId)).run();
-      if (known.changes > 0) return;
-    } else this.opts.onRead?.(sessionId, kept.rows);
+      this.gone.add(sessionId);
+      this.uncounted.delete(sessionId);
+      // What was counted while it was there is all there is to know of it, and
+      // stays as old as it is: it is counted again where the conversation is back.
+      if (this.opts.db.select({ id: sessionStats.sessionId }).from(sessionStats).where(eq(sessionStats.sessionId, sessionId)).get()) return;
+    } else {
+      this.gone.delete(sessionId);
+      this.opts.onRead?.(sessionId, kept.rows);
+    }
     const rollup = rollupOfRows(kept.rows, kept.responses, readPermissionWaits(this.opts.db, sessionId));
-    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(kept.responses), countedAt);
+    upsertSessionStats(this.opts.db, sessionId, rollup, this.opts.onStats, takenCost(kept.responses), kept.gone ? null : countedAt);
     this.uncounted.set(sessionId, Math.max(0, (this.uncounted.get(sessionId) ?? 0) - counted));
     if (rollup.turns >= STATS_LIVE_RECOMPUTE_TURNS) this.long.add(sessionId);
     else this.long.delete(sessionId);
