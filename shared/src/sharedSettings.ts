@@ -6,6 +6,7 @@
  * it. Machine paths, layout and desktop notifications stay on each device.
  */
 
+import { GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY } from './galaxies.js';
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
@@ -56,6 +57,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   DICTATION_SETTING.enabled, DICTATION_SETTING.language, DICTATION_SETTING.vocabulary,
   // Experimental (spec 2026-12-29-codex-a-working-session-design).
   CODEX_ENABLED_KEY,
+  // Experimental (spec 2026-12-29-galaxy-design).
+  GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY,
 ];
 
 /**

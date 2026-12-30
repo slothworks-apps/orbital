@@ -1,3 +1,4 @@
+import type { EndGalaxyResult, SessionGalaxy } from '@orbital/shared/galaxies'
 import { providerRefusalIn } from './providerRefusal'
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
@@ -884,8 +885,29 @@ export const api = {
    * 2026-09-24-sessions-end-only-by-hand-design § 3). The session comes back
    * `idle`; the server refuses a terminal session (409).
    */
-  async reopenSession(id: string): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/reopen`)
+  async reopenSession(id: string, opts: { cutOff?: true } = {}): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/reopen`, opts.cutOff ? opts : undefined)
+  },
+
+  // The groups of sessions (spec 2026-12-29-galaxy-design). Each answers
+  // before the sessions it changed arrive on the `sessions` topic, or after.
+  async createGroup(sessionIds: string[]): Promise<SessionGalaxy> {
+    return request<SessionGalaxy>('POST', '/api/galaxies', { sessionIds })
+  },
+  async addToGroup(id: string, sessionIds: string[]): Promise<void> {
+    await request('POST', apiPath`/api/galaxies/${id}/sessions`, { sessionIds })
+  },
+  async takeOutOfGroup(sessionId: string): Promise<void> {
+    await request('DELETE', apiPath`/api/sessions/${sessionId}/galaxy`)
+  },
+  async renameGroup(id: string, name: string): Promise<void> {
+    await request('PATCH', apiPath`/api/galaxies/${id}`, { name })
+  },
+  async ungroup(id: string): Promise<void> {
+    await request('DELETE', apiPath`/api/galaxies/${id}`)
+  },
+  async endGroup(id: string): Promise<EndGalaxyResult> {
+    return request<EndGalaxyResult>('POST', apiPath`/api/galaxies/${id}/end`)
   },
 
   /**

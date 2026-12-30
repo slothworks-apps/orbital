@@ -303,6 +303,13 @@ export interface SimState {
    * zero by TICK_SLACK of a tick.
    */
   accumulator: number
+  /**
+   * A body in hand passes over the others instead of pushing them away, so
+   * it can be held over one to group the two (canvas `Feature - Galaxy` 85d).
+   */
+  dragPasses: boolean
+  /** The body the one in hand is held over: it keeps still, or it would trail off with its clump. */
+  heldOver: string | null
 }
 
 // --- API ---------------------------------------------------------------------
@@ -314,6 +321,8 @@ export function createSimulation(): SimState {
     homes: new Map(),
     hole: null,
     accumulator: 0,
+    dragPasses: false,
+    heldOver: null,
   }
 }
 
@@ -1258,6 +1267,7 @@ function tick(sim: SimState): void {
 
     for (const other of sim.bodies.values()) {
       if (other === body) continue
+      if (sim.dragPasses && other.drag) continue
       const dx = body.x - other.x
       const dy = body.y - other.y
       const d = Math.hypot(dx, dy)
@@ -1306,7 +1316,7 @@ function tick(sim: SimState): void {
   // where they were and the one moved last see them where they had gone,
   // so a touching pair's two pushes did not quite cancel.
   for (const body of sim.bodies.values()) {
-    if (body.drag) continue
+    if (body.drag || body.id === sim.heldOver) continue
     const accel = Math.hypot(body.ax, body.ay)
     if (body.asleep) {
       if (accel < WAKE_ACCEL) continue
@@ -1364,4 +1374,41 @@ function holeLabelPush(body: SimBody, label: Extent, air: number): number {
   }
   const vn = body.vx * HOLE_LABEL_PUSH.x + body.vy * HOLE_LABEL_PUSH.y
   return Math.min(1, depth / (CONTACT_RAMP * span)) * HOLE_REPEL_STRENGTH - vn * CONTACT_DAMPING
+}
+
+/**
+ * The body whose room the one in hand is over, nearest first: what letting go
+ * would group it with (canvas `Feature - Galaxy` 85d). `reach` is a body's
+ * drawn radius at the live zoom. Null over open map.
+ */
+export function bodyUnderDrag(sim: SimState, dragId: string, reach: (id: string) => number): string | null {
+  const dragged = sim.bodies.get(dragId)
+  if (!dragged?.drag) return null
+  let best: string | null = null
+  let nearest = Infinity
+  for (const body of sim.bodies.values()) {
+    if (body === dragged) continue
+    const d = Math.hypot(body.x - dragged.x, body.y - dragged.y)
+    if (d < reach(body.id) && d < nearest) {
+      best = body.id
+      nearest = d
+    }
+  }
+  return best
+}
+
+/**
+ * Starts bodies that just appeared where they come from rather than in their
+ * slot, for the springs to walk them out: a group's body in the middle of the
+ * planets that made it, a session taken out at the group it was in, a session
+ * started by another at its parent.
+ */
+export function startFrom(sim: SimState, starts: ReadonlyMap<string, { x: number; y: number }>): void {
+  for (const [id, at] of starts) {
+    const body = sim.bodies.get(id)
+    if (!body) continue
+    body.x = at.x
+    body.y = at.y
+    body.asleep = false
+  }
 }

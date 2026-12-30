@@ -301,6 +301,8 @@ export interface ApiSession {
    * groups counts only the sessions that have not ended.
    */
   galaxy: SessionGalaxy | null;
+  /** The session that started this one, or null: where it appears from inside its group (canvas 85e). */
+  spawnedBy: string | null;
   /**
    * The session's harness stands at a gate: `waiting` — NEEDS YOUR OK, and the
    * session reads `needs_input` — or `reviewing`, REVIEWER READING. Null
@@ -545,6 +547,7 @@ export function toApiSession(
     providerName: ctx.runner.providers.nameOf(row.provider),
     capabilities: ctx.runner.providers.capabilitiesOf(row.provider),
     galaxy: galaxyOf(ctx.db, row),
+    spawnedBy: row.spawned_by,
     ...setupOf(ctx, row.id),
   };
 }

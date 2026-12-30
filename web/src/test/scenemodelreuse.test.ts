@@ -33,6 +33,7 @@ function planet(id: string, contextFill: ContextFill | null): ScenePlanet {
 function model(planets: ScenePlanet[]): SceneModel {
   return {
     planets,
+    groups: [],
     moons: [],
     labels: [],
     counts: { working: 0, idle: 0, needs_input: 0, ended: 0 },

@@ -1,3 +1,4 @@
+import type { SessionGalaxy } from '@orbital/shared/galaxies'
 import type { GroupEnded, GroupStatus, MemberState as SharedMemberState, NotPrimary, PrimaryRef } from '@orbital/shared/remote/group'
 import type { JoinResult, Joining, PendingPair } from '@orbital/shared/remote/ceremony'
 import type { MachineRef } from '@orbital/shared/remote/device'
@@ -186,6 +187,14 @@ export interface ApiSession {
    * requiring it would rewrite every session fixture in the suite.
    */
   interruptedAt?: number | null
+  /**
+   * The group the session is in (spec 2026-12-29-galaxy-design); an ended
+   * session still names its own. Read it through `lib/galaxies.ts`, which
+   * knows when a group is shown. Absent from an older Mac.
+   */
+  galaxy?: SessionGalaxy | null
+  /** The session that started this one. Absent from an older Mac. */
+  spawnedBy?: string | null
   tagIds: number[]
   status: SessionStatus
   /**

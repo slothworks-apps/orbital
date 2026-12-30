@@ -1,0 +1,180 @@
+import { create } from 'zustand'
+import { api } from '../lib/api'
+import { reportError } from '../lib/errors'
+import { canGroup, galaxiesEnabled, groupsOf, type SessionGroup } from '../lib/galaxies'
+import { useOrbital } from './store'
+
+/**
+ * What the user is doing with groups right now, and the actions every
+ * surface shares (spec 2026-12-29-galaxy-design). The groups themselves are
+ * not here: each session carries its own (`lib/galaxies.ts`).
+ */
+interface GalaxyUi {
+  /** The group the map or the desk shows the inside of; null for the whole of it. */
+  openId: string | null
+  /** Where on the page it was opened from: the jump starts there (85c). Null opens from the middle. */
+  origin: { x: number; y: number } | null
+  /** The jump under way, and how to be done with it at once. */
+  finishJump: (() => void) | null
+  /** Sessions picked with ⇧-click, in the order they were (85d). */
+  picked: readonly string[]
+  /** *Add sessions…*: the picked ones go to this group, and a plain click picks. */
+  addingTo: string | null
+  /** A group just made, whose name is still a field (85d MAKE 3). */
+  namingId: string | null
+  /** The planets on their way together, before the group is made (85d MAKE 2). */
+  gathering: readonly string[]
+  /** End group asks about this one (85j). */
+  endingId: string | null
+  /** The open context menu of a group. */
+  menu: { id: string; x: number; y: number } | null
+  /** Rows of the sidebar left unfolded. */
+  unfolded: readonly string[]
+}
+
+export const useGalaxyUi = create<GalaxyUi>(() => ({
+  openId: null,
+  origin: null,
+  finishJump: null,
+  picked: [],
+  addingTo: null,
+  namingId: null,
+  gathering: [],
+  endingId: null,
+  menu: null,
+  unfolded: [],
+}))
+
+const set = useGalaxyUi.setState
+const get = useGalaxyUi.getState
+
+/** The group shown under `id` now, or undefined. */
+export function groupNow(id: string): SessionGroup | undefined {
+  const { sessions, settings } = useOrbital.getState()
+  return groupsOf(sessions, settings).get(id)
+}
+
+export function openGroup(id: string, origin: { x: number; y: number } | null = null): void {
+  if (groupNow(id)) set({ openId: id, origin, menu: null, picked: [], addingTo: null, namingId: null })
+}
+
+export function closeGroup(): void {
+  set({ openId: null, origin: null })
+}
+
+/**
+ * Escape's step where groups are involved, before the map's own, which lets
+ * go of the open session: a jump is finished, a picking is dropped, and with
+ * no session open the inside is left. False when it had nothing to do.
+ */
+export function escapeGroup(sessionOpen: boolean): boolean {
+  const { finishJump, picked, addingTo, openId } = get()
+  if (finishJump) finishJump()
+  else if (picked.length > 0 || addingTo !== null) dropPicked()
+  else if (openId !== null && !sessionOpen) closeGroup()
+  else return false
+  return true
+}
+
+/** ⇧-click: picks the session, or lets it go. A session that cannot be grouped is not picked. */
+export function togglePicked(sessionId: string): void {
+  const { sessions, settings } = useOrbital.getState()
+  const session = sessions[sessionId]
+  if (!session || !galaxiesEnabled(settings) || !canGroup(session)) return
+  set((s) => ({
+    picked: s.picked.includes(sessionId) ? s.picked.filter((id) => id !== sessionId) : [...s.picked, sessionId],
+  }))
+}
+
+export function dropPicked(): void {
+  set({ picked: [], addingTo: null })
+}
+
+/**
+ * What a click on a session does before it opens it: with ⇧, or while
+ * sessions are being added to a group, it picks. True when it did.
+ */
+export function clickPicks(sessionId: string, shift: boolean): boolean {
+  if (!galaxiesEnabled(useOrbital.getState().settings)) return false
+  if (!shift && get().addingTo === null) return false
+  togglePicked(sessionId)
+  return true
+}
+
+/** *Add sessions…*: back to the map, where the next clicks pick what goes in. */
+export function pickForGroup(id: string): void {
+  set({ openId: null, origin: null, menu: null, picked: [], addingTo: id })
+}
+
+/** Makes a group and leaves its name open for typing. */
+export async function makeGroup(sessionIds: readonly string[]): Promise<void> {
+  try {
+    const { id } = await api.createGroup([...sessionIds])
+    set({ namingId: id, picked: [] })
+  } catch (err) {
+    reportError(err, 'Could not make the group')
+  }
+}
+
+export async function addToGroup(id: string, sessionIds: readonly string[]): Promise<void> {
+  if (sessionIds.length === 0) return
+  try {
+    await api.addToGroup(id, [...sessionIds])
+  } catch (err) {
+    reportError(err, 'Could not add to the group')
+  }
+}
+
+export async function takeOutOfGroup(sessionId: string): Promise<void> {
+  try {
+    await api.takeOutOfGroup(sessionId)
+  } catch (err) {
+    reportError(err, 'Could not take the session out of its group')
+  }
+}
+
+export async function renameGroup(id: string, name: string): Promise<void> {
+  const next = name.trim()
+  if (next === '' || next === groupNow(id)?.name) return
+  try {
+    await api.renameGroup(id, next)
+  } catch (err) {
+    reportError(err, 'Could not rename the group')
+  }
+}
+
+/** Takes the group apart; its sessions go on. No question, and a line that says what stayed. */
+export async function ungroup(id: string): Promise<void> {
+  const group = groupNow(id)
+  if (!group) return
+  set({ menu: null })
+  try {
+    await api.ungroup(id)
+    useOrbital.setState({ toast: { kind: 'info', message: `Ungrouped ${group.name} · its sessions go on` } })
+  } catch (err) {
+    reportError(err, 'Could not ungroup')
+  }
+}
+
+/** Ends every session of the group that is Orbital's. Rejects on failure, so the question stays up. */
+export async function endGroup(id: string): Promise<void> {
+  const name = groupNow(id)?.name ?? 'the group'
+  const { ended, cutOff } = await api.endGroup(id)
+  useOrbital.setState({
+    toast: {
+      kind: 'info',
+      message: `Ended ${ended.length} ${ended.length === 1 ? 'session' : 'sessions'} of ${name}`,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void Promise.all(
+            ended.map((sid) => api.reopenSession(sid, cutOff.includes(sid) ? { cutOff: true } : {})),
+          ).catch((err: unknown) => reportError(err, 'Could not bring every session back')),
+      },
+    },
+  })
+}
+
+export function toggleFold(id: string): void {
+  set((s) => ({ unfolded: s.unfolded.includes(id) ? s.unfolded.filter((x) => x !== id) : [...s.unfolded, id] }))
+}
