@@ -848,6 +848,7 @@ export function SpaceMap({
     startFrom(simRef.current, starts)
     // A planet in hand can be held over another only where groups are made.
     simRef.current.dragPasses = groupsOn && shownId === null
+    simRef.current.clumpStays = shownId !== null
     // Behind a jump everything already stands where it belongs.
     if (reduced || swapped) settleSimulation(simRef.current)
     return simRef.current
@@ -1214,8 +1215,10 @@ export function SpaceMap({
         trackHold(bodyDrag.id)
         if (simFor.current !== null) setTakingOut(atEdge(e))
         // Reduced motion renders the sim statically, so a drag converges the
-        // field synchronously instead of animating toward it.
-        if (reduced) settleSimulation(simRef.current)
+        // field synchronously instead of animating toward it. Where it can be
+        // held over another, only the release does: the clump would jump away
+        // from under it.
+        if (reduced && !simRef.current.dragPasses) settleSimulation(simRef.current)
         // The sim moves under the pointer without a render to ask for it.
         scheduler.request()
         return

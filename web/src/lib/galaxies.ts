@@ -114,12 +114,14 @@ export function groupParts(state: GroupState): Array<{ word: GroupWord; text: st
 /**
  * What hovering a group says (85a, 85b): how many sessions and the two
  * things worth knowing, `5 sessions · 1 needs input · 2 working`. With
- * neither, the state they share: `2 sessions · done`.
+ * neither, the state they share: `2 sessions · done`. `waitsSaid`: a pill beside
+ * it already says that one waits (the Desk's stack, 85g).
  */
-export function groupHoverLine(sessions: readonly ApiSession[]): string {
+export function groupHoverLine(sessions: readonly ApiSession[], waitsSaid = false): string {
   const state = groupState(sessions)
   const said = groupParts(state).filter(({ word }) => word === 'needs_input' || word === 'working').map((p) => p.text)
-  if (said.length === 0) said.push(state.counts.idle > 0 && state.counts.done > 0 ? SAID.done(state.counts.done) : state.word)
+  if (waitsSaid && state.counts.needs_input > 0) said.shift()
+  else if (said.length === 0) said.push(state.counts.idle > 0 && state.counts.done > 0 ? SAID.done(state.counts.done) : state.word)
   return [`${sessions.length} sessions`, ...said].join(' · ')
 }
 
@@ -152,9 +154,14 @@ export function endGroupQuestion(sessions: readonly ApiSession[]): string {
   const its = `its ${numberWord(ending.length)} session${ending.length === 1 ? '' : 's'}`
   const works = (n: number) => `${n === 1 ? 'is' : 'are'} working`
   const waits = (n: number) => `${n === 1 ? 'waits' : 'wait'} for you`
+  const whole = ending.length === 2 ? 'Both of its sessions' : `All ${numberWord(ending.length)} of its sessions`
   const now =
     ending.length === 1
       ? `Its one session ${working > 0 ? works(1) : waiting > 0 ? waits(1) : 'is not working'}.`
+    : working === ending.length
+      ? `${whole} are working.`
+    : waiting === ending.length
+      ? `${whole} wait for you.`
     : working > 0
       ? `${capital(numberWord(working))} of ${its} ${works(working)}${waiting > 0 ? ` and ${numberWord(waiting)} ${waits(waiting)}` : ''}.`
       : waiting > 0

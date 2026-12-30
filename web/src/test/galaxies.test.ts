@@ -35,6 +35,11 @@ describe('groupState', () => {
   })
 })
 
+it('endGroupQuestion has a word for all of them', () => {
+  expect(endGroupQuestion([working('a'), working('b')])).toMatch(/^Both of its sessions are working\. Undo brings both back/)
+  expect(endGroupQuestion([asking('a'), asking('b'), asking('c')])).toMatch(/^All three of its sessions wait for you\./)
+})
+
 it('endGroupQuestion says what is cut off and what is left alone', () => {
   expect(endGroupQuestion([working('a'), working('b'), asking('c'), done('d'), session('e')])).toBe(
     'Two of its five sessions are working and one waits for you. Undo brings all five back, but not the step that was cut off.',

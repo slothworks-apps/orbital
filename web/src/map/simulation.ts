@@ -310,6 +310,11 @@ export interface SimState {
    * it can be held over one to group the two (canvas `Feature - Galaxy` 85d).
    */
   dragPasses: boolean
+  /**
+   * The clump keeps its place while one of it is in hand: inside a group,
+   * where a planet is dragged out of it and the rest do not come along.
+   */
+  clumpStays: boolean
   /** The body the one in hand is held over: it keeps still, or it would trail off with its clump. */
   heldOver: string | null
 }
@@ -324,6 +329,7 @@ export function createSimulation(): SimState {
     hole: null,
     accumulator: 0,
     dragPasses: false,
+    clumpStays: false,
     heldOver: null,
   }
 }
@@ -614,6 +620,10 @@ export function dragSimBody(
   const body = sim.bodies.get(id)
   if (!body) return
   body.drag = position ? { x: position.x, y: position.y } : null
+  if (position) {
+    body.x = position.x
+    body.y = position.y
+  }
   for (const other of sim.bodies.values()) other.asleep = false
 }
 
@@ -1243,6 +1253,13 @@ function tick(sim: SimState): void {
     if (!centre) {
       centre = { x: 0, y: 0, w: 0, held: false }
       centres.set(body.tagId, centre)
+    }
+    if (body.drag && sim.clumpStays) {
+      // Counted as if it stood in its slot: `c = Σ r·x / W` with its own
+      // `x = c + slot`, solved for `c`.
+      centre.x += body.slotX * body.r
+      centre.y += body.slotY * body.r
+      continue
     }
     centre.x += body.x * body.r
     centre.y += body.y * body.r

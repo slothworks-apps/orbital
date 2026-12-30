@@ -507,7 +507,7 @@ function GroupRow({ group, unfolded }: { group: SessionGroup; unfolded: boolean 
           inside ? 'bg-line/7' : menuSubject ? 'bg-ink-50/5' : '',
         ].join(' ')}
       >
-        <span aria-hidden className="block w-[9px] shrink-0 fs-8 text-ink-900/60">
+        <span aria-hidden className="block w-[9px] shrink-0 font-mono fs-10 leading-none text-ink-900/60">
           {unfolded ? '▾' : '▸'}
         </span>
         <span className="min-w-0 flex-1 truncate fs-13 font-semibold text-ink-100">{group.name}</span>

@@ -550,7 +550,8 @@ function spread(floor: HTMLElement, from: DOMRect | null, direction: 'normal' | 
     const own = card.getBoundingClientRect()
     const start: Keyframe = { opacity: 0 }
     if (!still) start.transform = `translate(${from.left - own.left}px, ${from.top - own.top}px)`
-    return card.animate([start, {}], {
+    // Seen early on the way: they slide out from under the stack, not out of nothing.
+    return card.animate([start, { opacity: getComputedStyle(card).opacity, offset: 0.25 }, {}], {
       duration: still ? CARD_FOLD_MS : SPREAD_MS,
       easing: 'cubic-bezier(.2,.8,.2,1)',
       direction,
@@ -820,7 +821,7 @@ const DeskStack = memo(function DeskStack({
               menuSubject ? 'flex' : 'hidden group-hover/stack:flex',
             ].join(' ')}
           >
-            <span className="min-w-0 flex-1 truncate">{groupHoverLine(group.sessions)}</span>
+            <span className="min-w-0 flex-1 truncate">{groupHoverLine(group.sessions, true)}</span>
             <Button variant="outline" size="bar-open" className="flex-none" onClick={() => openGroup(group.id)}>
               Open
             </Button>
