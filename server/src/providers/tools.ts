@@ -64,6 +64,16 @@ export interface SessionTools {
   instructions?: string;
   /** Tools of the agent's own taken away while the feature is on, by the names it has for them. */
   disallowedTools?: string[];
+  /** The session gets no other tool of Orbital's: it cannot start sessions, look after them or drive Orbital. */
+  isolated?: boolean;
+  /** Nobody would answer it: the agent's own tools for asking the user are taken away. */
+  asksNobody?: boolean;
+  /**
+   * Asked for every file the agent's own tools are about to change, its
+   * subagents' included, in every permission mode. Refuses with the words it
+   * returns.
+   */
+  guardEdit?: (path: string) => string | null;
 }
 
 /** Several features' tools as one: each part comes from a feature that is on, and none at all is `undefined`. */
@@ -72,9 +82,13 @@ export function mergeSessionTools(...parts: (SessionTools | undefined)[]): Sessi
   if (on.length === 0) return undefined;
   const instructions = on.flatMap((p) => (p.instructions ? [p.instructions] : [])).join('\n');
   const disallowedTools = on.flatMap((p) => p.disallowedTools ?? []);
+  const guards = on.flatMap((p) => (p.guardEdit ? [p.guardEdit] : []));
   return {
     tools: on.flatMap((p) => p.tools),
     ...(instructions ? { instructions } : {}),
     ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
+    ...(guards.length > 0 ? { guardEdit: (path: string) => guards.map((guard) => guard(path)).find((no) => no !== null) ?? null } : {}),
+    ...(on.some((p) => p.isolated) ? { isolated: true } : {}),
+    ...(on.some((p) => p.asksNobody) ? { asksNobody: true } : {}),
   };
 }

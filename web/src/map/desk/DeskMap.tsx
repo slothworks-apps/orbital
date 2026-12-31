@@ -16,6 +16,7 @@ import { sendCompactAware, useCompactionUi } from '../../store/compaction'
 import {
   gateWaits,
   isReadOnly,
+  parkedLabel,
   sessionStateKey,
   pendingSetup,
   statePill,
@@ -35,9 +36,13 @@ import { loginWaitLabels } from '../../lib/profileLogin'
 import { LoginCardBlock } from '../../panels/LoginNotice'
 import { useSessionMenu, useSessionMenuSubject } from '../../panels/SessionContextMenu'
 import { useSessionActions } from '../../store/sessionActions'
-import { addToGroup, clickPicks, clicksPick, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../../store/galaxies'
+import { addToGroup, clickPicks, clicksPick, makeGroup, openCrewInside, openGroup, takeOutOfGroup, useGalaxyUi } from '../../store/galaxies'
 import { canGroup, galaxiesEnabled, groupHoverLine } from '../../lib/galaxies'
 import { GroupNameField, ReleaseChip } from '../../panels/GroupLayer'
+import { crewTree } from '@orbital/shared/crew'
+import { assignmentOf, crewHoverLine, crewState, helpersLine, leadOfMember, leadsCrew, memberWord, requestShort, type Crew, type Member } from '../../lib/crew'
+import { useCrewScene } from '../useCrewScene'
+import { crewOfPlace, crewPlace } from '../useGroupJump'
 import { atMapEdge } from '../takeOut'
 import { Button } from '../../ui/Button'
 import { contextLevelOklch, oklchCss, CONTEXT_CRITICAL_OKLCH } from '../../lib/usage'
@@ -124,11 +129,16 @@ type Drag =
  * the desk scrolls sideways. The only continuous motion is the tool strip.
  */
 export function DeskMap() {
-  const openId = useGalaxyUi((s) => s.openId)
+  // A crew's inside is one level under the desk, or under the group it is in.
+  const openId = useGalaxyUi((s) => (s.crewId === null ? s.openId : crewPlace(s.crewId)))
   // The inside drawn now: it trails `openId` while the cards go back under their stack.
   const [shownId, setShownId] = useState(openId)
-  const spreadFrom = useRef<DOMRect | null>(null)
-  const model = useSceneModel('map', shownId)
+  /** Where each open stack stood, by its place. */
+  const spreadFrom = useRef(new Map<string, DOMRect | null>())
+  const wentBack = useRef(false)
+  const crewId = crewOfPlace(shownId)
+  const crewScene = useCrewScene(shownId)
+  const model = useSceneModel('map', shownId, crewScene)
   const picked = useGalaxyUi((s) => s.picked)
   const [join, setJoin] = useState<string | null>(null)
   const settings = useOrbital((s) => s.settings)
@@ -188,25 +198,27 @@ export function DeskMap() {
   // --- Groups (canvas `Feature - Galaxy` 85d, 85g) --------------------------
   const groupsRef = useRef(model.groups)
   groupsRef.current = model.groups
-  const groupAt = useCallback((bodyId: string) => groupsRef.current.find((g) => g.bodyId === bodyId)?.group ?? null, [])
+  const groupAt = useCallback((bodyId: string) => groupsRef.current.find((g) => g.bodyId === bodyId && !g.crew)?.group ?? null, [])
 
   // Going in: where the stack stands is where its cards come from.
   useLayoutEffect(() => {
     if (openId === shownId) return
     const floor = scrollRef.current
-    if (openId !== null) {
-      const stack = floor?.querySelector(`[data-card="${CSS.escape(groupBodyId(openId))}"]`)
-      spreadFrom.current = stack?.getBoundingClientRect() ?? null
+    const deeper = openId !== null && (shownId === null || crewOfPlace(openId) !== null)
+    wentBack.current = !deeper
+    if (deeper) {
+      const stack = floor?.querySelector(`[data-card="${CSS.escape(crewOfPlace(openId) ?? groupBodyId(openId))}"]`)
+      spreadFrom.current.set(openId, stack?.getBoundingClientRect() ?? null)
       setShownId(openId)
       return
     }
-    const cards = floor ? spread(floor, spreadFrom.current, 'reverse') : []
+    const cards = floor && shownId !== null ? spread(floor, spreadFrom.current.get(shownId) ?? null, 'reverse') : []
     if (cards.length === 0) {
-      setShownId(null)
+      setShownId(openId)
       return
     }
     let live = true
-    void Promise.allSettled(cards.map((a) => a.finished)).then(() => live && setShownId(null))
+    void Promise.allSettled(cards.map((a) => a.finished)).then(() => live && setShownId(openId))
     return () => {
       live = false
       for (const a of cards) a.cancel()
@@ -218,7 +230,8 @@ export function DeskMap() {
     wasInside.current = true
     if (!scrollRef.current) return
     scrollRef.current.scrollTo(0, 0)
-    spread(scrollRef.current, spreadFrom.current, 'normal')
+    // Back in a group from a crew, its cards are where they were.
+    spread(scrollRef.current, wentBack.current ? null : (spreadFrom.current.get(shownId) ?? null), 'normal')
   }, [shownId])
 
   /** What letting the card go here would join: another card or a stack; or, inside, taking it out. */
@@ -226,7 +239,7 @@ export function DeskMap() {
     (id: string, e: ReactPointerEvent<HTMLDivElement>): string | null => {
       const { sessions, settings } = useOrbital.getState()
       const s = sessions[id]
-      if (!s || !galaxiesEnabled(settings) || !canGroup(s)) return null
+      if (!s || crewOfPlace(shownId) !== null || !galaxiesEnabled(settings) || !canGroup(s)) return null
       if (shownId !== null) return atMapEdge(e, e.currentTarget, insets, { left: 0, right: EDGE_PADDING_PX }) ? 'out' : null
       const over = document
         .elementsFromPoint(e.clientX, e.clientY)
@@ -261,6 +274,12 @@ export function DeskMap() {
     if (card) dragRef.current = { kind: 'card', id: card.dataset.card!, dx: 0, dy: 0, ...base }
   }, [])
 
+  /** A crew's stack opens into its inside; anything else is the session's own card. */
+  const openCard = useCallback(
+    (id: string) => (groupsRef.current.some((g) => g.bodyId === id && g.crew) ? openCrewInside(id) : selectSession(id)),
+    [selectSession],
+  )
+
   // Right-click on a card: the session's context menu, whose Open is the
   // card's click (spec 2026-10-24-session-context-menu-design). Null without
   // a host. A field in the card keeps the browser's own menu.
@@ -269,17 +288,19 @@ export function DeskMap() {
       const group = groupAt(id)
       if (group) {
         if (!shift && !clicksPick()) openGroup(group.id)
-      } else if (!clickPicks(id, shift)) selectSession(id)
+      } else if (crewOfPlace(shownId) === null && clickPicks(id, shift)) return
+      else openCard(id)
     },
-    [groupAt, selectSession],
+    [groupAt, openCard, shownId],
   )
-  const openMenu = useSessionMenu('map', selectSession)
+  const openMenu = useSessionMenu('map', openCard)
   const onContextMenu = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       const target = e.target as Element
       if (!openMenu || target.closest('input, textarea')) return
       const card = target.closest<HTMLElement>('[data-card]')
-      if (!card) return
+      // A member is not the user's to act on: its lead is.
+      if (!card || (crewOfPlace(shownId) !== null && crewOfPlace(shownId) !== card.dataset.card)) return
       // A ctrl+click on a Mac arrives as a left press first: it is not also
       // a click that selects the card on its release.
       dragRef.current = null
@@ -291,7 +312,7 @@ export function DeskMap() {
       }
       openMenu(card.dataset.card!, e)
     },
-    [openMenu, groupAt],
+    [openMenu, groupAt, shownId],
   )
 
   // The desk holds still under an open context menu, as the Planets map does:
@@ -363,7 +384,8 @@ export function DeskMap() {
         }
         const s = useOrbital.getState().sessions[d.id]
         if (!s) return
-        const how = trashDropFor(s.source, s.status, s.provider)
+        // A crew always asks (canvas `Feature - Crew` 86g).
+        const how = leadsCrew(s) ? 'confirm' : trashDropFor(s.source, s.status, s.provider)
         if (how === 'end')
           trashSession(d.id, { undo: true }).catch((err: unknown) => {
             // An offline device's card stays where it was, and says nothing
@@ -438,16 +460,34 @@ export function DeskMap() {
           paddingBottom: 88,
         }}
       >
-        {shownId !== null ? (
+        {crewId !== null ? (
+          <CrewColumns
+            crew={crewScene?.crew}
+            lead={model.planets.find((p) => p.session.id === crewId)}
+            planets={model.planets}
+            cardProps={cardProps}
+          />
+        ) : shownId !== null ? (
           // 85g OPENED: the group's sessions as ordinary cards, three beside each other.
           <div
             data-desk-floor
             className="grid content-start items-start"
             style={{ gap: SPREAD_GAP_PX, gridTemplateColumns: `repeat(auto-fill, minmax(max(300px, (100% - ${2 * SPREAD_GAP_PX}px) / 3), 1fr))` }}
           >
-            {deskOrder(model.planets, idOf).map((p) => (
-              <DeskCard key={p.session.id} planet={p} unfolds={isReturning(p.session.id)} {...cardProps} picked={picked.includes(p.session.id)} joining={false} lift={liftOf(cardDrag, p.session.id)} />
-            ))}
+            {deskOrder<DeskItem>([...model.planets, ...model.groups], idOf).map((item) =>
+              'group' in item ? (
+                <DeskStack
+                  key={item.bodyId}
+                  stack={item}
+                  statePills={statePills}
+                  lift={liftOf(cardDrag, item.bodyId)}
+                  picked={picked.includes(item.bodyId)}
+                  joining={false}
+                />
+              ) : (
+                <DeskCard key={item.session.id} planet={item} unfolds={isReturning(item.session.id)} {...cardProps} picked={picked.includes(item.session.id)} joining={false} lift={liftOf(cardDrag, item.session.id)} />
+              ),
+            )}
           </div>
         ) : (
         <div
@@ -625,6 +665,7 @@ function Mat({
               stack={item}
               statePills={statePills}
               lift={liftOf(cardDrag, item.bodyId)}
+              picked={picked.includes(item.bodyId)}
               joining={joinId === item.bodyId}
             />
           ) : (
@@ -775,16 +816,22 @@ const DeskStack = memo(function DeskStack({
   stack,
   statePills,
   lift,
+  picked,
   joining,
 }: {
   stack: SceneGroup
   statePills: 'dot' | 'label'
   lift: { x: number; y: number } | null
+  /** ⇧-clicked, to be put in a group: only a crew can be. */
+  picked: boolean
   joining: boolean
 }) {
-  const { group, hue, state } = stack
+  const { group, hue, state, crew } = stack
+  const paused = crew !== null && crewState(crew).paused
   const naming = useGalaxyUi((s) => s.namingId === group.id)
-  const menuSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  const groupSubject = useGalaxyUi((s) => s.menu?.id === group.id)
+  const crewSubject = useSessionMenuSubject('map') === stack.bodyId
+  const menuSubject = crew ? crewSubject : groupSubject
   const picking = useGalaxyUi((s) => s.picked.length > 0 || clicksPick(s))
   const ref = useRef<HTMLElement>(null)
   useFold(ref, stack.deviceOff, false)
@@ -806,7 +853,7 @@ const DeskStack = memo(function DeskStack({
       <span aria-hidden className={`${edge} inset-x-[18px] bottom-0 border-line/12`} style={{ background: tint('panel-solid') }} />
       <span aria-hidden className={`${edge} inset-x-[9px] bottom-1.5 border-line/16`} style={{ background: tint('panel-solid') }} />
       <div
-        className={['relative rounded-xl border px-3.5 py-[13px]', joining || lift ? 'border-line/50' : 'border-line/20'].join(' ')}
+        className={['relative rounded-xl border px-3.5 py-[13px]', picked ? 'border-ink-100/70' : joining || lift ? 'border-line/50' : 'border-line/20'].join(' ')}
         style={{ background: tint('raised'), boxShadow: lift ? LIFTED_SHADOW('26px 60px', 0.6) : undefined }}
       >
         {naming ? (
@@ -818,13 +865,29 @@ const DeskStack = memo(function DeskStack({
               {group.name}
             </span>
             <Pill
-              sessionKey={state.word}
-              label={stateWord(state.word, 0)}
-              colour={stateColor(state.word)}
+              sessionKey={paused ? 'idle' : state.word}
+              label={paused ? 'PAUSED' : crew && state.word === 'needs_input' ? parkedLabel(crew) : stateWord(state.word, 0)}
+              colour={stateColor(paused ? 'idle' : state.word)}
               mode={statePills}
-              gate={false}
+              gate={crew !== null && gateWaits(crew)}
               offline={false}
             />
+          </div>
+        )}
+        {/* `Feature - Crew` 86a: the lead, and what it said last. */}
+        {crew?.crew?.said && (
+          <div className="-ml-[3px] mt-2 flex items-start gap-2">
+            <span
+              aria-hidden
+              className="mt-0.5 grid h-3.5 w-3.5 flex-none place-items-center rounded-full border-[1.5px]"
+              style={{
+                background: `radial-gradient(circle at 50% 45%,${swatch('body-hi')},${swatch('body-lo')} 70%)`,
+                borderColor: tagInk(hue, 0.85),
+              }}
+            >
+              <span className="block h-[4.2px] w-[4.2px] rounded-full" style={{ background: tagInk(hue) }} />
+            </span>
+            <span className="line-clamp-2 min-w-0 fs-12 leading-[1.45] text-ink-600/85">{crew.crew.said}</span>
           </div>
         )}
         {!naming && !lift && !joining && (
@@ -834,9 +897,9 @@ const DeskStack = memo(function DeskStack({
               menuSubject ? 'flex' : 'hidden group-hover/stack:flex',
             ].join(' ')}
           >
-            <span className="min-w-0 flex-1 truncate">{groupHoverLine(group.sessions, true)}</span>
+            <span className="min-w-0 flex-1 truncate">{crew?.crew ? crewHoverLine(crew.crew, true) : groupHoverLine(group.sessions, true)}</span>
             {!picking && (
-              <Button variant="outline" size="bar-open" className="flex-none" onClick={() => openGroup(group.id)}>
+              <Button variant="outline" size="bar-open" className="flex-none" onClick={() => (crew ? openCrewInside(group.id) : openGroup(group.id))}>
                 Open
               </Button>
             )}
@@ -846,6 +909,124 @@ const DeskStack = memo(function DeskStack({
     </article>
   )
 })
+
+interface CrewCardText {
+  title?: string
+  meta?: string
+  word?: string
+  /** In place of the latest tool call. */
+  line?: string
+}
+
+/** 86a draws five columns in 1392px. */
+const COLUMN_MIN_PX = 264
+
+/**
+ * The inside of a crew on the desk (canvas `Feature - Crew` 86a, ON THE DESK ·
+ * OPENED): the lead's card, then a column for each of its members, with the
+ * ones that member started under it.
+ */
+function CrewColumns({
+  crew,
+  lead,
+  planets,
+  cardProps,
+}: {
+  crew: Crew | undefined
+  lead: ScenePlanet | undefined
+  planets: readonly ScenePlanet[]
+  cardProps: { statePills: 'dot' | 'label'; compactBadge: boolean; thresholds: { warn: number; critical: number }; onSelect: (id: string) => void }
+}) {
+  const said = useOrbital((s) => (lead ? s.sessions[lead.session.id]?.crew?.said : undefined))
+  const drawn = new Map(planets.map((p) => [p.session.id, p]))
+  const columns: Array<{ head: Member; under: Member[] }> = []
+  for (const m of crew ? crewTree(crew.members.filter((one) => drawn.has(one.session.id)), crew.leadId) : []) {
+    if (m.depth === 1) columns.push({ head: m, under: [] })
+    else columns.at(-1)!.under.push(m)
+  }
+  const label = 'font-mono fs-10 tracking-[0.14em] text-ink-900/70'
+  const still = { unfolds: false, picked: false, joining: false, lift: null }
+  return (
+    <div data-desk-floor className="flex flex-col gap-3.5">
+      <div className={label}>LEAD</div>
+      {lead && (
+        <div className="max-w-[460px]">
+          <DeskCard planet={lead} {...cardProps} {...still} inCrew={{ line: said }} />
+        </div>
+      )}
+      {crew && columns.length > 0 && (
+        <>
+          <div className={`${label} mt-1`}>MEMBERS</div>
+          <div
+            data-desk-floor
+            className="grid gap-x-[18px] gap-y-2.5 overflow-x-auto pb-3"
+            style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(${COLUMN_MIN_PX}px, ${2 * COLUMN_MIN_PX}px))` }}
+          >
+            {columns.map(({ head }, i) => {
+              const assignment = assignmentOf(crew, head)
+              const asks = head.session.pendingDecision
+              return (
+                <div key={head.session.id} className="row-start-1 grid min-w-0" style={{ gridColumn: i + 1 }}>
+                  <DeskCard
+                    planet={drawn.get(head.session.id)!}
+                    {...cardProps}
+                    {...still}
+                    inCrew={{
+                      title: assignment?.title ?? 'Nothing yet',
+                      meta: `${head.label} · ${head.role.access === 'read' ? 'only reads' : head.place === 'own' ? 'own worktree' : 'shared folder'}`,
+                      word: memberWord(head, assignment).word,
+                      line: asks ? requestShort(asks) : undefined,
+                    }}
+                  />
+                </div>
+              )
+            })}
+            {columns.map(({ head, under }, i) =>
+              under.length > 0 ? (
+                <div key={head.session.id} className="row-start-2 flex min-w-0 flex-col gap-2.5 pl-6" style={{ gridColumn: i + 1 }}>
+                  {under.map((m, at) => (
+                    <UnderCard key={m.session.id} member={m} planet={drawn.get(m.session.id)!} crew={crew} last={at === under.length - 1} />
+                  ))}
+                </div>
+              ) : null,
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** 86a `.dkk`: a member another member started, hung on its column by a dashed line. */
+function UnderCard({ member, planet, crew, last }: { member: Member; planet: ScenePlanet; crew: Crew; last: boolean }) {
+  const word = memberWord(member, assignmentOf(crew, member))
+  const key = sessionStateKey(planet.session)
+  const hang = tagInk(planet.hue, 0.55)
+  return (
+    <article
+      data-card={member.session.id}
+      className="relative cursor-pointer rounded-[10px] px-3 py-2.5 text-ink-100"
+      style={{
+        background: CARD_GLASS,
+        border: planet.selected ? `1.5px solid ${swatch('accent')}` : `1px solid ${swatch('line', 0.12)}`,
+      }}
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -left-[13px] -top-[11px] block h-[30px] w-3 border-b border-l border-dashed"
+        style={{ borderColor: hang }}
+      />
+      {!last && (
+        <span aria-hidden className="pointer-events-none absolute -bottom-px -left-[13px] top-[19px] block border-l border-dashed" style={{ borderColor: hang }} />
+      )}
+      <div className="flex items-center gap-2 fs-12.5 font-semibold leading-[1.4]">
+        <span className="min-w-0 flex-1 truncate" title={member.label}>{member.label}</span>
+        <Pill sessionKey={key} label={word.word} colour={stateColor(key)} mode="label" gate={gateWaits(planet.session)} offline={planet.offline} />
+      </div>
+      <div className="mt-1 truncate font-mono fs-10.5 text-ink-900/75">{[planet.modelFamily ?? member.role.name, helpersLine(member)].filter(Boolean).join(' · ')}</div>
+    </article>
+  )
+}
 
 const DeskCard = memo(function DeskCard({
   planet,
@@ -857,6 +1038,7 @@ const DeskCard = memo(function DeskCard({
   picked,
   joining,
   onSelect,
+  inCrew,
 }: {
   planet: ScenePlanet
   /** Back from a hide (`useReturning`). */
@@ -870,6 +1052,8 @@ const DeskCard = memo(function DeskCard({
   /** The card in hand would make a group with this one. */
   joining: boolean
   onSelect: (id: string) => void
+  /** In a crew's columns: what its assignment says of it, where a session has its own. */
+  inCrew?: CrewCardText
 }) {
   const s = planet.session
   const key = sessionStateKey(s)
@@ -880,6 +1064,7 @@ const DeskCard = memo(function DeskCard({
   // A lost login names what it needs (canvas 62b, 62d "ONE STATE IN FOUR PLACES").
   const loginNeed = s.loginWait && !s.limitWait ? loginWaitLabels(s.loginWait, null).deskPill : null
   const pillLabel =
+    inCrew?.word ??
     loginNeed ??
     pill?.label ??
     (key === 'working' || key === 'idle' || key === 'setting_up' ? stateWord(key, 0) : null)
@@ -916,7 +1101,8 @@ const DeskCard = memo(function DeskCard({
     : s.git?.ref
   const { providerMark } = planet
   // With a provider's name the family leaves the line for the name (canvas 84b).
-  const meta = deskCardMeta(gitRef, providerMark === null ? planet.modelFamily : null, planet.deviceName)
+  const meta = inCrew?.meta ?? deskCardMeta(gitRef, providerMark === null ? planet.modelFamily : null, planet.deviceName)
+  const title = inCrew?.title ?? s.title
   const cardRef = useRef<HTMLElement>(null)
   useFold(cardRef, planet.deviceOff || planet.leaving, unfolds)
 
@@ -989,18 +1175,19 @@ const DeskCard = memo(function DeskCard({
         </div>
       ) : (
         <div className="flex flex-col gap-[9px] px-[15px] pb-3.5 pt-[13px]">
-          <div className="flex items-start gap-[9px]">
+          {/* A column is narrow: there the title has its line whole, and the pill goes under it (86a `.dkc`). */}
+          <div className={`flex items-start gap-[9px] ${inCrew?.title ? 'flex-wrap gap-y-1.5' : ''}`}>
             <span
               className="mt-1.5 block h-[7px] w-[7px] flex-none rounded-full"
               style={{ background: tagInk(planet.hue) }}
             />
             <span
-              className="line-clamp-2 min-w-0 flex-1 fs-13.5 font-semibold leading-[1.38] tracking-[-0.005em] [text-wrap:pretty]"
-              title={s.title}
+              className={`${inCrew?.title ? 'basis-[calc(100%-16px)]' : ''} line-clamp-2 min-w-0 flex-1 fs-13.5 font-semibold leading-[1.38] tracking-[-0.005em] [text-wrap:pretty]`}
+              title={title}
             >
-              {s.title}
+              {title}
             </span>
-            <div className="flex flex-none items-center gap-1.5 pt-px">
+            <div className={`flex flex-none items-center gap-1.5 pt-px ${inCrew?.title ? 'ml-4' : ''}`}>
               {detached && <DetachedBadge />}
               {pillLabel && (
                 <Pill
@@ -1062,6 +1249,8 @@ const DeskCard = memo(function DeskCard({
                 <span className="font-medium text-ink-100">{setupToolLine(setup).name}</span>
                 <span className="min-w-0 truncate text-ink-900/70">{setupToolLine(setup).arg}</span>
               </span>
+            ) : inCrew?.line ? (
+              <span className="absolute inset-0 truncate text-ink-900/75">{inCrew.line}</span>
             ) : last ? (
               <span
                 key={last.at}
@@ -1095,7 +1284,7 @@ const DeskCard = memo(function DeskCard({
           {planet.subagents.length > 0 && (
             <div className="-mx-1.5 flex flex-col">
               {planet.subagents.map((sub) => (
-                <SubagentRow key={sub.id} sub={sub} onOpen={() => void openSubagent(s.id, sub)} />
+                <SubagentRow key={sub.id} sub={sub} onOpen={() => (leadOfMember(s.id) ? onSelect(s.id) : void openSubagent(s.id, sub))} />
               ))}
             </div>
           )}
@@ -1107,7 +1296,8 @@ const DeskCard = memo(function DeskCard({
             <LoginCardBlock session={s} offline={planet.offline} />
           )}
 
-          {known && needs && s.pendingDecision && (
+          {/* A member's request is answered at its lead (canvas `Feature - Crew` 86c). */}
+          {known && needs && s.pendingDecision && !inCrew && (
             <DecisionBlock
               sessionId={s.id}
               decision={s.pendingDecision}

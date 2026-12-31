@@ -1,5 +1,7 @@
 import { OrbitalMentionsServedContext, OrbitalRosterContext } from '../lib/useOrbitalCatalog'
 import { Banner } from './Banner'
+import { MemberScreen } from './crew/MemberScreen'
+import { MembersScreen } from './crew/MembersScreen'
 import { FileChoiceSheet } from './files/FileChoiceSheet'
 import { JoinRequestSheet } from './JoinRequestSheet'
 import { usePhoneMentionsServed, usePhoneRoster } from './mentionRoster'
@@ -58,6 +60,8 @@ export function MobileApp() {
       {screen === 'subagent' && <SubagentScreen />}
       {screen === 'task' && <TaskScreen />}
       {screen === 'media' && <MediaScreen />}
+      {screen === 'crew' && <MembersScreen />}
+      {screen === 'member' && <MemberScreen />}
       {screen === 'file' && <FileScreen />}
       {screen === 'settings' && <SettingsScreen />}
       {screen === 'code' && <OwnCodeScreen />}

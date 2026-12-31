@@ -87,6 +87,9 @@ export type MemberLink = {
   limits?: unknown[];
 };
 
+/** The crew's member whose messages `path` reads; null for any other read. */
+const crewMemberOf = (path: string): string | null => /^\/api\/sessions\/[^/?]+\/crew\/members\/([^/?]+)\/messages(?:\?|$)/.exec(path)?.[1] ?? null;
+
 export type FederationOptions = {
   hub: Hub;
   remote: Pick<RemoteService, 'onChannel' | 'onStatus' | 'peerHello' | 'liveMembers' | 'channel'> & { selfId(): string | null };
@@ -373,6 +376,10 @@ export class FederationService implements LimitsMembers {
       // Localized now: the copy names the member as it is, offline.
       if (kept) return { ...this.localizeAnswer(link, { status: 200, body: kept.body }, sessionId), asOf: kept.at };
     }
+    // A crew's member is in no list, and what it says comes on its own topic: known as this
+    // device's from the first read of it (spec 2026-12-29-crew-design).
+    const member = crewMemberOf(path);
+    if (member !== null) this.expect(link, member);
     const res = await this.ask(link, 'GET', path);
     // Not kept when the member or the session left while the answer was on its way.
     if (res.status === 200 && this.links.get(link.id) === link && this.owns(link, sessionId)) {

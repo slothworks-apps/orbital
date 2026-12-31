@@ -792,8 +792,9 @@ export function groupOutline(
   planetScale: number,
   labelFont: { title: number; family: number },
   pillMode: MapStatePills,
+  secondLine: string | null = null,
 ): PlanetOutline {
-  const label = restingLabelSizePx(name, null, labelFont)
+  const label = restingLabelSizePx(name, secondLine, labelFont)
   const size = pill ? statePillSizePx(pill.label, stateDot(pill.key, pillMode).shape, pillMode) : { width: 0, height: 0 }
   return {
     scale: planetScale,

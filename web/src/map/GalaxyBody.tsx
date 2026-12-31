@@ -2,20 +2,22 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefOb
 import { Line } from '@react-three/drei'
 import type { ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
+import { crewHoverLine } from '../lib/crew'
 import { groupHoverLine } from '../lib/galaxies'
 import { swatch } from '../lib/palette'
 import { useSceneColours } from '../lib/sceneColours'
 import type { MapStatePills } from '../lib/stateStyle'
+import { parkedLabel, type SessionStateKey } from '../lib/types'
 import { GroupNameField } from '../panels/GroupLayer'
 import { Button } from '../ui/Button'
 import { bodyZoomFactor } from './camera'
 import { useFrameOnRender, useMapFrame } from './FrameBudget'
 import { GALAXY_DUST } from './galaxyDust'
 import { MapHtml } from './MapHtml'
-import { LABEL_COLOR_ACTIVE, StatePill, TickRing, setOklchTagColor } from './Planet'
+import { BRACKET_POINTS, LABEL_COLOR_ACTIVE, PICKED_MARK_PX, StatePill, TickRing, setOklchTagColor } from './Planet'
 import type { SceneGroup } from './sceneModel'
 import type { SimBody, SimState } from './simulation'
-import { glowTexture } from './textures'
+import { bodyTexture, glowTexture } from './textures'
 import {
   DEVICE_FADE_MS,
   STATE_TRANSITION_MS,
@@ -31,6 +33,7 @@ import {
 } from './transition'
 import {
   BODY_RADIUS,
+  BRACKET_INSET,
   GROUP_LABEL_Y,
   GROUP_LEAN,
   GROUP_PILL_Y,
@@ -47,6 +50,9 @@ import {
  * tag's hue, a ring of ticks round it while something in it works, a pill over
  * it when one waits or is done. It says the state everyone in it shares and
  * nothing of how many they are; hovering tells that, with Open.
+ *
+ * A crew is the same light with its lead in the middle, as a small planet
+ * (`Feature - Crew` 86a).
  */
 
 /** 85b: `transform: scale(.740, .429)` on the dust. */
@@ -79,19 +85,37 @@ const RINGS = [
   { fromPx: 0, count: 15, widthDeg: 13, band: 0.14, opacity: 0.95 },
 ] as const
 
+/** 86a: the lead is 22.2px across with a 1.5px edge and a 6.7px dot, in a clearing 30.192px across. */
+const LEAD_RADIUS = 11.1 * GROUP_PX
+const LEAD_EDGE = 1.5 * GROUP_PX
+const LEAD_DOT = 3.35 * GROUP_PX
+const LEAD_CLEARING = 15.096 * GROUP_PX
+const LEAD_EDGE_OPACITY = 0.85
+/** The planet it was, as large as it stood there: where it shrinks from while the light grows (86e). */
+const LEAD_WAS = BODY_RADIUS / LEAD_RADIUS
+/** A picked planet's marks, as far out as the ring and closer over its flat sides. */
+const PICKED_REACH = GROUP_RING_RADIUS / BRACKET_INSET
+const PICKED_SQUASH = 0.7
+export const CREW_LINE = 'CREW'
+
 const ENTER_MS = 300
+const GROW_MS = 2000
 /** The hover card stays this long after the pointer left, long enough to reach it. */
 const CARD_LINGER_MS = 120
 
 const BODY_Z = 0
 const GLOW_Z = -0.02
 const HIT_Z = 0.02
+const LEAD_Z = 0.01
 
 const PILL_LABEL = { needs_input: 'NEEDS INPUT', done: 'DONE' } as const
 
 /** What the pill over a group says, for the body and for the room the simulation keeps. */
-export function groupPill(group: SceneGroup): { key: 'needs_input' | 'done'; label: string } | null {
+export function groupPill(group: SceneGroup): { key: SessionStateKey; label: string } | null {
+  // A pause says so in the ink of what nobody has to act on.
+  if (group.crew && 'paused' in group.state && group.state.paused) return { key: 'idle', label: 'PAUSED' }
   const key = group.state.pill
+  if (group.crew && key === 'needs_input') return { key, label: parkedLabel(group.crew) }
   return key && { key, label: PILL_LABEL[key] }
 }
 
@@ -125,17 +149,21 @@ export interface GalaxyBodyProps {
   scaleMultiplier: number
   simBody: SimBody | undefined
   labelTitlePx: number
+  labelFamilyPx: number
   statePills: MapStatePills
   /** Its name is a field (85d MAKE 3). */
   naming: boolean
+  /** ⇧-clicked, to be put in a group: a crew goes into one as a session does. */
+  picked: boolean
   /** Its context menu is open: it holds its hover look, without the card. */
   menuSubject: boolean
   /** Something is in hand or being picked: hovering says nothing then. */
   quiet: boolean
-  onOpen: (groupId: string) => void
+  /** Takes the body's id, as the rest of these do. */
+  onOpen: (bodyId: string) => void
   /** The card's Open and the pill: their press never reaches the map, which so cannot tell a click from a drag for them. */
-  onOpenNow: (groupId: string) => void
-  onContextMenu: (groupId: string, e: MouseEvent) => void
+  onOpenNow: (bodyId: string) => void
+  onContextMenu: (bodyId: string, e: MouseEvent) => void
   onBodyPointerDown: (bodyId: string, e: ThreeEvent<PointerEvent>) => void
 }
 
@@ -144,8 +172,10 @@ function GalaxyBodyView({
   scaleMultiplier,
   simBody,
   labelTitlePx,
+  labelFamilyPx,
   statePills,
   naming,
+  picked,
   menuSubject,
   quiet,
   onOpen,
@@ -161,20 +191,22 @@ function GalaxyBodyView({
   const materials = useMemo(() => {
     const glow = flat()
     glow.map = glowTexture()
-    return { dust: GALAXY_DUST.map(flat), rings: RINGS.map(flat), glow }
+    return { dust: GALAXY_DUST.map(flat), rings: RINGS.map(flat), glow, lead: { clearing: flat(), body: flat(), edge: flat() } }
   }, [])
   useEffect(
     () => () => {
-      for (const m of [...materials.dust, ...materials.rings, materials.glow]) m.dispose()
+      for (const m of [...materials.dust, ...materials.rings, materials.glow, ...Object.values(materials.lead)]) m.dispose()
     },
     [materials],
   )
 
   // It fades in where it appears: the light the planets shrink into (85d MAKE 2).
   const [presence] = useState(() => createTween(0, ENTER_MS))
+  // The planet was there: only the light round it is new.
+  const [grows] = useState(scene.grows)
   useLayoutEffect(() => {
-    retargetTween(presence, gone ? 0 : 1, gone ? DEVICE_FADE_MS : ENTER_MS, prefersReducedMotion())
-  }, [presence, gone])
+    retargetTween(presence, gone ? 0 : 1, gone ? DEVICE_FADE_MS : grows ? GROW_MS : ENTER_MS, prefersReducedMotion())
+  }, [presence, gone, grows])
   const hueTween = useHueTween(hue)
   const muteFade = useFadeTween(muted, STATE_TRANSITION_MS, STATE_TRANSITION_MS)
   const ringFade = useFadeTween(state.running, STATE_TRANSITION_MS, STATE_TRANSITION_MS)
@@ -185,6 +217,7 @@ function GalaxyBodyView({
   const hovered = useLingering((over || overCard) && !quiet, CARD_LINGER_MS, false) && !quiet && !gone
   const card = hovered && !naming && !menuSubject
 
+  const leadRef = useRef<THREE.Group>(null)
   const groupRef = useRef<THREE.Group>(null)
   const turnRefs = useRef<Array<THREE.Group | null>>([])
   const labelRef = useRef<HTMLDivElement>(null)
@@ -221,6 +254,20 @@ function GalaxyBodyView({
       m.visible = m.opacity > 0.001
     })
 
+    const { clearing, body, edge } = materials.lead
+    const leadShown = (grows && !gone ? 1 : presence.value) * mutedOpacity(muteFade.value)
+    clearing.color.copy(palette.space)
+    clearing.opacity = leadShown
+    const texture = bodyTexture(palette)
+    if (body.map !== texture) {
+      body.map = texture
+      body.needsUpdate = true
+    }
+    body.opacity = leadShown
+    edge.color.copy(colour)
+    edge.opacity = LEAD_EDGE_OPACITY * leadShown
+    leadRef.current?.scale.setScalar(grows && !gone ? LEAD_WAS + (1 - LEAD_WAS) * presence.value : 1)
+
     if (state.running && !prefersReducedMotion()) {
       for (const turn of turnRefs.current) if (turn) turn.rotation.z += TURN_SPEED * delta
       moving = true
@@ -237,12 +284,12 @@ function GalaxyBodyView({
       onClick={(e) => {
         if (!live) return
         e.stopPropagation()
-        onOpen(group.id)
+        onOpen(scene.bodyId)
       }}
       onContextMenu={(e) => {
         if (!live) return
         e.stopPropagation()
-        onContextMenu(group.id, e.nativeEvent)
+        onContextMenu(scene.bodyId, e.nativeEvent)
       }}
       onPointerDown={(e) => {
         if (live) onBodyPointerDown(scene.bodyId, e)
@@ -281,6 +328,31 @@ function GalaxyBodyView({
         </group>
       </group>
 
+      {scene.crew && (
+        <group ref={leadRef} position={[0, 0, LEAD_Z]}>
+          <mesh material={materials.lead.clearing}>
+            <circleGeometry args={[LEAD_CLEARING, 48]} />
+          </mesh>
+          <mesh position={[0, 0, 0.001]} material={materials.lead.body}>
+            <circleGeometry args={[LEAD_RADIUS, 48]} />
+          </mesh>
+          <mesh position={[0, 0, 0.002]} material={materials.lead.edge}>
+            <ringGeometry args={[LEAD_RADIUS - LEAD_EDGE, LEAD_RADIUS, 48]} />
+          </mesh>
+          <mesh position={[0, 0, 0.002]} material={materials.lead.edge}>
+            <circleGeometry args={[LEAD_DOT, 32]} />
+          </mesh>
+        </group>
+      )}
+
+      {picked && (
+        <group scale={[PICKED_REACH, PICKED_REACH * PICKED_SQUASH, 1]}>
+          {BRACKET_POINTS.map((points, i) => (
+            <Line key={i} points={points} color={palette['ink-100']} lineWidth={PICKED_MARK_PX} />
+          ))}
+        </group>
+      )}
+
       {pill && (
         <StatePill
           stateKey={pill.key}
@@ -290,7 +362,7 @@ function GalaxyBodyView({
           innerRef={pillRef}
           clearsGauge={false}
           initialOpacity={presence.value * mutedOpacity(muteFade.value)}
-          onClick={() => onOpenNow(group.id)}
+          onClick={() => onOpenNow(scene.bodyId)}
           above={GROUP_PILL_Y}
         />
       )}
@@ -313,6 +385,11 @@ function GalaxyBodyView({
               {truncateLabel(group.name)}
             </span>
           )}
+          {scene.crew && !naming && (
+            <span className="font-mono tracking-[0.08em] text-ink-900/75" style={{ fontSize: labelFamilyPx }}>
+              {CREW_LINE}
+            </span>
+          )}
           {card && (
             <div
               // The gap to the name is the card's own, so the pointer crosses no hole on its way to Open.
@@ -331,13 +408,13 @@ function GalaxyBodyView({
                   color: swatch('ink-500', 0.9),
                 }}
               >
-                {groupHoverLine(group.sessions)}
+                {scene.crew?.crew ? crewHoverLine(scene.crew.crew) : groupHoverLine(group.sessions)}
                 <Button
                   variant="lit"
                   size="bar-open"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onOpenNow(group.id)
+                    onOpenNow(scene.bodyId)
                   }}
                 >
                   Open

@@ -1,4 +1,5 @@
 import { useOrbital } from '../../store/store'
+import { ownStatus } from '../../lib/crew'
 import { api } from '../../lib/api'
 import { reportError } from '../../lib/errors'
 import type { SessionHarness, StepState } from '../../lib/types'
@@ -31,7 +32,7 @@ export function somethingRuns(sessionId: string): boolean {
   const session = useOrbital.getState().sessions[sessionId]
   if (!session) return false
   return (
-    session.status === 'working' ||
+    ownStatus(session) === 'working' ||
     (session.backgroundTasks ?? []).some((t) => t.state === 'running') ||
     session.subagents.some((s) => s.state !== 'ended')
   )

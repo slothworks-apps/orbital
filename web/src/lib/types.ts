@@ -1,9 +1,10 @@
 import type { SessionGalaxy } from '@orbital/shared/galaxies'
+import type { CrewSummary } from '@orbital/shared/crew'
 import type { GroupEnded, GroupStatus, MemberState as SharedMemberState, NotPrimary, PrimaryRef } from '@orbital/shared/remote/group'
 import type { JoinResult, Joining, PendingPair } from '@orbital/shared/remote/ceremony'
 import type { MachineRef } from '@orbital/shared/remote/device'
 import { deliveryWord, type SessionDelivery } from '@orbital/shared/delivery'
-import { asksForHuman, gateWaits, loginLost } from '@orbital/shared/parked'
+import { asksForHuman, crewWaits, gateWaits, loginLost } from '@orbital/shared/parked'
 import type { LiveHookNotice } from '@orbital/shared/hookNotice'
 import type { ContextReport } from '@orbital/shared/contextReport'
 import type { AlertLogEntry, SessionAlert } from '@orbital/shared/alerts'
@@ -15,6 +16,13 @@ import type { SenderSession } from '@orbital/shared/sessionMessages'
 import type { Crossing } from '@orbital/shared/crossing'
 import type { ToolAction, ToolActionKind } from '@orbital/shared/toolActions'
 import type { ProviderStats } from '@orbital/shared/stats'
+
+/** What a crew's quiet line in the transcript says (canvas `Feature - Crew` 86c, 86d AFTERWARDS). */
+export type CrewLine =
+  | { kind: 'proposal'; proposalId: number }
+  | { kind: 'saved'; name: string }
+  /** `asked`: it was a question, not a permission. */
+  | { kind: 'answered'; allowed: boolean; asked: boolean; who: string; what: string }
 
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended'
 export type SessionSource = 'terminal' | 'web'
@@ -201,6 +209,14 @@ export interface ApiSession {
   galaxy?: SessionGalaxy | null
   /** The session that started this one. Absent from an older Mac. */
   spawnedBy?: string | null
+  /**
+   * The crew the session leads (spec 2026-12-29-crew-design). `status` is then
+   * the whole crew's: what is about the lead alone reads `ownStatus`
+   * (`lib/crew.ts`). Absent for a session that leads none.
+   */
+  crew?: CrewSummary
+  /** The lead of the crew the session is a member of. A member is in no list; it is read from its lead. */
+  crewLeadId?: string
   tagIds: number[]
   status: SessionStatus
   /**
@@ -359,7 +375,7 @@ export interface ApiSession {
    * template's drafting conversation: shown on the map while it is open,
    * never in any list, history or picker. Mirrors `server/src/api/shape.ts`.
    */
-  purpose?: 'harness_draft' | null
+  purpose?: 'harness_draft' | 'crew_member' | null
   /**
    * The session's harness stands at a gate: `waiting` is NEEDS YOUR OK (the
    * status then reads `needs_input`), `reviewing` is REVIEWER READING.
@@ -951,6 +967,8 @@ export interface ChatMessage {
    * Mac. Mirrors `server/src/types.ts`.
    */
   fromSession?: SenderSession
+  /** A line about the crew, laid in where it happened (`withCrewRows`); no transcript holds one. */
+  crewLine?: CrewLine
   /**
    * The `cwd` of the transcript entry this message came from — what a
    * relative path in it is resolved against when pressed (spec
@@ -1523,8 +1541,9 @@ export function waitingLabel(work: AwaitedWork): string {
  * edges of a park precisely so the map — where nothing is selected and the
  * `decision_pending` event is never heard — can answer this too.
  */
-export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait' | 'delivery'>): string =>
-  session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) ? 'NEEDS YOUR OK' : doneLabel(session.delivery)
+export const parkedLabel = (session: Pick<ApiSession, 'pendingDecision' | 'harnessGate' | 'loginWait' | 'crew' | 'crewLeadId' | 'delivery'>): string =>
+  // Inside a crew a member's question and its permission both read as the crew does (`Feature - Crew` 86a).
+  session.pendingDecision && session.crewLeadId ? 'NEEDS YOUR OK' : session.pendingDecision || loginLost(session) ? 'NEEDS INPUT' : gateWaits(session) || crewWaits(session) ? 'NEEDS YOUR OK' : doneLabel(session.delivery)
 
 /**
  * DONE, and the pull request it is done in: `DONE · PR`, `DONE · MERGED`,
@@ -1607,7 +1626,7 @@ export function setupStateKey(session: Pick<ApiSession, 'setup'>): 'setting_up' 
 }
 
 export function sessionStateKey(
-  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup'>,
+  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'crew'>,
 ): SessionStateKey {
   // A worktree still being made: no process, so nothing else about it holds.
   const setup = setupStateKey(session)
@@ -1631,7 +1650,7 @@ export function sessionStateKey(
  * and dimming (canvas 24c, 66b).
  */
 export function statePill(
-  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'delivery'>,
+  session: Pick<ApiSession, 'status' | 'interruptedAt' | 'pendingDecision' | 'awaitingSubagents' | 'subagents' | 'backgroundTasks' | 'harnessGate' | 'loginWait' | 'setup' | 'crew' | 'crewLeadId' | 'delivery'>,
 ): { key: SessionStateKey; label: string } | null {
   const key = sessionStateKey(session)
   switch (key) {

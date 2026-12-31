@@ -69,3 +69,28 @@ describe('groups in the scene', () => {
     expect(scene(list, 'map', { search: 'zzz' }).groups[0].muted).toBe(true)
   })
 })
+
+describe('a crew on the map', () => {
+  const crew = { members: 2, working: 1, waiting: 0, paused: null, leadStatus: 'idle' as const, rev: 1 }
+  const on = { settings: { crew_enabled: 'true', galaxies_enabled: 'false' } }
+
+  it('is one body under its lead\'s own id', () => {
+    const model = scene([session('lead', { galaxy: undefined, crew }), session('other', { galaxy: undefined })], 'map', on)
+    expect(model.groups.map((g) => [g.bodyId, g.crew?.id, g.state.running])).toEqual([['lead', 'lead', true]])
+    expect(model.planets.map((p) => p.session.id)).toEqual(['other'])
+  })
+
+  it('stays a planet while it only proposes one, and with crews off', () => {
+    const proposing = session('lead', { galaxy: undefined, crew: { ...crew, proposed: true, members: 0 } })
+    expect(scene([proposing], 'map', on).groups).toEqual([])
+    expect(scene([session('lead', { galaxy: undefined, crew })], 'map', { settings: { galaxies_enabled: 'false' } }).groups).toEqual([])
+  })
+
+  it('from the inside shows the lead and its members that have not ended', () => {
+    const member = (id: string, state: string) => ({ session: session(id, { galaxy: undefined, crewLeadId: 'lead' }), label: `Role ${id}`, parentId: 'lead', state })
+    const read = { leadId: 'lead', members: [member('a', 'working'), member('b', 'ended')], assignments: [], proposals: [] }
+    const model = scene([session('lead', { galaxy: undefined, crew })], { leadId: 'lead', crew: read as never, memberId: null }, on)
+    expect(model.planets.map((p) => p.session.title)).toEqual(['lead', 'Role a'])
+    expect(model.groups).toEqual([])
+  })
+})

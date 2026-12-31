@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
  * the reverse. They are separate canvas measurements, not steps of one scale,
  * so a t-shirt name would be a lie the next person has to discover.
  */
-export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps' | 'steps-touch' | 'levels' | 'levels-touch'
+export type SegmentedSize = 'tab' | 'filter' | 'row' | 'field' | 'steps' | 'steps-touch' | 'levels' | 'levels-touch' | 'halves' | 'inline'
 
 /** Selection is a tint, an ink and a weight (see the ADR); hover is neutral underneath it. */
 const ACCENT_ON = 'bg-accent/10 font-semibold text-accent'
@@ -88,7 +88,25 @@ const SIZES = {
     on: 'border-line/30 bg-line/14 text-ink-100',
     off: 'border-transparent bg-transparent text-ink-500/80',
   },
+  /** canvas `Feature - Crew` 86f — a field of the role form with two answers: each half 30px tall at 12.5px. */
+  halves: {
+    shell: 'flex gap-[3px] rounded-[9px] border-line/14 p-[3px]',
+    item: 'flex h-[30px] min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-[6px] border px-2 fs-12.5 font-semibold',
+    on: 'border-line/30 bg-line/14 text-ink-100',
+    off: 'border-transparent bg-transparent text-ink-500/80 hover:border-line/26',
+  },
+  /** canvas `Feature - Crew` 86d EDIT, IN PLACE — two words at the end of a row, 11px. */
+  inline: {
+    shell: 'inline-flex gap-0.5 rounded-[7px] border-line/16 p-0.5',
+    item: 'whitespace-nowrap rounded-[5px] px-2 py-[3px] fs-11',
+    on: 'bg-line/16 text-ink-100',
+    off: 'bg-transparent text-ink-900/70 hover:text-ink-100',
+  },
 } as const satisfies Record<SegmentedSize, { shell: string; item: string; on: string; off: string }>
+
+/** Each segment a chip of its own, so no hairline between them. */
+const CHIPS: ReadonlySet<SegmentedSize> = new Set(['steps', 'steps-touch', 'levels', 'levels-touch', 'halves', 'inline'])
+const SANS: ReadonlySet<SegmentedSize> = new Set(['steps-touch', 'halves', 'inline'])
 
 export interface SegmentedOption<T extends string> {
   value: T
@@ -162,11 +180,11 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.value)}
             className={[
               // One family per size: two font utilities would be settled by stylesheet order.
-              `cursor-pointer text-center ${size === 'steps-touch' ? 'font-sans' : 'font-mono'} transition-colors disabled:cursor-default disabled:opacity-50`,
+              `cursor-pointer text-center ${SANS.has(size) ? 'font-sans' : 'font-mono'} transition-colors disabled:cursor-default disabled:opacity-50`,
               s.item,
               // The divider belongs to the segment on its right, so the
               // shell's own border is never doubled at either end.
-              index > 0 && size !== 'steps' && size !== 'steps-touch' && size !== 'levels' && size !== 'levels-touch' ? 'border-l border-line/12' : '',
+              index > 0 && !CHIPS.has(size) ? 'border-l border-line/12' : '',
               // Selection is a tint, an ink and a weight — three channels, so
               // it survives both colour blindness and the neutral hover
               // underneath it. NOT the accent as a fill: 1h and 10a draw this

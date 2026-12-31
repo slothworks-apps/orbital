@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { GALAXY_MIN_SESSIONS } from '@orbital/shared/galaxies'
 import { api } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { crewEnabled, leadsCrew } from '../lib/crew'
 import { canGroup, galaxiesEnabled, groupsOf, type SessionGroup } from '../lib/galaxies'
 import { mapTheme, useOrbital } from './store'
 
@@ -13,6 +14,8 @@ import { mapTheme, useOrbital } from './store'
 interface GalaxyUi {
   /** The group the map or the desk shows the inside of; null for the whole of it. */
   openId: string | null
+  /** The lead of the crew shown from the inside, in the group above it or on the map itself (`Feature - Crew` 86e). */
+  crewId: string | null
   /** The jump under way, and how to be done with it at once. */
   finishJump: (() => void) | null
   /** Sessions picked with ⇧-click, in the order they were (85d). */
@@ -37,6 +40,7 @@ interface GalaxyUi {
 
 export const useGalaxyUi = create<GalaxyUi>(() => ({
   openId: null,
+  crewId: null,
   finishJump: null,
   picked: [],
   addingTo: null,
@@ -56,7 +60,11 @@ const get = useGalaxyUi.getState
 export const drawsGroups = (settings: Record<string, string>): boolean =>
   galaxiesEnabled(settings) && mapTheme(settings) !== 'archipelago'
 
-/** Groups are not drawn any more: whatever the user was doing with them is over. */
+/** Whether the map draws a crew as a body of its own, with an inside. */
+export const drawsCrews = (settings: Record<string, string>): boolean =>
+  crewEnabled(settings) && mapTheme(settings) !== 'archipelago'
+
+/** Groups are not drawn any more: whatever the user was doing with them is over. A crew stays open: it can stand alone. */
 export function leaveGroups(): void {
   get().finishJump?.()
   set({ openId: null, picked: [], addingTo: null, picking: false, namingId: null, rowNamingId: null, gathering: [], endingId: null, menu: null })
@@ -71,11 +79,31 @@ export function groupNow(id: string): SessionGroup | undefined {
 /** Goes into a group, where the map's theme draws groups at all. */
 export function openGroup(id: string): void {
   if (!drawsGroups(useOrbital.getState().settings)) return
-  if (groupNow(id)) set({ openId: id, menu: null, picked: [], addingTo: null, picking: false, namingId: null })
+  if (groupNow(id)) set({ openId: id, crewId: null, menu: null, picked: [], addingTo: null, picking: false, namingId: null })
 }
 
 export function closeGroup(): void {
-  set({ openId: null })
+  set({ openId: null, crewId: null })
+}
+
+/** Goes inside a crew and opens its lead: the one session of it the user talks to. */
+export function openCrewInside(leadId: string): void {
+  const { sessions, settings, select, ui } = useOrbital.getState()
+  if (!leadsCrew(sessions[leadId]) || !drawsCrews(settings)) return
+  set({ crewId: leadId, menu: null, picked: [], addingTo: null, picking: false, namingId: null })
+  if (ui.selectedId !== leadId) void select(leadId)
+}
+
+/** *Show on the map*, from a list: straight to the crew, with the way back leading to the group it is in (86e). */
+export function showCrew(leadId: string): void {
+  const groupId = useOrbital.getState().sessions[leadId]?.galaxy?.id
+  if (get().openId !== groupId) set({ openId: groupId && groupNow(groupId) && drawsGroups(useOrbital.getState().settings) ? groupId : null })
+  openCrewInside(leadId)
+}
+
+/** One level out: to the group the crew is in, or to the map. */
+export function closeCrewInside(): void {
+  set({ crewId: null })
 }
 
 /**
@@ -84,9 +112,10 @@ export function closeGroup(): void {
  * no session open the inside is left. False when it had nothing to do.
  */
 export function escapeGroup(sessionOpen: boolean): boolean {
-  const { finishJump, picked, openId } = get()
+  const { finishJump, picked, openId, crewId } = get()
   if (finishJump) finishJump()
   else if (picked.length > 0 || clicksPick()) dropPicked()
+  else if (crewId !== null && !sessionOpen) closeCrewInside()
   else if (openId !== null && !sessionOpen) closeGroup()
   else return false
   return true
@@ -104,7 +133,7 @@ export function togglePicked(sessionId: string): void {
 
 /** *New group…*: the session is picked, and the next clicks pick what goes with it. */
 export function pickWith(sessionId: string): void {
-  set({ picked: [sessionId], openId: null, picking: true, addingTo: null })
+  set({ picked: [sessionId], openId: null, crewId: null, picking: true, addingTo: null })
 }
 
 export function dropPicked(): void {
@@ -127,7 +156,7 @@ export function clickPicks(sessionId: string, shift: boolean): boolean {
 
 /** *Add sessions…*: back to the map, where the next clicks pick what goes in. */
 export function pickForGroup(id: string): void {
-  set({ openId: null, menu: null, picked: [], addingTo: id, picking: false })
+  set({ openId: null, crewId: null, menu: null, picked: [], addingTo: id, picking: false })
 }
 
 /**

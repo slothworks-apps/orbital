@@ -1,13 +1,14 @@
 ---
 id: 2026-12-29-crew-design
 title: Crew — one body on the map, a team of sessions behind it
-status: draft
+status: done
 type: spec
 domain: sessions
 related:
   - 2026-12-29-galaxy-design
   - a-crew-is-a-tree-of-sessions-with-one-contact
   - crew-members-share-a-worktree-by-territory
+  - a-crew-proposal-is-a-row-and-members-answer-only-to-their-lead
   - 2026-09-30-a-session-spawns-sessions-design
   - 2026-09-30-session-harness-design
   - a-session-ends-only-when-the-user-ends-it
@@ -209,7 +210,8 @@ nobody. Members never notify on their own.
 
 - Members are left out of the map, the session list and its counts. The
   server leaves them out, so an older client does not show them either.
-- Search finds a member's conversation and opens it inside its crew.
+- Search finds a member's conversation and opens it inside its crew (not
+  built, see As built).
 - Statistics count members as the sessions they are. The crew shows the
   usage of all of it together, because every member pays for its own
   context.
@@ -283,23 +285,24 @@ Galaxies come first, with their own spec. Then:
 - **Where it lives:** Settings → Experimental → Crew, off by default.
 - **What someone updating notices:** nothing until they turn it on.
 - **What can be set:** the switch and the crew templates.
-- **Turning it off:** a running crew stops handing out work. Its members
-  are then listed as ordinary sessions, so nothing is hidden with no way to
-  reach it.
+- **Turning it off:** members at work are stopped, because their limits end
+  with the switch, and nothing more is handed out. Members are then listed
+  as ordinary sessions, so nothing is hidden with no way to reach it.
 
 ## Phone
 
 Built for the phone in part. A crew is one row in the list, and so is an
 ordinary group, which unfolds to its sessions. The user
 writes to the lead, answers members' permission requests and reads the
-list of members with their state. The template editor and starting a crew
-stay on the computer: setting one up is desk work, and the feature is an
+list of members with their state. The template editor, editing
+a proposal and starting a crew stay on the computer: setting one up is desk work, and the feature is an
 experiment.
 
 It needs a read route for the crew on the allowlist and an entry in
 `MAC_FEATURES`. Against an older Mac the phone shows nothing of it. An
-older phone against a newer Mac sees the lead waiting but not the member's
-request, which has to be answered on the computer.
+older phone against a newer Mac shows a lead that waits as done and does not
+notify about it, since it knows no crews; the phone updates first, over the
+air, so few will see that.
 
 ## Platforms
 
@@ -309,26 +312,71 @@ the server, which runs on macOS or Linux (WSL on Windows).
 ## Design
 
 Claude Design artifact `KFq2bwF8pqjf3W8BWNetG9`, file
-`project/Feature - Crew.dc.html`, artboards 86a–86i. Inside a crew the
+`project/Feature - Crew.dc.html`, artboards 86a–86j. Inside a crew the
 chosen variant is C in 86a: three levels.
 
-Where the design and this spec differ, this spec holds until the design is
-changed:
+Where what was built differs from it:
 
-- **Brainstorming has a Moderator as a member** (86e, 86f). Members do not
-  see each other's work, so the moderator is the lead.
-- **Read-only roles carry the mode `plan`** (86d–86f). See Rights.
-- **An empty territory means anywhere** (86f). That holds only in a
-  member's own worktree. In a shared one a role that writes needs a
-  territory, from the role or from the assignment.
-- **End has no question** (86g). It always asks.
-- **The limit** (86a, 86d): five members and five more under them do not
-  fit "at most 5".
+- In Settings the section keeps the header every other section has; New
+  template is in its body.
+- Picking "One project" as a template's scope shows a select of projects.
+- "Make it a crew…" on a session of another device offers only the lead's
+  proposal: the templates are this device's.
+- The phone answers members' requests with the card it already has, and a
+  proposal there is approved or refused, not edited or saved.
+- Archipelago draws no crews, as it draws no groups.
+- On Planets a line brightens when work is handed over; the Desk shows only
+  the new title.
 
-Not drawn yet: whether a role may start its own members, those members in
-the lead's panel, a member's question to its parent, a crew waiting for the
-plan's limit, and a crew paused by the cap. A crew inside a galaxy (86e) is
-two bodies deep; whether a jump leads into each is open.
+## As built
+
+What the sections above leave open, or say differently.
+
+### Server
+
+- A crew is named by its lead's id, and exists only once a proposal was
+  approved or a template picked
+  ([[a-crew-proposal-is-a-row-and-members-answer-only-to-their-lead]]).
+- The lead's session carries a summary of its crew: counts, what pauses it,
+  the lead's own state, the first line of what it said last, and a
+  revision. Its `status` is the whole crew's. Any change in a member raises
+  the revision, and a client reads the crew again.
+- The first line of what the lead said is kept in memory and is missing
+  after a restart until it speaks again.
+- Messages wait in a table and go out once the reader's turn is over,
+  several as one turn. A member takes a word from its parent into a running
+  turn. Nothing goes out while the reader waits for a decision, a limit or
+  a setup, while the crew is paused, or after the user stopped the reader.
+- A crew pauses after a set number of rounds the lead went without the
+  user (`CREW_ROUNDS_CAP`). Writing to the lead, or Continue, lets it go on.
+- After a restart nothing is sent until the crew next runs. A member that was
+  cut off then has its parent told; so it is after an Undo of End and after
+  Crew is switched back on.
+- A member whose process ends in the middle of its turn is reported to its
+  parent as blocked, and so is one that a message did not reach.
+- Writing to the lead ends any pause, the user's own too.
+- Territories are compared without case, and a member's rights stay with the
+  tree it was given wherever it goes.
+- The retention sweep keeps members as long as their lead and deletes them
+  with it.
+- The phone reads a shorter crew (`?brief=1`): without the texts of roles and
+  assignments and with the newest assignments only, to fit one frame.
+- A role that only reads runs in `auto` at the widest, otherwise in
+  `default`; Orbital refuses its edits.
+- A crew needs the provider's `crew` capability, which only Claude has.
+
+### Left out
+
+- Search does not find members' conversations. They are read from the crew.
+- There is no way to release one member; switching Crew off lists all of
+  them as ordinary sessions.
+- A member's own worktree stays after End, because its branch may not be
+  merged.
+- The line saying a request was answered lasts until the page is reloaded.
+- The lead's own question is answered in its transcript, not in the list of
+  requests.
+- The comparison with one session using subagents, step 1 of the order of
+  work, was not made. Crew is experimental until real use answers it.
 
 ## Testing
 

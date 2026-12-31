@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { ownStatus } from '../lib/crew'
 import { useOrbital } from '../store/store'
 import { useMcpUi } from '../store/mcp'
 import { useSessionHas } from '../store/useSessionHas'
@@ -304,7 +305,7 @@ function McpPanel({
       api.removeMcpServer(sessionId, name),
     )
 
-  const restartBlocked = session?.status === 'working' || decisionPending
+  const restartBlocked = (session && ownStatus(session)) === 'working' || decisionPending
   const restart = async () => {
     if (restarting || restartBlocked) return
     setRestarting(true)

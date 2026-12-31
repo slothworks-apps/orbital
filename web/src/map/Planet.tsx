@@ -253,7 +253,7 @@ const RETICLE_OPACITY = 0.7
 // BRACKET_INSET (the `±50px` corner spans) is in `visuals.ts`: the simulation measures it.
 const BRACKET_LENGTH = px(10)
 /** 85d MAKE 1: `1.4px solid var(--ink-100)`. */
-const PICKED_MARK_PX = 1.4
+export const PICKED_MARK_PX = 1.4
 
 /*
  * Colours come from the colour theme's scene palette (`useSceneColours`),
@@ -969,7 +969,7 @@ const BRACKET_SIGNS: readonly (readonly [number, number])[] = [
   [-1, -1],
 ]
 
-const BRACKET_POINTS: [number, number, number][][] = BRACKET_SIGNS.map(([signX, signY]) => {
+export const BRACKET_POINTS: [number, number, number][][] = BRACKET_SIGNS.map(([signX, signY]) => {
   const cx = signX * BRACKET_INSET
   const cy = signY * BRACKET_INSET
   return [

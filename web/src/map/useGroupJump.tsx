@@ -28,10 +28,21 @@ const BACK_IN: Leg = { keyframes: [at(3), REST], ms: 400, easing: 'cubic-bezier(
 const STILL_OUT: Leg = { keyframes: [SHOWN, FADED], ms: 100, easing: 'linear' }
 const STILL_IN: Leg = { keyframes: [FADED, SHOWN], ms: 100, easing: 'linear' }
 
+/** Into a crew that is already inside a group: the second step of two, shorter and without the light (`Feature - Crew` 86e). */
+const STEP_OUT: Leg = { ...IN_OUT, ms: 270 }
+const STEP_IN: Leg = { ...IN_IN, ms: 230 }
+
 type Point = { x: number; y: number }
 
+/** A crew's inside, among the ids of what can be shown: a group goes by its own id. */
+const CREW_PLACE = 'crew:'
+export const crewPlace = (leadId: string): string => `${CREW_PLACE}${leadId}`
+export const crewOfPlace = (place: string | null): string | null =>
+  place?.startsWith(CREW_PLACE) ? place.slice(CREW_PLACE.length) : null
+const goesDeeper = (to: string | null, from: string | null) => to !== null && (from === null || crewOfPlace(to) !== null)
+
 /**
- * The group whose inside is drawn now, trailing `openId` by the first half of
+ * The group or crew (`crewPlace`) whose inside is drawn now, trailing `openId` by the first half of
  * the jump. `originOf` is where a group's body stands in the layer, `onSwap`
  * is told right after what is drawn has changed, before it is seen.
  */
@@ -58,16 +69,17 @@ export function useGroupJump(
 
   useEffect(() => {
     if (openId === shownId) return
-    const into = openId !== null && shownId === null
+    const into = goesDeeper(openId, shownId)
+    const second = into && shownId !== null
     const reduced = prefersReducedMotion()
-    const origin = into ? latest.current.originOf(openId) : null
-    const out = play(reduced ? STILL_OUT : into ? IN_OUT : BACK_OUT, origin, 'forwards')
+    const origin = into ? latest.current.originOf(openId!) : null
+    const out = play(reduced ? STILL_OUT : into ? (second ? STEP_OUT : IN_OUT) : BACK_OUT, origin, 'forwards')
     if (!out) {
       skip.current = true
       setShownId(openId)
       return
     }
-    setRays(into && !reduced ? origin : null)
+    setRays(into && !second && !reduced ? origin : null)
     const finishJump = () => {
       skip.current = true
       out.finish()
@@ -96,9 +108,9 @@ export function useGroupJump(
       return over()
     }
     const reduced = prefersReducedMotion()
-    const back = shownId === null
+    const back = !goesDeeper(shownId, from)
     const origin = back && from !== null ? latest.current.originOf(from) : null
-    const arriving = play(reduced ? STILL_IN : back ? BACK_IN : IN_IN, origin, 'backwards')
+    const arriving = play(reduced ? STILL_IN : back ? BACK_IN : from === null ? IN_IN : STEP_IN, origin, 'backwards')
     if (!arriving) return over()
     useGalaxyUi.setState({ finishJump: () => arriving.finish() })
     arriving.onfinish = over

@@ -50,12 +50,15 @@ import { FrameBudget, useMapFrame } from './FrameBudget'
 import { FrameScheduler, frameCap, parseMapFps } from './frameSchedule'
 import { useDocumentHidden, useWindowFocused } from '../lib/useWindowFocused'
 import { groupBodyId, type SceneLabel, type SceneModel } from './sceneModel'
-import { GalaxyBody, GalaxyHaze, GatherMarks, JoinEdge, groupPill } from './GalaxyBody'
-import { JumpLight, useGroupJump } from './useGroupJump'
+import { CrewLines } from './CrewLines'
+import { CREW_LINE, GalaxyBody, GalaxyHaze, GatherMarks, JoinEdge, groupPill } from './GalaxyBody'
+import { JumpLight, crewOfPlace, crewPlace, useGroupJump } from './useGroupJump'
+import { leadOfMember } from '../lib/crew'
+import { useCrewScene } from './useCrewScene'
 import { canGroup, galaxiesEnabled } from '../lib/galaxies'
 import { ReleaseChip } from '../panels/GroupLayer'
 import { atMapEdge } from './takeOut'
-import { addToGroup, clickPicks, clicksPick, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../store/galaxies'
+import { addToGroup, clickPicks, clicksPick, makeGroup, openCrewInside, openGroup, takeOutOfGroup, useGalaxyUi } from '../store/galaxies'
 import {
   HOLE_DROP_RADIUS,
   bodyUnderDrag,
@@ -591,7 +594,8 @@ export function SpaceMap({
   showTips = true,
   showErrorLog = true,
 }: { showTips?: boolean; showErrorLog?: boolean } = {}) {
-  const openId = useGalaxyUi((s) => s.openId)
+  // A crew's inside is one level under the map or under the group it is in.
+  const openId = useGalaxyUi((s) => (s.crewId === null ? s.openId : crewPlace(s.crewId)))
   /** What the jump moves: the canvas and the suns under it, never the panels' chrome. */
   const stageRef = useRef<HTMLDivElement>(null)
   const jumpFrom = useRef<(groupId: string) => Position | null>(() => null)
@@ -603,9 +607,14 @@ export function SpaceMap({
     useCallback((id: string | null) => onSwap.current(id), []),
   )
   const inside = shownId !== null
-  const model = useSceneModel('map', shownId)
+  const crewId = crewOfPlace(shownId)
+  const crewScene = useCrewScene(shownId)
+  const crew = crewScene?.crew
+  const model = useSceneModel('map', shownId, crewScene)
   const picked = useGalaxyUi((s) => s.picked)
   const picking = useGalaxyUi((s) => s.picked.length > 0 || clicksPick(s))
+  const modelRef = useRef(model)
+  modelRef.current = model
   const namingId = useGalaxyUi((s) => s.namingId)
   const gathering = useGalaxyUi((s) => s.gathering)
   const groupMenuId = useGalaxyUi((s) => (s.menu && !(s.menu.at instanceof Element) ? s.menu.id : null))
@@ -820,7 +829,10 @@ export function SpaceMap({
           font,
           pillMode,
         ),
-        trash: trashDropFor(p.session.source, p.session.status, p.session.provider),
+        // Inside a crew the lead stands for all of it, and a member is ended by nobody alone.
+        trash: crewId === null
+          ? trashDropFor(p.session.source, p.session.status, p.session.provider)
+          : p.session.id === crewId ? 'confirm' : 'refuse',
       }),
     )
     const groups = model.groups.map(
@@ -830,7 +842,7 @@ export function SpaceMap({
         x: g.x,
         y: g.y,
         r: GROUP_HALF_WIDTH * planetScale,
-        outline: groupOutline(g.group.name, groupPill(g), planetScale, font, pillMode),
+        outline: groupOutline(g.group.name, groupPill(g), planetScale, font, pillMode, g.crew && CREW_LINE),
         // A group always asks (85j); one held in terminals alone is not Orbital's to end.
         trash: g.group.sessions.some((s) => s.source !== 'terminal') ? 'confirm' : 'refuse',
       }),
@@ -854,7 +866,7 @@ export function SpaceMap({
     // Behind a jump everything already stands where it belongs.
     if (reduced || swapped) settleSimulation(simRef.current)
     return simRef.current
-  }, [model, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
+  }, [model, crewId, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
 
   const { panTo, cancel: cancelPan } = usePanTo(setCamera)
   const { zoomBy, cancel: cancelZoom } = useZoomTo(setCamera)
@@ -927,19 +939,19 @@ export function SpaceMap({
     },
     [selectPlanet]
   )
-  const handleOpenGroup = useCallback((id: string) => {
-    if (draggedRef.current || shiftRef.current || clicksPick()) return
-    openGroup(id)
+  const openBody = useCallback((bodyId: string) => {
+    const body = modelRef.current.groups.find((g) => g.bodyId === bodyId)
+    if (body) (body.crew ? openCrewInside : openGroup)(body.group.id)
   }, [])
-  const handleOpenGroupNow = useCallback((id: string) => {
-    if (!clicksPick()) openGroup(id)
-  }, [])
-  const handleGroupMenu = useCallback((id: string, e: MouseEvent) => {
-    e.preventDefault()
-    bodyDragRef.current = null
-    dragRef.current = null
-    useGalaxyUi.setState({ menu: { id, at: { x: e.clientX, y: e.clientY } } })
-  }, [])
+  const handleOpenGroup = useCallback((bodyId: string) => {
+    if (draggedRef.current) return
+    // A crew goes into a group as any session does.
+    if (modelRef.current.groups.some((g) => g.bodyId === bodyId && g.crew) && clickPicks(bodyId, shiftRef.current)) return
+    if (!shiftRef.current && !clicksPick()) openBody(bodyId)
+  }, [openBody])
+  const handleOpenGroupNow = useCallback((bodyId: string) => {
+    if (!clicksPick()) openBody(bodyId)
+  }, [openBody])
   // Right-click on a planet: its context menu, whose Open is the click
   // above (spec 2026-10-24-session-context-menu-design). Null without a
   // host — the website's demos — so the planets take no right-click there.
@@ -954,11 +966,22 @@ export function SpaceMap({
             // own menu.
             bodyDragRef.current = null
             dragRef.current = null
-            openMenu(id, e)
+            // What can be done with a member is in its lead's panel.
+            if (!leadOfMember(id)) openMenu(id, e)
           }
         : null,
     [openMenu],
   )
+  const openCrewMenu = useSessionMenu('map', openCrewInside)
+  const handleGroupMenu = useCallback((bodyId: string, e: MouseEvent) => {
+    const body = modelRef.current.groups.find((g) => g.bodyId === bodyId)
+    if (!body || (body.crew && !openCrewMenu)) return
+    e.preventDefault()
+    bodyDragRef.current = null
+    dragRef.current = null
+    if (body.crew) openCrewMenu?.(body.group.id, e)
+    else useGalaxyUi.setState({ menu: { id: body.group.id, at: { x: e.clientX, y: e.clientY } } })
+  }, [openCrewMenu])
   const menuSubjectId = useSessionMenuSubject('map')
   // The dot-mode pill's click. No drag guard: the disc keeps its presses from
   // the map, so no pan can have started on it, and `draggedRef` would only
@@ -973,9 +996,11 @@ export function SpaceMap({
   // drift apart on which of them remembered to.
   const handleOpenSubagent = useCallback(
     (sessionId: string, subagent: Subagent) => {
-      void openSubagent(sessionId, subagent)
+      // A member's subagents are read with it.
+      if (leadOfMember(sessionId)) void select(sessionId)
+      else void openSubagent(sessionId, subagent)
     },
-    [openSubagent]
+    [openSubagent, select]
   )
 
   /**
@@ -1052,8 +1077,6 @@ export function SpaceMap({
   joinRef.current = join
   const hold = useRef<{ overId: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const [takingOut, setTakingOut] = useState(false)
-  const modelRef = useRef(model)
-  modelRef.current = model
   const [dragging, setDragging] = useState(false)
 
   const letGoOfHold = useCallback(() => {
@@ -1070,20 +1093,21 @@ export function SpaceMap({
       const sim = simRef.current
       if (!sim.dragPasses) return
       const { planets, groups } = modelRef.current
-      const session = (id: string) => planets.find((p) => p.session.id === id)?.session
+      const session = (id: string) =>
+        planets.find((p) => p.session.id === id)?.session ?? groups.find((g) => g.bodyId === id)?.crew ?? undefined
       const inHand = session(draggedId)
       if (!inHand || !canGroup(inHand)) return
       const scale = planetScale * bodyZoomFactor(cameraRef.current.zoom)
       const overId = bodyUnderDrag(sim, draggedId, (id) => {
         const target = session(id)
         if (target && !canGroup(target)) return 0
-        return (target ? 2 * BODY_RADIUS : GROUP_RING_RADIUS) * scale
+        return (planets.some((p) => p.session.id === id) ? 2 * BODY_RADIUS : GROUP_RING_RADIUS) * scale
       })
       if (overId === (hold.current?.overId ?? null)) return
       letGoOfHold()
       if (overId === null) return
       sim.heldOver = overId
-      const group = groups.find((g) => g.bodyId === overId)?.group ?? null
+      const group = groups.find((g) => g.bodyId === overId && !g.crew)?.group ?? null
       const timer = setTimeout(() => setJoin({ draggedId, overId, group }), JOIN_HOLD_MS)
       hold.current = { overId, timer }
     },
@@ -1218,7 +1242,7 @@ export function SpaceMap({
         }
         dragSimBody(simRef.current, bodyDrag.id, pointerToWorld(e))
         trackHold(bodyDrag.id)
-        if (simFor.current !== null) setTakingOut(atEdge(e))
+        if (simFor.current !== null && crewOfPlace(simFor.current) === null) setTakingOut(atEdge(e))
         // Reduced motion renders the sim statically, so a drag converges the
         // field synchronously instead of animating toward it. Where it can be
         // held over another, only the release does: the clump would jump away
@@ -1293,7 +1317,7 @@ export function SpaceMap({
           }
           if (simFor.current !== null) {
             // Inside a group nothing is stored of where its planets stand.
-            if (e.type === 'pointerup' && atEdge(e)) void takeOutOfGroup(bodyDrag.id)
+            if (e.type === 'pointerup' && crewOfPlace(simFor.current) === null && atEdge(e)) void takeOutOfGroup(bodyDrag.id)
             dragSimBody(sim, bodyDrag.id, null)
             if (reduced) settleSimulation(sim)
             scheduler.request()
@@ -1323,7 +1347,7 @@ export function SpaceMap({
               if (!isMemberOffline(err)) reportError(err, 'Failed to end the session')
             })
           } else if (drop === 'armed' && trash === 'confirm') {
-            const group = modelRef.current.groups.find((g) => g.bodyId === bodyDrag.id)?.group
+            const group = modelRef.current.groups.find((g) => g.bodyId === bodyDrag.id && !g.crew)?.group
             if (group) useGalaxyUi.setState({ endingId: group.id })
             else setConfirmEndId(bodyDrag.id)
           }
@@ -1456,7 +1480,8 @@ export function SpaceMap({
   // Inside, everything is framed; the map comes back as it was left.
   const mapCamera = useRef<CameraState | null>(null)
   jumpFrom.current = (id) => {
-    const body = mapSimRef.current.bodies.get(groupBodyId(id))
+    // The level drawn now: the one being left on the way in, the one arrived at on the way back.
+    const body = simRef.current.bodies.get(crewOfPlace(id) ?? groupBodyId(id))
     const rect = containerRef.current?.getBoundingClientRect()
     if (!body || !rect) return null
     const cam = cameraRef.current
@@ -1620,9 +1645,11 @@ export function SpaceMap({
               scaleMultiplier={planetScale}
               simBody={sim.bodies.get(group.bodyId)}
               labelTitlePx={labelFont.title}
+              labelFamilyPx={labelFont.family}
               statePills={pillMode}
               naming={namingId === group.group.id}
-              menuSubject={groupMenuId === group.group.id}
+              menuSubject={group.crew ? menuSubjectId === group.bodyId : groupMenuId === group.group.id}
+              picked={picked.includes(group.bodyId)}
               quiet={dragging || picking}
               onOpen={handleOpenGroup}
               onOpenNow={handleOpenGroupNow}
@@ -1630,7 +1657,12 @@ export function SpaceMap({
               onBodyPointerDown={handleBodyPointerDown}
             />
           ))}
-          {inside && model.planets.length > 0 && <GalaxyHaze hue={model.planets[0].hue} />}
+          {inside && model.planets.length + model.groups.length > 0 && (
+            <GalaxyHaze hue={(model.planets[0] ?? model.groups[0]).hue} />
+          )}
+          {crew && crewId !== null && (
+            <CrewLines crew={crew} planets={model.planets} simRef={simRef} scaleMultiplier={planetScale} />
+          )}
           {gather && <GatherMarks {...gather} />}
           {join && (
             <JoinEdge

@@ -392,6 +392,20 @@ describe('FederationService', () => {
     expect(waiting.frames()).toEqual([]);
   });
 
+  it('a crew\'s member, in no list, tells its topic from the first read of its messages through its lead', async () => {
+    const { hub, remote, federation } = setup();
+    const b = memberB();
+    remote.open(B, b);
+    b.greet(desktopHello);
+    await flush();
+    const win = localSocket(hub, ['session:crewed']);
+    expect(b.subs.has('session:crewed')).toBe(false);
+    await federation.read(federation.link(B)!, 's1', '/api/sessions/s1/crew/members/crewed/messages?limit=50');
+    expect(b.subs.has('session:crewed')).toBe(true);
+    b.hub({ topic: 'session:crewed', event: 'message', text: 'hi' });
+    expect(win.frames()).toEqual([{ topic: 'session:crewed', event: 'message', text: 'hi' }]);
+  });
+
   it('an id of this device\'s own session is never expected of a member', async () => {
     const { hub, remote, federation } = setup(undefined, { localSession: (id) => id === 'mine' });
     const b = memberB();

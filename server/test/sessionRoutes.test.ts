@@ -55,6 +55,8 @@ const ASKS_NOTHING: string[] = [
   'GET /api/sessions/retention-preview',
   'GET /api/sessions/:id',
   'GET /api/sessions/:id/alert',
+  'GET /api/sessions/:id/crew',
+  'GET /api/sessions/:id/crew/members/:memberId/messages',
   'GET /api/sessions/:id/fork-check',
   'GET /api/sessions/:id/harness',
   'GET /api/sessions/:id/harness/steps/:index/diff',
@@ -87,6 +89,15 @@ const ASKS_NOTHING: string[] = [
   'POST /api/sessions/:id/attachments',
   'POST /api/sessions/:id/reopen',
   'DELETE /api/sessions/:id/galaxy',
+
+  // The crew service asks the registry before it sends anybody on; a member's own route is asked again.
+  'POST /api/sessions/:id/crew/continue',
+  'POST /api/sessions/:id/crew/pause',
+  'POST /api/sessions/:id/crew/stop-members',
+  'POST /api/sessions/:id/crew/proposals/:proposalId',
+  'POST /api/sessions/:id/crew/members/:memberId/continue',
+  'POST /api/sessions/:id/crew/members/:memberId/decision/:decisionId',
+  'POST /api/sessions/:id/crew/members/:memberId/stop',
 
   // Stops, removes or takes back something, which must stay possible.
   'POST /api/sessions/:id/end',

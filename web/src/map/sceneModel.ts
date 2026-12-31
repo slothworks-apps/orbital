@@ -7,6 +7,8 @@ import { CONTEXT_GAUGE_OUTER, MOON_TICK_LENGTH, MOON_TICK_RADIUS, moonVisuals } 
 import type { OrbitalState } from '../store/store'
 import { moonOrbits, progressListEnabled } from '../lib/experimental'
 import { galaxiesEnabled, groupState, groupsOf, majorityTag, type GroupState, type SessionGroup } from '../lib/galaxies'
+import { crewEnabled, crewState, leadSession, leadsCrew, memberSession, type Crew } from '../lib/crew'
+import { crewLayout } from './crewLayout'
 import { placeMoons, type MoonSlot } from './moonSlots'
 import { asOfLabel, deviceOf, machineOffline } from '../lib/devices'
 import { isHiddenOffline, offlineHides } from '../lib/offlineHides'
@@ -249,10 +251,17 @@ export function contextFillFor(
 /** The simulation's and the layout's id of a group's body; no session has it. */
 export const groupBodyId = (groupId: string): string => `galaxy:${groupId}`
 
-/** A group of sessions folded into one body (canvas `Feature - Galaxy` 85b). */
+/**
+ * A group of sessions folded into one body (canvas `Feature - Galaxy` 85b),
+ * or a crew: the same light with its lead in the middle (`Feature - Crew` 86a).
+ */
 export interface SceneGroup {
-  /** `groupBodyId`. */
+  /** `groupBodyId`; a crew's is its lead's own id, so becoming one moves nothing. */
   bodyId: string
+  /** The lead, for a crew: `group` then holds it alone, under its id and name. */
+  crew: ApiSession | null
+  /** The crew was a planet until now: its light grows round it. */
+  grows: boolean
   group: SessionGroup
   state: GroupState
   x: number
@@ -269,12 +278,20 @@ export interface SceneGroup {
   deviceOff: boolean
 }
 
+/** The inside of a crew: its lead, what is known of its members, and the one open for reading. */
+export interface CrewScene {
+  leadId: string
+  /** Undefined until it is read. */
+  crew: Crew | undefined
+  memberId: string | null
+}
+
 /**
- * How groups are drawn: folded into one body each (`map`), only the sessions
- * of one of them (`{ inside }`), or not at all, for a renderer that has no
- * body for them (`none`).
+ * How groups and crews are drawn: folded into one body each (`map`), only the
+ * sessions of one of them (`{ inside }`, `CrewScene`), or not at all, for a
+ * renderer that has no body for them (`none`).
  */
-export type GroupView = 'none' | 'map' | { inside: string }
+export type GroupView = 'none' | 'map' | { inside: string } | CrewScene
 
 export interface SceneMoon {
   subagent: Subagent
@@ -345,7 +362,7 @@ export interface SceneModel {
 /** Whether two builds of a group's body say the same: the sessions are compared by reference, as `Planet`'s are. */
 function sameGroup(a: SceneGroup, b: SceneGroup): boolean {
   return a.x === b.x && a.y === b.y && a.hue === b.hue && a.tagId === b.tagId && a.muted === b.muted
-    && a.leaving === b.leaving && a.deviceOff === b.deviceOff && a.group.name === b.group.name
+    && a.leaving === b.leaving && a.deviceOff === b.deviceOff && a.crew === b.crew && a.group.name === b.group.name
     && a.members.length === b.members.length
     && a.members.every((m, i) => m.session === b.members[i].session && m.muted === b.members[i].muted)
 }
@@ -363,7 +380,9 @@ export function reuseContextFills(model: SceneModel, previous: SceneModel | null
   if (!previous) return model
   model.groups = model.groups.map((group) => {
     const before = previous.groups.find((g) => g.bodyId === group.bodyId)
-    return before && sameGroup(before, group) ? before : group
+    if (before && sameGroup(before, group)) return before
+    if (group.crew) group.grows = previous.planets.some((p) => p.session.id === group.bodyId)
+    return group
   })
   const held = new Map<string, ContextFill>()
   for (const p of previous.planets) if (p.contextFill) held.set(p.session.id, p.contextFill)
@@ -517,6 +536,16 @@ function foldGroups(
   return { sessions: placed, folded }
 }
 
+/** Who the inside of a crew shows: the lead as it is itself, then its members that have not ended. */
+function crewSessions(state: OrbitalState, { leadId, crew }: CrewScene): ApiSession[] {
+  const lead = state.sessions[leadId]
+  if (!lead) return []
+  return [
+    leadSession(lead),
+    ...(crew?.members ?? []).filter((m) => m.state !== 'ended').map(memberSession),
+  ]
+}
+
 export function buildSceneModel(
   state: OrbitalState,
   nowMs: number,
@@ -525,25 +554,34 @@ export function buildSceneModel(
   previousMoons: readonly SceneMoon[] = [],
   view: GroupView = 'none',
 ): SceneModel {
-  const onMap = mapSessions(state, nowMs, [])
-  const inside = typeof view === 'object' ? view.inside : null
+  const inCrew = typeof view === 'object' && 'leadId' in view ? view : null
+  const onMap = inCrew ? crewSessions(state, inCrew) : mapSessions(state, nowMs, [])
+  const inside = inCrew ? inCrew.leadId : typeof view === 'object' && 'inside' in view ? view.inside : null
+  const crewsDrawn = view !== 'none' && inCrew === null && crewEnabled(state.settings)
   const { sessions, folded } =
     view === 'map' && galaxiesEnabled(state.settings)
       ? foldGroups(state, onMap)
-      : { sessions: inside === null ? onMap : onMap.filter((s) => s.galaxy?.id === inside && !s.machine), folded: new Map<string, SessionGroup & { leaving: boolean }>() }
-  const tagged = clusterSessions(sessions, state.tags)
+      : { sessions: inside === null || inCrew ? onMap : onMap.filter((s) => s.galaxy?.id === inside && !s.machine), folded: new Map<string, SessionGroup & { leaving: boolean }>() }
+  // A crew wears its lead's hue: its members' own tags are nobody's choice.
+  const tagged = clusterSessions(inCrew ? sessions.slice(0, 1) : sessions, state.tags)
   // Inside a group the tags draw no clusters: its sessions share one middle,
   // each in its own tag's hue, and no stored home reaches in.
   const hues = new Map(tagged.flatMap((c) => c.sessions.map((s) => [s.id, c.hue] as const)))
   const clusters: Cluster[] =
     inside === null || tagged.length === 0
       ? tagged
+      : inCrew
+        // Each in a clump of its own, so the springs hold every one to its place round the lead.
+        ? onMap.map((s, i) => ({ ...tagged[0], tagId: i, anchor: null, sessions: [s] }))
       : [{ ...tagged.reduce((a, b) => (b.sessions.length > a.sessions.length ? b : a)), anchor: null, sessions: tagged.flatMap((c) => c.sessions) }]
   const stable = withStableSessionOrder(clusters)
-  const positions = layoutClusters(stable)
-  const anchorByTag = clusterAnchors(stable)
+  const spots = inCrew ? crewLayout(inCrew.crew ?? { leadId: inCrew.leadId, members: [] }) : null
+  const positions = spots ?? layoutClusters(stable)
+  const anchorByTag = spots
+    ? new Map(clusters.map((c) => [c.tagId, spots.get(c.sessions[0].id)!]))
+    : clusterAnchors(stable)
   const counts = statusCounts(state, nowMs, hidden)
-  const selectedId = state.ui.selectedId
+  const selectedId = inCrew?.memberId ?? state.ui.selectedId
   const hides = offlineHides(state.settings)
   const isLeaving = (session: ApiSession) =>
     folded.get(session.id)?.leaving ??
@@ -573,6 +611,8 @@ export function buildSceneModel(
         const members = group.sessions.map((s) => ({ session: s, muted: !matchesSidebarFilters(s, state.ui) }))
         groups.push({
           bodyId: session.id,
+          crew: null,
+          grows: false,
           group,
           state: groupState(group.sessions),
           x: pos.x,
@@ -586,13 +626,33 @@ export function buildSceneModel(
         })
         continue
       }
+      if (crewsDrawn && leadsCrew(session)) {
+        const muted = !matchesSidebarFilters(session, state.ui)
+        groups.push({
+          bodyId: session.id,
+          crew: session,
+          grows: false,
+          group: { id: session.id, name: session.title, sessions: [session] },
+          state: crewState(session),
+          x: pos.x,
+          y: pos.y,
+          hue: hues.get(session.id) ?? cluster.hue,
+          tagId: cluster.tagId,
+          members: [{ session, muted }],
+          muted,
+          leaving: isLeaving(session),
+          deviceOff: isDeviceOff(session),
+        })
+        continue
+      }
 
       // Straight off the session: the server keeps this current for every
       // live session, so a moon no longer depends on the session being open.
       // Running agents only — finished moons leave the map (see this
       // function's own doc).
       const subagents = session.subagents.filter((a) => a.state !== 'ended')
-      const muted = !matchesSidebarFilters(session, state.ui)
+      // A filter picks among sessions of the map, and a member is none of them.
+      const muted = inCrew === null && !matchesSidebarFilters(session, state.ui)
       const offline = machineOffline(session)
       const deviceOff = isDeviceOff(session)
 
@@ -638,6 +698,7 @@ export function buildSceneModel(
       })
 
       const modelFamily = showModel ? mapModelName(session, state, state.models) : null
+      const ownLine = inCrew?.leadId === session.id ? ['Lead', modelFamily].filter(Boolean).join(' · ') : modelFamily
       const providerMark = providerMarkOf(session, state.sessions)
       const rowName = names === null ? null : (session.machine?.name ?? names.self)
       const deviceName = names?.shown ? rowName : null
@@ -656,9 +717,9 @@ export function buildSceneModel(
         providerMark,
         deviceName,
         dated: asOfLabel(session.machine, nowMs) !== null,
-        secondLine: planetSecondLine(modelFamily, deviceName),
+        secondLine: planetSecondLine(ownLine, deviceName),
         // No age: going offline and the minute tick must not move a body.
-        outlineLine: planetSecondLine(modelFamily, rowName, providerMark),
+        outlineLine: planetSecondLine(ownLine, rowName, providerMark),
         loginPill: loginPillOf(session, state.claudeDirs),
         progressFigure: progressFigureOf(session, progressOn),
         offline,

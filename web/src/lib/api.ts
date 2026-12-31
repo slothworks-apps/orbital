@@ -1,4 +1,6 @@
+import type { CrewAgentFile, CrewRole, CrewTemplate, CrewTemplateBody, CrewView } from '@orbital/shared/crew'
 import type { EndGalaxyResult, SessionGalaxy } from '@orbital/shared/galaxies'
+import { leadOfMember } from './crew'
 import { providerRefusalIn } from './providerRefusal'
 import type { ContextReportAnswer } from '@orbital/shared/contextReport'
 import type { IdeEditorWindow } from '@orbital/shared/ide'
@@ -100,6 +102,27 @@ const WORKTREE_CONFLICTS = ['worktree_shared', 'worktree_live_terminal', 'worktr
  * just-sent turn pickable for a rewind; `rewind` says the send was a pending
  * rewind's (spec 2026-09-29-rewind-design § As built).
  */
+
+/** How a session starts leading a crew: from a template, or by proposing one itself. */
+export type CrewStart = { templateId: number } | { propose: true }
+
+export type CrewTemplateInput = CrewTemplateBody & { scope: { kind: 'global' } | { kind: 'project'; root: string } }
+
+export interface CrewProposalAnswer {
+  approve: boolean
+  /** The proposal as the user changed it. */
+  roles?: CrewRole[]
+  limit?: number
+  saveAs?: { name: string }
+}
+
+/** A decision of a crew's member is answered through its lead: its own routes take nothing. */
+function decisionPath(id: string, decisionId: string): string {
+  const leadId = leadOfMember(id)
+  return leadId === undefined
+    ? apiPath`/api/sessions/${id}/decision/${decisionId}`
+    : apiPath`/api/sessions/${leadId}/crew/members/${id}/decision/${decisionId}`
+}
 
 /** `GET /api/sessions/:id/messages`. */
 export type MessagesPage = { messages: ChatMessage[]; queued?: ChatMessage[]; liveNotice?: ChatMessage | null }
@@ -211,6 +234,8 @@ let fetchImpl: FetchLike = defaultApiFetch
 let uploadImpl: UploadLike | null = null
 let subagentPageSize: number | null = null
 let taskOutputMaxBytes: number | null = null
+let crewMemberPageSize: number | null = null
+let crewBrief = false
 
 /**
  * Replaces the transport every call in this file goes through. The phone
@@ -224,18 +249,23 @@ let taskOutputMaxBytes: number | null = null
  * outgrow one relay frame: `subagentMessages` then asks for the newest that
  * many messages (`?limit=`) and `taskOutput` for at most that many bytes
  * (`?maxBytes=`) (spec 2026-10-05-mobile-next-design § 3). Null takes the
- * bound off again.
+ * bound off again. `crewMemberPageSize` does the same for a crew member's
+ * conversation, and `crewBrief` asks for a crew without its long texts.
  */
 export function configureApi(opts: {
   fetch?: FetchLike
   upload?: UploadLike | null
   subagentPageSize?: number | null
   taskOutputMaxBytes?: number | null
+  crewMemberPageSize?: number | null
+  crewBrief?: boolean
 }): void {
   if (opts.fetch) fetchImpl = opts.fetch
   if (opts.upload !== undefined) uploadImpl = opts.upload
   if (opts.subagentPageSize !== undefined) subagentPageSize = opts.subagentPageSize
   if (opts.taskOutputMaxBytes !== undefined) taskOutputMaxBytes = opts.taskOutputMaxBytes
+  if (opts.crewMemberPageSize !== undefined) crewMemberPageSize = opts.crewMemberPageSize
+  if (opts.crewBrief !== undefined) crewBrief = opts.crewBrief
 }
 
 /**
@@ -633,6 +663,8 @@ export const api = {
      * while the Labs setting is on: otherwise 403 `progress_list_disabled`.
      */
     progressList?: boolean
+    /** Lead a crew (spec 2026-12-29-crew-design): from a template, or one the session proposes. */
+    crew?: CrewStart
   }): Promise<string> {
     const data = await request<{ sessionId: string }>('POST', '/api/sessions', body)
     return data.sessionId
@@ -730,7 +762,7 @@ export const api = {
     decisionId: string,
     answers: Record<string, string>
   ): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/decision/${decisionId}`, {
+    return request<{ ok: boolean }>('POST', decisionPath(id, decisionId), {
       answers,
     })
   },
@@ -750,7 +782,7 @@ export const api = {
   ): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(
       'POST',
-      apiPath`/api/sessions/${id}/decision/${decisionId}`,
+      decisionPath(id, decisionId),
       verdict
     )
   },
@@ -887,6 +919,59 @@ export const api = {
    */
   async reopenSession(id: string, opts: { cutOff?: true } = {}): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/reopen`, opts.cutOff ? opts : undefined)
+  },
+
+  // Crews (spec 2026-12-29-crew-design). Everything goes through the lead's id.
+  async crew(leadId: string): Promise<CrewView<ApiSession>> {
+    return request('GET', apiPath`/api/sessions/${leadId}/crew` + (crewBrief ? '?brief=1' : ''))
+  },
+  /** Makes a session that runs the lead of a crew. */
+  async startCrew(leadId: string, start: CrewStart): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew`, start)
+  },
+  /** The newest page of what a member said, or the one before `before`. */
+  async crewMemberMessages(leadId: string, memberId: string, before?: string): Promise<ChatMessage[]> {
+    const query = new URLSearchParams()
+    if (crewMemberPageSize !== null) query.set('limit', String(crewMemberPageSize))
+    if (before !== undefined) query.set('before', before)
+    const page = await request<MessagesPage>(
+      'GET', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/messages` + (query.size > 0 ? `?${query}` : ''))
+    return page.messages
+  },
+  /** Stops a member, and with `members` those working under it instead. Answers whom it left working. */
+  async stopCrewMember(leadId: string, memberId: string, opts: { members?: true } = {}): Promise<string[]> {
+    const { working } = await request<{ working: string[] }>(
+      'POST', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/stop`, opts.members ? opts : undefined)
+    return working
+  },
+  async continueCrewMember(leadId: string, memberId: string): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/continue`)
+  },
+  async stopCrewMembers(leadId: string): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew/stop-members`)
+  },
+  async pauseCrew(leadId: string, paused: boolean): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew/${paused ? 'pause' : 'continue'}`)
+  },
+  async answerCrewProposal(leadId: string, proposalId: number, answer: CrewProposalAnswer): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew/proposals/${proposalId}`, answer)
+  },
+  /** The templates for a folder, or all of them without one, and the two examples Orbital comes with. */
+  async crewTemplates(cwd?: string): Promise<{ templates: CrewTemplate[]; examples: CrewTemplateBody[] }> {
+    return request('GET', `/api/crew/templates${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`)
+  },
+  async createCrewTemplate(body: CrewTemplateInput): Promise<CrewTemplate> {
+    return request('POST', '/api/crew/templates', body)
+  },
+  async updateCrewTemplate(id: number, body: CrewTemplateInput): Promise<CrewTemplate> {
+    return request('PUT', apiPath`/api/crew/templates/${id}`, body)
+  },
+  async deleteCrewTemplate(id: number): Promise<void> {
+    await request('DELETE', apiPath`/api/crew/templates/${id}`)
+  },
+  /** The agent files a role can be started from. */
+  async crewAgents(cwd?: string): Promise<CrewAgentFile[]> {
+    return (await request<{ agents: CrewAgentFile[] }>('GET', `/api/crew/agents${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`)).agents
   },
 
   // The groups of sessions (spec 2026-12-29-galaxy-design). Each answers

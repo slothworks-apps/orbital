@@ -9,8 +9,8 @@ import type { ToolAction } from '@orbital/shared/toolActions';
 export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
-/** Why Orbital started a session: `harness_draft` is a harness template's drafting conversation. */
-export type SessionPurpose = 'harness_draft';
+/** Why Orbital started a session: a harness template's drafting conversation, or a crew's member. */
+export type SessionPurpose = 'harness_draft' | 'crew_member';
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended';
 /**
  * A permission mode, as the session's provider names it. Any word can be

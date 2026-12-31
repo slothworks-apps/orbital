@@ -125,6 +125,8 @@ import type { MapStatePills } from '../lib/stateStyle'
 import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
+import { CrewTemplatesSection } from './crewTemplates/CrewTemplatesSection'
+import { CREW_ENABLED_KEY, crewEnabled } from '../lib/crew'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
 import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
@@ -371,6 +373,8 @@ const NAV_ITEMS = [
   // Harness and Terminal left Labs for good: each section is always listed,
   // with its switch at the top and the rest below it only while it is on.
   { key: 'harness', label: 'Harness', disabled: false },
+  // Listed only while Experimental → Crew is on (canvas `Feature - Crew` 86f).
+  { key: 'crewTemplates', label: 'Crew templates', disabled: false },
   { key: 'terminal', label: 'Terminal', disabled: false },
   { key: 'appearance', label: 'Appearance', disabled: false },
   // Always listed, not behind Experimental: the section is inert until its
@@ -424,6 +428,7 @@ const SECTION_KEYS = {
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     GALAXIES_ENABLED_KEY,
+    CREW_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
     NARRATE_MODEL_KEY,
     NARRATE_COMMENTARY_KEY,
@@ -498,7 +503,7 @@ export function initialSection(
 
 /**
  * The nav as drawn: Experimental stays out until unlocked, Labs while it
- * holds nothing, Updates outside the desktop app, Dictation, Views and
+ * holds nothing, Crew templates while Crew is off, Updates outside the desktop app, Dictation, Views and
  * Browser bridge while they are off in Labs or cannot work here. Dictation is listed
  * until the server has said that it cannot.
  */
@@ -513,6 +518,7 @@ function visibleNavItems(settings: Record<string, string | undefined>, hasUpdate
         (parseDictationSettings(settings).enabled && canDictate)) &&
       (item.key !== 'views' || viewsEnabled(settings)) &&
       (item.key !== 'browser' || (browserBridgeEnabled(settings) && browserBridgeOfferedHere())) &&
+      (item.key !== 'crewTemplates' || settings[CREW_ENABLED_KEY] === 'true') &&
       (item.key !== 'updates' || hasUpdates),
   )
 }
@@ -1307,6 +1313,8 @@ export function Settings({ open, onClose }: SettingsProps) {
                     <div />
                   )}
                 </div>
+              ) : section === 'crewTemplates' ? (
+                <CrewTemplatesSection />
               ) : section === 'devices' ? (
                 <ScopeSection scope="device">
                   <DevicesSection
@@ -1770,6 +1778,19 @@ export function Settings({ open, onClose }: SettingsProps) {
                           checked={galaxiesEnabled(settings)}
                           onChange={(checked) =>
                             void patchAndSet({ [GALAXIES_ENABLED_KEY]: checked ? 'true' : 'false' })
+                          }
+                        />
+                      </Row>
+                      <Row
+                        title="Crew"
+                        setting={CREW_ENABLED_KEY}
+                        desc="One session leads others on a large task. You write to the lead; its members stay out of the map and the list, and their requests come to you through it. Every member is a whole session and uses your plan as one. Switching it off stops the members at work and lists them as ordinary sessions."
+                      >
+                        <Toggle
+                          aria-label="Crew"
+                          checked={crewEnabled(settings)}
+                          onChange={(checked) =>
+                            void patchAndSet({ [CREW_ENABLED_KEY]: checked ? 'true' : 'false' })
                           }
                         />
                       </Row>

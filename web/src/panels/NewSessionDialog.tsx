@@ -77,6 +77,8 @@ import { WorktreeGroup } from './WorktreeGroup'
 import { harnessEnabled } from '../lib/experimental'
 import { HarnessGlyph } from '../ui/UtilityButton'
 import { HarnessStep, useLaunchHarness } from './NewSessionHarness'
+import { CREW_STEP_GRID, CrewStep, useCrewChoice } from './NewSessionCrew'
+import { crewEnabled } from '../lib/crew'
 import { SwitchButton } from '../ui/Switch'
 import { progressListEnabled } from '../lib/experimental'
 import type { NewSessionPrefill } from '../lib/setup'
@@ -302,6 +304,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const harnessOn = harnessEnabled(settings)
   /** Step 2 only while the Harness switch is on: turned off mid-dialog, step 1 is all there is. */
   const step2 = withHarness && harnessOn
+  /** The other step 2, With crew (canvas `Feature - Crew` 86e). One of the two at a time: only one of them launches. */
+  const [withCrew, setWithCrew] = useState(false)
   /**
    * The tag the dialog opened with and the directory it belongs to: the
    * previous launch's manual pick or the selected planet's tag.
@@ -465,6 +469,15 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     }
   }, [open, remote, device])
 
+  /**
+   * Asked for by name, as `canLeadCrew` does. Not for another device: its
+   * templates are its own, and an id from here names another one there.
+   */
+  const crewOffered = crewEnabled(settings) && !remote && chosenProvider?.capabilities?.crew === true
+  const crewStep = withCrew && crewOffered && !step2
+  /** Step 1 is covered by either second step. */
+  const behind = step2 || crewStep
+
   const has = (capability: Capability) => sessionHas({ capabilities: chosenProvider?.capabilities }, capability)
 
   const canBrowse = canChooseDirectory()
@@ -567,6 +580,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   /** The template's steps still lit to ring (81h), armed once the session exists. */
   const harnessRingSteps = harnessLaunch ? harness.ringSteps : NO_RING_STEPS
   const resetHarness = harness.reset
+  const crew = useCrewChoice({ active: open && crewStep, cwd })
+  const crewLaunch = crewStep ? crew.start : null
+  const resetCrew = crew.reset
   /**
    * Seats a Without a worktree prefill over what the open reset to: the
    * session's directory, device, mode, model, tag and Claude directory, its
@@ -647,6 +663,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       setPending(false)
       setWithHarness(false)
       resetHarness()
+      setWithCrew(false)
+      resetCrew()
       setQuestion(null)
       setMissingDir(null)
       setViewing(null)
@@ -678,7 +696,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     // its choices back while the dialog is closing, and that must not re-run
     // the reset.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, resetAttachments, resetHarness])
+  }, [open, resetAttachments, resetHarness, resetCrew])
 
   // Preselection, in the order 4b describes: this project's last model when
   // the toggle allows it, otherwise the Settings default, otherwise the first
@@ -838,6 +856,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         ...(worktreeLaunch ? { worktree: worktreeLaunch } : {}),
         // Its kickoff is the first turn, the prompt appended to it as a note.
         ...(harnessLaunch ? { harness: harnessLaunch } : {}),
+        ...(crewLaunch ? { crew: crewLaunch } : {}),
         // What is still lit of the template's marked steps (`Feature - Armed
         // alert` 81h), armed by the Mac together with the harness.
         ...(harnessLaunch && harnessRingSteps.length > 0 ? { ringSteps: [...harnessRingSteps] } : {}),
@@ -891,12 +910,13 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
         setQuestion(null)
         setMissingDir(null)
         setWithHarness(false)
+        setWithCrew(false)
         setWorktreeLaunchError(refused.message || 'Orbital could not make the worktree.')
       } else reportError(err, 'Failed to launch session')
     } finally {
       setPending(false)
     }
-  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, prefill, picksProvider, provider, effort, ofProfile])
+  }, [cwd, prompt, permissionMode, tagId, manualOverride, rememberedTag, model, choosesDir, claudeDirId, onClose, select, launchSession, attachments, machine, remote, showDevice, device, worktreeLaunch, progressOffered, progressList, setWorktreeLaunchError, launchAttempt, harnessLaunch, harnessRingSteps, crewLaunch, prefill, picksProvider, provider, effort, ofProfile])
 
   /**
    * Launch: asks about the project's undecided `.mcp.json` servers first,
@@ -905,8 +925,8 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
    */
   const handleLaunch = useCallback(async () => {
     if (!cwd.trim() || pending || worktreeBlocked || modelBlocked) return
-    // Step 2 launches with the harness or not at all: a plain launch is step 1's.
-    if (step2 && !harnessLaunch) return
+    // Step 2 launches with the harness or the crew, or not at all: a plain launch is step 1's.
+    if ((step2 && !harnessLaunch) || (crewStep && !crewLaunch)) return
     setPending(true)
     setChooserOpen(false)
     // Asked again rather than read off the line: the field may have changed
@@ -932,7 +952,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       return
     }
     await launch()
-  }, [cwd, pending, worktreeBlocked, modelBlocked, choosesDir, claudeDirId, launch, machine, step2, harnessLaunch, managesMcp])
+  }, [cwd, pending, worktreeBlocked, modelBlocked, choosesDir, claudeDirId, launch, machine, step2, harnessLaunch, crewStep, crewLaunch, managesMcp])
 
   /**
    * *Create and launch*. A directory just made has no `.mcp.json` to ask
@@ -976,14 +996,14 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       if (matches(command('composer.start').chords[0], e)) {
         e.preventDefault()
         void (missingDir ? handleCreateAndLaunch() : question ? handleStart() : handleLaunch())
-      } else if (!question && !missingDir && !step2 && choosesDir && matches(command('composer.next-claude-dir').chords[0], e)) {
+      } else if (!question && !missingDir && !behind && choosesDir && matches(command('composer.next-claude-dir').chords[0], e)) {
         e.preventDefault()
         setClaudeDirId(nextClaudeDir(dirsHere, claudeDirId))
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, dirsHere, claudeDirId, setClaudeDirId, step2])
+  }, [open, question, missingDir, handleLaunch, handleStart, handleCreateAndLaunch, choosesDir, dirsHere, claudeDirId, setClaudeDirId, behind])
 
   const matchedRule = matchedRuleId != null ? rules.find((r) => r.id === matchedRuleId) : undefined
   const showAutoCaption = !manualOverride && matchedTagId != null && tagId === matchedTagId
@@ -1110,6 +1130,33 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       }
     : null
 
+  /** 86e: ← Back and esc go to step 1, and the footer says what the crew is. */
+  const leaveCrewStep = () => setWithCrew(false)
+  const crewShell = crewStep
+    ? {
+        title: 'New session with a crew',
+        eyebrow: 'LAUNCH · CREW',
+        onClose: leaveCrewStep,
+        headerAction: undefined,
+        footerLead: (
+          <Button variant="ghost" size="lg" onClick={leaveCrewStep} disabled={pending}>
+            ← Back
+          </Button>
+        ),
+        footerCaption: stepOneBlock ? <span className="text-ink-200/88">{stepOneBlock}</span> : crew.summary,
+        footer: (
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={() => void handleLaunch()}
+            disabled={pending || !crewLaunch || !cwd.trim() || blocksLaunch(dirState) || worktreeBlocked || modelBlocked}
+          >
+            Launch with crew <span className="font-mono fs-10 opacity-70">{shortcutLabel('composer.start')}</span>
+          </Button>
+        ),
+      }
+    : null
+
   const ready = decisions !== null
   // The question swaps the dialog's content in the same shell (47a): the
   // header, the footer and the body change; the frame does not move.
@@ -1219,6 +1266,12 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 With harness…
               </Button>
             )}
+            {/* 86e: next to With harness…, and works the same way. */}
+            {crewOffered && (
+              <Button variant="ghost" size="lg" onClick={() => setWithCrew(true)} disabled={pending || !cwd.trim() || blocksLaunch(dirState)}>
+                With crew…
+              </Button>
+            )}
             <Button
               variant="primary"
               size="lg"
@@ -1230,6 +1283,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
           </>
         }
         {...harnessShell}
+        {...crewShell}
         {...questionShell}
         {...missingDirShell}
       >
@@ -1237,7 +1291,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
             finds every field — the custom model's text included — as it was. */}
         <div hidden={question !== null || missingDir !== null} className="h-full">
           {/* 20px between field groups, 8px inside one (canvas 1d). */}
-          <div className="flex h-full flex-col gap-5">
+          <div className={crewStep ? `relative ${CREW_STEP_GRID}` : 'flex h-full flex-col gap-5'}>
             {/* Everything but FIRST PROMPT steps back to .35 while a drop is armed —
                 9c-1's "the transcript drops to 35 % so nothing competes", read into
                 this mount: the marker is the only lit thing, and the field it
@@ -1253,19 +1307,24 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 scroll offset and slide the templates up out of view. */}
             <div
               className={[
-                'relative min-h-0',
-                step2 ? 'flex-1 overflow-clip' : '-m-1 flex-[0_1_auto] overflow-y-auto p-1',
+                'min-h-0',
+                // The crew's step is a grid with FIRST PROMPT in it, so step 1 leaves the flow, and must not take its clicks.
+                crewStep
+                  ? 'invisible absolute inset-0 overflow-clip'
+                  : step2
+                    ? 'relative flex-1 overflow-clip'
+                    : 'relative -m-1 flex-[0_1_auto] overflow-y-auto p-1',
               ].join(' ')}
             >
             <div
               data-content-dim
-              inert={step2 || undefined}
+              inert={behind || undefined}
               // Canvas 63a: two columns 28px apart — where the session runs on
               // the left, how it runs on the right — 18px between groups.
               className={[
                 'grid grid-cols-2 items-start gap-7',
                 dropArmed ? 'opacity-35' : '',
-                step2 ? 'invisible' : '',
+                behind ? 'invisible' : '',
               ].join(' ')}
             >
               <div className="flex min-w-0 flex-col gap-[18px]">
@@ -1576,7 +1635,9 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
             )}
             </div>
 
-            <div className={['flex flex-col gap-2', step2 ? 'flex-none' : 'min-h-[150px] flex-[1_1_auto]'].join(' ')}>
+            {crewStep && <CrewStep view={crew.view} leadMode={permissionMode} dim={dropArmed} />}
+
+            <div className={['relative flex flex-col gap-2', step2 ? 'flex-none' : 'min-h-[150px] flex-[1_1_auto]'].join(' ')}>
               {step2 ? (
                 // 65a: the same text, labelled as what it becomes — a note appended to step 1's kickoff.
                 <FieldLabel htmlFor="new-session-prompt">
@@ -1586,7 +1647,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                   </span>
                 </FieldLabel>
               ) : (
-                <FieldLabel htmlFor="new-session-prompt">FIRST PROMPT</FieldLabel>
+                <FieldLabel htmlFor="new-session-prompt">{crewStep ? 'FIRST PROMPT FOR THE LEAD' : 'FIRST PROMPT'}</FieldLabel>
               )}
               {/* The same control the detail panel mounts (canvas 9d), image intake
                   included (9d-D shows a chip in this very field). Four differences,
@@ -1623,7 +1684,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
                 hint={
                   step2
                     ? `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} launch with harness${pasteImageHint()}`
-                    : `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} start session${pasteImageHint()}`
+                    : `${chordLabel('Enter')} newline · ${shortcutLabel('composer.start')} ${crewStep ? 'launch with crew' : 'start session'}${pasteImageHint()}`
                 }
                 placeholder={
                   step2 ? 'Optional. Anything to add to step 1, e.g. where to look first.' : 'What should this session do?'
