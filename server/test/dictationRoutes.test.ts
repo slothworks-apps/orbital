@@ -231,6 +231,15 @@ describe('POST /api/dictation/transcribe', () => {
     expect(engine.transcribe).toHaveBeenCalledWith('large-v3-turbo-q5_0', wav, { language: 'en', prompt: 'Orbital, rebase' });
   });
 
+  it('adds the names a command may say only to a recording of a command', async () => {
+    const { deps, engine } = fakes({ settings: { [DICTATION_SETTING.vocabulary]: 'rebase' } });
+    const dictation = createDictation({ ...deps, commandNames: () => 'relay, infra' });
+    await dictation.transcribeForMember(Buffer.from('RIFF'));
+    expect(engine.transcribe.mock.calls[0]![2].prompt).toBe('rebase');
+    await dictation.transcribeForMember(Buffer.from('RIFF'), true);
+    expect(engine.transcribe.mock.calls[1]![2].prompt).toBe('rebase, relay, infra');
+  });
+
   it('an empty vocabulary is passed empty, not replaced by the default list', async () => {
     const { deps, engine } = fakes({ settings: { [DICTATION_SETTING.vocabulary]: '' } });
     await (await serve(deps)).inject({ method: 'POST', url: '/api/dictation/transcribe', ...upload(Buffer.from('RIFF')) });

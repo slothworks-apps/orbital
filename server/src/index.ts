@@ -68,6 +68,7 @@ import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dicta
 import { transcriberOverride } from './dictation/assets.js';
 import { AssetStore } from './dictation/download.js';
 import { DictationEngine, KILL_GRACE_MS, killOnExit } from './dictation/engine.js';
+import { commandNames } from './houston/vocabulary.js';
 import { createDictation, dictationUnavailableReason, registerDictationRoutes } from './dictation/routes.js';
 import { browserSessionTools } from './browser/tool.js';
 import { CODEX_PROVIDER, CodexDriver } from './providers/codex/driver.js';
@@ -2158,7 +2159,7 @@ export async function buildServer(overrides: {
     groupPresence: (): boolean => federation.presentElsewhere(),
     forkIn: forkStaging,
     // `dictation` is built further down, before `remote.start()`, which is when a channel can first ask.
-    dictation: { transcribeForMember: (wav) => dictation.transcribeForMember(wav) },
+    dictation: { transcribeForMember: (wav, command) => dictation.transcribeForMember(wav, command) },
     hidden: (id) => hidden.has(id),
     providerOf: (id) => {
       const provider = rowOf(id)?.provider;
@@ -2231,6 +2232,7 @@ export async function buildServer(overrides: {
     )),
     store: dictationStore,
     engine: dictationEngine,
+    commandNames: () => commandNames(db),
     onTranscriptionFailed: (failure) => errors.record({ source: 'server', kind: 'dictation_failed', ...failure }),
   });
   // An exit that does not wait for `stop` (a second signal, a close past its

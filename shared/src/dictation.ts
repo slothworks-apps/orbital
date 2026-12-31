@@ -47,6 +47,11 @@ export const DICTATION_PUT_MAX_BYTES = 12 * 1024 * 1024;
 export const DICTATION_REQUEST_TIMEOUT_MS = 90_000;
 /** The media type of a recording sent as a blob; the Mac answers it with the text. */
 export const DICTATION_MEDIA_TYPE = 'audio/x-orbital-dictation+wav';
+/**
+ * The same, spoken into Houston: the Mac adds the names a command may say to
+ * the vocabulary. Sent only to a Mac that has Houston (`MAC_FEATURES.houston`).
+ */
+export const DICTATION_COMMAND_MEDIA_TYPE = 'audio/x-orbital-command+wav';
 
 export type DictationSettings = {
   enabled: boolean;
