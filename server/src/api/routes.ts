@@ -848,6 +848,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // A removal End left running finishes before the server goes: `preClose`,
   // since `onClose` hooks run last-registered-first, after the db is closed.
   app.addHook('preClose', () => worktrees.settled());
+  ctx.runner.folderGoing = (path) => worktrees.isDeleting(path);
   /**
    * The worktree launches' setups, run after the launch has answered. The
    * session starts the way any launch does, in the worktree; the queue goes

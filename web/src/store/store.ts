@@ -1684,6 +1684,13 @@ export function configureTranscriptPreviews(on: boolean): void {
 /** The newest `select()` that reads a history: an older one's end must not clear `historyLoading`. */
 let historyRead = 0
 
+/**
+ * How many times each session's transcript was to be reloaded. A `select()`
+ * that sees it move under its read holds a page from before a rewind, say,
+ * and reads again.
+ */
+const reloadsAsked: Record<string, number> = {}
+
 /** One page of a transcript: the newest, or the one before `before`. */
 function messagesPage(id: string, before?: string): Promise<MessagesPage> {
   if (before === undefined) {
@@ -1985,8 +1992,19 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       const asked = selectedId ? liveNoticeStamp(selectedId) : 0
       const fetched = selectedId ? await messagesPage(selectedId) : null
 
-      set((state) =>
-        selectedId && fetched
+      set((state) => {
+        // The selection moved while this was read. What it left is dropped:
+        // nothing listens to it now. A session opened instead keeps what its
+        // own `select()` read, on the new connection.
+        const now = state.ui.selectedId
+        if (now !== selectedId) {
+          const held = now ? state.transcripts[now] : undefined
+          return {
+            transcripts: now && held ? { [now]: held } : {},
+            historyLoaded: now && state.historyLoaded[now] ? { [now]: true } : {},
+          }
+        }
+        return selectedId && fetched
           ? {
               transcripts: {
                 [selectedId]: withQueuedTurns(
@@ -2003,8 +2021,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
               historyLoaded: { [selectedId]: true },
               ...seatedLiveNotice(state, selectedId, fetched, asked),
             }
-          : { transcripts: {}, historyLoaded: {} },
-      )
+          : { transcripts: {}, historyLoaded: {} }
+      })
 
       // The subagent panel needs the same treatment, and for a sharper
       // reason than the session transcript above: `OrbitalSocket.onopen`
@@ -2043,6 +2061,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   },
 
   async reloadTranscript(id) {
+    reloadsAsked[id] = (reloadsAsked[id] ?? 0) + 1
     if (!get().historyLoaded[id]) return
     const asked = liveNoticeStamp(id)
     const page = await messagesPage(id)
@@ -2661,6 +2680,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     set({ historyLoading: id })
     try {
       const asked = liveNoticeStamp(id)
+      const reloads = reloadsAsked[id]
       const page = await messagesPage(id)
       set((state) => {
         // Left again while the fetch was in flight: seating the history now
@@ -2687,6 +2707,11 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         const { [id]: _unavailable, ...historyUnavailable } = state.historyUnavailable ?? {}
         return { historyUnkept, historyUnavailable }
       })
+      if (reloadsAsked[id] !== reloads) {
+        await get().reloadTranscript(id).catch((err) => {
+          console.error('orbital: failed to reload a transcript that changed while it opened', err)
+        })
+      }
     } catch (err) {
       // Leave historyLoaded unset so a future select() can retry. An offline
       // device with no copy kept here locks the composer and says so in the

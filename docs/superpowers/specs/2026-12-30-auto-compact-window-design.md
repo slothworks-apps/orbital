@@ -141,7 +141,9 @@ The gauge reaches the phone through `contextWindowFor` and the session's
 model's window as before. The setting and the message stay on the computer:
 it is set once, and the message is about the computer's Claude Code.
 `/autocompact` on the phone is answered in the composer's line, which points to
-the computer's Settings.
+the computer's Settings. A Mac from before the setting, known by the missing
+`compactWindow`, still gets the command, from the phone and from another
+computer of its group.
 
 ## Design
 

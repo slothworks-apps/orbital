@@ -46,6 +46,7 @@ import { anySupports, sessionSupports } from './version'
 import { sessionForWake } from './wakeOpen'
 import { configureTakeReport } from '../store/takeContextReport'
 import { sessionOffline } from './deviceList'
+import { rereadReturned, rereadSession } from './returned'
 import { decideWhatsNew } from './WhatsNew'
 import { makeTunnelUpload } from './transport/tunnelUpload'
 import { applySystemTextScale } from './platform/textScale'
@@ -121,6 +122,7 @@ export async function boot(): Promise<void> {
   wireSocket()
   wireSelection()
   wireProviders()
+  wireReturns()
   wireCache()
   wireEndedFold()
   await installLifecycle()
@@ -249,6 +251,16 @@ function wireProviders(): void {
   })
 }
 
+/** A Mac that comes back while another kept the tunnel up opens no socket, so `resync` does not run for it. */
+function wireReturns(): void {
+  useMobile.subscribe((state, previous) => {
+    if (state.devices === previous.devices) return
+    rereadReturned(previous.devices, state.devices).catch((err: unknown) =>
+      console.warn('[mobile] could not read the open session of a returned Mac again', err),
+    )
+  })
+}
+
 /**
  * A screen pushed over a session keeps it selected (`keepsSelection`). Left
  * for the list by a tapped notice, say, nothing else would let go of it, and
@@ -295,11 +307,7 @@ export async function resync(): Promise<void> {
     pruneAfterResync(keptRecording, { endedToo, endedSummary, readyBefore, listed: useOrbital.getState() }).catch((err: unknown) =>
       console.warn('[mobile] could not drop the kept recording of a gone session', err),
     )
-    if (!id) return
-    if (useOrbital.getState().historyLoaded[id]) {
-      // What ended while the tunnel was down, and the session itself when the list left it out.
-      await Promise.all([useOrbital.getState().reloadTranscript(id), useOrbital.getState().loadSessionHistory(id)])
-    } else await useOrbital.getState().select(id)
+    if (id) await rereadSession(id)
   } catch {
     // The next open, or the next return to the foreground, tries again.
   }

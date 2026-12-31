@@ -23,6 +23,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
 - Opening a session with many subagents and images no longer freezes Orbital for several seconds each time you come back to it.
 - Removing a worktree with many files no longer stops halfway and leaves a folder with part of its files gone.
+- A session cannot be started or continued in a worktree while it is being deleted, and a worktree another session has just started in is kept.
+- Switching to another session just after Orbital reconnects no longer empties its conversation.
+- Going back to a session while it is being rewound no longer brings the rewound messages back.
+- A session in a git submodule is no longer shown as a worktree of the repository around it.
 - Opening a session that is working no longer misses a message that arrives at that very moment.
 
 ## [0.57.1] — 2026-12-30

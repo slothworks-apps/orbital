@@ -1,4 +1,3 @@
-import { isAutoCompactCommand } from '@orbital/shared/autoCompact'
 import { deliveryDetail, type SessionDelivery } from '@orbital/shared/delivery'
 import { isCompactCommand } from '@orbital/shared/compaction'
 import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
@@ -77,7 +76,7 @@ import { primaryTag } from '../lib/primaryTag'
 import {
   askToClear, askToTakeOver, changeTag, regenerateName, renameTaken, useSessionActions,
 } from '../store/sessionActions'
-import { AUTO_COMPACT_COMMAND_LINE, NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
+import { AUTO_COMPACT_COMMAND_LINE, NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE, refusesAutoCompact } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { MCP_COMMAND, isMcpCommand } from '../lib/mcp'
 import { useMcpUi } from '../store/mcp'
@@ -722,7 +721,7 @@ export function DetailPanel({
     // `/autocompact` would write Claude Code's own settings and change nothing
     // in this session; Orbital has a setting for it (spec
     // 2026-12-30-auto-compact-window-design). What is attached stays.
-    if (isAutoCompactCommand(text)) {
+    if (refusesAutoCompact(text, session)) {
       setPrompt('')
       useOrbital.setState({
         // A session's own window has no Settings to open.

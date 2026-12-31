@@ -2958,6 +2958,45 @@ describe('resyncAfterReconnect', () => {
     expect(state.historyLoaded).toEqual({ s1: true })
   })
 
+  it('leaves the session opened meanwhile alone', async () => {
+    const [left, opened]: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', text: 'left' },
+      { id: 'b1', role: 'assistant', text: 'opened' },
+    ]
+    vi.mocked(api.listSessions).mockResolvedValueOnce([makeSession({ id: 's1' }), makeSession({ id: 's2' })])
+    let land: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages)
+      .mockImplementationOnce(() => new Promise((resolve) => { land = resolve }))
+      .mockResolvedValueOnce([opened])
+    useOrbital.setState((state) => ({
+      transcripts: { s1: [left] }, historyLoaded: { s1: true }, ui: { ...state.ui, selectedId: 's1' },
+    }))
+
+    const resync = useOrbital.getState().resyncAfterReconnect()
+    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledTimes(1))
+    await useOrbital.getState().select('s2')
+    land([left])
+    await resync
+
+    expect(useOrbital.getState().transcripts).toEqual({ s2: [opened] })
+    // s1 is read afresh when it is opened again.
+    expect(useOrbital.getState().historyLoaded).toEqual({ s2: true })
+  })
+
+  it('keeps nothing of a session closed meanwhile, which nobody listens to', async () => {
+    let land: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise((resolve) => { land = resolve }))
+    useOrbital.setState((state) => ({ historyLoaded: { s1: true }, ui: { ...state.ui, selectedId: 's1' } }))
+
+    const resync = useOrbital.getState().resyncAfterReconnect()
+    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledTimes(1))
+    useOrbital.setState((state) => ({ ui: { ...state.ui, selectedId: null } }))
+    land([])
+    await resync
+
+    expect(useOrbital.getState().historyLoaded).toEqual({})
+  })
+
   it('drops every cache when nothing is selected', async () => {
     useOrbital.setState({
       transcripts: { s1: [{ id: 'stale', role: 'user', text: 'stale' }] },

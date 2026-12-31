@@ -3,10 +3,10 @@ import { FOLDER_MISSING_MESSAGE } from '@orbital/shared/relocation'
 import { composerPlaceholderFor } from '../lib/decisionCard'
 import { isMcpCommand } from '../lib/mcp'
 import type { ComposerTarget } from '../lib/questionCard'
-import { NO_MCP_LINE, NO_REWIND_LINE, providerRefusalIn } from '../lib/providerRefusal'
+import { NO_MCP_LINE, NO_REWIND_LINE, providerRefusalIn, refusesAutoCompact } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { formatResetAt } from '../lib/limits'
-import type { LimitWait, PendingDecision } from '../lib/types'
+import type { ApiSession, LimitWait, PendingDecision } from '../lib/types'
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { setupComposer } from '../lib/setup'
 import { reasonPlaceholder } from '../store/denial'
@@ -112,11 +112,12 @@ export const PHOTO_FAILED_LINE = "Couldn't take that photo."
 /**
  * Orbital's own commands, which open desktop UI the phone does not have
  * (rewind's pick mode, the MCP dialog). Sent raw, the Mac would refuse them.
- * `/autocompact` is one too: a setting takes its place, on the computer.
+ * `/autocompact` is one too, on a Mac that has the setting in its place
+ * (`refusesAutoCompact`).
  * `/compact` is not: it goes to the Mac, as on the desktop.
  */
-export function isDesktopCommand(text: string): boolean {
-  return isRewindCommand(text) || isMcpCommand(text) || isAutoCompactCommand(text)
+export function isDesktopCommand(text: string, session?: Pick<ApiSession, 'compactWindow'>): boolean {
+  return isRewindCommand(text) || isMcpCommand(text) || refusesAutoCompact(text, session)
 }
 
 /** What the line says to one of them: that the desktop has it, or, as the desktop does, that this session has none. */

@@ -17,6 +17,7 @@ import {
 } from '@orbital/shared/worktree';
 import { sessionColumns, sessions } from '../db/schema.js';
 import { realPath } from '../env/realPath.js';
+import { canonicalPath } from '../harness/project.js';
 import { defaultBranchOf, readBranchConfig, readGitLocation, resolveGitDirs, type GitDirs } from '../git/gitState.js';
 import { sourceOf, statusOf, type ShapeContext } from '../api/shape.js';
 import { isWithin } from '../files/preview.js';
@@ -197,6 +198,8 @@ export class WorktreeService {
   private fetched = new Map<string, number>();
   /** The removals End left running, by worktree path. */
   private removing = new Map<string, Promise<void>>();
+  /** The trees git is deleting now, by real path: a part of `removing`, once nothing may start in them. */
+  private deleting = new Set<string>();
 
   constructor(private readonly deps: WorktreeServiceDeps) {
     this.cmd = deps.commands ?? new GitCommands();
@@ -549,6 +552,8 @@ export class WorktreeService {
     // with its deleted files counted as changes, and the server waits for it.
     const removing = (async () => {
       if (ended) await opts.end(row.id);
+      // Another session started in the folder while this one was stopping.
+      if (this.occupantsOf(state.path).length > 0) return { ok: false as const, error: 'worktree_shared' as const };
       return this.removePath(state.path, opts.force, row.id);
     })();
     this.claim(state.path, removing.then(() => {}, () => {}));
@@ -587,6 +592,13 @@ export class WorktreeService {
     this.claim(path, run);
   }
 
+  /** Whether `dir` is in a worktree git is deleting. */
+  isDeleting(dir: string): boolean {
+    if (this.deleting.size === 0) return false;
+    const real = canonicalPath(dir);
+    return [...this.deleting].some((tree) => real === tree || isWithin(real, tree));
+  }
+
   /** Marks `path` as being removed until `run`, which never rejects, is over. */
   private claim(path: string, run: Promise<void>): void {
     const held = run.finally(() => {
@@ -607,9 +619,17 @@ export class WorktreeService {
   private async removePath(
     path: string, force: boolean, sessionId: string,
   ): Promise<{ ok: true } | { ok: false; error: 'worktree_failed'; message: string }> {
-    const dirs = resolveGitDirs(path);
-    const repoRoot = dirs ? await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir) : dirname(path);
-    const res = await this.cmd.removeWorktree(repoRoot, path, force);
+    // Before anything is awaited: the caller has just seen that no session works here.
+    const tree = canonicalPath(path);
+    this.deleting.add(tree);
+    let res: Awaited<ReturnType<GitCommands['removeWorktree']>>;
+    try {
+      const dirs = resolveGitDirs(path);
+      const repoRoot = dirs ? await this.cmd.mainCheckoutOf(dirs.root, dirs.commonDir) : dirname(path);
+      res = await this.cmd.removeWorktree(repoRoot, path, force);
+    } finally {
+      this.deleting.delete(tree);
+    }
     if (res.code !== 0) {
       const message = res.stderr.trim() || (res.timedOut
         ? 'git worktree remove took too long and was stopped. Part of the folder may already be deleted.'

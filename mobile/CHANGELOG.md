@@ -10,10 +10,12 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ### Changed
 - When the speech model is missing on your Mac, the phone points to Dictation in the Mac's Settings, where the download now is.
 - The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.
-- `/autocompact` is not sent from the phone; it points you to the setting on your computer.
+- `/autocompact` is not sent from the phone; it points you to the setting on your computer. A Mac without that setting still gets the command.
 ### Fixed
 - What's new after an update no longer runs off the bottom of the screen when its lines are long: each is cut to two lines, and See all changes, always in reach, opens the whole text.
 - Opening a session that is working no longer misses a message that arrives at that very moment.
+- With more than one Mac, the open session is read again when its Mac comes back, so nothing said meanwhile is missing.
+- Going back to a session while it is being rewound no longer brings the rewound messages back.
 - Removing a worktree that takes long no longer reports a failure while the Mac is still removing it.
 
 ## [0.33.0] — 2026-12-30

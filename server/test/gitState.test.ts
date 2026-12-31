@@ -95,6 +95,20 @@ describe('resolveGitDirs', () => {
   });
 });
 
+describe('a submodule', () => {
+  it('is its own checkout, not a worktree of the repository it sits in', () => {
+    const repo = mainCheckout(dir, 'ref: refs/heads/main\n');
+    const gitDir = join(repo, '.git', 'modules', 'lib');
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/feat/x\n');
+    const tree = join(repo, 'lib');
+    mkdirSync(tree);
+    writeFileSync(join(tree, '.git'), 'gitdir: ../.git/modules/lib\n');
+    expect(resolveGitDirs(tree)).toEqual({ root: tree, gitDir, commonDir: gitDir, worktree: false });
+    expect(locateGit(tree)?.location).toEqual({ ref: 'feat/x', detached: false, worktree: false, defaultBranch: false });
+  });
+});
+
 describe('defaultBranchOf', () => {
   it('takes the name from origin/HEAD', () => {
     const gitDir = join(dir, '.git');

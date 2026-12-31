@@ -115,3 +115,19 @@ describe('select, on a session that is working', () => {
     expect(handlers.size).toBe(0)
   })
 })
+
+describe('a transcript that changes under a read', () => {
+  const rewound: ChatMessage = { id: 'u9:0', uuid: 'u9', role: 'assistant', text: 'rewound' }
+
+  it('is read again when its branch changed while it was being opened', async () => {
+    vi.mocked(api.getMessages)
+      .mockImplementationOnce(async () => {
+        publish('session:s1', { event: 'transcript_reset' })
+        return [older, rewound]
+      })
+      .mockResolvedValueOnce([older])
+    await useOrbital.getState().select('s1')
+
+    expect(useOrbital.getState().transcripts.s1).toEqual([older])
+  })
+})

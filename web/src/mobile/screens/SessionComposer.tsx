@@ -165,7 +165,7 @@ function LiveComposer({ id }: { id: string }) {
     const text = draft.trim()
     setError(null)
     // `/autocompact` with something attached too: the Mac refuses it either way, and what is attached stays.
-    if (isDesktopCommand(text) && (!attachments.armed || isAutoCompactCommand(text))) {
+    if (isDesktopCommand(text, useOrbital.getState().sessions[id]) && (!attachments.armed || isAutoCompactCommand(text))) {
       setComposerDraft(id, '')
       setError(desktopCommandLine(text, { rewind: canRewind, mcp: canMcp }))
       return

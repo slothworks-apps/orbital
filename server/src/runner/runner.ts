@@ -461,6 +461,8 @@ export class Runner {
   readonly availability: ProviderAvailability;
   /** See the `folderExists` dep; the routes ask it before a revive. */
   readonly folderExists: (path: string) => boolean;
+  /** Whether git is deleting the folder now: still on disk, but nothing may start in it. Set by the routes. */
+  folderGoing: (path: string) => boolean = () => false;
   private newSessionId: () => string;
   private sleepAfterMs: number;
   private stopHookCancelResultMs: number;
@@ -848,7 +850,8 @@ export class Runner {
     this.hub = deps.hub;
     this.providers = new ProviderRegistry([new ClaudeDriver(deps), ...(deps.drivers ?? [])]);
     this.availability = new ProviderAvailability(this.providers, { contextWindows: deps.contextWindows });
-    this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
+    const exists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
+    this.folderExists = (path) => !this.folderGoing(path) && exists(path);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
     this.stopHookCancelResultMs = deps.stopHookCancelResultMs ?? STOP_HOOK_CANCEL_RESULT_MS;
