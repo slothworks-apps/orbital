@@ -15,7 +15,9 @@ import { sessionSupports } from '../version'
 import { useEndWorktreeRow } from '../../lib/useEndWorktreeRow'
 import { Checkbox } from '../../ui/Checkbox'
 import { TextArea } from '../../ui/Input'
-import { forkEnabled } from '../../lib/experimental'
+import { forkEnabled, houstonEnabled } from '../../lib/experimental'
+import { HoustonGlyph } from '../../houston/glyphs'
+import { openHouston } from '../../houston/store'
 import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../../lib/fork'
 import { useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
 import { BottomSheet, ConfirmBody } from '../ui'
@@ -63,6 +65,7 @@ export function SessionMenuSheet({
   // Every item, tool images too: the total, as 24g puts it beside the row.
   const mediaCount = useMedia((s) => s.lists[session.id]?.length ?? 0)
   const tag = tags.find((t) => t.id === session.tagIds[0])
+  const houston = useOrbital((s) => houstonEnabled(s.settings))
   const forks = useOrbital((s) => forkEnabled(s.settings)) && sessionSupports('fork', session.id)
   // Move to the main checkout, for a worktree session whose Mac serves it (spec
   // 2026-12-08-move-a-session-to-another-folder-design § Phone).
@@ -465,6 +468,20 @@ export function SessionMenuSheet({
     const moves = shape.items.includes(MOVE_ITEM)
     const list = (
       <>
+        {houston && (
+          // `Feature - Houston` 88g: in a session the way in is here, never beside the composer.
+          <>
+            <Row
+              glyph={<span className="text-ink-500/75"><HoustonGlyph size={17} /></span>}
+              label="Houston"
+              onPress={() => {
+                onClose()
+                openHouston()
+              }}
+            />
+            <div className="mx-2.5 my-1.5 h-px bg-line/10" />
+          </>
+        )}
         {mediaCount > 0 && (
           // canvas 24g: Media first, with its own divider; absent without media (24h B).
           <>

@@ -1187,6 +1187,11 @@ export class GroupFederation implements SwappableClient {
     this.emitHub({ topic: LIMITS_TOPIC, event: 'limits', limits: { dirs: this.limitsDirs() } })
   }
 
+  /** The member a request naming none goes to. */
+  defaultId(): string | null {
+    return this.defaultSource()?.id ?? null
+  }
+
   /** The member the last new session started on, while it is up; else the first that is. */
   private defaultSource(): Source | null {
     const last = this.lastSpawn !== null ? this.sourcesById.get(this.lastSpawn) : undefined

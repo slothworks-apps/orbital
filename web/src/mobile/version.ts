@@ -129,6 +129,12 @@ export const MAC_FEATURES = {
    * words and starts Claude, so against it the phone offers no choice of agent.
    */
   providers: '0.57.0',
+  /**
+   * Houston: `POST /api/command` on the allowlist, and `command` with a recording (spec
+   * 2026-12-30-command-orbital-in-words-design § Phone). Against an older Mac the phone shows
+   * no Houston at all.
+   */
+  houston: '0.59.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

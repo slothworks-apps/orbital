@@ -118,12 +118,12 @@ export function setHoustonText(text: string): void {
   set({ text })
 }
 
-/** What a take was heard as: after a draft it follows on, over an answer it is the next command. Houston starts on it by itself. */
-export function hearHouston(heard: string): void {
+/** What a take was heard as: after a draft it follows on, over an answer it is the next command. Houston starts on it by itself, unless `start` is false. */
+export function hearHouston(heard: string, start = true): void {
   const { text, sent } = get()
   const draft = text.trim()
   set({ text: draft && draft !== sent ? `${draft} ${heard}` : heard })
-  void submitHouston()
+  if (start) void submitHouston()
 }
 
 /** Stop, or a click into the text: the field is the user's again, as it was. */

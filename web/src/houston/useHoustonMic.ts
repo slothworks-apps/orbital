@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useDictationCore, type DictationBackend, type DictationCore } from '../panels/dictation/useDictationCore'
 import { hearHouston } from './store'
 
@@ -7,12 +7,16 @@ import { hearHouston } from './store'
  * microphone records at a time and a failed take can be tried again. What is
  * heard goes to be understood by itself (`Feature - Houston` 88c 3).
  */
-export function useHoustonMic({ shown, endOnPauseMs, backend, onMic, onNothing }: {
+export function useHoustonMic({ shown, endOnPauseMs, backend, onMic, startsItself }: {
   shown: boolean
   endOnPauseMs: number | null
   backend: DictationBackend
   onMic?: (moment: 'start' | 'end') => void
-}& { onNothing?: () => void }): DictationCore {
+  /** False keeps the text of this take in the field until Run (the phone was put away meanwhile). */
+  startsItself?: () => boolean
+}): DictationCore {
+  const starts = useRef(startsItself)
+  starts.current = startsItself
   const core = useDictationCore({
     scope: 'houston',
     shown,
@@ -20,7 +24,7 @@ export function useHoustonMic({ shown, endOnPauseMs, backend, onMic, onNothing }
     autoSend: false,
     endOnPauseMs,
     backend,
-    field: { insert: hearHouston },
+    field: { insert: (text) => hearHouston(text, starts.current?.() ?? true) },
     onMic,
   })
   const { phase } = core.state
@@ -29,11 +33,5 @@ export function useHoustonMic({ shown, endOnPauseMs, backend, onMic, onNothing }
   useEffect(() => {
     if (phase === 'inserted') dispatch({ type: 'edited' })
   }, [phase, dispatch])
-  const nothing = useRef(onNothing)
-  nothing.current = onNothing
-  const toldNothing = useCallback(() => nothing.current?.(), [])
-  useEffect(() => {
-    if (phase === 'nothing') toldNothing()
-  }, [phase, toldNothing])
   return core
 }

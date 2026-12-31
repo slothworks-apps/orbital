@@ -10,6 +10,8 @@ related:
   - an-orbital-session-drives-orbital-through-a-catalog
   - orbitals-own-questions-go-to-the-sessions-provider
   - why-orbital
+  - the-window-runs-houstons-steps
+  - take-back-a-message-sent-by-houston
 tags:
   - labs
   - server
@@ -24,7 +26,8 @@ its Settings section. The name does not explain itself, so the Labs row and the
 section carry a line under it: "Say or type what you want, and Orbital does it."
 
 The look is drawn in `Feature - Houston` on the design canvas, artboards 88a–88j
-(§ Design). Points marked *(proposed)* were not discussed yet.
+(§ Design). Points marked *(proposed)* were not discussed yet. Phase 1 is built;
+§ As built says where it differs.
 
 ## Why
 
@@ -108,8 +111,7 @@ without a class counts as *confirm*. `update_settings` is classed per key.
 - Ending a session always waits for a click, and says that what it is doing now
   stops. It has Undo: the session is reopened, the stopped work does not come back.
 - A tag that does not exist is always asked about, whatever *Starting work* says.
-- Undo of a sent message is offered only while the session has not read it, and only
-  where the provider can take a message back.
+- A sent message has no Undo ([[take-back-a-message-sent-by-houston]]).
 
 ### A choice
 
@@ -146,7 +148,7 @@ it"). Later steps can refer to the session an earlier one started.
 
 ### Finding a session
 
-By title, folder, tags, state, last activity and first message. Ended sessions
+By title, folder, tags, state and last activity. Ended sessions
 count too. Sessions without a title and those in temporary folders are left out.
 
 ### Errors
@@ -211,10 +213,10 @@ The recording does not. The command, the names of projects, tags and harnesses,
 and the titles of sessions go to Claude under the default profile, on the
 user's plan, about 5,000 tokens a command. Labs says so at the switch.
 
-*(proposed)* A title comes from its conversation, and a conversation never
+A title comes from its conversation, and a conversation never
 reaches another provider by Orbital's own doing
 ([[orbitals-own-questions-go-to-the-sessions-provider]]). So a session of
-another provider, or of another profile, is sent without its title, by folder
+another provider, or of another account, is sent without its title, by folder
 and state only.
 
 ## Phases
@@ -257,6 +259,23 @@ Typing works on every system. The mic is there only where dictation is.
 - Ending a session is not marked "can't be undone" and has Undo.
 - A message is not rewritten beyond who it speaks to.
 - *Radio chatter* is not drawn: a plain switch row in Settings → Houston.
+
+## As built (phase 1)
+
+- **The client says what other devices run.** The Mac that is asked knows only its own
+  sessions, so the request carries the sessions of the group's other devices, as this
+  window holds them. The phone sends all of its sessions, and the Mac drops its own.
+- **One tag.** A session wears one tag, so the forms choose one; 88e draws two.
+- **Navigation goes last in a list**, since opening a session or a view leaves the screen
+  the rest would report to. One such step alone closes the field.
+- **A session that asks something takes no message.** The form offers Open instead of
+  Send; in a list the step fails with that reason. A text would otherwise answer the card.
+- **A started session is not opened by itself.** Done has Open.
+- **The main window only.** A session's own window has no Houston.
+- **On the phone** the three settings follow the Mac and are changed there. Stats and the
+  error log are not opened: they are the Mac's screens. The button is left out while no
+  device is awake. A take cut by leaving the app waits in the field for Run.
+- **Closing on the desktop while it listens** throws the recording away, as on the phone.
 
 ## Prompt for Claude Design
 

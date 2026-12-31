@@ -77,6 +77,12 @@ Tags (create, rename, recolour, move their cluster, delete), a session's
 tags, and the rules that tag automatically (add, reorder, enable, delete,
 preview) — areas `tags` and `tag_rules`.
 
+## Houston
+
+Labs. The user says or types a command and the window runs it; a session does not reach
+it. It covers starting, finding and opening a session, a message, a session's own actions
+and tags. The trust rules are in [[the-window-runs-houstons-steps]].
+
 ## Settings
 
 Every setting through `get_settings` and `update_settings`: map theme and

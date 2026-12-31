@@ -81,9 +81,8 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
   const { phase } = mic.state
   const waving = phase === 'listening' || phase === 'transcribing'
 
+  // While it listens too: closing throws the recording away.
   useEscapeLayer(open, closeHouston)
-  // Registered after it, so esc first ends the recording.
-  useEscapeLayer(phase === 'listening', () => mic.dispatch({ type: 'escape' }))
 
   // A press anywhere else closes it. React hears presses in the menus its
   // fields portal to the body too, which are inside for it and not for the DOM.
