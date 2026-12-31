@@ -382,6 +382,17 @@ const SHEET_VARIANTS = {
     handle: 'h-[22px]',
   },
   /**
+   * `Feature - Phone session header` 89c: Session details and its pages, as
+   * tall as what is in it up to 92 % of the screen, a fixed head over a
+   * middle that scrolls. The inside pads itself.
+   */
+  details: {
+    backdrop: 'bg-shade/62',
+    panel:
+      'flex max-h-[92%] flex-col rounded-t-[22px] border border-b-0 border-line/18 bg-panel-solid shadow-[0_-20px_60px_color-mix(in_oklab,_var(--color-shadow)_60%,_transparent)]',
+    handle: 'h-[18px] shrink-0',
+  },
+  /**
    * `Feature - Move session folder` 75c: the menu's shell with 18px sides,
    * never taller than 60 % of the screen.
    */
@@ -439,12 +450,13 @@ export function BottomSheet({
   onDismiss,
   variant = 'menu',
   swipeToDismiss = false,
+  onBack,
   height,
   children,
 }: {
   /** The sheet's accessible name: its title, or what its menu is for. */
   label: string
-  /** Backdrop tap and the hardware back button — and a swipe down, with `swipeToDismiss`. */
+  /** Backdrop tap and the hardware back button (`onBack` aside) — and a swipe down, with `swipeToDismiss`. */
   onDismiss: () => void
   variant?: keyof typeof SHEET_VARIANTS
   /**
@@ -453,12 +465,14 @@ export function BottomSheet({
    * list instead; mark such a list `data-sheet-scroll`.
    */
   swipeToDismiss?: boolean
+  /** On a page inside the sheet: the hardware back button leaves the page, not the sheet. */
+  onBack?: () => void
   /** A fixed height for the panel (a CSS length): a sheet with detents sets it. */
   height?: string
   children: ReactNode
 }) {
-  const entry = useRef({ dismiss: onDismiss })
-  entry.current.dismiss = onDismiss
+  const entry = useRef({ dismiss: onBack ?? onDismiss })
+  entry.current.dismiss = onBack ?? onDismiss
   useEffect(() => registerSheet(entry.current), [])
   const touchY = useRef<number | null>(null)
   const look = SHEET_VARIANTS[variant]

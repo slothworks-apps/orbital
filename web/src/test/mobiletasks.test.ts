@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BackgroundTask, ChatMessage, Subagent } from '../lib/types'
 import { asOfLabel } from '../mobile/format'
 import {
-  chipLabel,
+  moonCounts,
   clockLabel,
   elapsedLabel,
   orderSubagents,
@@ -43,16 +43,16 @@ describe('elapsedLabel', () => {
   })
 })
 
-describe('chipLabel', () => {
+describe('moonCounts', () => {
   it('counts every subagent and the running tasks', () => {
     const tasks = [task({ id: '1' }), task({ id: '2', state: 'ended', exitCode: 1 })]
-    expect(chipLabel([agent({ id: '1' }), agent({ id: '2' }), agent({ id: '3' })], tasks)).toBe('3 · ▣ 1')
+    expect(moonCounts([agent({ id: '1' }), agent({ id: '2' }), agent({ id: '3' })], tasks)).toEqual({ subagents: 3, tasks: 1 })
   })
 
   it('counts every task once none runs, and is absent with neither', () => {
-    expect(chipLabel([], [task({ state: 'ended' }), task({ id: '2', state: 'ended' })])).toBe('▣ 2')
-    expect(chipLabel([agent()], [])).toBe('1')
-    expect(chipLabel([], [])).toBeNull()
+    expect(moonCounts([], [task({ state: 'ended' }), task({ id: '2', state: 'ended' })])).toEqual({ subagents: 0, tasks: 2 })
+    expect(moonCounts([agent()], [])).toEqual({ subagents: 1, tasks: 0 })
+    expect(moonCounts([], [])).toBeNull()
   })
 })
 

@@ -8,7 +8,7 @@ import { PageGlyph } from '../../ui/UtilityButton'
 /**
  * A bare name's matches on the phone (spec
  * 2026-11-02-bare-file-names-and-path-menu-design § The phone; canvas
- * `Feature - Path menu glyphs` 1f): the 10i ⋯ sheet — same handle, mono
+ * `Feature - Path menu glyphs` 1f): the 10i sheet — same handle, mono
  * title, 52 px rows. A tap on a row opens that file's text preview; a tap on
  * the scrim only closes the sheet. It picks a file and offers no actions:
  * copying is the long-press on the chip, as before. The sheet scrolls, so it

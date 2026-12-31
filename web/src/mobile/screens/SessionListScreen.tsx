@@ -34,7 +34,7 @@ import { countedBySummary, loadEndedFold } from '../endedFold'
 import { isMacAsleep, useMobile } from '../state'
 import { anySupports, sessionSupports } from '../version'
 import { figureOf } from '../progress/figure'
-import { ArmedListLine } from '../alert/AlertSheet'
+import { ArmedListLine } from '../alert/AlertPage'
 import { opensTask } from '../subagents/model'
 import { MobileScreen, PrimaryButton } from '../ui'
 import { WhereLine } from '../where/WhereLine'
@@ -638,10 +638,10 @@ function SessionRow({
             (dirMark ? (
               <span className="flex min-w-0 items-center gap-1.5">
                 <ClaudeDirMark mono={dirMark.mono} size="phone" />
-                <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
+                <WhereLine session={session} dotColor={moonColor} dim={offline} provider={provider} device={device} />
               </span>
             ) : (
-              <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
+              <WhereLine session={session} dotColor={moonColor} dim={offline} provider={provider} device={device} />
             ))}
           {asleepCounts !== null && <span className="font-mono fs-11 text-ink-900/60">{asleepCounts}</span>}
           {reason && (

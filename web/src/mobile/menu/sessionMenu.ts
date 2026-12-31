@@ -6,7 +6,7 @@ import { modeShapeOf } from '../../lib/providers'
 import type { PermissionModeInfo } from '@orbital/shared/providers'
 
 /**
- * The ⋯ sheet's logic (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j):
+ * The logic of Session details' actions (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j):
  * what End's and Clear's confirms list, and when Rename may save. Which items
  * a session gets is `menuFor` in `lib/sessionMenu`, shared with the desktop's
  * context menu. Pure, so the components only draw it.

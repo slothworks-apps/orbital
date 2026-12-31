@@ -65,19 +65,23 @@ export const opensSubagent = (agent: Subagent): boolean => agent.toolUseId !== u
 /** A task opens its output only when it has one: shells and monitors with a file. */
 export const opensTask = opensOutput
 
-/**
- * The 9b header chip (canvas 10f): "3 · ▣ 1" — every subagent, then the
- * running tasks, or every task once none runs. Null when the session has
- * neither: no chip.
- */
-export function chipLabel(subagents: readonly Subagent[], tasks: readonly BackgroundTask[]): string | null {
-  const parts: string[] = []
-  if (subagents.length > 0) parts.push(String(subagents.length))
-  if (tasks.length > 0) {
-    const running = tasks.filter(taskRunning).length
-    parts.push(`▣ ${running > 0 ? running : tasks.length}`)
-  }
-  return parts.length > 0 ? parts.join(' · ') : null
+/** What the header counts: every subagent, and the running tasks, or every task once none runs. */
+export interface MoonCounts {
+  subagents: number
+  tasks: number
+}
+
+/** The header's counts (canvas 89a). Null when the session has neither: no counter. */
+export function moonCounts(subagents: readonly Subagent[], tasks: readonly BackgroundTask[]): MoonCounts | null {
+  if (subagents.length === 0 && tasks.length === 0) return null
+  const running = tasks.filter(taskRunning).length
+  return { subagents: subagents.length, tasks: running > 0 ? running : tasks.length }
+}
+
+/** The counts in words, for a screen reader: "3 subagents, 1 background task". */
+export function moonCountsLabel({ subagents, tasks }: MoonCounts): string {
+  const say = (n: number, what: string) => (n === 0 ? null : `${n} ${what}${n === 1 ? '' : 's'}`)
+  return [say(subagents, 'subagent'), say(tasks, 'background task')].filter(Boolean).join(', ')
 }
 
 /**

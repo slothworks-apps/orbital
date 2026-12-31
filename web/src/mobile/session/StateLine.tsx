@@ -11,14 +11,16 @@ import { headerState, type HeaderStateKind } from '../stateWords'
 import type { SlotProps } from './slot'
 
 /**
- * The neutral ink of the still states: canvas 10k's limit wait, 10c's
+ * The neutral ink of the still states (canvas 89b): canvas 10k's limit wait, 10c's
  * reviewer and 10b's reopened step. Never amber — none of them asks anything.
  */
 const NEUTRAL_INK: Record<Exclude<HeaderStateKind, 'plain' | 'gate'>, string> = {
-  limit: swatch('ink-600', 0.8),
-  reviewer: swatch('ink-600', 0.75),
-  reopened: swatch('ink-600', 0.75),
+  limit: swatch('ink-500', 0.85),
+  reviewer: swatch('ink-500', 0.85),
+  reopened: swatch('ink-500', 0.85),
 }
+
+const ASLEEP_INK = swatch('ink-500', 0.85)
 
 /**
  * Header row 2, first: the state's mark and word (`stateWords.ts`), and on
@@ -36,15 +38,17 @@ export function StateLine({ session, offline }: SlotProps) {
   const now = useNow(true, CLOCK_TICK_MS)
   const state = headerState({ session, offline, asOf, now, reopenedStep })
   const key = sessionStateKey(session)
-  const ink = state.kind === 'plain' || state.kind === 'gate' ? stateColor(key) : NEUTRAL_INK[state.kind]
+  // 89b "Computer asleep": what it WAS is past, so it takes the still ink too.
+  const wasPlain = offline && state.kind === 'plain'
+  const ink = wasPlain ? ASLEEP_INK : state.kind === 'plain' || state.kind === 'gate' ? stateColor(key) : NEUTRAL_INK[state.kind]
 
   return (
     <span
-      className="flex shrink-0 items-center gap-[7px] pr-2.5 font-mono fs-10.5 tracking-[0.1em]"
+      className="flex items-center gap-[7px] font-mono fs-10.5 tracking-[0.03em]"
       style={{ color: ink }}
     >
-      {state.kind === 'plain' ? (
-        <Glyph session={session} offline={offline} />
+      {state.kind === 'plain' && !wasPlain ? (
+        <Glyph session={session} offline={false} />
       ) : state.kind === 'gate' ? (
         // Canvas 10b: a 7 px square turned to a diamond, filled, still.
         <span
@@ -53,10 +57,10 @@ export function StateLine({ session, offline }: SlotProps) {
           style={{ background: ink }}
         />
       ) : (
-        // Canvas 10k, 10c: a hollow 7 px dot, still.
+        // Canvas 10k, 10c, 89b asleep: a hollow 7 px dot, still.
         <span
           aria-hidden
-          className="box-border block h-[7px] w-[7px] shrink-0 rounded-full border-[1.5px] border-ink-600/75"
+          className="box-border block h-[7px] w-[7px] shrink-0 rounded-full border-[1.3px] border-ink-500/85"
         />
       )}
       {state.word}

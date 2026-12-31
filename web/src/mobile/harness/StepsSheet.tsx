@@ -8,7 +8,7 @@ import { RecordSheet } from './RecordSheet'
 import { useOrbital } from '../../store/store'
 import { useSessionAlert } from '../../lib/useSessionAlert'
 import { BellGlyph } from '../../ui/BellGlyph'
-import { toggleFromPhone, useOffersAlert } from '../alert/AlertSheet'
+import { toggleFromPhone, useOffersAlert } from '../alert/AlertPage'
 import type { ApiSession } from '../../lib/types'
 
 /**

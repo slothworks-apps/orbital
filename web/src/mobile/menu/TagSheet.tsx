@@ -4,7 +4,7 @@ import { tagColor, type Tag } from '../../lib/types'
 export const SHEET_LABEL = 'px-2.5 pb-2 pt-0.5 font-mono fs-10 tracking-[0.18em] text-ink-900/60'
 
 /**
- * Change tag, swapped into the ⋯ sheet (canvas 10i, 10j CHANGE TAG): the
+ * Change tag, swapped into Session details (canvas 10i, 10j CHANGE TAG): the
  * Mac's tags as rows with their dot, ✓ and a faint fill on the current one.
  * Picking saves and closes; creating or editing tags stays on the Mac.
  */

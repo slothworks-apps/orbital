@@ -2,44 +2,31 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isReadOnly } from '../../lib/types'
 import { progress } from '../harness/gate'
-import { SEGMENT_INK, StepsSheet } from '../harness/StepsSheet'
+import { StepsSheet } from '../harness/StepsSheet'
 import { useHarness } from '../harness/useHarness'
 import { SheetPresence } from '../ui'
+import { Counter, CounterIcon } from './Counter'
 import type { SlotProps } from './slot'
 
 /**
- * Header row 2, after the state: the harness's step segments and "4/7 ▸",
- * tapping into the steps sheet (spec 2026-10-05-mobile-next § 1; canvas
- * 10b). Reads before the harness arrives from the snapshot's `harnessStep`;
- * the sheet opens once the harness is held. Still, like the gate.
+ * Header row 2's first counter: the harness's step, "4/7", tapping into the
+ * steps sheet (spec 2026-10-05-mobile-next § 1; canvas 89a). Reads before the
+ * harness arrives from the snapshot's `harnessStep`; the sheet opens once the
+ * harness is held.
  */
 export function HarnessProgress({ session }: SlotProps) {
   const { harness, events } = useHarness(session.id)
   const [open, setOpen] = useState(false)
   if (isReadOnly(session)) return null
-  const reading = progress(harness, events, session)
-  if (!reading) return null
+  const count = progress(harness, session)
+  if (!count) return null
 
   return (
     <>
-      <button
-        type="button"
-        aria-label={`Harness steps, ${reading.count}`}
-        disabled={!harness}
-        onClick={() => setOpen(true)}
-        className="flex h-11 shrink-0 items-center gap-[7px] px-2 font-mono fs-10.5 text-ink-500/80"
-      >
-        {/* Canvas 10b: 5 × 10 px segments, 2 px apart. */}
-        <span aria-hidden className="flex gap-0.5">
-          {reading.tones.map((tone, i) => (
-            <span key={i} className="block h-2.5 w-[5px] rounded-[1.5px]" style={{ background: SEGMENT_INK[tone] }} />
-          ))}
-        </span>
-        {reading.count}
-        <span aria-hidden className="fs-9 text-ink-900/60">
-          ▸
-        </span>
-      </button>
+      <Counter label={`Harness steps, ${count.replace('/', ' of ')}`} open={open} disabled={!harness} onPress={() => setOpen(true)}>
+        <CounterIcon kind="progress" />
+        {count}
+      </Counter>
       {/* Out of the header: a fixed sheet inside a clipped or transformed ancestor is cut away. */}
       {createPortal(
         <SheetPresence>

@@ -5,15 +5,16 @@ import type { ApiSession } from '../../lib/types'
 import { useSessionNotes } from '../../lib/useSessionNotes'
 import { DeletedNote, LabsMark, NoteCard, useNotesList } from '../../panels/NotesPanel'
 import { useOrbital } from '../../store/store'
-import { CloseGlyph, NoteGlyph } from '../../ui/UtilityButton'
+import { CloseGlyph } from '../../ui/UtilityButton'
 import { BottomSheet, SheetPresence } from '../ui'
 import { sessionSupports } from '../version'
+import { Counter, CounterIcon } from '../session/Counter'
 import type { SlotProps } from '../session/slot'
 
 /**
  * Which session's notes sheet is open, and the note it opened at (spec
  * 2026-12-12-session-notes-design § Phone; canvas `Feature - Session notes`
- * 77e). "3 notes ›" in the status row opens it; a save row in the transcript
+ * 77e). The counter in header row 2 opens it; a save row in the transcript
  * opens it at that note (`NoteRowPhoneContext`).
  */
 const useNotesSheet = create<{ sessionId: string | null; focus: string | null }>(() => ({ sessionId: null, focus: null }))
@@ -32,29 +33,17 @@ function useOffersNotes(session: ApiSession): boolean {
   return sessionSupports('sessionNotes', session.id) && shown && (session.noteCount ?? 0) > 0
 }
 
-/**
- * The way in (77e): "3 notes ›" at the right end of the status row, a 44 px
- * target, only while the session has notes. The phone has no chip row.
- */
+/** The way in: header row 2's last counter (canvas 89a), only while the session has notes. */
 export function NotesReadout({ session }: SlotProps) {
   const offered = useOffersNotes(session)
+  const open = useNotesSheet((s) => s.sessionId === session.id)
   if (!offered) return null
   const count = session.noteCount ?? 0
   return (
-    <button
-      type="button"
-      aria-label={`Session notes: ${count}`}
-      onClick={() => openNotesSheet(session.id)}
-      className="flex h-11 shrink-0 items-center"
-    >
-      {/* 77e: 36 px tall inside the row's 44, 12 px sides. */}
-      <span className="mr-0.5 flex h-9 items-center gap-[7px] rounded-[10px] px-3 fs-13.5 font-semibold text-ink-200/90">
-        <span className="flex text-ink-500/70">
-          <NoteGlyph />
-        </span>
-        {count} {count === 1 ? 'note' : 'notes'} ›
-      </span>
-    </button>
+    <Counter label={`${count} ${count === 1 ? 'note' : 'notes'}`} open={open} onPress={() => openNotesSheet(session.id)}>
+      <CounterIcon kind="notes" />
+      {count}
+    </Counter>
   )
 }
 

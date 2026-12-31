@@ -237,29 +237,21 @@ export function segmentTone(kind: StepKind): SegmentTone {
 }
 
 /**
- * The header's segments and count. From the harness when one is held; else
- * from the snapshot's `harnessStep` (the steps before it done, its own tone
- * from the gate), so the header reads before the harness arrives.
+ * The header's count, "4/7". From the harness when one is held; else from the
+ * snapshot's `harnessStep`, so the header reads before the harness arrives.
  */
 export function progress(
   harness: SessionHarness | null | undefined,
-  events: readonly HarnessEvent[],
-  session: Pick<ApiSession, 'harnessStep' | 'harnessGate'>,
-): { tones: SegmentTone[]; count: string } | null {
+  session: Pick<ApiSession, 'harnessStep'>,
+): string | null {
   if (harness && harness.removedAt == null && harness.steps.length > 0) {
-    const tones = kindsOf(harness, events).map(segmentTone)
     const at = currentIndex(harness)
     const total = harness.steps.length
-    return { tones, count: at === -1 ? `${total}/${total}` : `${at + 1}/${total}` }
+    return `${at === -1 ? total : at + 1}/${total}`
   }
   const step = session.harnessStep
   if (!step || step.total <= 0) return null
-  const here: SegmentTone =
-    session.harnessGate === 'waiting' ? 'waiting' : session.harnessGate === 'reviewing' ? 'reviewing' : 'active'
-  const tones = Array.from({ length: step.total }, (_, i): SegmentTone =>
-    i < step.index ? 'done' : i === step.index ? here : 'pending',
-  )
-  return { tones, count: `${Math.min(step.index + 1, step.total)}/${step.total}` }
+  return `${Math.min(step.index + 1, step.total)}/${step.total}`
 }
 
 /** One rail row of the steps sheet (10b fourth phone, `hSteps`). */

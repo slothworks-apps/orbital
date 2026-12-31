@@ -94,8 +94,8 @@ left as it was read then.
 | Feature | Desktop | Phone today | Verdict | Why / cost |
 |---|---|---|---|---|
 | New session | Dialog: dir, mode, model, prompt, tags | 9d: dir, mode, model, prompt, photos | There | Gaps: no custom "Other…" model, no tag, no harness start. |
-| Switch permission mode | `ModeSwitcher` | Dot opens the four cards | There | [[2026-10-09-switch-model-and-mode-from-the-phone-design]]. |
-| Switch model | `ModelSwitcher` | Chip opens the catalog, asks first | There | Same spec. |
+| Switch permission mode | `ModeSwitcher` | A page of Session details | There | [[2026-10-09-switch-model-and-mode-from-the-phone-design]]. |
+| Switch model | `ModelSwitcher` | A page of Session details, asks first | There | Same spec. |
 | End session | Strip button, `EndDialog` | None | There (0.3.0) | `POST …/end` allowlisted. Sessions end only by hand, so ending from the phone keeps that rule. Goes in the ⋯ sheet. |
 | Clear and start over | Strip button, `ClearDialog` | None | There (0.3.0) | `POST …/clear` allowlisted; the harness "continue" option has to come along. |
 | Reopen an ended session | Yes | A send revives it | There (by sending) | `POST …/reopen` allowlisted if an explicit action is wanted. |
@@ -115,8 +115,8 @@ left as it was read then.
 | Map themes (archipelago, desk) | Settings → Appearance | n/a | Never | Map-only. |
 | Black hole / trash, declutter | Map | n/a | Never | Map-only. |
 | Context gauge (header, arc on planets, /compact badge) | Header gauges, planet arc | None | There (0.3.0) | `contextUsedTokens` is already on the session the phone holds; a small bar in the 9b header is UI only. |
-| Git: branch | Header where-line | `⎇ branch` on rows and header | There | — |
-| Git: worktree, PR, line changes | Header | None | Add — later | Data rides on the session from the store; `POST /api/branch-status/refresh` is not needed for reading. |
+| Git: branch | Header where-line | `⎇ branch` on rows, a row of Session details | There | — |
+| Git: worktree, PR, line changes | Header | Rows of Session details | There | [[2026-12-31-phone-session-details-design]]. |
 | Fit, deselect, frame rate | Map commands, settings | n/a | Never | Map-only. |
 
 ### Settings

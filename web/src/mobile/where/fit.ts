@@ -4,8 +4,7 @@ import { treesCompactText, treesCountText, type WhereForm } from '../../lib/wher
 /**
  * How the phone's where line — project · mark branch · count — shares a
  * narrow row (canvas `Feature - Git worktree` 2h, WHAT GIVES WAY, IN ORDER;
- * spec 2026-10-07-live-working-tree-design, The phone). The same order in the
- * session list row and the session screen's header:
+ * spec 2026-10-07-live-working-tree-design, The phone). The order:
  *
  * 0. everything in full;
  * 1. the count drops its word: "+3 worktrees" → tree mark + "+3";
@@ -50,8 +49,6 @@ export interface WhereFitInput {
   /** The line's measured width; null before it has one, which draws everything in full. */
   availPx: number | null
   charPx: number
-  /** What the count spends beyond its text: the header's ▾ and its gap; 0 in the list row. */
-  caretPx: number
 }
 
 export type CountMode = 'full' | 'compact' | 'none'
@@ -70,7 +67,7 @@ function cutTail(text: string, maxChars: number): string {
 }
 
 export function fitWhere(input: WhereFitInput): WhereFit {
-  const { project, form, availPx: avail, charPx: ch, caretPx } = input
+  const { project, form, availPx: avail, charPx: ch } = input
   const branch = form.kind === 'trees' ? '' : input.branch
   const hasCount = form.kind !== 'plain'
   const counted: CountMode = hasCount ? 'full' : 'none'
@@ -81,8 +78,8 @@ export function fitWhere(input: WhereFitInput): WhereFit {
   const markPx = input.inWorktree ? TREE_MARK_PX + MARK_GAP_PX : GLYPH_CH * ch
   const projectPx = (chars: number) => DOT_PX + GAP_PX + chars * ch
   const branchPx = (chars: number) => (branch ? sepPx + markPx + chars * ch : 0)
-  const fullPx = hasCount ? sepPx + treesCountText(form).length * ch + caretPx : 0
-  const compactPx = hasCount ? sepPx + TREE_MARK_PX + COUNT_MARK_GAP_PX + treesCompactText(form).length * ch + caretPx : 0
+  const fullPx = hasCount ? sepPx + treesCountText(form).length * ch : 0
+  const compactPx = hasCount ? sepPx + TREE_MARK_PX + COUNT_MARK_GAP_PX + treesCompactText(form).length * ch : 0
   const fits = (p: number, b: number, c: number) => projectPx(p) + branchPx(b) + c <= avail
 
   if (fits(project.length, branch.length, fullPx)) return { stage: 0, project, branch, count: counted }

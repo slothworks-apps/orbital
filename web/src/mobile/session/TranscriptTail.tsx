@@ -11,7 +11,7 @@ import { useOrbital } from '../../store/store'
 
 /**
  * What ends the session's transcript, in this order: the harness gate's card
- * (T1.1), the limit wait's notice (T5.1), the ⋯ sheet's ✓ line after End or
+ * (T1.1), the limit wait's notice (T5.1), Session details' ✓ line after End or
  * Clear (T4.1), and while the Mac sleeps the 9b divider where the data ends.
  * Each piece draws nothing when it has nothing to say. The live row of a
  * running hook is not here: it sits above the messages waiting behind it

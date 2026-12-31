@@ -92,7 +92,7 @@ export const MAC_FEATURES = {
   /**
    * Session notes: `noteCount` on the session, `GET …/notes`, `DELETE …/notes/:noteId` and
    * `POST …/notes/:noteId/restore` (spec 2026-12-12-session-notes-design § Phone). Against an
-   * older Mac the status row offers no "notes ›" and no sheet opens (an older Mac has no note
+   * older Mac the header counts no notes and no sheet opens (an older Mac has no note
    * tools, so no note rows are written).
    */
   sessionNotes: '0.55.0',

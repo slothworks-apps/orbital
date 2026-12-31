@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { copySessionIdOrReport, reportError } from '../../lib/errors'
-import { IdCardGlyph } from '../../ui/UtilityButton'
-import { shortSessionId } from '../../lib/orbitalMentions'
-import { tagColor, type ApiSession } from '../../lib/types'
+import { DIFF_ADDED_INK_CLASS, DIFF_REMOVED_INK_CLASS } from '../../lib/diff'
+import { homePath } from '../../lib/format'
+import { primaryTag } from '../../lib/primaryTag'
+import { isReadOnly, pendingSetup, tagColor, type ApiSession, type OrbitalModel } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
-import { useSessionModels, useSessionProvider } from '../../store/useProviders'
+import { useProviderMark, useSessionModels, useSessionProvider } from '../../store/useProviders'
 import { endsTerminalProgram, providerModes } from '../../lib/providers'
 import { moveToMainCheckout, reportClearFailure } from '../../store/sessionActions'
 import { patchSession } from '../../store/patchSession'
@@ -17,48 +18,73 @@ import { Checkbox } from '../../ui/Checkbox'
 import { TextArea } from '../../ui/Input'
 import { forkEnabled } from '../../lib/experimental'
 import { FORK_WORDS, ORIGINAL_NOT_ENDED, type ForkMode } from '../../lib/fork'
-import { useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
+import { useSessionAsOf, useSessionDeviceName, useSessionRefusedLine } from '../useDevice'
 import { BottomSheet, ConfirmBody } from '../ui'
-import { noteOutcome } from './MenuOutcome'
-import { RenameSheet } from './RenameSheet'
-import { DELIBERATE_ITEMS, MOVE_ITEM, menuFor, type MenuItem } from '../../lib/sessionMenu'
-import { repoOfWorktreeDir } from '@orbital/shared/worktree'
+import { noteOutcome } from '../menu/MenuOutcome'
+import { RenameSheet } from '../menu/RenameSheet'
+import { menuFor, type MenuItem } from '../../lib/sessionMenu'
 import { workingDirOf } from '../../lib/types'
-import { discardLabel, discardSentence } from '../../lib/setup'
+import { discardLabel, discardSentence, setupGit } from '../../lib/setup'
 import { copySetupPrompt, discardSetup, retrySetup } from '../../store/setupActions'
-import { startWithoutWorktreeOnPhone } from './withoutWorktree'
-import { carriesHarness, clearKeepsLines, endStopsLines } from './sessionMenu'
-import { SHEET_LABEL, TagSheet } from './TagSheet'
-import { MOVE_TO_MAIN_CHECKOUT, folderName, moveOutcome } from '../../lib/relocation'
+import { startWithoutWorktreeOnPhone } from '../menu/withoutWorktree'
+import { carriesHarness, clearKeepsLines, endStopsLines } from '../menu/sessionMenu'
+import { TagSheet } from '../menu/TagSheet'
+import { AlertFact, AlertPage } from '../alert/AlertPage'
+import { asOfLabel } from '../format'
+import { usedOfWindow } from '../limits/context'
+import type { ContextReadout } from '../session/useContextReadout'
+import { changesFact, checkoutText, prText } from './facts'
+import { ModeFact, ModePage } from './ModePage'
+import { ModelFact, ModelPage } from './ModelPage'
+import { Deed, Fact, Hairline, Mono, SheetHead, Tile } from './parts'
+import { MOVE_TO_MAIN_CHECKOUT, moveOutcome } from '../../lib/relocation'
 
-type View = 'menu' | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
+type View =
+  | 'details' | 'model' | 'mode' | 'alert'
+  | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
 
 /**
- * The ⋯ sheet (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j): one
- * bottom sheet whose content swaps in place — the menu, End's and Clear's
- * confirms, Rename, Change tag. Rename, tag and pin write at once and roll
- * back with the composer's error line on failure, as the desktop panel does;
- * End and Clear only ever act from their confirm.
+ * The actions drawn as an icon over a word (89c). The rest — what asks first,
+ * and what needs more words — are the outlined buttons under them.
  */
-/** ✎ with the text-presentation selector: Android draws the bare character as a colour emoji. */
-const TEXT_PENCIL = '\u270E\uFE0E'
+const TILE_ITEMS: ReadonlySet<MenuItem> = new Set(['rename', 'tag', 'pin', 'fork', 'handoff'])
 
-export function SessionMenuSheet({
+/** Buttons whose words do not fit half the sheet; each takes a line of its own. */
+const WIDE_ITEMS: ReadonlySet<MenuItem> = new Set(['without-worktree', 'copy-prompt', 'move-to-repo'])
+
+/**
+ * SESSION DETAILS: everything about an open session that is not its state
+ * (spec 2026-12-31-phone-session-details-design; canvas `Feature - Phone
+ * session header` 89c, 89d) — where it works, what it runs with, and what can
+ * be done with it. The title in the header opens it.
+ *
+ * One sheet whose content swaps in place: the details, a page for the model,
+ * the permissions and the alert, End's and Clear's confirms, Rename, Tag.
+ * Rename, tag and pin write at once and roll back with the composer's error
+ * line on failure, as the desktop panel does; End and Clear only ever act
+ * from their confirm. The worktrees and the context report are sheets of
+ * their own and take this one's place.
+ */
+export function SessionDetailsSheet({
   session,
   offline,
+  context,
+  onTrees,
   onClose,
 }: {
   session: ApiSession
   offline: boolean
+  context: ContextReadout
+  onTrees: () => void
   onClose: () => void
 }) {
-  const [view, setView] = useState<View>('menu')
+  const [view, setView] = useState<View>('details')
+  /** The model a pick is waiting on the confirm for. */
+  const [pendingModel, setPendingModel] = useState<OrbitalModel | null>(null)
   const [busy, setBusy] = useState(false)
   const tags = useOrbital((s) => s.tags)
   const models = useSessionModels(session)
   const provider = useSessionProvider(session)
-  const macName = useSessionDeviceName(session.id)
-  const refused = useSessionRefusedLine(session.id)
   const id = session.id
   // Every item, tool images too: the total, as 24g puts it beside the row.
   const mediaCount = useMedia((s) => s.lists[session.id]?.length ?? 0)
@@ -154,10 +180,10 @@ export function SessionMenuSheet({
       onClose()
     }
   }
-  /** Back to the menu; a note written for one of the two is not carried to the other. */
+  /** Back to the details; a note written for one of the two is not carried to the other. */
   const leaveFork = () => {
     setNote('')
-    setView('menu')
+    setView('details')
   }
 
   // `ClearDialog`'s Clear & start new, with its default: an unfinished harness goes on in the new session.
@@ -218,7 +244,33 @@ export function SessionMenuSheet({
 
   const title = session.title || 'Untitled session'
 
-  let body: ReactNode
+  const has = (item: MenuItem) => shape.items.includes(item)
+  /** `error-log` has none: the phone has no error log of its own; the Mac's holds the detail. */
+  const deeds: Partial<Record<MenuItem, { label: string; press: () => void }>> = {
+    // Canvas 66d: the ways out of a worktree launch that has not started.
+    retry: {
+      label: 'Try again',
+      press: () => {
+        onClose()
+        retrySetup(id)
+      },
+    },
+    'without-worktree': {
+      label: 'Start without a worktree',
+      press: () => {
+        onClose()
+        startWithoutWorktreeOnPhone(id)
+      },
+    },
+    'copy-prompt': { label: copied ? 'Copied' : 'Copy first prompt', press: copyPrompt },
+    'move-to-repo': { label: MOVE_TO_MAIN_CHECKOUT, press: moveToRepo },
+    takeover: { label: 'Take over…', press: () => setView('takeover') },
+    clear: { label: 'Clear…', press: () => setView('clear') },
+    end: { label: 'End session…', press: () => setView('end') },
+    discard: { label: `${session.setup ? discardLabel(session.setup) : 'Discard'}…`, press: () => setView('discard') },
+  }
+
+  let body: ReactNode = null
   if (view === 'discard') {
     body = (
       <ConfirmBody
@@ -236,7 +288,7 @@ export function SessionMenuSheet({
         // 66d: Copy prompt sits between the two, so the text can leave with you.
         also={{ label: copied ? 'Copied' : 'Copy prompt', onPress: copyPrompt }}
         onConfirm={() => void discard()}
-        onCancel={() => setView('menu')}
+        onCancel={() => setView('details')}
         busy={busy}
         cancelWaits
       />
@@ -274,7 +326,7 @@ export function SessionMenuSheet({
         }
         confirmLabel={endRow.endLabel}
         onConfirm={() => void end()}
-        onCancel={() => setView('menu')}
+        onCancel={() => setView('details')}
         busy={busy}
         // 63i ENDING…: Cancel waits with the rest until the End answers.
         cancelWaits
@@ -301,7 +353,7 @@ export function SessionMenuSheet({
         }
         confirmLabel="Take over"
         onConfirm={() => void takeOver()}
-        onCancel={() => setView('menu')}
+        onCancel={() => setView('details')}
         busy={busy}
       />
     )
@@ -315,7 +367,7 @@ export function SessionMenuSheet({
         detail={<Lines lines={clearKeepsLines(session, tags, models, providerModes(session.provider, provider)?.list)} />}
         confirmLabel="Clear and start over"
         onConfirm={() => void clear()}
-        onCancel={() => setView('menu')}
+        onCancel={() => setView('details')}
         busy={busy}
       />
     )
@@ -344,7 +396,7 @@ export function SessionMenuSheet({
       />
     )
   } else if (view === 'rename') {
-    body = <RenameSheet title={session.title} onSave={rename} onCancel={() => setView('menu')} />
+    body = <RenameSheet title={session.title} onSave={rename} onCancel={() => setView('details')} />
   } else if (view === 'tag') {
     body = (
       <>
@@ -352,249 +404,201 @@ export function SessionMenuSheet({
         <div className="h-4" />
       </>
     )
-  } else {
-    const rows: Record<MenuItem, ReactNode> = {
-      rename: <Row key="rename" glyph={<span className="text-ink-500/70">{TEXT_PENCIL}</span>} label="Rename" onPress={() => setView('rename')} />,
-      tag: (
-        <Row
-          key="tag"
-          glyph={<span className="block h-2 w-2 rounded-full" style={{ background: tag ? tagColor(tag.hue) : 'var(--state-neutral)' }} />}
-          label="Change tag"
-          hint={<span className="text-ink-900/60">{tag ? `${tag.name} ›` : '›'}</span>}
-          onPress={() => setView('tag')}
-        />
-      ),
-      pin: (
-        <Row
-          key="pin"
-          glyph={<PinGlyph />}
-          label={pinned ? 'Unpin' : 'Pin to top'}
-          hint={pinned ? <span className="text-accent">pinned</span> : undefined}
-          onPress={togglePin}
-        />
-      ),
-      takeover: (
-        <Row
-          key="takeover"
-          glyph={<span className="text-ink-500/70">→</span>}
-          label="Take over"
-          hint={<AsksFirst />}
-          onPress={() => setView('takeover')}
-        />
-      ),
-      fork: (
-        <Row key="fork" glyph={<span className="text-ink-500/70">⑂</span>} label="Fork" hint={<AsksFirst />} onPress={() => setView('fork')} />
-      ),
-      handoff: (
-        <Row key="handoff" glyph={<span className="text-ink-500/70">⇥</span>} label="Hand off" hint={<AsksFirst />} onPress={() => setView('handoff')} />
-      ),
-      'move-to-repo': (
-        <Row
-          key="move-to-repo"
-          glyph={<FolderGlyph />}
-          label={MOVE_TO_MAIN_CHECKOUT}
-          // 75d: the repository it goes to, on the right.
-          hint={<span className="text-ink-900/50">{folderName(repoOfWorktreeDir(workingDirOf(session)))}</span>}
-          onPress={moveToRepo}
-        />
-      ),
-      clear: (
-        <Row
-          key="clear"
-          glyph={<span className="text-ink-500/70">↺</span>}
-          label="Clear and start over"
-          hint={<AsksFirst />}
-          onPress={() => setView('clear')}
-        />
-      ),
-      end: (
-        <Row
-          key="end"
-          glyph={<span className="box-border block h-[9px] w-[9px] rounded-[1.5px] border-[1.5px] border-ink-500/70" />}
-          label="End session"
-          hint={<AsksFirst />}
-          onPress={() => setView('end')}
-        />
-      ),
-      // Canvas 66d: the ways out of a worktree launch that has not started.
-      retry: (
-        <Row
-          key="retry"
-          glyph={<span className="text-ink-500/70">↻</span>}
-          label="Try again"
-          onPress={() => {
-            onClose()
-            retrySetup(id)
-          }}
-        />
-      ),
-      'without-worktree': (
-        <Row
-          key="without-worktree"
-          glyph={<span className="text-ink-500/70">→</span>}
-          label="Start without a worktree"
-          onPress={() => {
-            onClose()
-            startWithoutWorktreeOnPhone(id)
-          }}
-        />
-      ),
-      'copy-prompt': (
-        <Row
-          key="copy-prompt"
-          glyph={<span className="text-ink-500/70">⧉</span>}
-          label={copied ? 'Copied' : 'Copy first prompt'}
-          onPress={copyPrompt}
-        />
-      ),
-      // The phone has no error log of its own; the Mac's holds the detail.
-      'error-log': null,
-      discard: (
-        <Row
-          key="discard"
-          glyph={<span className="box-border block h-[9px] w-[9px] rounded-[1.5px] border-[1.5px] border-ink-500/70" />}
-          label={session.setup ? discardLabel(session.setup) : 'Discard'}
-          hint={<AsksFirst />}
-          onPress={() => setView('discard')}
-        />
-      ),
-    }
-    const quick = shape.items.filter((item) => item !== MOVE_ITEM && !DELIBERATE_ITEMS.has(item))
-    const deliberate = shape.items.filter((item) => DELIBERATE_ITEMS.has(item))
-    // 75d: Move to the main checkout between dividers of its own, after Pin and before Clear.
-    const moves = shape.items.includes(MOVE_ITEM)
-    const list = (
-      <>
-        {mediaCount > 0 && (
-          // canvas 24g: Media first, with its own divider; absent without media (24h B).
-          <>
-            <Row
-              glyph={<MediaGlyph />}
-              label="Media"
-              hint={<span className="text-ink-900/60">{mediaCount} ›</span>}
-              onPress={() => {
-                onClose()
-                useMobile.getState().openMedia(id)
-              }}
-            />
-            <div className="mx-2.5 my-1.5 h-px bg-line/10" />
-          </>
-        )}
-        {quick.map((item) => rows[item])}
-        {/* 79f ITS PLACE: a group of its own between Pin and Clear, so a copy never sits between two actions that change the session. */}
-        <div className="mx-2.5 my-1.5 h-px bg-line/10" />
-        <Row
-          glyph={<span className="text-ink-500/75"><IdCardGlyph size="sheet" /></span>}
-          label="Copy session ID"
-          hint={<span className="text-ink-900/50">{shortSessionId(id)}</span>}
-          onPress={copyId}
-        />
-        {moves && (
-          <>
-            <div className="mx-2.5 my-1.5 h-px bg-line/10" />
-            {rows[MOVE_ITEM]}
-          </>
-        )}
-        {(deliberate.length > 0 || shape.terminalNote) && <div className="mx-2.5 my-1.5 h-px bg-line/10" />}
-        {deliberate.map((item) => rows[item])}
-      </>
-    )
-    body = (
-      <>
-        {shape.inert ? (
-          // canvas 10j MAC ASLEEP: one sentence above the inert items.
-          <div className="mx-2.5 mb-2.5 mt-0.5 flex h-fit min-h-11 items-center gap-2.5 rounded-[12px] border border-dashed border-line/18 px-3 fs-13 text-ink-900/75">
-            <span aria-hidden className="box-border block h-2.5 w-2.5 shrink-0 rounded-full border-[1.5px] border-ink-600/60" />
-            {refused ?? `${macName ?? 'Your Mac'} is asleep — these wait for it`}
-          </div>
-        ) : (
-          <div className={['truncate', SHEET_LABEL].join(' ')}>
-            {shape.terminalNote ? `${title} · TERMINAL` : title}
-          </div>
-        )}
-        {shape.inert ? (
-          // canvas 10j MAC ASLEEP: the whole list at .4, nothing pressable.
-          <fieldset disabled className="m-0 min-w-0 border-0 p-0 opacity-40">{list}</fieldset>
-        ) : (
-          list
-        )}
-        {shape.terminalNote && (
-          // canvas 10j Terminal menu: where End and Clear live instead.
-          <div className="flex gap-2.5 px-2.5 pb-1 pt-2.5 fs-12.5 leading-[1.5] text-pretty text-ink-900/70">
-            <span className="mt-0.5 h-fit flex-none rounded-[4px] border border-line/20 px-1.5 py-0.5 font-mono fs-9 tracking-[0.12em]">
-              READ-ONLY
-            </span>
-            {canTakeOver
-              ? 'Started in Terminal — take it over to go on here.'
-              : 'Started in Terminal — end or clear it there. Orbital only labels it.'}
-          </div>
-        )}
-        {/* canvas 10i, 10j: the space above the home indicator; the terminal sheet leaves more. */}
-        <div className={shape.terminalNote ? 'h-[30px]' : 'h-4'} />
-      </>
-    )
   }
+
+  const toDetails = () => setView('details')
+  const back =
+    view === 'details' ? undefined
+    : view === 'end' && busy ? ignore
+    : pendingModel ? () => setPendingModel(null)
+    : view === 'fork' || view === 'handoff' ? leaveFork
+    : toDetails
 
   return (
     // An End on its way keeps the sheet, as the desktop's dialog does (63i ENDING…).
-    <BottomSheet label={`${title} — session menu`} onDismiss={view === 'end' && busy ? ignore : onClose}>
-      {body}
+    <BottomSheet
+      label="Session details"
+      variant="details"
+      swipeToDismiss
+      onDismiss={view === 'end' && busy ? ignore : onClose}
+      onBack={back}
+    >
+      {view === 'details' ? (
+        <>
+          <SheetHead eyebrow="SESSION DETAILS" title={title} sub={<Folder session={session} />} onClose={onClose} />
+          <div data-sheet-scroll className="min-h-0 overflow-y-auto overscroll-contain">
+            <Standing session={session} offline={offline} canTakeOver={canTakeOver} />
+            <Checkout session={session} onTrees={onTrees} />
+            {context.reading && (
+              <Fact
+                name="Context"
+                sub={context.open ? 'full report' : undefined}
+                onPress={context.open && (() => {
+                  onClose()
+                  context.open?.()
+                })}
+              >
+                {usedOfWindow(context.reading)}
+              </Fact>
+            )}
+            <ModelFact session={session} offline={offline} onOpen={() => setView('model')} />
+            <ModeFact session={session} offline={offline} onOpen={() => setView('mode')} />
+            <AlertFact session={session} offline={offline} onOpen={() => setView('alert')} />
+            <RunsOn session={session} />
+            <Hairline />
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(calc(74px*var(--text-scale,1)),1fr))] gap-0.5 px-3">
+              {/* 24g, 24h B: absent without media. */}
+              {mediaCount > 0 && (
+                <Tile
+                  icon="media"
+                  label="Media"
+                  onPress={() => {
+                    onClose()
+                    useMobile.getState().openMedia(id)
+                  }}
+                />
+              )}
+              {has('rename') && <Tile icon="rename" label="Rename" disabled={shape.inert} onPress={() => setView('rename')} />}
+              {has('tag') && <Tile icon="tag" label="Tag" disabled={shape.inert} onPress={() => setView('tag')} />}
+              {has('pin') && <Tile icon="pin" label={pinned ? 'Unpin' : 'Pin'} disabled={shape.inert} onPress={togglePin} />}
+              {has('fork') && <Tile icon="fork" label="Fork" disabled={shape.inert} onPress={() => setView('fork')} />}
+              {has('handoff') && <Tile icon="handoff" label="Hand off" disabled={shape.inert} onPress={() => setView('handoff')} />}
+              <Tile icon="copy" label="Copy ID" onPress={copyId} />
+            </div>
+            {shape.items.some((item) => !TILE_ITEMS.has(item) && deeds[item]) && (
+              <div className="flex flex-wrap gap-2.5 px-[18px] pb-1 pt-2">
+                {shape.items.map((item) => {
+                  const deed = TILE_ITEMS.has(item) ? undefined : deeds[item]
+                  return deed && <Deed key={item} label={deed.label} wide={WIDE_ITEMS.has(item)} disabled={shape.inert} onPress={deed.press} />
+                })}
+              </div>
+            )}
+            {/* 89a: the lower edge fades while there is more under it. */}
+            <div aria-hidden className="pointer-events-none sticky bottom-0 h-5 bg-linear-to-t from-panel-solid to-transparent" />
+          </div>
+        </>
+      ) : view === 'model' ? (
+        <ModelPage session={session} pending={pendingModel} onPending={setPendingModel} onBack={toDetails} onClose={onClose} />
+      ) : view === 'mode' ? (
+        <ModePage session={session} onBack={toDetails} onClose={onClose} />
+      ) : view === 'alert' ? (
+        <AlertPage session={session} onBack={toDetails} onClose={onClose} />
+      ) : (
+        // The confirms and forms keep the insets of the sheet they were drawn in (10i).
+        <div data-sheet-scroll className="min-h-0 overflow-y-auto overscroll-contain px-2.5">{body}</div>
+      )}
     </BottomSheet>
   )
 }
 
 const ignore = () => {}
 
-/** canvas 10i: a 52 px menu row — the glyph in a 20 px column, the label, a mono hint at the end. */
-function Row({ glyph, label, hint, onPress }: { glyph: ReactNode; label: string; hint?: ReactNode; onPress: () => void }) {
+/** Under the title: the tag's dot and the folder, whole. */
+function Folder({ session }: { session: ApiSession }) {
+  const tag = useOrbital((s) => primaryTag(session.tagIds, s.tags))
   return (
-    <button
-      type="button"
-      onClick={onPress}
-      className="flex h-13 w-full items-center gap-3 rounded-[10px] px-2.5 text-left fs-15 text-ink-100"
-    >
-      <span aria-hidden className="grid w-5 place-items-center text-center">{glyph}</span>
-      <span className="flex-1">{label}</span>
-      {hint && <span className="font-mono fs-11">{hint}</span>}
-    </button>
+    <div className="mt-1 flex items-center gap-[7px] font-mono fs-11.5 text-ink-900/85">
+      <span
+        aria-hidden
+        className="block h-[7px] w-[7px] shrink-0 rounded-full"
+        style={{ background: tag ? tagColor(tag.hue) : 'var(--state-neutral)' }}
+      />
+      <span className="[overflow-wrap:anywhere]">{homePath(session.cwd)}</span>
+    </div>
   )
 }
 
-function AsksFirst() {
-  return <span className="text-ink-900/50">asks first</span>
-}
-
-/** canvas 10i: the pin — a ring on a short stem. */
-function PinGlyph() {
+/** Why nothing here can be changed: its device is out of reach, or a terminal owns the session (89c). */
+function Standing({ session, offline, canTakeOver }: { session: ApiSession; offline: boolean; canTakeOver: boolean }) {
+  const device = useSessionDeviceName(session.id) ?? 'Your Mac'
+  const refused = useSessionRefusedLine(session.id)
+  const asOf = useSessionAsOf(session.id)
+  const line = offline
+    ? (refused ??
+      `${device} is asleep. This is how it was${asOf === null ? '' : `, ${asOfLabel(asOf, Date.now())}`}; you can change it when it wakes.`)
+    : isReadOnly(session)
+      ? canTakeOver
+        ? 'Started in Terminal. Take it over to go on here.'
+        : 'Started in Terminal. Reply, change the model and end it there.'
+      : null
+  if (line === null) return null
   return (
-    <span className="relative block h-3.5 w-5">
-      <span className="absolute left-[6.5px] top-0 box-border block h-[7px] w-[7px] rounded-full border-[1.5px] border-ink-500/75" />
-      <span className="absolute left-[9.3px] top-[7px] block h-[7px] w-[1.4px] rounded-[1px] bg-ink-500/75" />
-    </span>
+    <p className="mx-[18px] mb-2 mt-0.5 rounded-[12px] border border-dashed border-line/26 px-[13px] py-2.5 fs-13 leading-[1.5] text-pretty text-ink-600/88">
+      {line}
+    </p>
   )
 }
 
-/** `Feature - Move session folder` 75d: a folder — its tab, its body, and an arrow into it. */
-function FolderGlyph() {
+/** The checkout: branch, other worktrees in use, changes, pull request. Nothing at all outside git. */
+function Checkout({ session, onTrees }: { session: ApiSession; onTrees: () => void }) {
+  const device = useSessionDeviceName(session.id) ?? 'the Mac'
+  // A worktree launch not started yet: the branch it is getting, or what stands in for one (canvas 66d).
+  const notStarted = pendingSetup(session)
+  const setup = notStarted ? setupGit(notStarted) : null
+  const git = setup ? setup.git : session.git
+  const trees = session.otherTrees?.length ?? 0
+  if (!git && trees === 0) return null
+  const { lines, pr } = session.branch ?? {}
+  const changes = lines && changesFact(lines)
   return (
-    <span className="relative block h-[11px] w-[15px] text-ink-500/70">
-      <span className="absolute left-0 top-0 block h-[3px] w-1.5 rounded-t-[1.5px] bg-current" />
-      <span className="absolute left-0 top-0.5 box-border block h-[9px] w-[15px] rounded-[2px] border-[1.5px] border-current" />
-      <span className="absolute left-[5px] top-[5px] block h-[1.5px] w-[5px] bg-current" />
-      <span className="absolute left-1 top-[3.6px] box-border block size-[3px] rotate-45 border-b-[1.5px] border-l-[1.5px] border-current" />
-    </span>
+    <>
+      {git && (
+        <Fact name="Branch" sub={checkoutText(git, workingDirOf(session), setup)}>
+          <Mono italic={setup?.standIn}>{git.ref}</Mono>
+        </Fact>
+      )}
+      {trees > 0 && (
+        <Fact name="Worktrees" sub="by its subagents" onPress={onTrees}>
+          {trees} in use
+        </Fact>
+      )}
+      {changes && (
+        <Fact name="Changes" sub={changes.sub}>
+          {changes.total ? (
+            <Mono>
+              <span className={DIFF_ADDED_INK_CLASS}>{changes.total.added}</span>{' '}
+              <span className={DIFF_REMOVED_INK_CLASS}>{changes.total.removed}</span>
+            </Mono>
+          ) : (
+            'None yet'
+          )}
+        </Fact>
+      )}
+      {pr && (
+        <Fact
+          name="Pull request"
+          sub={prText(pr)}
+          end={
+            <button
+              type="button"
+              onClick={() => window.open(pr.url, '_blank', 'noopener')}
+              className="flex min-h-11 shrink-0 items-center whitespace-nowrap fs-13 font-semibold text-sky"
+            >
+              Open on GitHub ↗
+            </button>
+          }
+        >
+          #{pr.number}
+        </Fact>
+      )}
+      {/* The switches are the Mac's: the phone can only say where they are. */}
+      {git && !setup && !session.branch && (
+        <Fact name="Changes" sub={`Turn line changes and pull requests on in Settings → Appearance on ${device}`}>
+          Not shown
+        </Fact>
+      )}
+      <Hairline />
+    </>
   )
 }
 
-/** canvas 24g: the media glyph — four 5px squares, 2px apart. */
-function MediaGlyph() {
-  return (
-    <span className="grid grid-cols-[repeat(2,5px)] gap-0.5 text-ink-500/75">
-      {[0, 1, 2, 3].map((i) => (
-        <span key={i} className="block h-[5px] w-[5px] rounded-[1.2px] bg-current" />
-      ))}
-    </span>
-  )
+/** Which device and which provider, only while there is more than one of either. */
+function RunsOn({ session }: { session: ApiSession }) {
+  const device = useSessionDeviceName(session.id)
+  const several = useMobile((s) => s.devices.length > 1)
+  const provider = useProviderMark(session)
+  if (several && device) return <Fact name="Runs on" sub={provider ? `provider ${provider}` : undefined}>{device}</Fact>
+  return provider ? <Fact name="Runs on">{provider}</Fact> : null
 }
 
 /**

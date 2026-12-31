@@ -448,7 +448,7 @@ interface MobileActions {
   openSubagent(ref: { sessionId: string; toolUseId: string }): void
   openTask(ref: { sessionId: string; taskId: string }): void
   openFile(ref: Omit<PushedOf<'file'>, 'kind'>): void
-  /** The ⋯ sheet's Media: the session's gallery, pushed over it. */
+  /** Session details' Media: the session's gallery, pushed over it. */
   openMedia(sessionId: string): void
   goBack(): 'exit' | 'stayed'
   /** Asks the open session's composer for `intent`; a gate's Reopen calls it. */

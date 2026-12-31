@@ -3,6 +3,9 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Changed
+- The top of an open session is down to its title, how full its context is, what it is doing, and small counters for progress, subagents and tasks, and notes. Tap the title for Session details: branch, changes, pull request, context, model, permissions, alert and everything the ⋯ menu had.
+- A session that skips every permission check keeps a red mark beside its title. No other mode shows one.
 
 ## [0.34.0] — 2026-12-30
 ### Added
