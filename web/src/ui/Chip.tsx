@@ -64,8 +64,8 @@ export interface ChipProps {
    * (canvas 80c): the active chip around it, with an empty dot.
    */
   input?: ReactNode
-  /** `field` is New Session's 26 px chip (canvas 80c): every chip in that row, the name field included. */
-  size?: 'row' | 'field'
+  /** `field` is New Session's 26 px chip (canvas 80c): every chip in that row, the name field included. `touch` is Houston's 40 px one on the phone (88g). */
+  size?: 'row' | 'field' | 'touch'
   /** Native tooltip — e.g. the full path behind a shortened label. */
   title?: string
   /** Gets the event, so a caller can read ⌘/ctrl from a click or a key press alike. */
@@ -81,7 +81,7 @@ export function Chip({
   const showDot = glyph === undefined && !muted && (hue !== undefined || dot || input !== undefined)
   // Canvas 1a/1b: resting chips are neutral (hue lives only in the dot);
   // an ACTIVE hued chip gets a hue-tinted border + faint hue fill.
-  const field = size === 'field'
+  const field = size !== 'row'
   const hueStyle: CSSProperties | undefined =
     active && hue !== undefined && activeTint === 'hue'
       ? {
@@ -120,7 +120,11 @@ export function Chip({
       className={[
         'inline-flex items-center rounded-full border font-semibold transition-colors',
         hides ? 'group max-w-full gap-[7px]' : 'gap-1.5',
-        field ? 'box-border h-fit min-h-[26px] px-[11px] fs-11.5' : 'px-2.5 py-1 fs-11',
+        size === 'touch'
+          ? 'box-border h-fit min-h-10 px-3.5 fs-13.5'
+          : field
+            ? 'box-border h-fit min-h-[26px] px-[11px] fs-11.5'
+            : 'px-2.5 py-1 fs-11',
         interactive ? 'cursor-pointer select-none' : '',
         lifted
           ? 'whitespace-nowrap border-line/30 bg-panel/96 text-ink-100 shadow-[0_10px_24px_color-mix(in_oklab,_var(--color-shadow)_50%,_transparent)]'

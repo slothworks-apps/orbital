@@ -118,6 +118,14 @@ export function setHoustonText(text: string): void {
   set({ text })
 }
 
+/** What a take was heard as: after a draft it follows on, over an answer it is the next command. Houston starts on it by itself. */
+export function hearHouston(heard: string): void {
+  const { text, sent } = get()
+  const draft = text.trim()
+  set({ text: draft && draft !== sent ? `${draft} ${heard}` : heard })
+  void submitHouston()
+}
+
 /** Stop, or a click into the text: the field is the user's again, as it was. */
 export function stopThinking(): void {
   if (get().view.kind !== 'thinking') return

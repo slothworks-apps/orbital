@@ -33,10 +33,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-soft'
     | 'outline-touch'
     | 'outline-quiet'
+    | 'outline-clear'
     | 'primary-choice'
     | 'outline-choice'
     | 'foot-chip'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch' | 'command-answer' | 'command-answer-touch'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -132,6 +133,8 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   // `Feature - Views` 69c: a view's Reload, Don't load and Send the error — a
   // line/16 hairline, no fill, the bright ink; the hairline brightens on hover.
   'outline-quiet': 'bg-transparent text-ink-100 font-semibold border border-line/16 hover:border-line/30',
+  // `Feature - Houston` 88d–88g: Open, Undo, Cancel and Try again, a line/24 hairline in bright ink.
+  'outline-clear': 'bg-transparent text-ink-100 font-semibold border border-line/24 hover:bg-line/8 active:bg-line/8',
   // `Feature - Move session folder` 75b `BTN.pri`: the folder-gone strip's
   // filled choice — the accent fill under an edge of its own colour, so it
   // is exactly as tall and wide as the outlined one beside it.
@@ -242,6 +245,9 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
   // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
+  // 88d–88f: the buttons under Houston's answer; 88g's are the thumb's height.
+  'command-answer': 'h-8 whitespace-nowrap px-3.5 fs-13',
+  'command-answer-touch': 'h-13 whitespace-nowrap px-3 fs-15',
   foot: 'h-6 whitespace-nowrap px-[9px] fs-10 tracking-[0.04em]',
 }
 
@@ -272,6 +278,8 @@ export function Button({
               ? 'rounded-[10px]'
             : size === 'ask-touch'
               ? 'rounded-[13px]'
+            : size === 'command-answer-touch'
+              ? 'rounded-[15px]'
             : size === 'touch' || size === 'icon-touch'
               ? 'rounded-[9px]'
             : size === 'row-action'

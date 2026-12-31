@@ -13,7 +13,7 @@
  */
 
 import type { MenuCommand } from './desktop'
-import { harnessEnabled, progressListEnabled, terminalEnabled } from './experimental'
+import { harnessEnabled, houstonEnabled, progressListEnabled, terminalEnabled } from './experimental'
 import { phoneReadsCtrlAsCmd, platform, type Platform } from './platform'
 
 export type Scope = 'global' | 'map' | 'session' | 'composer' | 'dialogs' | 'files' | 'terminal'
@@ -78,7 +78,7 @@ export interface Command {
    * Shortcuts pane marked as off, so the feature can be found. Experimental
    * features get no command at all: they show nowhere outside their switch.
    */
-  feature?: 'harness' | 'terminal' | 'progress'
+  feature?: 'harness' | 'terminal' | 'progress' | 'houston'
 }
 
 type Settings = Record<string, string | undefined>
@@ -96,6 +96,8 @@ function available(cmd: Command, settings?: Settings): boolean {
       return terminalEnabled(settings)
     case 'progress':
       return progressListEnabled(settings)
+    case 'houston':
+      return houstonEnabled(settings)
   }
 }
 
@@ -125,6 +127,18 @@ export const COMMANDS: readonly Command[] = [
     chords: ['meta+k'],
     whileTyping: true,
     menu: { menu: 'View', order: 3 },
+  },
+  {
+    // ⌘⇧K, not 88b's ⌘J, which has been Next session needing input since the
+    // shortcuts spec; beside Search's ⌘K, as the two buttons sit beside each other.
+    id: 'global.houston',
+    label: 'Houston',
+    scope: 'global',
+    chords: ['meta+shift+k'],
+    whileTyping: true,
+    menu: { menu: 'View', order: 5 },
+    note: 'opens or closes it',
+    feature: 'houston',
   },
   {
     id: 'global.sidebar',

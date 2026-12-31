@@ -105,6 +105,11 @@ const BRANCH_SEARCH: SelectSearch<string> = {
   maxHeight: 220,
 }
 
+const ANSWERS: SelectOption<string>[] = [
+  { value: 'push', label: 'Push queue cleanup', sub: 'MacBook Air · working', dotColor: tagColor(200) },
+  { value: 'relay', label: 'Relay reconnect', sub: 'idle', dotColor: tagColor(150) },
+]
+
 /** Each variant with options shaped the way its caller in the app shapes them. */
 const VARIANTS: Record<Variant, Omit<Partial<DemoProps>, 'onChange'> & Pick<DemoProps, 'options' | 'value'>> = {
   field: { options: PROJECTS, value: 'orbital', font: 'mono', className: 'w-[300px]' },
@@ -120,6 +125,8 @@ const VARIANTS: Record<Variant, Omit<Partial<DemoProps>, 'onChange'> & Pick<Demo
   chip: { options: CHIP_MODELS, value: 'opus' },
   swatch: { options: THEMES, value: 'deep-field', font: 'sans', className: 'w-[300px]' },
   branch: { options: BRANCHES, value: 'HEAD', search: BRANCH_SEARCH, className: 'w-[300px]' },
+  answer: { options: ANSWERS, value: 'push', font: 'sans', className: 'w-[300px]' },
+  'answer-touch': { options: ANSWERS, value: 'push', font: 'sans', className: 'w-[300px]' },
 }
 
 const VARIANT_NAMES = Object.keys(VARIANTS) as Variant[]
@@ -228,3 +235,4 @@ export const OpenDevice = open('device')
 export const OpenChip = open('chip')
 export const OpenSwatch = open('swatch')
 export const OpenBranch = open('branch')
+export const OpenAnswer = open('answer')

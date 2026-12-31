@@ -584,7 +584,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     setCwd(p.cwd)
     setProviderPick(p.provider)
     setModelsProvider(p.provider)
-    setModePicks({ [p.provider]: p.permissionMode })
+    setModePicks(p.permissionMode ? { [p.provider]: p.permissionMode } : {})
     setEffortPicks(p.effort !== null ? { [p.provider]: p.effort } : {})
     setPrompt(p.prompt)
     if (p.tagId !== null) {
@@ -598,7 +598,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       setModelScope(CARRIED_SCOPE)
     }
     if (p.claudeDirId !== null) {
-      const carriedDir: ProfilePrefill = { id: p.claudeDirId, from: 'planet', planet: p.title }
+      const carriedDir: ProfilePrefill = { id: p.claudeDirId, from: 'planet', planet: p.title ?? '' }
       setOpenedDirs((opened) => ({ ...opened, [p.provider]: carriedDir }))
     }
     carried.current = { device: on, chips: attachments.adoptRefs(p.attachments) }
@@ -787,7 +787,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     open && (dirState === null || dirState === 'directory'),
     machine,
     // Without a worktree, in the directory it was asked for.
-    prefill !== null && cwd.trim() === prefill.cwd,
+    prefill?.replaces != null && cwd.trim() === prefill.cwd,
   )
   const setWorktreeLaunchError = worktree.setLaunchError
   /** RECENT, with a worktree's directory shown as its repository, once. */

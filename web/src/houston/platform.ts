@@ -1,5 +1,13 @@
-import type { HoustonView } from '@orbital/shared/houston'
+import type { HoustonMachine, HoustonView } from '@orbital/shared/houston'
 import type { NewSessionPrefill } from '../lib/setup'
+
+/** A device a session can start on. `machine` is absent on the one that answers Houston. */
+export type HoustonDevice = {
+  machine?: HoustonMachine
+  /** As New session knows it. */
+  id: string
+  label: string
+}
 
 /**
  * What only the window does for Houston, and does differently on the desktop
@@ -18,6 +26,8 @@ export interface HoustonPlatform {
   putInComposer(sessionId: string, text: string): void
   /** The machine Houston asks, as an error names it. */
   hostName(): string
+  /** The devices a session can start on now, the one that answers first. */
+  devices(): HoustonDevice[]
 }
 
 let current: HoustonPlatform | null = null

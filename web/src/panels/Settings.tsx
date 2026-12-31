@@ -129,7 +129,10 @@ import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSecti
 import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
 import { DictationLabsRow, DictationSection } from './dictation/DictationSettings'
-import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING, viewsEnabled } from '../lib/experimental'
+import { HoustonLabsRow, HoustonSection } from './houston/HoustonSettings'
+import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING,
+  HOUSTON_SETTING,
+  houstonEnabled, viewsEnabled } from '../lib/experimental'
 import { ViewsLabsRow, ViewsSection } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING, browserBridgeEnabled } from '../lib/browserBridge'
 import { parseDictationSettings, type DictationStatus } from '@orbital/shared/dictation'
@@ -367,6 +370,8 @@ const NAV_ITEMS = [
   { key: 'notifications', label: 'Notifications', disabled: false },
   { key: 'permissions', label: 'Permissions', disabled: false },
   { key: 'tags', label: 'Tags & rules', disabled: false },
+  // Listed only while its Labs switch is on; its place is 88i's.
+  { key: 'houston', label: 'Houston', disabled: false },
   // Harness and Terminal left Labs for good: each section is always listed,
   // with its switch at the top and the rest below it only while it is on.
   { key: 'harness', label: 'Harness', disabled: false },
@@ -418,8 +423,9 @@ const SECTION_KEYS = {
   approving: ['permission_guard_gesture', 'questions_review_before_send'],
   reports: [ISSUE_CHECK_ENABLED_KEY],
   // The switches alone; each feature's other keys go with the section that shows them.
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled] as string[],
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled, HOUSTON_SETTING.enabled] as string[],
   dictation: Object.values(DICTATION_SETTING).filter((key) => key !== DICTATION_SETTING.enabled),
+  houston: [HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -508,6 +514,7 @@ function visibleNavItems(settings: Record<string, string | undefined>, hasUpdate
       (item.key !== 'labs' || SECTION_KEYS.labs.length > 0) &&
       (item.key !== 'dictation' ||
         (parseDictationSettings(settings).enabled && canDictate)) &&
+      (item.key !== 'houston' || houstonEnabled(settings)) &&
       (item.key !== 'views' || viewsEnabled(settings)) &&
       (item.key !== 'browser' || (browserBridgeEnabled(settings) && browserBridgeOfferedHere())) &&
       (item.key !== 'updates' || hasUpdates),
@@ -1716,10 +1723,18 @@ export function Settings({ open, onClose }: SettingsProps) {
                       {browserBridgeOfferedHere() && (
                         <BrowserBridgeLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('browser')} />
                       )}
+                      {/* `Feature - Houston` 88i: above Dictation, which it listens with. */}
+                      <HoustonLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('houston')} />
                       {/* `Feature - Voice dictation` 83g. */}
                       <DictationLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('dictation')} />
                       </ScopeSection>
                     </>
+                  )}
+
+                  {section === 'houston' && (
+                    <ScopeSection keys={SECTION_KEYS.houston}>
+                      <HoustonSection settings={settings} patchAndSet={patchAndSet} />
+                    </ScopeSection>
                   )}
 
                   {section === 'dictation' && (

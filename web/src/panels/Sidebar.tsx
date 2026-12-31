@@ -1,3 +1,4 @@
+import { HoustonButton } from './houston/HoustonButton'
 import { swatch } from '../lib/palette'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref } from 'react'
@@ -826,6 +827,7 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
           glyph={<CollapseGlyph />}
           onClick={() => setSidebarCollapsed(false)}
         />
+        <HoustonButton />
         <span aria-hidden className="h-px w-5 bg-line/14" />
         {active.slice(0, 8).map((s) => (
           <RowDot key={s.id} hue={rowHue(s, tags)} status={s.status} size={8} offline={machineOffline(s)} />
@@ -892,7 +894,8 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
       </div>
 
       {/* Search field verbatim from canvas 1a: dark inset container with a ⌕ glyph and a ⌘K keycap. */}
-      <label className="mx-3.5 flex items-center gap-2 rounded-[9px] border border-line/14 bg-space/60 px-3 py-[9px] fs-13 text-ink-900/60">
+      <div className="mx-3.5 flex items-stretch gap-2">
+      <label className="flex min-w-0 flex-1 items-center gap-2 rounded-[9px] border border-line/14 bg-space/60 px-3 py-[9px] fs-13 text-ink-900/60">
         <span aria-hidden className="fs-14 leading-(--text-sm--line-height)">⌕</span>
         <input
           id={SEARCH_INPUT_ID}
@@ -907,6 +910,9 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
           {shortcutLabel('global.search')}
         </span>
       </label>
+      {/* `Feature - Houston` 88b: beside Search, since both start from anywhere. */}
+      <HoustonButton />
+      </div>
 
       {showDeviceRow(chips) && (
         // Canvas 50e: one row above the tag chips, which then sit 8px under it.

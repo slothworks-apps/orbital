@@ -216,7 +216,7 @@ export function NewSessionScreen() {
     servesWorktree && !asleep && (dirState === null || dirState === 'directory'),
     machine ?? undefined,
     // Without a worktree, in the directory it was asked for.
-    carried !== null && cwd.trim() === carried.cwd,
+    carried?.replaces != null && cwd.trim() === carried.cwd,
   )
   /**
    * *With harness…* (canvas 65d; spec 2026-11-09-harness-from-new-session-design

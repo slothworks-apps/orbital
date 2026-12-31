@@ -51,7 +51,7 @@ beforeEach(() => {
   useOrbital.setState({ settings: {}, toast: null, sessions: {} })
   setHoustonPlatform({
     currentSession: () => 'open-one', openSession, openView: vi.fn(), newSession: vi.fn(), newSessionWithPrompt: vi.fn(),
-    putInComposer: vi.fn(), hostName: () => 'studio',
+    putInComposer: vi.fn(), hostName: () => 'studio', devices: () => [],
   })
   h.openHouston()
 })

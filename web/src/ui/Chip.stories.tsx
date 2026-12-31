@@ -25,7 +25,7 @@ const meta = {
   component: ChipDemo,
   args: { label: 'relay', hue: 205, active: false, size: 'row', activeTint: 'hue', onClick: fn() },
   argTypes: {
-    size: { control: 'inline-radio', options: ['row', 'field'] },
+    size: { control: 'inline-radio', options: ['row', 'field', 'touch'] },
     activeTint: { control: 'inline-radio', options: ['hue', 'neutral'] },
   },
 } satisfies Meta<typeof ChipDemo>
@@ -35,7 +35,7 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
 
-const SIZES: NonNullable<ChipProps['size']>[] = ['row', 'field']
+const SIZES: NonNullable<ChipProps['size']>[] = ['row', 'field', 'touch']
 
 export const Sizes: Story = {
   render: (args) => (

@@ -161,7 +161,7 @@ export function MicGlyph() {
 }
 
 /** Record again's arc with a dot (83c): Rewind's arc, unmirrored, with a dot inside. */
-function AgainGlyph() {
+export function AgainGlyph() {
   const mask = 'conic-gradient(from 28deg, transparent 0 62deg, #000 62deg)'
   return (
     <span aria-hidden className="relative block size-[11.5px] flex-none">

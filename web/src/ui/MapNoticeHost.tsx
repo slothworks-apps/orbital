@@ -1,6 +1,7 @@
 import { useMapInsets } from '../map/shell/MapShell'
 import { useMapNotices } from '../store/mapNotices'
 import { useOrbital } from '../store/store'
+import { useHoustonSpace } from '../houston/space'
 import { EXITING, NOTICE_FADE_TRANSITION } from './motion'
 import { NoticeDots } from './NoticeDots'
 import { useNoticeSwap } from './useNoticeSwap'
@@ -9,6 +10,8 @@ import { useNoticeSwap } from './useNoticeSwap'
 const NOTICE_TOP_PX = 14
 /** 1a: the toast's width; it narrows with a narrower strip. */
 const NOTICE_WIDTH_PX = 540
+/** The gap between Houston's open field and the notice under it. */
+const UNDER_HOUSTON_PX = 10
 /** A session window has no map: its strip is the whole window. */
 const NO_INSETS = { left: 0, right: 0 }
 
@@ -29,6 +32,8 @@ export function MapNoticeHost({ inWindow = false }: { inWindow?: boolean }) {
   const { insets: mapInsets } = useMapInsets()
   const insets = inWindow ? NO_INSETS : mapInsets
   const resizingPanel = useOrbital((s) => s.ui.resizingPanel ?? false)
+  // `Feature - Houston` 88a: notices move under the field while it is open.
+  const houstonBottomPx = useHoustonSpace((s) => s.bottomPx)
   const { shown, visible } = useNoticeSwap(head)
 
   if (!shown) return null
@@ -46,7 +51,7 @@ export function MapNoticeHost({ inWindow = false }: { inWindow?: boolean }) {
         covered ? 'z-[55]' : 'z-[8]',
         resizingPanel ? '' : 'transition-[left,right] duration-[420ms] ease-[cubic-bezier(.2,.8,.2,1)]',
       ].join(' ')}
-      style={{ left: insets.left, right: insets.right, top: NOTICE_TOP_PX }}
+      style={{ left: insets.left, right: insets.right, top: Math.max(NOTICE_TOP_PX, inWindow ? 0 : houstonBottomPx + UNDER_HOUSTON_PX) }}
     >
       <div
         inert={!visible}
