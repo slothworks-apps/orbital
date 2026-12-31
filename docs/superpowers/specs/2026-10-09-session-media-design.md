@@ -184,7 +184,7 @@ transcript stays where it was.
 
 **Built for the phone too**, as 24g draws it:
 
-- **Entry:** first row of the existing ⋯ session sheet (10i), absent when
+- **Entry:** the first tile of Session details, absent when
   there is no media.
 - **Gallery:** a pushed screen with the same tiles, stacks and switch.
 - **Viewer:** the existing phone `ImageViewer` (10d) pages through the

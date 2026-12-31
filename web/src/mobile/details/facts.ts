@@ -1,4 +1,4 @@
-import { addedText, prChecksText, prReviewText, prStateText, removedText } from '../../lib/branchStatus'
+import { addedText, lineGroups, prChecksText, prReviewText, prStateText, removedText } from '../../lib/branchStatus'
 import type { BranchLines, BranchPr, GitLocation } from '../../lib/types'
 import { checkoutKindOf, leafOf } from '../../lib/whereForm'
 
@@ -22,23 +22,16 @@ export interface ChangesFact {
 }
 
 /** All the branch's changes, and under them what they are counted against and how much is not committed. */
-export function changesFact({ parent, committed, uncommitted }: BranchLines): ChangesFact {
-  const added = committed.added + uncommitted.added
-  const removed = committed.removed + uncommitted.removed
-  const some = (n: { added: number; removed: number }) => n.added > 0 || n.removed > 0
+export function changesFact(lines: BranchLines): ChangesFact {
+  const [first, open] = lineGroups(lines, 'split')
+  const against = lines.parent === null ? null : `against ${lines.parent}`
+  if (!first) return { total: null, sub: against ?? 'everything is committed' }
+  const total = { added: addedText(first.added), removed: removedText(first.removed) }
   // Without a parent there is nothing to compare commits with (the default branch, a detached HEAD).
-  if (parent === null) {
-    return some(uncommitted)
-      ? { total: { added: addedText(uncommitted.added), removed: removedText(uncommitted.removed) }, sub: 'not committed' }
-      : { total: null, sub: 'everything is committed' }
-  }
-  if (added === 0 && removed === 0) return { total: null, sub: `against ${parent}` }
-  const open = !some(uncommitted)
-    ? ''
-    : some(committed)
-      ? `, ${addedText(uncommitted.added)} ${removedText(uncommitted.removed)} not committed`
-      : ', not committed'
-  return { total: { added: addedText(added), removed: removedText(removed) }, sub: `against ${parent}${open}` }
+  if (against === null) return { total, sub: 'not committed' }
+  if (!open) return { total, sub: against }
+  const all = open.added === first.added && open.removed === first.removed
+  return { total, sub: `${against}, ${all ? '' : `${addedText(open.added)} ${removedText(open.removed)} `}not committed` }
 }
 
 /** "open, approved, checks 8 passed · 3 running": a part the pull request does not have is left out. */

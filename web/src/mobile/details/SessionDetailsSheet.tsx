@@ -4,7 +4,7 @@ import { copySessionIdOrReport, reportError } from '../../lib/errors'
 import { DIFF_ADDED_INK_CLASS, DIFF_REMOVED_INK_CLASS } from '../../lib/diff'
 import { homePath } from '../../lib/format'
 import { primaryTag } from '../../lib/primaryTag'
-import { isReadOnly, pendingSetup, tagColor, type ApiSession, type OrbitalModel } from '../../lib/types'
+import { isReadOnly, pendingSetup, type ApiSession, type OrbitalModel } from '../../lib/types'
 import { useMedia } from '../../store/media'
 import { useOrbital } from '../../store/store'
 import { useProviderMark, useSessionModels, useSessionProvider } from '../../store/useProviders'
@@ -29,25 +29,20 @@ import { copySetupPrompt, discardSetup, retrySetup } from '../../store/setupActi
 import { startWithoutWorktreeOnPhone } from '../menu/withoutWorktree'
 import { carriesHarness, clearKeepsLines, endStopsLines } from '../menu/sessionMenu'
 import { TagSheet } from '../menu/TagSheet'
-import { AlertFact, AlertPage } from '../alert/AlertPage'
+import { TagDot } from '../../ui/TagDot'
+import { AlertFact, AlertPage, useOffersAlert } from '../alert/AlertPage'
 import { asOfLabel } from '../format'
 import { usedOfWindow } from '../limits/context'
 import type { ContextReadout } from '../session/useContextReadout'
 import { changesFact, checkoutText, prText } from './facts'
-import { ModeFact, ModePage } from './ModePage'
-import { ModelFact, ModelPage } from './ModelPage'
+import { ModeFact, ModePage, useModeSwitchable } from './ModePage'
+import { ModelFact, ModelPage, useModelSwitchable } from './ModelPage'
 import { Deed, Fact, Hairline, Mono, SheetHead, Tile } from './parts'
 import { MOVE_TO_MAIN_CHECKOUT, moveOutcome } from '../../lib/relocation'
 
 type View =
   | 'details' | 'model' | 'mode' | 'alert'
   | 'end' | 'clear' | 'takeover' | 'rename' | 'tag' | 'discard' | 'fork' | 'handoff'
-
-/**
- * The actions drawn as an icon over a word (89c). The rest — what asks first,
- * and what needs more words — are the outlined buttons under them.
- */
-const TILE_ITEMS: ReadonlySet<MenuItem> = new Set(['rename', 'tag', 'pin', 'fork', 'handoff'])
 
 /** Buttons whose words do not fit half the sheet; each takes a line of its own. */
 const WIDE_ITEMS: ReadonlySet<MenuItem> = new Set(['without-worktree', 'copy-prompt', 'move-to-repo'])
@@ -82,6 +77,17 @@ export function SessionDetailsSheet({
   /** The model a pick is waiting on the confirm for. */
   const [pendingModel, setPendingModel] = useState<OrbitalModel | null>(null)
   const [busy, setBusy] = useState(false)
+  // A page whose choice can no longer be made (the Mac fell asleep, a terminal took the
+  // session, Labs went off) gives way to the details, which say why.
+  const usable: Partial<Record<View, boolean>> = {
+    model: useModelSwitchable(session, offline),
+    mode: useModeSwitchable(session, offline),
+    alert: useOffersAlert(session) && !offline,
+  }
+  if (usable[view] === false) {
+    setView('details')
+    setPendingModel(null)
+  }
   const tags = useOrbital((s) => s.tags)
   const models = useSessionModels(session)
   const provider = useSessionProvider(session)
@@ -407,20 +413,22 @@ export function SessionDetailsSheet({
   }
 
   const toDetails = () => setView('details')
+  // An End on its way keeps the sheet, as the desktop's dialog does (63i ENDING…); a Discard cannot be taken back either.
+  const held = busy && (view === 'end' || view === 'discard')
   const back =
     view === 'details' ? undefined
-    : view === 'end' && busy ? ignore
-    : pendingModel ? () => setPendingModel(null)
+    : held ? ignore
+    : view === 'model' && pendingModel ? () => setPendingModel(null)
     : view === 'fork' || view === 'handoff' ? leaveFork
     : toDetails
 
   return (
-    // An End on its way keeps the sheet, as the desktop's dialog does (63i ENDING…).
     <BottomSheet
       label="Session details"
       variant="details"
-      swipeToDismiss
-      onDismiss={view === 'end' && busy ? ignore : onClose}
+      // Not over a form or a confirm: a drag inside a written note would throw it away.
+      swipeToDismiss={body === null}
+      onDismiss={held ? ignore : onClose}
       onBack={back}
     >
       {view === 'details' ? (
@@ -465,10 +473,10 @@ export function SessionDetailsSheet({
               {has('handoff') && <Tile icon="handoff" label="Hand off" disabled={shape.inert} onPress={() => setView('handoff')} />}
               <Tile icon="copy" label="Copy ID" onPress={copyId} />
             </div>
-            {shape.items.some((item) => !TILE_ITEMS.has(item) && deeds[item]) && (
+            {shape.items.some((item) => deeds[item]) && (
               <div className="flex flex-wrap gap-2.5 px-[18px] pb-1 pt-2">
                 {shape.items.map((item) => {
-                  const deed = TILE_ITEMS.has(item) ? undefined : deeds[item]
+                  const deed = deeds[item]
                   return deed && <Deed key={item} label={deed.label} wide={WIDE_ITEMS.has(item)} disabled={shape.inert} onPress={deed.press} />
                 })}
               </div>
@@ -498,11 +506,7 @@ function Folder({ session }: { session: ApiSession }) {
   const tag = useOrbital((s) => primaryTag(session.tagIds, s.tags))
   return (
     <div className="mt-1 flex items-center gap-[7px] font-mono fs-11.5 text-ink-900/85">
-      <span
-        aria-hidden
-        className="block h-[7px] w-[7px] shrink-0 rounded-full"
-        style={{ background: tag ? tagColor(tag.hue) : 'var(--state-neutral)' }}
-      />
+      <TagDot hue={tag?.hue} />
       <span className="[overflow-wrap:anywhere]">{homePath(session.cwd)}</span>
     </div>
   )
@@ -581,10 +585,10 @@ function Checkout({ session, onTrees }: { session: ApiSession; onTrees: () => vo
           #{pr.number}
         </Fact>
       )}
-      {/* The switches are the Mac's: the phone can only say where they are. */}
+      {/* Missing while the switches are off, and while the Mac has nothing to report: the phone cannot tell which. */}
       {git && !setup && !session.branch && (
-        <Fact name="Changes" sub={`Turn line changes and pull requests on in Settings → Appearance on ${device}`}>
-          Not shown
+        <Fact name="Changes" sub={`Line changes and pull requests show here when they are on in Settings → Appearance on ${device}`}>
+          Nothing to show
         </Fact>
       )}
       <Hairline />

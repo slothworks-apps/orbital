@@ -6,7 +6,6 @@ import {
   BranchLinesTooltipContent,
   LineGroups,
   LinesTooltipContent,
-  PrRows,
   PrTooltipContent,
 } from './BranchSuffixes'
 
@@ -86,7 +85,7 @@ export const PullRequest: Story = {
         <PrTooltipContent pr={{ ...PR, state: 'merged', review: 'approved', checks: { passed: 11, failed: 0, pending: 0 } }} />
       </Bubble>
       <Bubble>
-        <PrRows pr={{ ...PR, state: 'closed' }} />
+        <PrTooltipContent pr={{ ...PR, state: 'closed' }} />
       </Bubble>
     </div>
   ),

@@ -6,7 +6,7 @@ import { contextFractionFor } from '../../lib/usage'
 
 /**
  * The phone's context readout and sheet (spec 2026-10-05-mobile-next § 5;
- * canvas 10k, 10l). Pure; `session/ContextReadout.tsx` and
+ * canvas 10k, 10l). Pure; `session/useContextReadout.tsx` and
  * `ContextSheet.tsx` draw it.
  *
  * The fill gets brighter, never warmer: three steps of one neutral ink, the

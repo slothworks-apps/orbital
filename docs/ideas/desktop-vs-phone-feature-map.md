@@ -48,7 +48,7 @@ left as it was read then.
 | Tag filter | Tag chips over the sidebar | Tag chips, counts of live sessions | There | — |
 | Origin filter (Orbital / terminal) | Sidebar ACTIVE heading | None; terminal rows carry READ-ONLY | Never | The READ-ONLY mark answers the same question on a short list. |
 | Search sessions | ⌘K-style search field | None | Add — later | Client-side over the store; no route. Matters once the ended list grows. |
-| Pinned sessions | PINNED section, pin button, shortcut | Not shown, cannot pin | There (0.3.0) | `PUT /api/sessions/:id/pinned` is allowlisted. Show a pinned group on top; pin from the ⋯ sheet. |
+| Pinned sessions | PINNED section, pin button, shortcut | Not shown, cannot pin | There (0.3.0) | `PUT /api/sessions/:id/pinned` is allowlisted. Show a pinned group on top; pin from Session details. |
 | Subagents per session | Moons on the map, subagent list | Expandable moons row on the list, count in the header | There (read) | Rows are not tappable — see Transcript. |
 | Next session needing input (⌘-chord) | Keyboard command | The NEEDS INPUT group is at the top | There | The group is the phone's equivalent. |
 | Offline / Mac asleep | n/a (the Mac is the host) | Cached list "as of", Retry | There | Phone-only by nature. |
@@ -96,7 +96,7 @@ left as it was read then.
 | New session | Dialog: dir, mode, model, prompt, tags | 9d: dir, mode, model, prompt, photos | There | Gaps: no custom "Other…" model, no tag, no harness start. |
 | Switch permission mode | `ModeSwitcher` | A page of Session details | There | [[2026-10-09-switch-model-and-mode-from-the-phone-design]]. |
 | Switch model | `ModelSwitcher` | A page of Session details, asks first | There | Same spec. |
-| End session | Strip button, `EndDialog` | None | There (0.3.0) | `POST …/end` allowlisted. Sessions end only by hand, so ending from the phone keeps that rule. Goes in the ⋯ sheet. |
+| End session | Strip button, `EndDialog` | None | There (0.3.0) | `POST …/end` allowlisted. Sessions end only by hand, so ending from the phone keeps that rule. Goes in Session details. |
 | Clear and start over | Strip button, `ClearDialog` | None | There (0.3.0) | `POST …/clear` allowlisted; the harness "continue" option has to come along. |
 | Reopen an ended session | Yes | A send revives it | There (by sending) | `POST …/reopen` allowlisted if an explicit action is wanted. |
 | Rename / regenerate title | Click the title, ⟳ | None | There (0.3.0, rename) | `PATCH /api/sessions/:id` allowlisted; `retitle` is not. |

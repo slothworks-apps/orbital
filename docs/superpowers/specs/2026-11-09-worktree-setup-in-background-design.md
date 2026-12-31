@@ -193,7 +193,7 @@ it:
 
 ### Ways out of NOT STARTED
 
-The setup block (desktop) and the ⋯ sheet (phone) offer four:
+The setup block (desktop) and Session details (phone) offer four:
 
 - **Try again** — the same launch settings, from step 1 (a fresh naming
   call, a fresh directory). The session returns to SETTING UP in place.

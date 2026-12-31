@@ -2,8 +2,8 @@
  * The phone's harness gate, the pure part (spec 2026-10-05-mobile-next § 1;
  * canvas 10b, 10c): what the transcript's last row says about the harness —
  * the waiting card, the reviewer's card, the folded line after an answer, the
- * reopened note — what the Go back sheet says, and what the header's
- * segments and the steps sheet's rail show. The desktop's model
+ * reopened note — what the Go back sheet says, and what the
+ * steps sheet's rail shows. The desktop's model
  * (`panels/harness/model.ts`) decides every step's kind; this only picks
  * what the phone draws from it.
  */
@@ -211,7 +211,7 @@ export function goBackLines(
 }
 
 /**
- * A header segment's tone (canvas 10b `segC`): done mint, waiting amber, at
+ * A rail segment's tone (canvas 10b `segC`): done mint, waiting amber, at
  * work cyan, reopened neutral, pending faint. The reviewer reading and a
  * pause the canvas does not draw take the desktop pill's tones.
  */

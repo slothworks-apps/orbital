@@ -203,6 +203,9 @@ The browser opens `pr.url` through the desktop shell's external-link path.
 
 ## The phone
 
+> The branch sheet is now part of Session details, opened by the title
+> ([[2026-12-31-phone-session-details-design]]). What follows is how it was first built.
+
 The phone's session header shows the project and branch on its where-line.
 Tapping them opens a bottom sheet (in place of the tooltip that only showed
 them uncut), BRANCH, the way the context readout opens its

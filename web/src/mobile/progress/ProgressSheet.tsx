@@ -32,7 +32,7 @@ export function useProgressSheetOpen(sessionId: string): boolean {
 }
 
 /** The list glyph (canvas 67g): three lines, the last one shorter and fainter. */
-export function ListGlyph() {
+function ListGlyph() {
   return (
     <span aria-hidden className="relative block h-2 w-[9px] shrink-0">
       <span className="absolute left-0 top-0 block h-[1.4px] w-[9px] rounded-[1px] bg-current" />

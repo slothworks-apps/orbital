@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { ApiSession } from '../../lib/types'
 import { useSessionMedia } from '../../store/media'
 import { NEVER_ASKS_INK } from '../../ui/ModeMark'
+import { UnlistedMode } from '../../ui/ModeReadout'
 import { useSessionMode } from '../details/ModePage'
 import { SessionDetailsSheet } from '../details/SessionDetailsSheet'
 import { ringGradient, type ContextReading } from '../limits/context'
@@ -65,7 +66,10 @@ export function SessionHeader({ session, offline, onBack }: { session: ApiSessio
 function TitleRow({ session, offline, back }: { session: ApiSession; offline: boolean; back: ReactNode }) {
   const [sheet, setSheet] = useState<'details' | 'trees' | null>(null)
   const context = useContextReadout(session)
-  const neverAsks = useSessionMode(session)?.neverAsks ?? false
+  const mode = useSessionMode(session)
+  const neverAsks = mode?.neverAsks ?? false
+  // A mode this phone was not given (its provider's list not read yet) says its own word: no mark would read as "it asks".
+  const unlisted = mode ? null : session.permissionMode
   // The details' Media tile needs to know whether there is any, before it
   // opens (canvas 24g, 24h B); a message that brings media asks again.
   useSessionMedia(session.id, false)
@@ -79,7 +83,7 @@ function TitleRow({ session, offline, back }: { session: ApiSession; offline: bo
         <h1 className="flex min-w-0 flex-1">
           <button
             type="button"
-            aria-label={`${title}, session details${neverAsks ? '. Skips every permission check.' : ''}`}
+            aria-label={`${title}, session details${neverAsks ? '. Skips every permission check.' : unlisted ? `. Permission mode ${unlisted.replace(/^\W+/, '')}.` : ''}`}
             aria-haspopup="dialog"
             aria-expanded={sheet === 'details'}
             onClick={() => setSheet('details')}
@@ -87,6 +91,7 @@ function TitleRow({ session, offline, back }: { session: ApiSession; offline: bo
           >
             <span className="min-w-0 truncate fs-16.5 font-bold text-ink-100">{title}</span>
             {neverAsks && <NeverAsksMark />}
+            {unlisted && <UnlistedMode mode={unlisted} touch />}
             <span aria-hidden className="shrink-0 text-[10px] text-ink-500/85">▾</span>
           </button>
         </h1>

@@ -1,14 +1,12 @@
-import { useRef } from 'react'
 import { sessionHas } from '@orbital/shared/providers'
-import { api } from '../../lib/api'
-import { reportError } from '../../lib/errors'
 import { matchModel, modelChipLabel, modelSwitchCost, sessionModelLabel } from '../../lib/models'
 import { effortFor, providerModel, sessionCatalog } from '../../lib/providers'
 import { isReadOnly, type ApiSession, type OrbitalModel } from '../../lib/types'
 import { useClaudeDirModels } from '../../lib/useClaudeDirModels'
-import { patchSession } from '../../store/patchSession'
 import { useSessionProvider } from '../../store/useProviders'
 import { EffortLevels } from '../../ui/EffortLevels'
+import { PrimaryButton, SecondaryButton } from '../ui'
+import { switchModel } from './modelSwitch'
 import { Choice, Fact, Hairline, SheetHead } from './parts'
 
 /** What the Model row and its page both read: the session's own account's catalog, or its provider's list. */
@@ -20,6 +18,12 @@ function useSessionModel(session: ApiSession) {
   return { provider, models, current, own, effort: effortFor(own, session.effort) }
 }
 
+/** Whether the model can be changed from here now; the page closes once it cannot. */
+export function useModelSwitchable(session: ApiSession, offline: boolean): boolean {
+  const { models } = useSessionModel(session)
+  return !offline && !isReadOnly(session) && models.length > 0 && sessionHas(session, 'setModel')
+}
+
 /**
  * The Model row (docs/superpowers/specs/2026-10-09-switch-model-and-mode-from-the-phone-design.md).
  * A session the terminal owns, a Mac asleep and an empty catalog keep the
@@ -27,10 +31,11 @@ function useSessionModel(session: ApiSession) {
  */
 export function ModelFact({ session, offline, onOpen }: { session: ApiSession; offline: boolean; onOpen: () => void }) {
   const { models, effort } = useSessionModel(session)
+  const switchable = useModelSwitchable(session, offline)
   if (!session.model && !session.resolvedModel && models.length === 0) return null
-  const switchable = !offline && !isReadOnly(session) && models.length > 0 && sessionHas(session, 'setModel')
+  // Only an effort the session was given: without one the provider's own configuration decides, which the phone cannot see.
   return (
-    <Fact name="Model" sub={effort === null ? undefined : `${effort} effort`} onPress={switchable ? onOpen : undefined}>
+    <Fact name="Model" sub={session.effort && effort ? `${effort} effort` : undefined} onPress={switchable ? onOpen : undefined}>
       {sessionModelLabel(session, models)}
     </Fact>
   )
@@ -39,7 +44,7 @@ export function ModelFact({ session, offline, onOpen }: { session: ApiSession; o
 /**
  * Model and effort (canvas 89d). A pick asks first, as on the Mac
  * (docs/decisions/a-model-switch-always-asks.md), and applies from the next
- * turn; an effort loses no cache and applies without, the page staying open.
+ * turn; an effort loses no cache and is taken without asking, the page staying open.
  */
 export function ModelPage({
   session, pending, onPending, onBack, onClose,
@@ -52,21 +57,6 @@ export function ModelPage({
   onClose: () => void
 }) {
   const { provider, models, current, own, effort } = useSessionModel(session)
-  /** Which switch is the last one: an earlier one failing late must not undo a later one. */
-  const latest = useRef(0)
-
-  // The desktop switcher's `apply`: the store first, the old model back if the switch fails.
-  // `level` only for a model that has levels.
-  const apply = (model: string, level: string | null) => {
-    const mine = ++latest.current
-    const before = { model: session.model, effort: session.effort }
-    patchSession(session.id, { model, effort: level })
-    api.setSessionModel(session.id, model, level ?? undefined).catch((err) => {
-      if (mine === latest.current) patchSession(session.id, before)
-      reportError(err, 'Failed to switch model')
-    })
-  }
-
   if (pending) {
     const name = modelChipLabel(pending)
     return (
@@ -77,23 +67,21 @@ export function ModelPage({
             {modelSwitchCost(name, session.contextUsedTokens)}
           </p>
           <div className="flex gap-2.5 px-[18px] pb-1.5">
-            <button
-              type="button"
-              onClick={() => onPending(null)}
-              className="min-h-13 flex-1 rounded-[15px] border border-line/24 text-center fs-15 font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                apply(pending.value, effortFor(providerModel(provider, pending.value), session.effort))
-                onBack()
-              }}
-              className="min-h-13 flex-[1.6] rounded-[15px] bg-accent text-center fs-15 font-bold text-space-deep"
-            >
-              Switch model
-            </button>
+            <div className="flex-1">
+              <SecondaryButton variant="sheet" onClick={() => onPending(null)}>Cancel</SecondaryButton>
+            </div>
+            <div className="flex-[1.6]">
+              <PrimaryButton
+                variant="plain"
+                onClick={() => {
+                  void switchModel(session, pending.value, effortFor(providerModel(provider, pending.value), session.effort))
+                  onPending(null)
+                  onBack()
+                }}
+              >
+                Switch model
+              </PrimaryButton>
+            </div>
           </div>
         </div>
       </>
@@ -107,12 +95,12 @@ export function ModelPage({
         {own && effort !== null && (
           <>
             <div className="flex flex-col gap-2 px-[18px] pb-2 pt-1">
-              <span className="fs-13 text-ink-900/85">Effort · applies at once</span>
+              <span className="fs-13 text-ink-900/85">Effort · from the next turn</span>
               <EffortLevels
                 efforts={own.efforts}
                 value={effort}
                 onChange={(level) => {
-                  if (level !== effort) apply(own.id, level)
+                  if (level !== effort) void switchModel(session, own.id, level)
                 }}
                 touch
               />

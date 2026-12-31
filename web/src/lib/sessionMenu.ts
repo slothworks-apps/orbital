@@ -42,8 +42,6 @@ export const MOVE_ITEM: MenuItem = 'move-to-repo'
 
 export interface MenuShape {
   items: MenuItem[]
-  /** A terminal session's one line on where End and Clear live instead (10j TERMINAL). */
-  terminalNote: boolean
   /** The Mac sleeps: every item waits for it, drawn but inert (10j MAC ASLEEP). */
   inert: boolean
 }
@@ -83,12 +81,12 @@ export function menuFor(
 ): MenuShape {
   // Canvas 84g: nothing is asked of an agent this Orbital does not know, a launch
   // that has not started included; its labels are Orbital's own.
-  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], terminalNote: false, inert: asleep }
+  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], inert: asleep }
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
-  if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], terminalNote: false, inert: asleep }
+  if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], inert: asleep }
   if (setup === 'not_started') {
-    return { items: ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'discard'], terminalNote: false, inert: asleep }
+    return { items: ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'discard'], inert: asleep }
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
@@ -102,5 +100,5 @@ export function menuFor(
   } else if (macTakesOver && canTakeOver(session)) {
     items.push('takeover')
   }
-  return { items, terminalNote: terminal, inert: asleep }
+  return { items, inert: asleep }
 }

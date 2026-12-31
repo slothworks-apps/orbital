@@ -47,8 +47,8 @@ export function LineGroups({ groups }: { groups: LineGroup[] }) {
 const TIP_LABEL = 'fs-9.5 tracking-[.14em] text-ink-900/60'
 const TIP_RULE = 'border-t border-line/10'
 
-/** 1e's state · review · checks rows; the phone's branch sheet draws the same. */
-export function PrRows({ pr }: { pr: BranchPr }) {
+/** 1e's state · review · checks rows. */
+function PrRows({ pr }: { pr: BranchPr }) {
   const row = (label: string, value: string) => (
     <>
       <span className={TIP_LABEL}>{label}</span>
