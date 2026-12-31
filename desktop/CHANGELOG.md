@@ -9,8 +9,12 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Crew (experimental): give a larger task to a team that is one body on the map. You talk to its lead, which splits the work among members with roles you approve and puts the results together; what a member needs your OK for shows at the lead. Turn it on in Settings → Experimental → Crew. Claude sessions only.
 - Settings → Crew templates keeps the make-up of your crews: roles with instructions, a model, what they may write and where. Two come ready to change, and a role can start from one of your Claude agents.
 - Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it, or several of these at once. Ending a session, deleting a tag and several steps at once always wait for your click; what can be taken back has Undo, a message once sent does not. Off by default: Settings → Labs → Houston, then the button beside Search or ⌘⇧K (Alt+Shift+K on Windows and Linux). Speaking needs Dictation.
+### Changed
+- On the phone, the top of an open session is down to its title, what it is doing and small counters; the rest is in Session details, behind the title. It comes with the phone app's own update.
+- Updated dependencies.
 ### Fixed
 - New session opened to start a session again without a worktree keeps that session's model instead of going back to the default one.
+- Dictation follows your vocabulary from the next recording on, and a word misheard once no longer keeps coming back in the recordings after it.
 
 ## [0.58.0] — 2026-12-30
 ### Added
@@ -36,8 +40,6 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Going back to a session while it is being rewound no longer brings the rewound messages back.
 - A session in a git submodule is no longer shown as a worktree of the repository around it.
 - Opening a session that is working no longer misses a message that arrives at that very moment.
-### Fixed
-- Dictation follows your vocabulary from the next recording on, and a word misheard once no longer keeps coming back in the recordings after it.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed
