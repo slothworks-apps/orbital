@@ -23,9 +23,8 @@ The feature is called **Houston** everywhere: the command field, its Labs row an
 its Settings section. The name does not explain itself, so the Labs row and the
 section carry a line under it: "Say or type what you want, and Orbital does it."
 
-Draft: the behaviour. The look comes from Claude Design (§ Prompt for Claude
-Design); this spec is then updated from the canvas, and only after that built.
-Points marked *(proposed)* were not discussed yet.
+The look is drawn in `Feature - Houston` on the design canvas, artboards 88a–88j
+(§ Design). Points marked *(proposed)* were not discussed yet.
 
 ## Why
 
@@ -103,8 +102,14 @@ without a class counts as *confirm*. `update_settings` is classed per key.
 - A new session waiting for a click shows its folder, model, harness, tags and
   first prompt, all editable, and can be opened in the full New Session dialog.
 - A message waiting for a click shows its session and its text, editable.
-- The first prompt and a message are the user's own words, never reworded; only
-  a clearly misheard word is mended.
+- The first prompt and a message are the user's own words; only a clearly misheard
+  word is mended. A message is turned to speak to its session ("tell push queue to
+  rebase" is sent as "rebase"), with nothing added and nothing left out.
+- Ending a session always waits for a click, and says that what it is doing now
+  stops. It has Undo: the session is reopened, the stopped work does not come back.
+- A tag that does not exist is always asked about, whatever *Starting work* says.
+- Undo of a sent message is offered only while the session has not read it, and only
+  where the provider can take a message back.
 
 ### A choice
 
@@ -117,9 +122,10 @@ nothing before that. No option fits: the user edits the text or closes.
 One command can hold several steps ("start a session in X, tag it Y and pin
 it"). Later steps can refer to the session an earlier one started.
 
-- If every step is *at once*, they run in order. If any waits for a click, the
-  whole list is shown and one click runs all of it; steps that cannot be undone
-  are marked.
+- A list always waits: it is shown whole, a step can be opened, changed or left out,
+  and one click runs it. Steps that cannot be undone are marked.
+- While it runs, *Stop after this step* lets the current one finish. Closing the
+  field does not stop it; the result comes as the usual notice.
 - A step that fails stops the list, a single step included. Orbital says in plain
   words what failed and why, what was done and what was not run, and asks how to
   go on, with options to click: another way to do it where there is one ("that
@@ -130,6 +136,13 @@ it"). Later steps can refer to the session an earlier one started.
   a click. Without an answer from the model, try again, skip and leave it remain.
 - Skip is not offered when a later step needs the failed one (tagging a session
   that did not start). What was done stays done; nothing is rolled back on its own.
+
+### Opening and closing
+
+- On the desktop it listens only when the mic is pressed. On the phone it listens as
+  soon as it is opened, unless something waits there; closing it throws the recording away.
+- Closed, it keeps an unfinished command and what waits for a click. A finished
+  answer goes.
 
 ### Finding a session
 
@@ -207,11 +220,10 @@ and state only.
 ## Phases
 
 1. The field, typed and spoken, desktop and phone; the classes, choices, several
-   steps, Undo; start a session, find and open one, send a message.
-2. The session's own actions: harness, tags, model, name, pin, stop, end.
+   steps, Undo; start a session, find and open one, send a message; the session's own
+   actions: harness, tags, model, name, pin, stop, end. One release.
+2. The small window and the shortcut from anywhere.
 3. Settings and the rest of the catalog.
-
-The shortcut from anywhere follows phase 1 on its own.
 
 ## Phone
 
@@ -235,6 +247,16 @@ Typing works on every system. The mic is there only where dictation is.
 - **Where it lives:** Labs, off.
 - **What an existing user notices after updating:** a new row in Labs.
 - **What can be set:** § Settings.
+
+## Design
+
+`Feature - Houston`, 88a–88j. The canvas wins on look, motion and wording, except:
+
+- ⌘J is taken (*Next session needing input*), so the canvas's shortcut is not used.
+  The one to use is open.
+- Ending a session is not marked "can't be undone" and has Undo.
+- A message is not rewritten beyond who it speaks to.
+- *Radio chatter* is not drawn: a plain switch row in Settings → Houston.
 
 ## Prompt for Claude Design
 
