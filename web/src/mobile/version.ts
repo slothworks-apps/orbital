@@ -134,7 +134,7 @@ export const MAC_FEATURES = {
    * id (spec 2026-12-29-crew-design § Phone). Against an older Mac the phone shows no crew and
    * asks for none.
    */
-  crew: '0.58.0',
+  crew: '0.59.0',
   /**
    * Houston: `POST /api/command` on the allowlist, and `command` with a recording (spec
    * 2026-12-30-command-orbital-in-words-design § Phone). Against an older Mac the phone shows
