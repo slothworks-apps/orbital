@@ -14,7 +14,7 @@ import {
   TRANSCRIPT_MEDIA_TYPE, TRANSCRIPT_PUT_MAX_BYTES, chunkBlob, type AnswerMessage, type AskMessage, type HelloMessage,
   type NotificationSettings,
 } from '@orbital/shared/remote/messages';
-import { DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
+import { DICTATION_COMMAND_MEDIA_TYPE, DICTATION_MEDIA_TYPE, DICTATION_PUT_MAX_BYTES } from '@orbital/shared/dictation';
 import { LIMITS_TOPIC, isOwnLimitsEntry } from '@orbital/shared/limits';
 import { PRESENCE_TOPIC } from '@orbital/shared/presence';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
@@ -134,6 +134,9 @@ export type ServingHalfOptions = {
 type VirtualSocket = EventEmitter & { send(data: string): void; peer: string };
 
 type Upload = { mediaType: string; expected: number; parts: Uint8Array[]; received: number; nextSeq: number };
+
+/** A recording to transcribe: dictated, or spoken into Houston. */
+const isRecording = (mediaType: string) => mediaType === DICTATION_MEDIA_TYPE || mediaType === DICTATION_COMMAND_MEDIA_TYPE;
 
 export class ServingHalf implements ChannelServer {
   private reply: ChannelReply | null = null;
@@ -300,7 +303,7 @@ export class ServingHalf implements ChannelServer {
         this.onFileGet(msg);
         return;
       case 'blob_put':
-        if (msg.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) {
+        if (isRecording(msg.mediaType) && this.opts.dictation) {
           // `blob_put` does not pass the allowlist: the grant its routes are in is checked here.
           if (!memberHasGrant(parseGrants(this.opts.getGrants?.()), this.opts.deviceId, 'sessions')) {
             return this.answer({ t: 'blob_put_done', id: msg.id, error: 'forbidden' });
@@ -445,7 +448,9 @@ export class ServingHalf implements ChannelServer {
     this.uploads.delete(chunk.id);
     if (up.received !== up.expected) return this.answer({ t: 'blob_put_done', id: chunk.id, error: 'size_mismatch' });
     const bytes = Buffer.concat(up.parts.map((p) => Buffer.from(p)));
-    if (up.mediaType === DICTATION_MEDIA_TYPE && this.opts.dictation) return this.transcribe(chunk.id, this.opts.dictation, bytes);
+    if (isRecording(up.mediaType) && this.opts.dictation) {
+      return this.transcribe(chunk.id, this.opts.dictation, bytes, up.mediaType === DICTATION_COMMAND_MEDIA_TYPE);
+    }
     if (up.mediaType === TRANSCRIPT_MEDIA_TYPE && this.opts.forkIn) {
       try {
         const staged = this.opts.forkIn.stage(bytes);
@@ -467,9 +472,9 @@ export class ServingHalf implements ChannelServer {
    * after `onChunk` has returned, and dropped if the channel was reset
    * meanwhile. The recording is never written anywhere.
    */
-  private transcribe(id: number, dictation: Pick<Dictation, 'transcribeForMember'>, wav: Buffer): void {
+  private transcribe(id: number, dictation: Pick<Dictation, 'transcribeForMember'>, wav: Buffer, command: boolean): void {
     const asked = this.connection;
-    void dictation.transcribeForMember(wav)
+    void dictation.transcribeForMember(wav, command)
       .catch((err: unknown) => {
         this.fail('dictation', err);
         return { error: 'failed' as const };

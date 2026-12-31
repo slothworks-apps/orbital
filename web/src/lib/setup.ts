@@ -231,14 +231,16 @@ export function discardLabel(setup: Pick<SessionSetup, 'phase'>): string {
  * once that launch is accepted.
  */
 export interface NewSessionPrefill {
-  replaces: string
+  /** The session the launch replaces; null when it replaces none (Houston's All options). */
+  replaces: string | null
   /** Its title, for the Claude directory's "from" hint. */
-  title: string
+  title: string | null
   /** The device the session was launched on (`deviceOf`). */
   device: string
   cwd: string
   /** What it ran on; its mode, model and effort are that provider's. */
   provider: string
+  /** Empty follows the folder, as nothing prefilled does. */
   permissionMode: string
   model: string | null
   effort: string | null

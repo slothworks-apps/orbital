@@ -39,12 +39,13 @@ export const dictationApi = {
     }
   },
 
-  async transcribe(wav: Blob): Promise<TranscribeAnswer> {
+  /** `command`: said to Houston, so the transcriber is given the names it may hold. */
+  async transcribe(wav: Blob, { command = false }: { command?: boolean } = {}): Promise<TranscribeAnswer> {
     const body = new FormData()
     body.append('file', wav, 'dictation.wav')
     let response: Response
     try {
-      response = await apiFetch('/api/dictation/transcribe', { method: 'POST', body })
+      response = await apiFetch(command ? '/api/dictation/transcribe?for=command' : '/api/dictation/transcribe', { method: 'POST', body })
     } catch {
       return { kind: 'failed' }
     }

@@ -11,6 +11,9 @@ import type { MachineEvent, MachineRef } from '@orbital/shared/remote/device'
 import { sessionOfRequest, sessionOfTopic } from '@orbital/shared/remote/segments'
 import { PRESENCE_TOPIC, presenceFromFrame } from '@orbital/shared/presence'
 import { LIMITS_TOPIC } from '@orbital/shared/limits'
+import {
+  mapProposal, mapStep, type HoustonIds, type HoustonProposal, type HoustonRequest, type HoustonStepOutcome,
+} from '@orbital/shared/houston'
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins'
 import { SETTINGS_SYNC_CAPABILITY } from '@orbital/shared/sharedSettings'
 import { leadOfMember } from '../../lib/crew'
@@ -111,6 +114,9 @@ const RELIST_WAIT_MS = 3_000
  * that may hold it is not up.
  */
 type Lookup = { source: Source } | { missing: TunnelResponse } | { offline: true }
+
+/** No member numbers a tag so: what stands for a tag it lacks. */
+const NO_TAG = -1
 
 const NOT_FOUND: TunnelResponse = { status: 404, body: { error: 'not_found' } }
 
@@ -265,7 +271,8 @@ export class GroupFederation implements SwappableClient {
       const { machine: _machine, ...rest } = sent
       sent = rest
     }
-    sent = await this.toTheirs(target, method, url.pathname, sent)
+    const command = method === 'POST' && url.pathname === '/api/command'
+    sent = command ? await this.commandToTheirs(target, sent) : await this.toTheirs(target, method, url.pathname, sent)
 
     const isSpawn = method === 'POST' && url.pathname === '/api/sessions'
     // A spawn whose id the phone minted: its topics are asked of the member before the spawn goes.
@@ -297,6 +304,7 @@ export class GroupFederation implements SwappableClient {
         this.unexpect(target, minted)
       }
     }
+    if (command && res.status < 300 && answer) return this.commandFromTheirs(target, res.status, answer)
     if (method === 'POST' && url.pathname === '/api/tags' && res.status < 300 && isObject(sent)
       && typeof sent.name === 'string' && typeof answer?.id === 'number') {
       target.tags.set(answer.id, { ...sent, id: answer.id, name: sent.name })
@@ -406,7 +414,7 @@ export class GroupFederation implements SwappableClient {
     }
     const channel = source ? this.channelOf(source.id) : null
     if (!channel) throw new TunnelError('offline')
-    return channel.putDictation(wav)
+    return channel.putDictation(wav, to.command)
   }
 
   subscribe(topic: string): void {
@@ -972,6 +980,55 @@ export class GroupFederation implements SwappableClient {
     return out
   }
 
+  /**
+   * A command for Houston: the tags in it by the source's own ids, and only
+   * the sessions of other members, since the source knows its own. A tag the
+   * source lacks is no tag of it.
+   */
+  private async commandToTheirs(source: Source, body: unknown): Promise<unknown> {
+    if (!isObject(body)) return body
+    await this.readTags(source)
+    const request = body as Partial<HoustonRequest>
+    const ids: HoustonIds = { tag: (id) => this.theirTagIds(source, [id])[0] ?? NO_TAG }
+    const told = (outcomes: HoustonStepOutcome[]) => outcomes.map((o) => ({ ...o, step: mapStep(o.step, ids) }))
+    const { after } = request
+    return {
+      ...request,
+      ...(request.elsewhere ? {
+        elsewhere: request.elsewhere
+          .filter((s) => s.machine.id !== source.id)
+          .map((s) => ({ ...s, tagIds: this.theirTagIds(source, s.tagIds) })),
+      } : {}),
+      ...(after ? {
+        after: after.kind === 'failure' ? { ...after, steps: told(after.steps) } : { ...after, ...(after.done ? { done: told(after.done) } : {}) },
+      } : {}),
+    }
+  }
+
+  /**
+   * What the source proposes, as the phone runs it: its tags by the phone's
+   * ids, and a new session on the source itself where the answer names no
+   * device. A step without one would go to whichever member is the default
+   * by the time it runs.
+   */
+  private async commandFromTheirs(source: Source, status: number, answer: Record<string, unknown>): Promise<TunnelResponse> {
+    await this.readTags(source)
+    try {
+      const proposal = mapProposal(answer as HoustonProposal, {
+        tag: (id) => {
+          const local = this.fromTheirTag(source, id)
+          if (local === null) throw new Error('a tag this phone cannot name')
+          return local
+        },
+        machine: (machine) => machine ?? { id: source.id, name: this.machineOf(source).name },
+      })
+      return { status, body: proposal }
+    } catch (err) {
+      console.warn(`[mobile] could not read the proposal of ${source.id.slice(0, 8)}`, err)
+      return { status: 502, body: { error: 'failed' } }
+    }
+  }
+
   /** Images put on another member (before the session's member was known): copied over, best effort. */
   private async carry(target: Source, refs: string[]): Promise<void> {
     const channel = this.channelOf(target.id)
@@ -1186,6 +1243,11 @@ export class GroupFederation implements SwappableClient {
   private emitLimits(): void {
     if (!this.topics.has(LIMITS_TOPIC)) return
     this.emitHub({ topic: LIMITS_TOPIC, event: 'limits', limits: { dirs: this.limitsDirs() } })
+  }
+
+  /** The member a request naming none goes to. */
+  defaultId(): string | null {
+    return this.defaultSource()?.id ?? null
   }
 
   /** The member the last new session started on, while it is up; else the first that is. */

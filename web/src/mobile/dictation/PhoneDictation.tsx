@@ -1,7 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { LEVEL_RELEASE_MS } from '../../lib/dictation/level'
+import type { CSSProperties, ReactNode } from 'react'
 import { formatElapsed } from '../../lib/format'
-import { TRAVEL_PER_S, levelWave } from '../../panels/dictation/LevelLine'
+import { LevelWave } from '../../panels/dictation/LevelWave'
 import { discardKept, keptRecording } from './keptRecording'
 import type { PhoneDictation } from './usePhoneDictation'
 
@@ -20,9 +19,6 @@ const LIGHT = `background-color 180ms ${EASE}, border-color 180ms ${EASE}, color
 const FIELD_MS = 280
 /** 83h: Buttons open — Record again unfolds from behind the mic. */
 const UNFOLD_MS = 260
-/** 83h: Line in, line out. */
-const LINE_IN_MS = 320
-const LINE_OUT_MS = 160
 
 type Size = 'big' | 'small'
 const px = (size: Size) => (size === 'big' ? 64 : 52)
@@ -433,61 +429,13 @@ export function PhoneStage({
   )
 }
 
-/** The stage's level line (83d): drawn every frame while it shows, written to the DOM, never through state. */
+/** The stage's level line (83d). */
 function StageLine({ d }: { d: PhoneDictation }) {
-  const path = useRef<SVGPathElement | null>(null)
-  const listening = d.phase === 'listening'
-  const shown = listening || d.phase === 'transcribing'
-  const { level } = d
-  useEffect(() => {
-    const node = path.current
-    if (!shown || !node) return
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-    let frame = 0
-    let last = performance.now()
-    let travel = 0
-    let drawn = 0
-    const tick = (now: number) => {
-      const dt = Math.min(60, now - last)
-      last = now
-      travel += (dt / 1000) * TRAVEL_PER_S
-      // 83h reduced motion: the level stays 0, a flat line.
-      drawn = reduced ? 0 : listening ? level() : drawn * Math.exp(-dt / LEVEL_RELEASE_MS)
-      node.setAttribute('d', levelWave(drawn, travel))
-      frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [shown, listening, level])
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 400 100"
-      preserveAspectRatio="none"
-      className="pointer-events-none absolute left-[22px] top-9 h-[52px] w-[calc(100%-44px)] overflow-visible"
-    >
-      <g
-        className="motion-reduce:!transition-none"
-        style={{
-          opacity: listening ? 1 : shown ? 'var(--dictation-settled)' : 0,
-          transform: `scaleX(${shown ? 1 : 0})`,
-          transformOrigin: '100% 50%',
-          transformBox: 'view-box',
-          transition: listening
-            ? `transform ${LINE_IN_MS}ms ${EASE}, opacity 120ms ease`
-            : shown
-              ? `opacity ${LINE_OUT_MS}ms ease`
-              : `opacity ${LINE_OUT_MS}ms ease, transform 0ms linear ${LINE_OUT_MS}ms`,
-        }}
-      >
-        <path ref={path} d={levelWave(0, 0)} fill="none" className="stroke-accent" strokeWidth={1.7} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      </g>
-    </svg>
-  )
+  return <LevelWave phase={d.phase} level={d.level} className="absolute left-[22px] top-9 h-[52px] w-[calc(100%-44px)]" />
 }
 
 /** The mic as 83d draws it, at the disc's size: capsule, cradle and stand in `currentColor`. */
-function MicGlyph({ size }: { size: Size | 'card' }) {
+export function MicGlyph({ size }: { size: Size | 'card' }) {
   // 83d: 26 px tall in the 64 px disc, 21 px in the 52 px one, 18 px on the card; the parts scale with it.
   const h = size === 'big' ? 26 : size === 'small' ? 21 : 18
   const k = h / 26
@@ -513,7 +461,7 @@ function MicGlyph({ size }: { size: Size | 'card' }) {
 }
 
 /** Record again's arc with a dot, at the phone's 16 px (83d). */
-function AgainGlyph() {
+export function AgainGlyph() {
   const mask = 'conic-gradient(from 28deg, transparent 0 62deg, #000 62deg)'
   return (
     <span aria-hidden className="relative block size-4 flex-none">

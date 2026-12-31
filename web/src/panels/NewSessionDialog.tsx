@@ -600,7 +600,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     setCwd(p.cwd)
     setProviderPick(p.provider)
     setModelsProvider(p.provider)
-    setModePicks({ [p.provider]: p.permissionMode })
+    setModePicks(p.permissionMode ? { [p.provider]: p.permissionMode } : {})
     setEffortPicks(p.effort !== null ? { [p.provider]: p.effort } : {})
     setPrompt(p.prompt)
     if (p.tagId !== null) {
@@ -614,7 +614,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
       setModelScope(CARRIED_SCOPE)
     }
     if (p.claudeDirId !== null) {
-      const carriedDir: ProfilePrefill = { id: p.claudeDirId, from: 'planet', planet: p.title }
+      const carriedDir: ProfilePrefill = { id: p.claudeDirId, from: 'planet', planet: p.title ?? '' }
       setOpenedDirs((opened) => ({ ...opened, [p.provider]: carriedDir }))
     }
     carried.current = { device: on, chips: attachments.adoptRefs(p.attachments) }
@@ -733,11 +733,13 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const effort = useMemo(() => effortFor(chosenModel, wantedEffort), [chosenModel, wantedEffort])
   /** The model that keeps a card of its own (spec 2026-11-27-recent-model-cards-design): a planet's, else the preselection. */
   const preselectedModel = (prefill?.provider === provider ? prefill.model : null) ?? preferredModel
+  /** Not seated yet: the pass that opens the dialog would put the preselection over the prefill's model. */
+  const prefillWaits = pendingPrefill !== null && prefill !== pendingPrefill
   useEffect(() => {
-    if (!open || modelOverridden || models.length === 0) return
+    if (!open || prefillWaits || modelOverridden || models.length === 0) return
     const row = modelByAnyId(preferredModel, models)
     setModel(preferredModel && !row ? preferredModel : (row ?? models[0]).value)
-  }, [open, modelOverridden, models, preferredModel])
+  }, [open, prefillWaits, modelOverridden, models, preferredModel])
 
   /**
    * What the cards are drawn from, held once a model is picked by hand. The
@@ -805,7 +807,7 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
     open && (dirState === null || dirState === 'directory'),
     machine,
     // Without a worktree, in the directory it was asked for.
-    prefill !== null && cwd.trim() === prefill.cwd,
+    prefill?.replaces != null && cwd.trim() === prefill.cwd,
   )
   const setWorktreeLaunchError = worktree.setLaunchError
   /** RECENT, with a worktree's directory shown as its repository, once. */

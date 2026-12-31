@@ -1,3 +1,5 @@
+import { limitsAccountKey } from '@orbital/shared/limits';
+import { asksForHuman } from '@orbital/shared/parked';
 import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
@@ -18,7 +20,7 @@ import { derivedTitle, readTranscriptFile } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
 import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
-import { regenerateRuleTags, matchRule } from '../tags/rules.js';
+import { effectiveTagIds, regenerateRuleTags, matchRule } from '../tags/rules.js';
 import { registerForkRoutes } from '../fork/routes.js';
 import type { HandoffOutcome } from '../fork/summary.js';
 import { findTranscript, type TranscriptStaging } from '../fork/transcript.js';
@@ -73,7 +75,7 @@ import { keepContextReport, keptContextReport } from '../contextReport/store.js'
 import type { LiveSessions } from '../watcher/registry.js';
 import { endCli, type EndCliOutcome } from '../watcher/endCli.js';
 import type { Hub } from './hub.js';
-import { shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
+import { harnessGateOf, shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
 import type { GitStore } from '../git/store.js';
 import { LINES_SETTING, PR_SETTING, type BranchStatusStore } from '../git/branchStatusStore.js';
 import type { DeliveryStore } from '../git/deliveryStore.js';
@@ -103,6 +105,7 @@ import { CREW_ENABLED_KEY, type CrewTemplateBody } from '@orbital/shared/crew';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { agentFiles, type CrewTemplates } from '../crew/templates.js';
 import { CREW_MEMBER_REFUSAL, pickedTemplate, registerCrewRoutes } from './crew.js';
+import { HOUSTON_PROJECTS, HOUSTON_SESSIONS_READ, registerHoustonRoutes, type AskHouston } from '../houston/routes.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
@@ -119,7 +122,7 @@ import { recordDecisions, serverFile, undecidedServers, type McpjsonDecisions } 
 import { dbFingerprints } from '../mcp/approvals.js';
 import type { McpConfig } from '../mcp/config.js';
 import { registerRemoteRoutes } from './remoteRoutes.js';
-import { memberRefusal } from '../remote/grants.js';
+import { memberHasGrant, memberRefusal, parseGrants } from '../remote/grants.js';
 import { DEVICE_HEADER, callerSession, isControlRequest } from '../remote/inject.js';
 import type { DeliveryOutcome } from './delivery.js';
 import type { Presence } from '../remote/presence.js';
@@ -278,6 +281,8 @@ export interface RouteContext {
   endCli?: (pid: number) => Promise<EndCliOutcome>;
   /** Issues on Orbital's repository like a title; `findSimilarIssues` when absent. Tests swap it. */
   findSimilarIssues?: (title: string) => Promise<SimilarIssue[] | null>;
+  /** Houston's model call (`houston/ask.ts`), built in `index.ts` where the SDK is; absent, there is no `POST /api/command`. */
+  askHouston?: AskHouston;
   /** A model's reading of which filed issues the draft repeats; built in `index.ts`, where the SDK is. */
   checkDuplicates?: (draft: { title: string; body: string }, model: string) => Promise<DuplicateCheck>;
   /**
@@ -4150,7 +4155,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return rule ? { tagId: rule.tag_id, ruleId: rule.id } : { tagId: null, ruleId: null };
   });
 
-  app.get('/api/projects', () => {
+  const recentProjects = (limit: number) => {
     // Reduced in JS rather than grouped in SQL: the answer needs a *column
     // from* the newest row per cwd, not an aggregate of it, and first-seen
     // over a lastAt-ordered scan is the same thing without a correlated
@@ -4213,10 +4218,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         lastAt: row.lastAt ?? null,
         lastProgressList: progressLists.get(cwd) ?? false,
       });
-      if (projects.length === PROJECTS_LIMIT) break;
+      if (projects.length === limit) break;
     }
-    return { projects };
-  });
+    return projects;
+  };
+  app.get('/api/projects', () => ({ projects: recentProjects(PROJECTS_LIMIT) }));
 
   // What the New Session dialog pre-sets, as three values and nothing more.
   // It exists for the phone: `/api/settings` is denied to it (the remote
@@ -4638,6 +4644,40 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
   if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);
+  if (ctx.askHouston) {
+    registerHoustonRoutes(app, {
+      settings: ctx.settings,
+      ask: ctx.askHouston,
+      errors: ctx.errors,
+      projects: () => recentProjects(HOUSTON_PROJECTS),
+      sessions: () => {
+        const rows = db.select(sessionColumns).from(sessions)
+          .where(and(isShown(), ne(sessions.title, ''), ne(sessions.cwd, '')))
+          .orderBy(desc(sessions.lastAt)).limit(HOUSTON_SESSIONS_READ).all() as SessionRow[];
+        return rows.filter((r) => r.purpose !== 'harness_draft').map((r) => ({
+          id: r.id, title: r.title, cwd: r.cwd, lastAt: r.last_at, tagIds: effectiveTagIds(db, r.id),
+          status: statusOf(ctx, r),
+          asks: asksForHuman({
+            pendingDecision: ctx.runner.pendingDecision(r.id), harnessGate: harnessGateOf(db, r.id), loginWait: ctx.logins?.waitFor(r.id),
+          }),
+          source: sourceOf(ctx, r), provider: r.provider,
+          // The account the question is asked under: another one's titles stay out of it.
+          sameAccount: isClaudes(r) && r.claude_dir_id === ctx.claudeDirs.defaultId(),
+        }));
+      },
+      tags: () => db.select({ id: tags.id, name: tags.name }).from(tags).all(),
+      harnesses: () => ctx.harness.listTemplates({ savedOnly: true }),
+      models: async () => (await ctx.claudeDirs.context(ctx.claudeDirs.defaultId())?.models.list()) ?? [],
+      providers: () => ctx.runner.availability.list(),
+      sameAccountThere: (machine, claudeDirId) => {
+        const dirs = ctx.limits?.snapshot().dirs ?? [];
+        const here = dirs.find((d) => !d.machine && d.id === ctx.claudeDirs.defaultId());
+        const there = dirs.find((d) => d.machine?.id === machine && d.id === claudeDirId);
+        return here !== undefined && there !== undefined && limitsAccountKey(here) === limitsAccountKey(there);
+      },
+      mayStart: (device) => memberHasGrant(parseGrants(ctx.settings.get('remote_grants')), device, 'spawn'),
+    });
+  }
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);
   registerRelocationRoutes(app, {

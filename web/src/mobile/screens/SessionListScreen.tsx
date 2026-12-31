@@ -1,3 +1,7 @@
+import { HoustonGlyph } from '../../houston/glyphs'
+import { openHouston } from '../../houston/store'
+import { HoustonDisc } from '../houston/HoustonDisc'
+import { useHoustonShown } from '../houston/shown'
 import { setupRowNote } from '../../lib/setup'
 import { swatch } from '../../lib/palette'
 import { Fragment, useMemo, useState } from 'react'
@@ -61,6 +65,7 @@ const useOpenGroups = create<{ ids: string[]; toggle: (id: string) => void }>()(
 
 /** 9a, updated by 10a (spec 2026-10-05-mobile-next-design): the sessions, grouped by what they need from you. */
 export function SessionListScreen() {
+  const houstonOn = useHoustonShown()
   const sessions = useOrbital(
     useShallow((s) => s.order.map((id) => s.sessions[id]).filter((x): x is ApiSession => x !== undefined)),
   )
@@ -228,7 +233,20 @@ export function SessionListScreen() {
   )
 
   // 9a: the one action, pinned under the list; inert while the Mac is asleep.
-  const footer = (
+  const footer = houstonOn && !offline ? (
+    // `Feature - Houston` 88g: Houston beside it, where its Done will be.
+    <div className="flex gap-3 border-t border-line/10 bg-panel/96 px-3.5 pb-1.5 pt-2.5">
+      <PrimaryButton variant="tall" onClick={() => go('new')}>
+        <span aria-hidden className="fs-20 font-medium leading-none">
+          +
+        </span>
+        New session
+      </PrimaryButton>
+      <HoustonDisc label="Houston" onClick={openHouston}>
+        <HoustonGlyph size={26} />
+      </HoustonDisc>
+    </div>
+  ) : (
     <div className="border-t border-line/8 bg-[linear-gradient(180deg,transparent,color-mix(in_oklab,_var(--color-space)_95%,_transparent)_30%)] px-4 pb-1.5 pt-2.5">
       {offline ? (
         <div

@@ -135,6 +135,12 @@ export const MAC_FEATURES = {
    * asks for none.
    */
   crew: '0.58.0',
+  /**
+   * Houston: `POST /api/command` on the allowlist, and `command` with a recording (spec
+   * 2026-12-30-command-orbital-in-words-design § Phone). Against an older Mac the phone shows
+   * no Houston at all.
+   */
+  houston: '0.59.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

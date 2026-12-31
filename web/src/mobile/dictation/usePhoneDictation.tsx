@@ -100,7 +100,7 @@ function refusalLine(refusal: Refusal, name: string): string {
  * Android shell has no opener for the app's page (only its notification settings), so there
  * the line says where to go instead.
  */
-function deniedLine(): { text: string; act?: string; settings?: boolean } {
+export function deniedLine(): { text: string; act?: string; settings?: boolean } {
   const text = 'The microphone isn’t allowed for Orbital.'
   return Capacitor.getPlatform() === 'ios' ? { text, settings: true } : { text, act: 'Allow it in Android settings → Apps → Orbital.' }
 }

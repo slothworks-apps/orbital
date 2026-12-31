@@ -6,6 +6,7 @@
  *
  * No Node imports: the phone and the desktop web import this too.
  */
+import { HOUSTON_REQUEST_TIMEOUT_MS } from './houston.js';
 import type { SenderSession } from './sessionMessages.js';
 
 /** Where Orbital puts the worktrees it makes, relative to the main checkout. */
@@ -55,6 +56,8 @@ export function slowRequestTimeoutMs(method: string, path: string, body?: unknow
   const q = path.indexOf('?');
   const pathname = q < 0 ? path : path.slice(0, q);
   if (pathname === '/api/worktree/fetch') return WORKTREE_FETCH_REQUEST_TIMEOUT_MS;
+  // Houston's answer comes from a model.
+  if (pathname === '/api/command') return HOUSTON_REQUEST_TIMEOUT_MS;
   if (/^\/api\/sessions\/[^/]+\/worktree\/remove$/.test(pathname)) return WORKTREE_REMOVE_REQUEST_TIMEOUT_MS;
   // A handoff waits for its summary, a fork on another member for the transcript's trip.
   if (pathname === '/api/sessions/fork-in' || /^\/api\/sessions\/[^/]+\/fork$/.test(pathname)) return FORK_REQUEST_TIMEOUT_MS;

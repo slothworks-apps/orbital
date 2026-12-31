@@ -137,6 +137,9 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // travels as a `blob_put`; downloading and deleting stay this Mac's own.
   ['GET', '/api/dictation', 'sessions'],
   ['POST', '/api/dictation/warm', 'sessions'],
+  // Houston (spec 2026-12-30-command-orbital-in-words-design § Phone): proposes
+  // steps and changes nothing; each step then goes through its own route here.
+  ['POST', '/api/command', 'sessions'],
   // The detail panel's file preview, a bare file name's lookup (spec
   // 2026-11-02-bare-file-names-and-path-menu-design) and the composer's `@`
   // and `/` completion.

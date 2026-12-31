@@ -59,7 +59,12 @@ function memoryKeeper(): DictationKeeper {
   }
 }
 
+/** A plain text field in place of the composer's editor (Houston's): the text is handed over, and the field does the rest. */
+export type PlainField = { insert(text: string): void }
+
 export type DictationCoreMount = {
+  /** Set, dictated text goes here and no editor is attached. */
+  field?: PlainField
   /** What the dictation belongs to: a different one stops it, and an answer for the old one is dropped. */
   scope: string
   /** Dictation shows here at all; going false stops everything. */
@@ -123,7 +128,7 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
     const field = live.current.editor
     const result = step(stateRef.current, event, {
       autoSend: live.current.autoSend,
-      hasField: field !== null && !field.isDestroyed,
+      hasField: live.current.field !== undefined || (field !== null && !field.isDestroyed),
     })
     stateRef.current = result.state
     setState(result.state)
@@ -276,6 +281,11 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
         keeper().release()
         break
       case 'insert':
+        if (live.current.field) {
+          live.current.field.insert(effect.text)
+          live.current.onInsert?.()
+          break
+        }
         if (!field || field.isDestroyed) break
         insertAtLanding(field, effect.text)
         live.current.onInsert?.()

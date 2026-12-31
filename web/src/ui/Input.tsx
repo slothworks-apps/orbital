@@ -2,6 +2,8 @@ import type { CodeToken } from '../lib/highlight'
 import { useRef, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from 'react'
 
 export type FieldSize = 'sm' | 'md' | 'lg'
+/** `answer`: the text of Houston's forms (`Feature - Houston` 88e), `answer-touch` the phone's (88g). */
+export type TextAreaSize = FieldSize | 'answer' | 'answer-touch'
 
 /**
  * Field geometry per artboard. `md` is the app-wide default (sidebar,
@@ -17,9 +19,11 @@ const sizeClasses: Record<FieldSize, string> = {
 }
 
 /** Canvas 1d's textarea: 12px/14px padding, radius 10, 13.5px / 1.55. */
-const textAreaSizeClasses: Record<FieldSize, string> = {
+const textAreaSizeClasses: Record<TextAreaSize, string> = {
   ...sizeClasses,
   lg: 'rounded-[10px] bg-space/60 px-3.5 py-3 fs-13.5 leading-[1.55]',
+  answer: 'block resize-none rounded-lg bg-space/45 px-[11px] py-2 fs-13 leading-normal',
+  'answer-touch': 'block resize-none rounded-[12px] bg-space/45 px-[13px] py-[11px] fs-14.5 leading-normal',
 }
 
 // The border colour is picked here, in one place, rather than concatenated
@@ -29,8 +33,8 @@ const textAreaSizeClasses: Record<FieldSize, string> = {
 const fieldClass = (
   font: 'sans' | 'mono',
   variant: InputVariant,
-  size: FieldSize,
-  sizes: Record<FieldSize, string>,
+  size: TextAreaSize,
+  sizes: Partial<Record<TextAreaSize, string>>,
   invalid: boolean,
   className?: string,
   seam?: InputSeam,
@@ -266,7 +270,7 @@ function HighlightedInput({
 export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   font?: 'sans' | 'mono'
   /** Field geometry: 'md' (default, app-wide), 'sm', 'lg' (dialog composer, canvas 1d). */
-  size?: FieldSize
+  size?: TextAreaSize
   /** Layout-only passthrough (margin, grid-area). Never use to override the field styling. */
   className?: string
 }

@@ -17,7 +17,7 @@ import { getSocket } from './lib/socket'
 import { useCommand } from './lib/commands'
 import { notifyDesktopSettingsChanged, setDesktopOpenSession, setDesktopShortcutModifier, setMenuCommands } from './lib/desktop'
 import { menuCommands, shortcutModifierOf } from './lib/keymap'
-import { harnessEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
+import { harnessEnabled, houstonEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
 import { nextNeedingInput, sidebarOrder, stepSession } from './lib/sidebarOrder'
 import { useViewportWidth } from './lib/useViewportWidth'
 import { useTranscriptCheck } from './lib/useTranscriptCheck'
@@ -50,6 +50,7 @@ import { useSideSlotWidth, useTerminalHost, useTerminalPlacement } from './termi
 import { dockExtent } from './terminal/layout'
 import { useFeedbackNotice } from './ui/FeedbackNotice'
 import { MapNoticeHost } from './ui/MapNoticeHost'
+import { HoustonPanel } from './panels/houston/HoustonPanel'
 import { useNotificationsTip } from './panels/NotificationsTip'
 import { useGhTip } from './panels/GhTip'
 import { useAutoCompactNotice } from './panels/AutoCompactNotice'
@@ -147,6 +148,7 @@ export default function App() {
   const harnessOn = useOrbital((s) => harnessEnabled(s.settings))
   const terminalOn = useOrbital((s) => terminalEnabled(s.settings))
   const progressOn = useOrbital((s) => progressListEnabled(s.settings))
+  const houstonOn = useOrbital((s) => houstonEnabled(s.settings))
   // Off the Mac the accelerators follow the Shortcut modifier, so a change
   // of it rebuilds the menu too, and main learns it for the terminal's keys
   // and the Edit menu. `main.tsx` has already set the keymap's mode.
@@ -154,7 +156,7 @@ export default function App() {
   useEffect(() => {
     setDesktopShortcutModifier(shortcutModifier)
     setMenuCommands(menuCommands(useOrbital.getState().settings, { mode: shortcutModifier }))
-  }, [harnessOn, terminalOn, progressOn, shortcutModifier])
+  }, [harnessOn, terminalOn, progressOn, houstonOn, shortcutModifier])
 
   // Task 8 (spec § 8 "Layout"): with the subagent panel open, it docks at
   // the right edge and the detail panel is pushed left to make room —
@@ -447,6 +449,11 @@ export default function App() {
       {/* One message at a time at the top centre of the map, over every map
           theme (canvas `Feature - Notifications off` 1a). */}
       <MapNoticeHost />
+      {houstonOn && (
+        <ErrorBoundary label="Houston">
+          <HoustonPanel />
+        </ErrorBoundary>
+      )}
 
       {wsStatus !== 'open' && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center pt-3">

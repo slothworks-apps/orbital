@@ -14,6 +14,7 @@ import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
 import { DELIVERY_SETTING } from './delivery.js';
 import { DICTATION_SETTING } from './dictation.js';
+import { HOUSTON_SETTING } from './houston.js';
 import { AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_KEY } from './autoCompact.js';
 
 /**
@@ -59,6 +60,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   ARMED_ALERTS_ENABLED_KEY,
   // Labs (spec 2026-12-29-voice-dictation-design).
   DICTATION_SETTING.enabled, DICTATION_SETTING.language, DICTATION_SETTING.vocabulary,
+  // Labs (spec 2026-12-30-command-orbital-in-words-design).
+  HOUSTON_SETTING.enabled, HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio,
   // Experimental (spec 2026-12-29-codex-a-working-session-design).
   CODEX_ENABLED_KEY,
   // Experimental (spec 2026-12-29-galaxy-design).
