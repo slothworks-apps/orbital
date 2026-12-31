@@ -1,0 +1,227 @@
+/**
+ * Houston: one sentence, typed or spoken, turned into steps for Orbital
+ * (spec 2026-12-30-command-orbital-in-words-design). The Mac only proposes
+ * (`POST /api/command`); the client that asked runs the steps through the
+ * routes its buttons use.
+ *
+ * What the Mac, the desktop and the phone agree on: the settings, a step, the
+ * class that says whether it waits for a click, and the shapes of the route.
+ */
+
+export const HOUSTON_SETTING = {
+  /** The Labs switch: off, Houston shows nowhere and nothing is sent. */
+  enabled: 'houston_enabled',
+  startingWork: 'houston_starting_work',
+  radio: 'houston_radio_chatter',
+} as const;
+
+const STARTING_WORK = ['ask', 'run'] as const;
+export type StartingWork = (typeof STARTING_WORK)[number];
+
+export type HoustonSettings = { enabled: boolean; startingWork: StartingWork; radio: boolean };
+
+export function parseHoustonSettings(raw: Record<string, string | undefined>): HoustonSettings {
+  return {
+    enabled: raw[HOUSTON_SETTING.enabled] === 'true',
+    startingWork: raw[HOUSTON_SETTING.startingWork] === 'run' ? 'run' : 'ask',
+    radio: raw[HOUSTON_SETTING.radio] === 'true',
+  };
+}
+
+/** The longest command the Mac reads. */
+export const HOUSTON_TEXT_MAX = 4000;
+/** The most steps one command may hold. */
+export const HOUSTON_MAX_STEPS = 12;
+/** The most sessions of other devices a request may bring. */
+export const HOUSTON_MAX_ELSEWHERE = 60;
+/** How long the client waits for a proposal; the Mac gives the model a little less. */
+export const HOUSTON_REQUEST_TIMEOUT_MS = 40_000;
+export const HOUSTON_MODEL_TIMEOUT_MS = 30_000;
+
+/** Another device of the group; absent on a session or a folder of the Mac that answered. */
+export type HoustonMachine = { id: string; name: string };
+
+/** A session as a step names it, with what its words and its row need. */
+export type HoustonSession = {
+  id: string;
+  title: string;
+  cwd: string;
+  machine?: HoustonMachine;
+};
+
+/** A session a step acts on: one that exists, or the one an earlier step of the same list starts. */
+export type HoustonTarget = HoustonSession | { startedBy: string };
+
+export type HoustonHarness = { templateId: number; name: string; inputs: Record<string, string> };
+
+export type HoustonStart = {
+  op: 'start_session';
+  cwd: string;
+  machine?: HoustonMachine;
+  prompt: string;
+  /** Absent, Claude. */
+  provider?: string;
+  model: string | null;
+  effort?: string;
+  permissionMode: string | null;
+  /** The command named the permission mode itself, so it always waits for a click. */
+  modeSaid?: boolean;
+  /** The command named the model itself; otherwise it is the folder's usual one. */
+  modelSaid?: boolean;
+  tagId: number | null;
+  harness: HoustonHarness | null;
+};
+
+export const HOUSTON_VIEWS = ['map', 'stats', 'limits', 'settings', 'errors'] as const;
+export type HoustonView = (typeof HOUSTON_VIEWS)[number];
+
+export type HoustonAction =
+  | HoustonStart
+  | { op: 'open_session'; session: HoustonTarget }
+  | { op: 'open_view'; view: HoustonView }
+  | { op: 'send_message'; session: HoustonTarget; text: string }
+  | { op: 'rename_session'; session: HoustonTarget; title: string }
+  | { op: 'pin_session'; session: HoustonTarget; pinned: boolean }
+  | { op: 'set_model'; session: HoustonTarget; model: string }
+  /** A session wears one tag; null takes it off. */
+  | { op: 'tag_session'; session: HoustonTarget; tagId: number | null }
+  | { op: 'attach_harness'; session: HoustonTarget; harness: HoustonHarness }
+  | { op: 'interrupt_session'; session: HoustonTarget }
+  | { op: 'end_session'; session: HoustonTarget }
+  | { op: 'create_tag'; name: string }
+  | { op: 'delete_tag'; tagId: number; name: string };
+
+export type HoustonOp = HoustonAction['op'];
+
+/** `id` is what a later step's `startedBy` names. */
+export type HoustonStep = HoustonAction & {
+  id: string;
+  /** The tag an earlier `create_tag` of the same list makes goes on this step's session. */
+  tagFrom?: string;
+};
+
+/**
+ * Whether a step waits for a click (spec § What waits for a click). Decided
+ * here and never by the model.
+ * - `now`: done at once, with Undo.
+ * - `work`: starts work; the Starting work setting decides.
+ * - `confirm`: always waits.
+ */
+export type HoustonClass = 'now' | 'work' | 'confirm';
+
+const CLASSES: Partial<Record<HoustonOp, HoustonClass>> = {
+  open_session: 'now',
+  open_view: 'now',
+  rename_session: 'now',
+  pin_session: 'now',
+  set_model: 'now',
+  tag_session: 'now',
+  create_tag: 'now',
+  start_session: 'work',
+  send_message: 'work',
+  attach_harness: 'work',
+  interrupt_session: 'confirm',
+  end_session: 'confirm',
+  delete_tag: 'confirm',
+};
+
+/** The class of a step; an operation without one counts as `confirm`. */
+export function classOf(step: Pick<HoustonAction, 'op'> & { modeSaid?: boolean }): HoustonClass {
+  if (step.op === 'start_session' && step.modeSaid) return 'confirm';
+  return CLASSES[step.op] ?? 'confirm';
+}
+
+/** A step nothing can take back. An ended session can be reopened, so it is not one. */
+export function cannotBeUndone(step: Pick<HoustonAction, 'op'>): boolean {
+  return step.op === 'interrupt_session' || step.op === 'delete_tag';
+}
+
+/**
+ * Whether these steps wait for a click before anything runs. A list always
+ * does; a single step by its class, and one that starts work also by the
+ * setting and by whether anything had to be guessed.
+ */
+export function waitsForClick(steps: readonly HoustonStep[], clear: boolean, startingWork: StartingWork): boolean {
+  if (steps.length !== 1) return true;
+  const kind = classOf(steps[0]);
+  if (kind === 'now') return false;
+  return kind === 'confirm' || startingWork !== 'run' || !clear;
+}
+
+/** The ids of the steps that cannot run without `id`: what it starts or makes, they use. Follows chains. */
+export function dependentsOf(steps: readonly HoustonStep[], id: string): Set<string> {
+  const out = new Set<string>();
+  const needs = new Set([id]);
+  for (const step of steps) {
+    const session = 'session' in step && 'startedBy' in step.session ? step.session.startedBy : null;
+    if ((session !== null && needs.has(session)) || (step.tagFrom !== undefined && needs.has(step.tagFrom))) {
+      out.add(step.id);
+      needs.add(step.id);
+    }
+  }
+  return out;
+}
+
+/** The list without `id` and without what needs it. */
+export function withoutStep(steps: readonly HoustonStep[], id: string): HoustonStep[] {
+  const gone = dependentsOf(steps, id).add(id);
+  return steps.filter((step) => !gone.has(step.id));
+}
+
+export type HoustonOption = { label: string; sub?: string; then: HoustonProposal };
+
+export type HoustonProposal =
+  /** `clear`: nothing had to be guessed. */
+  | { kind: 'steps'; steps: HoustonStep[]; clear: boolean }
+  | {
+      kind: 'question';
+      question: string;
+      why?: string;
+      options: HoustonOption[];
+      /** What the field asks for while it takes the answer. */
+      expects?: 'project';
+    }
+  /** Not a command for Orbital. */
+  | { kind: 'none' };
+
+/** What became of a step of a list that failed, as the follow-up tells the Mac. */
+export type HoustonStepOutcome = {
+  step: HoustonStep;
+  state: 'done' | 'failed' | 'not_run';
+  /** The session a done `start_session` started. */
+  sessionId?: string;
+  error?: string;
+};
+
+/** What an answer, or a request for another way, follows. A command is otherwise understood on its own. */
+export type HoustonFollowUp =
+  | { kind: 'question'; command: string; question: string; options: string[] }
+  | { kind: 'failure'; command: string; steps: HoustonStepOutcome[] };
+
+/** A session of another device of the group, as the client shows it: the Mac that answers knows only its own. */
+export type HoustonElsewhere = {
+  id: string;
+  title: string;
+  cwd: string;
+  machine: HoustonMachine;
+  provider?: string;
+  state: string;
+  tagIds: number[];
+  readOnly?: boolean;
+};
+
+export type HoustonRequest = {
+  /** Empty only with a failure to find another way around. */
+  text: string;
+  /** The session open when the field was opened: "this session". */
+  sessionId: string | null;
+  elsewhere?: HoustonElsewhere[];
+  after?: HoustonFollowUp;
+};
+
+/**
+ * Why there is no proposal. `limit` comes with `until` when the reset is
+ * known (epoch ms).
+ */
+export type HoustonErrorCode = 'off' | 'signed_out' | 'limit' | 'timeout' | 'failed' | 'too_long';
+export type HoustonError = { error: HoustonErrorCode; until?: number };

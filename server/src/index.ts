@@ -98,6 +98,7 @@ import { AlertsService } from './alerts/service.js';
 import { RewindStore } from './rewind/store.js';
 import { askWatcher } from './harness/watcher.js';
 import { askOnce } from './harness/ask.js';
+import { askHouston } from './houston/ask.js';
 import { ownQuestions, type AskProvider } from './providers/ownQuestions.js';
 import { checkDuplicates, DUPLICATE_CHECK_TIMEOUT_MS, DUPLICATE_SYSTEM_PROMPT, listIssues } from './issues/duplicates.js';
 import { DRAFT_SYSTEM_PROMPT } from './harness/drafter.js';
@@ -2312,6 +2313,10 @@ export async function buildServer(overrides: {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, delivery, harness, remote, presence, trees, progress,
     views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden,
+    // About no one session: the default directory's account. What of another account's goes in, `houston/routes.ts` decides.
+    askHouston: (prompt, opts) => askHouston(overrides.titleQueryFn ?? query, prompt, {
+      ...opts, claudeExecutablePath: claudeCli.path, env: envForDir(claudeDirs.defaultId()),
+    }),
     // About no session: the default directory's account, as the harness drafter.
     // Bounded: a stuck call would otherwise keep its `claude` process and the
     // rail's "Checking…" for as long as the dialog stays open.
