@@ -3,6 +3,7 @@ import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { cannotBeUndone, parseHoustonSettings, type HoustonOption, type HoustonStart, type HoustonStep } from '@orbital/shared/houston'
 import { api } from '../lib/api'
 import { LOCAL_DEVICE } from '../lib/devices'
+import { modelByAnyId } from '../lib/models'
 import { useOrbital } from '../store/store'
 import type { NewSessionPrefill } from '../lib/setup'
 import { StepFields, filledIn } from './fields'
@@ -123,7 +124,8 @@ function allOptions(step: HoustonStart & HoustonStep): void {
     cwd: step.cwd,
     provider: step.provider ?? DEFAULT_PROVIDER,
     permissionMode: step.permissionMode ?? '',
-    model: step.model,
+    // As New session lists it: a folder's last model comes as the id it resolved to, which New session would drop.
+    model: modelByAnyId(step.model, useOrbital.getState().models)?.value ?? step.model,
     effort: step.effort ?? null,
     tagId: step.tagId,
     claudeDirId: null,
@@ -193,7 +195,10 @@ function OneStepReview({ step, names }: { step: HoustonStep; names: Names }) {
 function SessionLoss({ step }: { step: Extract<HoustonStep, { session: unknown }> }) {
   const id = 'id' in step.session ? step.session.id : null
   const session = useOrbital((s) => (id === null ? undefined : s.sessions[id]))
-  const where = session?.machine?.name ?? houstonPlatform().devices()[0]?.label ?? null
+  // Said only where there is more than one device it could be on.
+  const devices = houstonPlatform().devices()
+  const local = devices.length > 1 ? (devices[0].id === LOCAL_DEVICE ? 'this device' : devices[0].label) : null
+  const where = session?.machine?.name ?? local
   const on = where ? ` on ${where}` : ''
   const working = session?.status === 'working'
   switch (step.op) {

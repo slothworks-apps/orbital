@@ -216,28 +216,31 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
           ) : (
             // One field through every state, so a tap into it keeps the keyboard it brought up.
             <div className={`flex flex-none ${typing || thinking ? 'flex-col gap-3' : 'items-end gap-3'}`}>
-              <textarea
-                ref={field}
-                rows={1}
-                aria-label="Houston"
-                enterKeyHint="go"
-                value={shownText}
-                placeholder={placeholder(view, speaks)}
-                disabled={running}
-                onChange={(e) => setHoustonText(e.target.value)}
-                onFocus={() => {
-                  // A tap into the text being understood stops that: it is the user's again.
-                  stopThinking()
-                  setKeyboard(true)
-                }}
-                onBlur={() => setKeyboard(false)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-                  e.preventDefault()
-                  run()
-                }}
-                className={`box-border block min-h-16 min-w-0 resize-none overflow-y-auto rounded-[18px] border border-line/20 bg-space/50 px-3.5 py-2.5 fs-15 leading-[1.45] text-ink-100 caret-accent outline-none [field-sizing:content] placeholder:text-ink-900/85 ${typing || thinking ? 'max-h-40 w-full' : 'max-h-[88px] flex-1'}`}
-              />
+              <label className={`box-border flex min-h-16 min-w-0 items-center rounded-[18px] border border-line/20 bg-space/50 px-3.5 py-2.5 ${typing || thinking ? 'w-full' : 'flex-1'}`}>
+                <textarea
+                  ref={field}
+                  // For a WebView without `field-sizing`; one that has it goes by the text.
+                  rows={Math.min(4, 1 + Math.floor(shownText.length / 32))}
+                  aria-label="Houston"
+                  enterKeyHint="go"
+                  value={shownText}
+                  placeholder={placeholder(view, speaks)}
+                  disabled={running}
+                  onChange={(e) => setHoustonText(e.target.value)}
+                  onFocus={() => {
+                    // A tap into the text being understood stops that: it is the user's again.
+                    stopThinking()
+                    setKeyboard(true)
+                  }}
+                  onBlur={() => setKeyboard(false)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+                    e.preventDefault()
+                    run()
+                  }}
+                  className={`block w-full resize-none overflow-y-auto border-0 bg-transparent p-0 fs-15 leading-[1.45] text-ink-100 caret-accent outline-none [field-sizing:content] placeholder:text-ink-900/85 ${typing || thinking ? 'max-h-36' : 'max-h-[calc(4.35em)]'}`}
+                />
+              </label>
               {thinking ? (
                 <div className="flex h-16 items-center gap-3">
                   <span role="status" className="flex-1 pl-1 fs-14.5 font-semibold">Understanding</span>

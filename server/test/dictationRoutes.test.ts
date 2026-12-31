@@ -235,9 +235,9 @@ describe('POST /api/dictation/transcribe', () => {
     const { deps, engine } = fakes({ settings: { [DICTATION_SETTING.vocabulary]: 'rebase' } });
     const dictation = createDictation({ ...deps, commandNames: () => 'relay, infra' });
     await dictation.transcribeForMember(Buffer.from('RIFF'));
-    expect(engine.transcribe.mock.calls[0]![2].prompt).toBe('rebase');
+    expect(engine.transcribe.mock.calls[0][2].prompt).toBe('rebase');
     await dictation.transcribeForMember(Buffer.from('RIFF'), true);
-    expect(engine.transcribe.mock.calls[1]![2].prompt).toBe('rebase, relay, infra');
+    expect(engine.transcribe.mock.calls[1][2].prompt).toBe('rebase, relay, infra');
   });
 
   it('an empty vocabulary is passed empty, not replaced by the default list', async () => {

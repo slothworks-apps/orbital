@@ -17,7 +17,7 @@ describe('waitsForClick', () => {
     expect(waitsForClick([start], true, 'run')).toBe(false);
     expect(waitsForClick([start], false, 'run')).toBe(true);
     expect(waitsForClick([start], true, 'ask')).toBe(true);
-    expect(waitsForClick([{ ...start, permissionMode: 'bypassPermissions', modeSaid: true } as HoustonStep], true, 'run')).toBe(true);
+    expect(waitsForClick([{ ...start, permissionMode: 'bypassPermissions', modeSaid: true }], true, 'run')).toBe(true);
   });
 
   it('always holds a list, and an operation without a class', () => {

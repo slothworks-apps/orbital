@@ -715,11 +715,13 @@ export function NewSessionDialog({ open, onClose }: NewSessionDialogProps) {
   const effort = useMemo(() => effortFor(chosenModel, wantedEffort), [chosenModel, wantedEffort])
   /** The model that keeps a card of its own (spec 2026-11-27-recent-model-cards-design): a planet's, else the preselection. */
   const preselectedModel = (prefill?.provider === provider ? prefill.model : null) ?? preferredModel
+  /** Not seated yet: the pass that opens the dialog would put the preselection over the prefill's model. */
+  const prefillWaits = pendingPrefill !== null && prefill !== pendingPrefill
   useEffect(() => {
-    if (!open || modelOverridden || models.length === 0) return
+    if (!open || prefillWaits || modelOverridden || models.length === 0) return
     const row = modelByAnyId(preferredModel, models)
     setModel(preferredModel && !row ? preferredModel : (row ?? models[0]).value)
-  }, [open, modelOverridden, models, preferredModel])
+  }, [open, prefillWaits, modelOverridden, models, preferredModel])
 
   /**
    * What the cards are drawn from, held once a model is picked by hand. The

@@ -15,8 +15,7 @@ export const HOUSTON_SETTING = {
   radio: 'houston_radio_chatter',
 } as const;
 
-const STARTING_WORK = ['ask', 'run'] as const;
-export type StartingWork = (typeof STARTING_WORK)[number];
+export type StartingWork = 'ask' | 'run';
 
 export type HoustonSettings = { enabled: boolean; startingWork: StartingWork; radio: boolean };
 

@@ -1435,6 +1435,20 @@ describe('NewSessionDialog — with a harness (canvas 65a)', () => {
     )
   })
 
+  it('keeps the model a prefill carries over the one it would preselect', async () => {
+    resetStore({ models: MODELS, settings: { default_project_dir: '/w/orbital', default_model: 'sonnet' } })
+    useNewSessionPrefill.setState({
+      prefill: {
+        replaces: null, title: null, device: 'self', cwd: '/w/orbital', provider: 'claude', permissionMode: 'acceptEdits',
+        model: 'haiku', effort: null, tagId: null, claudeDirId: null, prompt: 'start in parse.ts', attachments: [],
+        harness: null, progressList: null,
+      },
+    })
+    render(<NewSessionDialog open onClose={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /launch session/i }))
+    await waitFor(() => expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku' })))
+  })
+
   it('launches on a harness with no progress list, and says so, though the switch was on', async () => {
     resetStore({ settings: { default_project_dir: '/w/orbital', harness_enabled: 'true', progress_list_enabled: 'true' } })
     render(<NewSessionDialog open onClose={vi.fn()} />)

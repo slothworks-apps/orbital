@@ -249,7 +249,7 @@ function itemsOf(steps: readonly HoustonStep[]): RunItem[] {
         id: list + step.id,
         ...('session' in step && 'startedBy' in step.session ? { session: { startedBy: list + step.session.startedBy } } : {}),
         ...(step.tagFrom !== undefined ? { tagFrom: list + step.tagFrom } : {}),
-      } as HoustonStep,
+      },
       state: 'pending',
       launchId: crypto.randomUUID(),
     })),

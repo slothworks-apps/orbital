@@ -29,7 +29,7 @@ import { sessionName, type Names } from './words'
 type StartStep = HoustonStart & Pick<HoustonStep, 'id' | 'tagFrom'>
 
 /** One value of the step. The step's kind never changes, so the spread keeps its shape. */
-const patch = (id: string, change: object) => changeStep(id, (step) => ({ ...step, ...change }) as HoustonStep)
+const patch = (id: string, change: object) => changeStep(id, (step) => ({ ...step, ...change }))
 
 const useVariant = () => (useTouch() ? 'answer-touch' : 'answer')
 
@@ -225,7 +225,7 @@ export function StartFields({ step, names, onReady }: { step: StartStep; names: 
       <Field label={touch ? 'First prompt' : 'Prompt'}>
         <TextArea
           size={touch ? 'answer-touch' : 'answer'} rows={2} aria-label="First prompt" value={step.prompt}
-          className={GROWS}
+          className={`${GROWS} ${TWO_LINES}`}
           placeholder="Nothing yet. The session opens and waits for you."
           onChange={(e) => patch(step.id, { prompt: e.target.value })}
         />
@@ -235,7 +235,10 @@ export function StartFields({ step, names, onReady }: { step: StartStep; names: 
 }
 
 /** A text grows with what is in it to six lines, then scrolls (88g 6). */
-const GROWS = 'field-sizing-content max-h-[calc(9em+22px)]'
+const GROWS = '[field-sizing:content] max-h-[calc(9em+22px)]'
+/** With `field-sizing` the text alone sets the height: what an empty or a short one still takes (88e). */
+const TWO_LINES = 'min-h-[calc(3em+20px)]'
+const THREE_LINES = 'min-h-[calc(4.5em+20px)]'
 
 function HarnessInputs({ template, values, onChange }: {
   template: HarnessTemplate
@@ -334,7 +337,8 @@ function TextField({ id, label, value, prop, rows = 1 }: { id: string; label: st
   return (
     <Field label={label}>
       <TextArea
-        size={touch ? 'answer-touch' : 'answer'} rows={rows} aria-label={label} value={value} className={GROWS}
+        size={touch ? 'answer-touch' : 'answer'} rows={rows} aria-label={label} value={value}
+        className={rows === 1 ? GROWS : `${GROWS} ${touch ? TWO_LINES : THREE_LINES}`}
         // A name is one line; ⏎ in it does nothing.
         onKeyDown={prop === 'text' ? undefined : (e) => e.key === 'Enter' && e.preventDefault()}
         onChange={(e) => patch(id, { [prop]: e.target.value })}
