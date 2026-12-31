@@ -36,6 +36,8 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 - Going back to a session while it is being rewound no longer brings the rewound messages back.
 - A session in a git submodule is no longer shown as a worktree of the repository around it.
 - Opening a session that is working no longer misses a message that arrives at that very moment.
+### Fixed
+- Dictation follows your vocabulary from the next recording on, and a word misheard once no longer keeps coming back in the recordings after it.
 
 ## [0.57.1] — 2026-12-30
 ### Fixed

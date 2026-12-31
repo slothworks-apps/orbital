@@ -121,6 +121,7 @@ describe('DictationEngine', () => {
       temperature: '0',
       language: 'cs',
       prompt: 'commit, branch',
+      no_context: 'true',
     });
     expect(engine.running()).toBe(true);
     void engine.stop();
