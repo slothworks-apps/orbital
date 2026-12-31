@@ -385,6 +385,45 @@ describe('GroupFederation', () => {
     expect(studio.putBlob).toHaveBeenCalledTimes(1)
   })
 
+  it('says a command\'s tags by each side\'s own ids, and binds a new session to the member that answered', async () => {
+    const start = { id: 's1', op: 'start_session', cwd: '/w', prompt: '', model: null, permissionMode: null, harness: null }
+    const x = { id: 's1', title: 'x', cwd: '/w' }
+    let theirs = 0
+    const answer = () => ({
+      kind: 'question', question: 'Which?', options: [{ label: 'A', then: { kind: 'steps', clear: true, steps: [
+        { ...start, tagId: theirs },
+        { ...start, id: 's2', tagId: null, machine: { id: LAPTOP, name: 'laptop' } },
+        { id: 's3', op: 'tag_session', session: x, tagId: theirs },
+        { id: 's4', op: 'delete_tag', tagId: theirs, name: 'orbital' },
+      ] } }],
+    })
+    const { fed, studio } = await setup()
+    const own = studio.request.getMockImplementation()!
+    studio.request.mockImplementation(async (method, path, body) => (path === '/api/command' ? { status: 200, body: answer() } : own(method, path, body)))
+    const named = (res: TunnelResponse) => (res.body as { tags: { id: number; name: string }[] }).tags.find((t) => t.name === 'orbital')!.id
+    const local = named(await fed.request('GET', '/api/tags'))
+    theirs = named(await studio.request('GET', '/api/tags'))
+    // Without this the test would pass on ids sent as they are.
+    expect(local).not.toBe(theirs)
+
+    const there = { title: 't', cwd: '/w', state: 'idle', tagIds: [local] }
+    const res = await fed.request('POST', '/api/command', {
+      text: 'x', sessionId: null,
+      elsewhere: [{ ...there, id: 'l1', machine: { id: LAPTOP, name: 'laptop' } }, { ...there, id: 's1', machine: { id: STUDIO, name: 'studio' } }],
+      after: { kind: 'failure', command: 'x', steps: [{ state: 'failed', step: { id: 's3', op: 'tag_session', session: x, tagId: local } }] },
+    })
+    const sent = studio.request.mock.calls.find(([, path]) => path === '/api/command')![2]
+    expect(sent).toMatchObject({ elsewhere: [{ id: 'l1', tagIds: [theirs] }], after: { steps: [{ step: { tagId: theirs } }] } })
+    expect((sent as { elsewhere: unknown[] }).elsewhere).toHaveLength(1)
+    const [option] = (res.body as { options: { then: { steps: unknown[] } }[] }).options
+    expect(option.then.steps).toMatchObject([
+      { tagId: local, machine: { id: STUDIO } }, { tagId: null, machine: { id: LAPTOP } }, { tagId: local }, { tagId: local },
+    ])
+
+    theirs = 4242
+    await expect(fed.request('POST', '/api/command', { text: 'x', sessionId: null })).resolves.toMatchObject({ status: 502 })
+  })
+
   it('sends a recording to the member that runs its session, or the one named, never the default in their place', async () => {
     const { fed, studio } = await setup()
     await expect(fed.putDictation(new Uint8Array([1]), { sessionId: 'l1' })).resolves.toEqual({ text: 'laptop' })

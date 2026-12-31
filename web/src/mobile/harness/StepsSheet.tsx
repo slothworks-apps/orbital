@@ -8,7 +8,7 @@ import { RecordSheet } from './RecordSheet'
 import { useOrbital } from '../../store/store'
 import { useSessionAlert } from '../../lib/useSessionAlert'
 import { BellGlyph } from '../../ui/BellGlyph'
-import { toggleFromPhone, useOffersAlert } from '../alert/AlertSheet'
+import { toggleFromPhone, useOffersAlert } from '../alert/AlertPage'
 import type { ApiSession } from '../../lib/types'
 
 /**
@@ -16,7 +16,7 @@ import type { ApiSession } from '../../lib/types'
  * reviewer reading and a pause, which it does not, as the desktop pill's
  * segments (`lib/harnessSession.ts`).
  */
-export const SEGMENT_INK: Record<SegmentTone, string> = {
+const SEGMENT_INK: Record<SegmentTone, string> = {
   done: swatch('success'),
   waiting: swatch('warning'),
   active: swatch('accent'),

@@ -4,6 +4,20 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.59.0] — 2026-12-31
+### Added
+- Groups (experimental): put the sessions of one task together, and they take one place on the map: a small galaxy on Planets, a stack of cards on the Desk, one row that unfolds in the sidebar. It says whether something in it works, waits for you or is done. ⇧-click sessions and press Group, or hold one over another; open the group to see its sessions alone, and drag one to the edge to take it out. Ungroup lets them go on side by side; End group asks first and can be undone. Turn it on in Settings → Experimental → Groups.
+- With Groups on, a session that another one starts joins its group, or the two make a new one. Settings → Sessions turns the second part off.
+- Crew (experimental): give a larger task to a team that is one body on the map. You talk to its lead, which splits the work among members with roles you approve and puts the results together; what a member needs your OK for shows at the lead. Turn it on in Settings → Experimental → Crew. Claude sessions only.
+- Settings → Crew templates keeps the make-up of your crews: roles with instructions, a model, what they may write and where. Two come ready to change, and a role can start from one of your Claude agents.
+- Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it, or several of these at once. Ending a session, deleting a tag and several steps at once always wait for your click; what can be taken back has Undo, a message once sent does not. Off by default: Settings → Labs → Houston, then the button beside Search or ⌘⇧K (Alt+Shift+K on Windows and Linux). Speaking needs Dictation.
+### Changed
+- On the phone, the top of an open session is down to its title, what it is doing and small counters; the rest is in Session details, behind the title. It comes with the phone app's own update.
+- Updated dependencies.
+### Fixed
+- New session opened to start a session again without a worktree keeps that session's model instead of going back to the default one.
+- Dictation follows your vocabulary from the next recording on, and a word misheard once no longer keeps coming back in the recordings after it.
+
 ## [0.58.0] — 2026-12-30
 ### Added
 - Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.

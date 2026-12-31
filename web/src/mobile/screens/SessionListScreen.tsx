@@ -1,6 +1,10 @@
+import { HoustonGlyph } from '../../houston/glyphs'
+import { openHouston } from '../../houston/store'
+import { HoustonDisc } from '../houston/HoustonDisc'
+import { useHoustonShown } from '../houston/shown'
 import { setupRowNote } from '../../lib/setup'
 import { swatch } from '../../lib/palette'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { timeAgo } from '../../lib/format'
@@ -26,7 +30,7 @@ import { forgetGroupHere } from '../forget'
 import { CLOCK_TICK_MS, RETRY_WINDOW_MS } from '../constants'
 import { agoLabel, asOfLabel, basename, checkedLabel } from '../format'
 import {
-  GROUP_LABEL, endedHeading, groupSessions, inputReason, isGateRow, limitLine, moonsSummary, moonsSummaryAsleep, subagentStatus, tagChips,
+  GROUP_LABEL, endedHeading, groupOf, groupSessions, inputReason, isGateRow, latestActivity, limitLine, moonsSummary, moonsSummaryAsleep, subagentStatus, tagChips,
   taskStatus, tasksForRow, type GroupKey,
 } from '../sessionList'
 import { primaryTag } from '../../lib/primaryTag'
@@ -34,11 +38,15 @@ import { countedBySummary, loadEndedFold } from '../endedFold'
 import { isMacAsleep, useMobile } from '../state'
 import { anySupports, sessionSupports } from '../version'
 import { figureOf } from '../progress/figure'
-import { ArmedListLine } from '../alert/AlertSheet'
+import { ArmedListLine } from '../alert/AlertPage'
 import { opensTask } from '../subagents/model'
 import { MobileScreen, PrimaryButton } from '../ui'
 import { WhereLine } from '../where/WhereLine'
 import { PlanetGlyph } from './Glyph'
+import { GalaxyGlyph } from './GalaxyGlyph'
+import { foldGroups } from '../groupRows'
+import { crewListLine, crewReason } from '../crew/model'
+import { groupHoverLine, groupState, majorityTag } from '../../lib/galaxies'
 import { usePhoneNotificationsTip } from '../NotificationsTip'
 import { PinnedNoticeHost } from '../PinnedNotice'
 import { usePhoneWhatsNew } from '../WhatsNew'
@@ -49,8 +57,15 @@ const useTagFilter = create<{ tagIds: number[]; setTagIds: (tagIds: number[]) =>
   setTagIds: (tagIds) => set({ tagIds }),
 }))
 
+/** The groups unfolded, kept as the tag chips are. */
+const useOpenGroups = create<{ ids: string[]; toggle: (id: string) => void }>()((set) => ({
+  ids: [],
+  toggle: (id) => set(({ ids }) => ({ ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] })),
+}))
+
 /** 9a, updated by 10a (spec 2026-10-05-mobile-next-design): the sessions, grouped by what they need from you. */
 export function SessionListScreen() {
+  const houstonOn = useHoustonShown()
   const sessions = useOrbital(
     useShallow((s) => s.order.map((id) => s.sessions[id]).filter((x): x is ApiSession => x !== undefined)),
   )
@@ -100,7 +115,11 @@ export function SessionListScreen() {
   const filtered = tagIds.length > 0 || (several && on.length < deviceChips.length)
   const heading = endedHeading(held.find((g) => g.key === 'ended')?.sessions ?? [], endedFold, countedBySummary, filtered)
   // The fold is drawn from the Mac's count even before a single ended row is held.
-  const groups = heading && !held.some((g) => g.key === 'ended') ? [...held, { key: 'ended' as const, sessions: [] }] : held
+  const settings = useOrbital((s) => s.settings)
+  const openGroups = useOpenGroups((s) => s.ids)
+  const toggleGroup = useOpenGroups((s) => s.toggle)
+  const folded = useMemo(() => foldGroups(held, sessions, settings), [held, sessions, settings])
+  const groups = heading && !folded.some((g) => g.key === 'ended') ? [...folded, { key: 'ended' as const, rows: [] }] : folded
   const chips = useMemo(() => tagChips(shown, tags), [shown, tags])
 
   // One bounded presence check, never a loop (spec § 5, RETRY_WINDOW_MS).
@@ -214,7 +233,20 @@ export function SessionListScreen() {
   )
 
   // 9a: the one action, pinned under the list; inert while the Mac is asleep.
-  const footer = (
+  const footer = houstonOn && !offline ? (
+    // `Feature - Houston` 88g: Houston beside it, where its Done will be.
+    <div className="flex gap-3 border-t border-line/10 bg-panel/96 px-3.5 pb-1.5 pt-2.5">
+      <PrimaryButton variant="tall" onClick={() => go('new')}>
+        <span aria-hidden className="fs-20 font-medium leading-none">
+          +
+        </span>
+        New session
+      </PrimaryButton>
+      <HoustonDisc label="Houston" onClick={openHouston}>
+        <HoustonGlyph size={26} />
+      </HoustonDisc>
+    </div>
+  ) : (
     <div className="border-t border-line/8 bg-[linear-gradient(180deg,transparent,color-mix(in_oklab,_var(--color-space)_95%,_transparent)_30%)] px-4 pb-1.5 pt-2.5">
       {offline ? (
         <div
@@ -242,6 +274,8 @@ export function SessionListScreen() {
           <AsleepDeviceCard key={card.id} card={card} checking={checking} onRetry={() => void retry()} />
         ))}
         {groups.map((group) => {
+          // Neither band holds a group's row: an ended session is in none (`foldGroups`).
+          const plain = group.rows.flatMap((row) => (row.kind === 'session' ? [row.session] : []))
           if (group.key === 'ended') {
             const latest = heading?.latest ?? null
             return (
@@ -268,7 +302,7 @@ export function SessionListScreen() {
                     <span className="ml-auto tracking-[0.04em] text-ink-900/60">latest {agoLabel(latest, now)}</span>
                   )}
                 </button>
-                {endedOpen && group.sessions.map((s) => <EndedRow key={s.id} session={s} tag={primaryTag(s.tagIds, tags)} device={withNames ? s.machine?.name : undefined} now={now} onOpen={openSession} />)}
+                {endedOpen && plain.map((s) => <EndedRow key={s.id} session={s} tag={primaryTag(s.tagIds, tags)} device={withNames ? s.machine?.name : undefined} now={now} onOpen={openSession} />)}
               </section>
             )
           }
@@ -276,18 +310,18 @@ export function SessionListScreen() {
             // Canvas 10a: headless, above the ENDED fold until unpinned.
             return (
               <section key="pinned" className="mt-1.5">
-                {group.sessions.map((s) => (
+                {plain.map((s) => (
                   <EndedRow key={s.id} session={s} tag={primaryTag(s.tagIds, tags)} device={withNames ? s.machine?.name : undefined} now={now} onOpen={openSession} pinned />
                 ))}
               </section>
             )
           }
-          const rows = group.sessions.map((s) => (
+          const sessionRow = (s: ApiSession, key: GroupKey) => (
             <SessionRow
               key={s.id}
               session={s}
               tag={primaryTag(s.tagIds, tags)}
-              group={group.key}
+              group={key}
               offline={listOffline}
               asleep={rowAsleep(s)}
               device={withNames ? s.machine?.name : undefined}
@@ -297,10 +331,32 @@ export function SessionListScreen() {
               onOpenSubagent={openSubagent}
               onOpenTask={openTask}
             />
-          ))
+          )
+          const rows = group.rows.map((row) => {
+            if (row.kind === 'session') return sessionRow(row.session, group.key)
+            const open = openGroups.includes(row.id)
+            return (
+              <Fragment key={`group-${row.id}`}>
+                <GroupRow
+                  name={row.name}
+                  sessions={row.sessions}
+                  hue={tags.find((t) => t.id === majorityTag(row.sessions, (s) => primaryTag(s.tagIds, tags)?.id ?? null))?.hue}
+                  input={group.key === 'input'}
+                  offline={listOffline}
+                  // A group is one device's: asleep for one of it, asleep for all.
+                  asleep={rowAsleep(row.sessions[0])}
+                  now={now}
+                  open={open}
+                  onToggle={() => toggleGroup(row.id)}
+                />
+                {/* Each in the look of what it needs itself, off the line its group's row starts. */}
+                {open && <div className="ml-[30px] border-l border-line/12">{row.sessions.map((s) => sessionRow(s, groupOf(s)))}</div>}
+              </Fragment>
+            )
+          })
           const label = (
             <>
-              {GROUP_LABEL[group.key]} · {group.sessions.length}
+              {GROUP_LABEL[group.key]} · {group.rows.length}
               {listOffline && <span className="tracking-[0.06em] text-ink-900/60"> · last known</span>}
             </>
           )
@@ -505,6 +561,47 @@ function PinMark({ ink, dim = false }: { ink: string; dim?: boolean }) {
   )
 }
 
+/**
+ * A group of sessions as one row (spec 2026-12-29-crew-design § Phone): its
+ * mark, its name and what its sessions do, most urgent first. A press unfolds
+ * it into them; the phone has no inside of a group to open.
+ */
+function GroupRow({ name, sessions, hue, input, offline, asleep, now, open, onToggle }: {
+  name: string
+  sessions: ApiSession[]
+  hue: number | undefined
+  /** It stands in NEEDS INPUT's card, which has its own edges. */
+  input: boolean
+  offline: boolean
+  asleep: boolean
+  now: number
+  open: boolean
+  onToggle: () => void
+}) {
+  const state = groupState(sessions)
+  const lastAt = latestActivity(sessions)
+  return (
+    <div className={[input ? '' : 'mx-3 border-b border-line/6', asleep ? 'opacity-[.55]' : ''].join(' ')}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={['flex w-full items-center gap-2.5 text-left', input ? 'min-h-16 py-2 pl-2 pr-3.5' : 'min-h-15 p-2'].join(' ')}
+      >
+        <GalaxyGlyph hue={hue} busy={state.running || state.pill === 'needs_input'} offline={offline || asleep} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className={['truncate fs-15 font-semibold', offline ? 'text-ink-100/85' : 'text-ink-100'].join(' ')}>{name}</span>
+          <span className="truncate font-mono fs-11 text-ink-900/70">{groupHoverLine(sessions)}</span>
+        </span>
+        {!open && lastAt !== null && !(input && offline) && (
+          <span className={['shrink-0 font-mono fs-11', input ? 'text-[var(--state-input)]' : 'text-ink-900/65'].join(' ')}>{timeAgo(lastAt, now)}</span>
+        )}
+        <span aria-hidden className="shrink-0 fs-9 text-ink-900/60">{open ? '▾' : '▸'}</span>
+      </button>
+    </div>
+  )
+}
+
 /** Canvas 10a: the title row's ink for the pin. */
 const PIN_INK = swatch('ink-500', 0.75)
 const PIN_INK_ENDED = swatch('ink-500', 0.65)
@@ -545,7 +642,9 @@ function SessionRow({
   const provider = useProviderMark(session)
   const known = isKnownProvider(session.provider)
   const input = group === 'input'
-  const reason = input && known ? inputReason(session) : null
+  const reason = input && known ? (inputReason(session) ?? crewReason(session)) : null
+  // Canvas `Feature - Crew` 86h: a crew says so where a session says its folder.
+  const crewLine = known ? crewListLine(session) : null
   const dirMark = useClaudeDirMark(session.claudeDirId)
   const waitLine = group === 'limit' && known ? limitLine(session, offline || asleep, mac, now) : null
   // Canvas 66d: which step a worktree launch is at, or that it did not start.
@@ -601,7 +700,11 @@ function SessionRow({
                 : 'min-h-15 p-2',
         ].join(' ')}
       >
-        <PlanetGlyph session={session} hue={tag?.hue} offline={offline || asleep} />
+        {crewLine !== null ? (
+          <GalaxyGlyph lead hue={tag?.hue} busy={input || group === 'working'} offline={offline || asleep} />
+        ) : (
+          <PlanetGlyph session={session} hue={tag?.hue} offline={offline || asleep} />
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-[7px]">
             <span
@@ -634,14 +737,17 @@ function SessionRow({
               <NeedsNewerApp session={session} />
             </span>
           )}
-          {showWhere &&
+          {crewLine !== null && (
+            <span className="truncate font-mono fs-11 text-ink-900/70">{device ? `${device} · ${crewLine}` : crewLine}</span>
+          )}
+          {showWhere && crewLine === null &&
             (dirMark ? (
               <span className="flex min-w-0 items-center gap-1.5">
                 <ClaudeDirMark mono={dirMark.mono} size="phone" />
-                <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
+                <WhereLine session={session} dotColor={moonColor} dim={offline} provider={provider} device={device} />
               </span>
             ) : (
-              <WhereLine session={session} dotColor={moonColor} variant="list" dim={offline} provider={provider} device={device} />
+              <WhereLine session={session} dotColor={moonColor} dim={offline} provider={provider} device={device} />
             ))}
           {asleepCounts !== null && <span className="font-mono fs-11 text-ink-900/60">{asleepCounts}</span>}
           {reason && (

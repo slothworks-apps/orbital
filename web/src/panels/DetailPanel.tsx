@@ -8,7 +8,7 @@ import { defaultProviderModel, sessionCatalog, sessionProviderName } from '../li
 import { asksToLeaveSandbox } from '../lib/crossing'
 import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -99,6 +99,10 @@ import { askToHide } from '../store/offlineHides'
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
+import { canPauseCrew, crewEnabled, leadBadge, leadsCrew, withoutCrew } from '../lib/crew'
+import { pauseCrew, useCrew } from '../store/crew'
+import { CrewChip } from './crew/parts'
+import { CrewQueue } from './crew/CrewQueue'
 import { AlertChip } from './AlertBell'
 import { PIN_TOOLTIP_DELAY_MS, UtilityStrip } from './UtilityStrip'
 import { endedFootnote, formatContextWindow, formatElapsed, formatTokens } from '../lib/format'
@@ -211,7 +215,14 @@ export function DetailPanel({
     PANEL_ENTER_MS,
     movedToWindow ? 0 : PANEL_EXIT_MS
   )
-  const session = useOrbital((s) => (id ? s.sessions[id] : undefined))
+  const whole = useOrbital((s) => (id ? s.sessions[id] : undefined))
+  // The panel is the lead's own: what the rest of its crew does is the chip's
+  // to say (canvas `Feature - Crew` 86b).
+  const session = useMemo(() => (whole ? withoutCrew(whole) : undefined), [whole])
+  const crew = useCrew(whole)
+  const crewsOn = useOrbital((s) => crewEnabled(s.settings))
+  const leads = crewsOn && leadsCrew(whole)
+  const crewPaused = leads && whole?.crew?.paused != null
   // The body shows Media instead of Transcript (canvas `Feature - Media` 24d)
   // — for the session it was opened on; another session opens on its transcript.
   const galleryOpen = useMedia((s) => id != null && s.gallery === id)
@@ -792,7 +803,9 @@ export function DetailPanel({
       ? 'Continue conversation…'
       : providerMark
         ? `Reply to ${providerMark}…`
-        : 'Send a message…')
+        : leads
+          ? 'Message the lead…'
+          : 'Send a message…')
 
   // The question the card has open — the first unanswered one, or one
   // reopened to change it — or undefined once the card is sent, which is
@@ -873,18 +886,20 @@ export function DetailPanel({
   // The panel has the live question in the store as well as on the
   // snapshot, and the store's copy is the fresher of the two — it hears
   // `decision_pending` directly.
-  const stateKey = session
+  const ownState = session
     ? sessionStateKey({ ...session, pendingDecision: pendingDecision ?? session.pendingDecision })
     : 'idle'
+  const stateKey = crewsOn ? leadBadge(ownState, whole?.crew) : ownState
   // 26d: once the turn is over and only launched work runs, the badge says
   // WAITING FOR and the chips after it carry the nouns.
   const waiting = stateKey === 'waiting'
   const tasks = session?.backgroundTasks ?? NO_TASKS
-  // 26c: both chips at full width need `CHIPS_FULL_MIN_PX` of session column;
-  // below it, with both shown, each takes its compact form.
+  // 26c: two chips at full width need `CHIPS_FULL_MIN_PX` of session column;
+  // below it, with more than one shown, each takes its compact form. The
+  // crew's is the widest while it waits, and is compact there on its own too.
   const columnWidth = standalone ? standaloneWidth : renderedDetailWidth
-  const compactChips =
-    columnWidth < CHIPS_FULL_MIN_PX && tasks.length > 0 && (session?.subagents.length ?? 0) > 0
+  const narrow = columnWidth < CHIPS_FULL_MIN_PX
+  const compactChips = narrow && [tasks.length > 0, (session?.subagents.length ?? 0) > 0, leads].filter(Boolean).length > 1
 
   return (
     // 1b paints a faint outer bloom in the session's hue around the panel.
@@ -1210,6 +1225,9 @@ export function DetailPanel({
               ) : session.limitWait ? (
                 // `Feature - Plan limits` 31b: the state line while it waits for a reset.
                 <Badge variant="limit" label={limitWaitStatus(session.limitWait)} />
+              ) : crewPaused && ownState !== 'working' ? (
+                // `Feature - Crew` 86g, 86j: paused, by the user or after its rounds, it waits for nobody.
+                <Badge variant="limit" label="PAUSED" />
               ) : loginLabels?.short ? (
                 // `Feature - Log in` 62a: while its profile logs in, the
                 // session rests as a limit wait does, on the same quiet line.
@@ -1223,7 +1241,7 @@ export function DetailPanel({
                     // the snapshot, and the store's copy is the fresher of the
                     // two — it hears `decision_pending` directly.
                     state={stateKey}
-                    gate={gateWaits(session)}
+                    gate={gateWaits(session) || (stateKey === 'needs_input' && ownState !== 'needs_input')}
                     // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
                     waitsFor={loginLabels?.header}
                     // Canvas 50f: an offline device's state keeps its last value, dated.
@@ -1256,6 +1274,8 @@ export function DetailPanel({
               {/* The session's notes (canvas `Feature - Session notes` 77d):
                   subagents, tasks, notes; only while it has some. */}
               <NotesChip session={session} />
+              {/* The crew it leads (canvas `Feature - Crew` 86b), last of the session's own. */}
+              {whole && <CrewChip session={whole} compact={narrow} />}
               {/* The user's own shells (canvas `Feature - Terminal` 48e),
                   after ▣ and never counted in it. Terminal sessions get it
                   too: it is the one thing they can type into. */}
@@ -1436,8 +1456,8 @@ export function DetailPanel({
           data-interrupted-banner
           className="mx-[22px] mb-3.5 rounded-[10px] border border-ink-50/25 bg-ink-50/[0.06] px-3.5 py-3 font-mono fs-10.5 leading-[1.7] text-ink-200/85 [text-wrap:pretty]"
         >
-          Turn interrupted by a server restart. The conversation is intact — ask again for
-          whatever did not come back.
+          The turn was cut off. The conversation is intact — ask again for whatever did not
+          come back.
         </div>
       )}
 
@@ -1449,6 +1469,8 @@ export function DetailPanel({
           {footNote}
         </div>
       )}
+
+      {known && whole && crew && <CrewQueue session={whole} crew={crew} />}
 
       {/* Composer — canvas 1b: padding 14px 16px 16px over a hairline rule. */}
       <div
@@ -1656,6 +1678,12 @@ export function DetailPanel({
                       </Button>
                     </Tooltip>
                   </span>
+                )}
+                {/* `Feature - Crew` 86g: takes the place of Stop while the crew is paused. */}
+                {session && crewPaused && whole && canPauseCrew(whole) && session.status !== 'working' && (
+                  <Button variant="outline" size="sm" className="shrink-0 self-stretch" onClick={() => void pauseCrew(session.id, false)}>
+                    Continue
+                  </Button>
                 )}
                 {session?.status === 'working' && (
                   <Button

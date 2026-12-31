@@ -42,8 +42,6 @@ export const MOVE_ITEM: MenuItem = 'move-to-repo'
 
 export interface MenuShape {
   items: MenuItem[]
-  /** A terminal session's one line on where End and Clear live instead (10j TERMINAL). */
-  terminalNote: boolean
   /** The Mac sleeps: every item waits for it, drawn but inert (10j MAC ASLEEP). */
   inert: boolean
 }
@@ -80,27 +78,33 @@ export function menuFor(
    * can move to the main checkout; a terminal's cannot be moved.
    */
   inWorktree = false,
+  /**
+   * It leads a crew (canvas `Feature - Crew` 86g): its members go by its
+   * conversation and its folder, so it is not cleared, handed off or moved. A
+   * fork leaves both where they are.
+   */
+  leads = false,
 ): MenuShape {
   // Canvas 84g: nothing is asked of an agent this Orbital does not know, a launch
   // that has not started included; its labels are Orbital's own.
-  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], terminalNote: false, inert: asleep }
+  if (!isKnownProvider(session.provider)) return { items: ['rename', 'tag', 'pin'], inert: asleep }
   const setup = setupStateKey(session)
   // 66d `itemsPrep`: Copy first prompt waits for NOT STARTED and the discard dialog.
-  if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], terminalNote: false, inert: asleep }
+  if (setup === 'setting_up') return { items: ['rename', 'tag', 'pin', 'discard'], inert: asleep }
   if (setup === 'not_started') {
-    return { items: ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'discard'], terminalNote: false, inert: asleep }
+    return { items: ['retry', 'without-worktree', 'copy-prompt', 'error-log', 'pin', 'discard'], inert: asleep }
   }
   const items: MenuItem[] = ['rename', 'tag', 'pin']
   const terminal = session.source === 'terminal'
   if (forks && sessionHas(session, 'fork')) items.push('fork')
   if (!terminal) {
     // The handoff's summary is written by the session's own provider.
-    if (forks && sessionHas(session, 'helperQueries')) items.push('handoff')
-    if (inWorktree) items.push('move-to-repo')
-    items.push('clear')
+    if (forks && !leads && sessionHas(session, 'helperQueries')) items.push('handoff')
+    if (inWorktree && !leads) items.push('move-to-repo')
+    if (!leads) items.push('clear')
     if (session.status !== 'ended') items.push('end')
   } else if (macTakesOver && canTakeOver(session)) {
     items.push('takeover')
   }
-  return { items, terminalNote: terminal, inert: asleep }
+  return { items, inert: asleep }
 }

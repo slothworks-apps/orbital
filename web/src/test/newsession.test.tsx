@@ -1,6 +1,7 @@
 import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { ApiSession, GroupMember, HarnessTemplate, OrbitalModel, Tag } from '../lib/types'
+import type { ApiProvider } from '@orbital/shared/providers'
 import { useOrbital, type OrbitalState, type OrbitalUiState } from '../store/store'
 
 // Same shape as modelcards.test.tsx's fixture, so the two never disagree
@@ -1435,6 +1436,20 @@ describe('NewSessionDialog — with a harness (canvas 65a)', () => {
     )
   })
 
+  it('keeps the model a prefill carries over the one it would preselect', async () => {
+    resetStore({ models: MODELS, settings: { default_project_dir: '/w/orbital', default_model: 'sonnet' } })
+    useNewSessionPrefill.setState({
+      prefill: {
+        replaces: null, title: null, device: 'self', cwd: '/w/orbital', provider: 'claude', permissionMode: 'acceptEdits',
+        model: 'haiku', effort: null, tagId: null, claudeDirId: null, prompt: 'start in parse.ts', attachments: [],
+        harness: null, progressList: null,
+      },
+    })
+    render(<NewSessionDialog open onClose={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /launch session/i }))
+    await waitFor(() => expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'haiku' })))
+  })
+
   it('launches on a harness with no progress list, and says so, though the switch was on', async () => {
     resetStore({ settings: { default_project_dir: '/w/orbital', harness_enabled: 'true', progress_list_enabled: 'true' } })
     render(<NewSessionDialog open onClose={vi.fn()} />)
@@ -1565,5 +1580,55 @@ describe('NewSessionDialog — with a harness (canvas 65a)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /with harness…/i }))
     expect(await screen.findByRole('radio', { name: /docs pass/i })).toHaveAttribute('aria-checked', 'true')
+  })
+})
+
+describe('NewSessionDialog — with a crew (canvas 86e)', () => {
+  const TEMPLATE = {
+    id: 5, name: 'Large feature', description: '', leadInstructions: '', limit: 10, updatedAt: 0, scope: { kind: 'global' as const },
+    roles: [{ id: 'r', name: 'Developer', instructions: '', model: null, access: 'write' as const, mode: null, place: 'own' as const, territory: [], startsMembers: true }],
+  }
+  const provider = (crew: boolean | undefined) =>
+    ({ id: 'claude', name: 'Claude', status: 'ready', capabilities: { harness: true, ...(crew === undefined ? {} : { crew }) } }) as unknown as ApiProvider
+
+  const openWith = async (crew: boolean | undefined, settings: Record<string, string> = { crew_enabled: 'true' }) => {
+    vi.mocked(api.createSession).mockResolvedValue('s1')
+    vi.mocked(api.crewTemplates).mockResolvedValue({ templates: [TEMPLATE], examples: [] })
+    vi.mocked(api.listProviders).mockResolvedValue([provider(crew)])
+    resetStore({ settings: { default_project_dir: '/w/orbital', ...settings } })
+    const onClose = vi.fn()
+    render(<NewSessionDialog open onClose={onClose} />)
+    await waitFor(() => expect(api.listProjects).toHaveBeenCalled())
+    await act(async () => {})
+    return onClose
+  }
+
+  it.each([[false, 'true'], [undefined, 'true'], [true, 'false']])('offers none when the provider says %s and the switch is %s', async (crew, on) => {
+    await openWith(crew, { crew_enabled: on })
+    expect(screen.queryByRole('button', { name: /with crew/i })).toBeNull()
+  })
+
+  it('launches with the first template, or with the lead proposing, and never with a harness', async () => {
+    await openWith(true, { crew_enabled: 'true', harness_enabled: 'true' })
+    replaceField(screen.getByRole('textbox', { name: /first prompt/i }), 'rebuild the checkout')
+    fireEvent.click(await screen.findByRole('button', { name: /with crew…/i }))
+    expect(await screen.findByRole('radio', { name: /large feature/i })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('button', { name: /launch with crew/i }))
+    await waitFor(() => expect(api.createSession).toHaveBeenCalled())
+    expect(vi.mocked(api.createSession).mock.calls[0][0]).toMatchObject({ prompt: 'rebuild the checkout', crew: { templateId: 5 } })
+    expect(vi.mocked(api.createSession).mock.calls[0][0]).not.toHaveProperty('harness')
+  })
+
+  it('goes back on esc with the prompt kept, and step 1 launches without a crew', async () => {
+    const onClose = await openWith(true)
+    replaceField(screen.getByRole('textbox', { name: /first prompt/i }), 'look around')
+    fireEvent.click(await screen.findByRole('button', { name: /with crew…/i }))
+    fireEvent.click(await screen.findByRole('radio', { name: /let the lead propose/i }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: /launch session/i }))
+    await waitFor(() => expect(api.createSession).toHaveBeenCalled())
+    expect(vi.mocked(api.createSession).mock.calls[0][0]).toMatchObject({ prompt: 'look around' })
+    expect(vi.mocked(api.createSession).mock.calls[0][0]).not.toHaveProperty('crew')
   })
 })

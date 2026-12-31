@@ -3,7 +3,7 @@ import { PrimaryButton, SecondaryButton } from '../ui'
 import { canSaveTitle } from './sessionMenu'
 
 /**
- * Rename, swapped into the ⋯ sheet (canvas 10j Rename; 10i shows it in
+ * Rename, swapped into Session details (canvas 10j Rename; 10i shows it in
  * place): one field, prefilled and selected so typing replaces it, the hint
  * that only Orbital's label changes, Cancel and Save. Save is off for an
  * empty or unchanged title.

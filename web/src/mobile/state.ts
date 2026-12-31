@@ -21,13 +21,16 @@ export type BaseScreen =
 /**
  * What can be pushed over a session (spec 2026-10-05-mobile-next § 3, § 2):
  * a subagent's transcript, a background task's output, a file, the session's
- * media (spec 2026-10-09-session-media-design § Phone). Each names its
+ * media (spec 2026-10-09-session-media-design § Phone), the members of the
+ * crew it leads and one of them (spec 2026-12-29-crew-design § Phone). Each names its
  * session, which stays the open one underneath it.
  */
 export type Pushed =
   | { kind: 'subagent'; sessionId: string; toolUseId: string }
   | { kind: 'task'; sessionId: string; taskId: string }
   | { kind: 'media'; sessionId: string }
+  | { kind: 'crew'; sessionId: string }
+  | { kind: 'member'; sessionId: string; memberId: string }
   | {
       kind: 'file'
       sessionId: string
@@ -55,7 +58,7 @@ export type ComposerIntent = { kind: 'reopen'; step: number }
 export type PushedScreen = Pushed['kind']
 export type PushedOf<K extends PushedScreen> = Extract<Pushed, { kind: K }>
 
-const PUSHED_SCREENS: ReadonlySet<Screen> = new Set<PushedScreen>(['subagent', 'task', 'media', 'file'])
+const PUSHED_SCREENS: ReadonlySet<Screen> = new Set<PushedScreen>(['subagent', 'task', 'media', 'crew', 'member', 'file'])
 export function isPushedScreen(screen: Screen): screen is PushedScreen {
   return PUSHED_SCREENS.has(screen)
 }
@@ -448,8 +451,12 @@ interface MobileActions {
   openSubagent(ref: { sessionId: string; toolUseId: string }): void
   openTask(ref: { sessionId: string; taskId: string }): void
   openFile(ref: Omit<PushedOf<'file'>, 'kind'>): void
-  /** The ⋯ sheet's Media: the session's gallery, pushed over it. */
+  /** Session details' Media: the session's gallery, pushed over it. */
   openMedia(sessionId: string): void
+  /** The lead's *10 members*: who is in its crew, pushed over it. */
+  openCrew(leadId: string): void
+  /** One member of a crew, to read. */
+  openMember(ref: { leadId: string; memberId: string }): void
   goBack(): 'exit' | 'stayed'
   /** Asks the open session's composer for `intent`; a gate's Reopen calls it. */
   focusComposer(intent: ComposerIntent): void
@@ -474,6 +481,8 @@ export const useMobile = create<MobileState & MobileActions>()((set, get) => ({
   openTask: (ref) => set(push(get(), { kind: 'task', ...ref })),
   openFile: (ref) => set(push(get(), { kind: 'file', ...ref })),
   openMedia: (sessionId) => set(push(get(), { kind: 'media', sessionId })),
+  openCrew: (sessionId) => set(push(get(), { kind: 'crew', sessionId })),
+  openMember: ({ leadId, memberId }) => set(push(get(), { kind: 'member', sessionId: leadId, memberId })),
   goBack: () => {
     const next = back(get())
     if (next === 'exit') return 'exit'

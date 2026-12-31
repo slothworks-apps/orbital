@@ -252,6 +252,8 @@ const RETICLE_DASH_GAP = 0.06
 const RETICLE_OPACITY = 0.7
 // BRACKET_INSET (the `±50px` corner spans) is in `visuals.ts`: the simulation measures it.
 const BRACKET_LENGTH = px(10)
+/** 85d MAKE 1: `1.4px solid var(--ink-100)`. */
+export const PICKED_MARK_PX = 1.4
 
 /*
  * Colours come from the colour theme's scene palette (`useSceneColours`),
@@ -294,7 +296,7 @@ const BRACKET_LENGTH = px(10)
  * happens mid-tween, where no render is — so there is exactly one owner.
  */
 // LABEL_TOP_REST_Y, LABEL_GAUGED_REST_Y and LABEL_SELECTED_REST_Y are in `visuals.ts`.
-const LABEL_COLOR_ACTIVE = swatch('ink-200', 0.85)
+export const LABEL_COLOR_ACTIVE = swatch('ink-200', 0.85)
 const LABEL_COLOR_DIMMED = swatch('ink-900', 0.6)
 /** Family line under the title (canvas 4a). Subordinate to the name in both states. */
 const LABEL_MODEL_COLOR = swatch('ink-900', 0.7)
@@ -551,6 +553,8 @@ function condenseAt(phase: number, out: { opacity: number; scale: number }): voi
 }
 
 export interface PlanetProps {
+  /** Picked with ⇧-click to be put in a group: corner marks, no ring (canvas `Feature - Galaxy` 85d MAKE 1). */
+  picked?: boolean
   session: ApiSession
   /** Tag hue (oklch hue angle, 0-360); state never changes this. */
   hue: number
@@ -965,7 +969,7 @@ const BRACKET_SIGNS: readonly (readonly [number, number])[] = [
   [-1, -1],
 ]
 
-const BRACKET_POINTS: [number, number, number][][] = BRACKET_SIGNS.map(([signX, signY]) => {
+export const BRACKET_POINTS: [number, number, number][][] = BRACKET_SIGNS.map(([signX, signY]) => {
   const cx = signX * BRACKET_INSET
   const cy = signY * BRACKET_INSET
   return [
@@ -1078,7 +1082,7 @@ function SelectionReticle({
  * instead (`onClick`). A map pan cannot start on the disc; it is small
  * enough that that costs nothing.
  */
-function StatePill({
+export function StatePill({
   stateKey,
   label,
   mode,
@@ -1089,6 +1093,7 @@ function StatePill({
   onClick,
   gate = false,
   offline = false,
+  above,
 }: {
   stateKey: SessionStateKey
   label: string
@@ -1104,6 +1109,12 @@ function StatePill({
   /** Where the fade stands at mount — see the `opacity` line below. */
   initialOpacity: number
   onClick?: () => void
+  /**
+   * Centred over the body instead, its bottom edge at this height in local
+   * units: a group's body has no corner to hang it on (canvas `Feature -
+   * Galaxy` 85b).
+   */
+  above?: number
 }) {
   const [discHovered, setDiscHovered] = useState(false)
   const color = offline ? OFFLINE_STATE_INK : stateColor(stateKey)
@@ -1117,9 +1128,11 @@ function StatePill({
   return (
     <MapHtml
       position={
-        clearsGauge
-          ? [COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z]
-          : [BADGE_OFFSET_X, BADGE_OFFSET_Y, CORE_Z]
+        above !== undefined
+          ? [0, above, CORE_Z]
+          : clearsGauge
+            ? [COMPACT_BADGE_OFFSET_X, COMPACT_BADGE_OFFSET_Y, CORE_Z]
+            : [BADGE_OFFSET_X, BADGE_OFFSET_Y, CORE_Z]
       }
       zIndexRange={[5, 0]}
       style={{ pointerEvents: 'none' }}
@@ -1146,6 +1159,7 @@ function StatePill({
           alignItems: 'center',
           boxSizing: 'border-box',
           borderRadius: 999,
+          ...(above !== undefined ? { width: 'max-content', transform: 'translate(-50%, -100%)' } : {}),
           background: 'var(--state-pill-bg)',
           fontFamily: "'JetBrains Mono', ui-monospace, monospace",
           fontSize: STATE_PILL_FONT_PX,
@@ -1581,6 +1595,7 @@ function PlanetBody({
   detached = false,
   simBody,
   onBodyPointerDown,
+  picked = false,
 }: PlanetProps) {
   /**
    * A compaction borrows the idle body — ticks still, no halo, no glow (26b:
@@ -2423,6 +2438,11 @@ function PlanetBody({
           bracketRefs={bracketRefs}
         />
       )}
+
+      {picked &&
+        BRACKET_POINTS.map((points, i) => (
+          <Line key={i} points={points} color={palette['ink-100']} lineWidth={PICKED_MARK_PX} />
+        ))}
 
       {pillMounted && shownPill && (
         <StatePill

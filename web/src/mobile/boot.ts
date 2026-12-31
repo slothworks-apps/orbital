@@ -94,6 +94,8 @@ export async function boot(): Promise<void> {
     // Each answer must fit one relay frame (spec 2026-10-05-mobile-next § 3).
     subagentPageSize: PHONE_SUBAGENT_PAGE,
     taskOutputMaxBytes: PHONE_OUTPUT_TAIL_BYTES,
+    crewMemberPageSize: TRANSCRIPT_PAGE_SIZE,
+    crewBrief: true,
   })
   configureSocket({ WebSocketImpl: () => new TunnelSocket(clientRef) as unknown as WebSocket })
   // Named files — reply thumbnails, the gallery's agent items, PDFs — come over `file_get`.

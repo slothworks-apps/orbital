@@ -506,6 +506,9 @@ actions.
 
 ### What the user sees
 
+> The ⋯ sheet is now Session details, opened by the title
+> ([[2026-12-31-phone-session-details-design]]).
+
 - **⋯ in the 9b header** (beside the context readout) opens one bottom
   sheet in the dropdown shell, 52 px rows, in this order: ✎ **Rename**,
   **Change tag** <current> ›, **Pin to top** / **Unpin** (with "pinned"),

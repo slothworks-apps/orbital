@@ -9,8 +9,8 @@ import type { ToolAction } from '@orbital/shared/toolActions';
 export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
-/** Why Orbital started a session: `harness_draft` is a harness template's drafting conversation. */
-export type SessionPurpose = 'harness_draft';
+/** Why Orbital started a session: a harness template's drafting conversation, or a crew's member. */
+export type SessionPurpose = 'harness_draft' | 'crew_member';
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended';
 /**
  * A permission mode, as the session's provider names it. Any word can be
@@ -80,6 +80,10 @@ export interface SessionRow {
   provider_session_id: string | null;
   /** How hard the model was asked to think, or null. See db/schema.ts. */
   effort: string | null;
+  /** The group the session is in, or null. See db/schema.ts. */
+  galaxy_id: string | null;
+  /** When the user took it out of a group (epoch ms), or null. See db/schema.ts. */
+  ungrouped_at: number | null;
 }
 
 /**

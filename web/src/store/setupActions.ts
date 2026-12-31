@@ -64,6 +64,12 @@ export function leaveWithoutWorktreePrefill(id: string): boolean {
   return true
 }
 
+/** Opens New Session on `prefill`, everything in it still to change. */
+export function openNewSessionWith(prefill: NewSessionPrefill): void {
+  useNewSessionPrefill.setState({ prefill })
+  useOrbital.getState().setDialog('new')
+}
+
 /** Without a worktree: New Session, prefilled with this session's launch and Worktree off. */
 export function startWithoutWorktree(id: string): void {
   if (leaveWithoutWorktreePrefill(id)) useOrbital.getState().setDialog('new')
@@ -75,6 +81,7 @@ export function startWithoutWorktree(id: string): void {
  * discarded by hand — said, and kept in the error log with why.
  */
 export function replacedByLaunch(prefill: NewSessionPrefill): void {
+  if (prefill.replaces === null) return
   api
     .discardSession(prefill.replaces)
     .catch((err) => reportError(err, `Could not discard “${prefill.title}”, which the new session replaces`))

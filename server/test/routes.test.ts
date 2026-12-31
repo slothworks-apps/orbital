@@ -51,6 +51,7 @@ import { TerminalStore } from '../src/terminal/store.js';
 import { RecentToolsStore } from '../src/transcript/recentTools.js';
 import { createImageStore, type ImageStore } from '../src/images/store.js';
 import { RemoteService } from '../src/remote/service.js';
+import type { CrewService } from '../src/crew/service.js';
 import { CONTROL_HEADER, DEVICE_HEADER } from '../src/remote/inject.js';
 import { createFileStore } from '../src/files/store.js';
 import { ErrorLog } from '../src/errors/log.js';
@@ -2216,7 +2217,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
   // hardcoded `[]` could never show that.
   /** `seed` writes rows before the routes load what is stored. */
   function makeLaunchApp(
-    seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember'], drivers?: ProviderDriver[],
+    seed?: (db: OrbitalDb) => void, spawnOnMember?: RouteContext['spawnOnMember'], drivers?: ProviderDriver[], crew?: Partial<CrewService>,
   ) {
     const db = openTmpDb('mint');
     seed?.(db);
@@ -2256,10 +2257,11 @@ describe('POST /api/sessions with a browser-minted session id', () => {
       images: { put: () => null, putBytes: () => null, read: () => null, entry: () => null, bytes: () => null }, imagesDir: '/nonexistent',
       files: { putBytes: () => null },
       remote: stubRemote(db, hub, { put: () => null, putBytes: () => null, read: () => null, entry: () => null, bytes: () => null }, '/nonexistent', { get: () => '' }),
-      settings: { get: () => '', set: () => {} },
+      settings: { get: (key) => db.select().from(settingsTable).where(eq(settingsTable.key, key)).get()?.value ?? '', set: () => {} },
       mcpFor: () => noMcp,
       retention: retentionFor(db),
       ...(spawnOnMember ? { spawnOnMember } : {}),
+      ...(crew ? { crew: crew as CrewService } : {}),
     });
     return { app, db, runner, hub, claudeDirs, envs, close: () => { runner.dispose(); db.$client.close(); } };
   }
@@ -2372,6 +2374,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         cwd, source: 'web', permission_mode: 'bypassPermissions', model: 'opus', spawned_by: CLIENT_ID,
       });
       expect(rowOf(db, CLIENT_ID)?.spawned_by).toBeNull();
+      close();
+    });
+
+    it('puts both in one group while groups are on, and leaves them apart otherwise', async () => {
+      const off = await withParent();
+      await off.runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(off.db, SERVER_MINTED)?.galaxy_id).toBeNull();
+      off.close();
+      const { db, runner, close } = await withParent();
+      db.insert(settingsTable).values({ key: 'galaxies_enabled', value: 'true' }).run();
+      await runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(db, SERVER_MINTED)?.galaxy_id).toBeTruthy();
+      expect(rowOf(db, CLIENT_ID)?.galaxy_id).toBe(rowOf(db, SERVER_MINTED)?.galaxy_id);
       close();
     });
 
@@ -2549,14 +2564,14 @@ describe('POST /api/sessions with a browser-minted session id', () => {
     const NOT_STARTED = 'not-started-1';
 
     /** The caller running, a session it spawned working, one asleep, one archived, and one not started. */
-    async function withSessions() {
+    async function withSessions(crew?: Partial<CrewService>) {
       const launched = makeLaunchApp((db) => {
         db.insert(sessions).values({ id: NOT_STARTED, projectDir: '', cwd: '/repo', source: 'web', claudeDirId: 1, lastAt: 500 }).run();
         db.insert(sessionSetups).values({
           sessionId: NOT_STARTED, phase: 'failed', step: 2, repoRoot: '/repo', made: 'none',
           launch: { cwd: '/repo', base: 'origin/main', permissionMode: 'default' }, prompt: 'go', startedAt: 0,
         }).run();
-      });
+      }, undefined, undefined, crew);
       const cwd = makeTmpDir('keeper');
       await launch(launched.app, { sessionId: CLIENT_ID, cwd });
       await launched.runner.spawner!(CLIENT_ID, { prompt: 'go' });
@@ -2606,6 +2621,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         { id: ENDED, result: 'already_archived' },
         { id: 'missing', result: 'not_found' },
       ]);
+      close();
+    });
+
+    it('takes no member of a crew, and no lead whose crew works', async () => {
+      const { keeper, db, close } = await withSessions({
+        isEnabled: () => true, hides: (id) => id === SERVER_MINTED,
+        effectiveStatus: (row, own) => (row.id === IDLE ? 'working' : own),
+        leadEnded: () => Promise.resolve(), summaryOf: () => null, leadOf: () => null,
+      });
+      expect((await keeper.archive(CLIENT_ID, [SERVER_MINTED], true))[0].result).toBe('refused');
+      expect((await keeper.archive(CLIENT_ID, [IDLE], false))[0].result).toBe('refused');
+      expect(keeper.list(CLIENT_ID, {}).find((s) => s.id === IDLE)?.status).toBe('working');
+      expect(endedAt(db, IDLE)).toBeNull();
       close();
     });
 

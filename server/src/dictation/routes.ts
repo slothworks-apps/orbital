@@ -60,6 +60,8 @@ export type DictationDeps = {
   settings: () => DictationSettings;
   store: Pick<AssetStore, 'state' | 'start' | 'cancel' | 'remove'>;
   engine: Pick<DictationEngine, 'warm' | 'transcribe' | 'running' | 'model' | 'stop'>;
+  /** The names a spoken command may say (`houston/vocabulary.ts`), added to the vocabulary for a recording of one. */
+  commandNames?: () => string;
   /**
    * Told of a transcription that failed, with its reason: the server records
    * it in the error log. The caller only ever hears `failed`.
@@ -83,8 +85,8 @@ export type Dictation = {
   refusal(needs: Needs): DictationRefusal | null;
   settings(): DictationSettings;
   deps: DictationDeps;
-  /** A recording from a member of the group, transcribed as the HTTP route would. */
-  transcribeForMember(wav: Buffer): Promise<MemberTranscription>;
+  /** A recording from a member of the group, transcribed as the HTTP route would; `command`: spoken into Houston. */
+  transcribeForMember(wav: Buffer, command?: boolean): Promise<MemberTranscription>;
   /**
    * Refuses every call from now on, cancels a download and resolves once the
    * transcriber's process is gone. A phone recording that lands while the
@@ -128,12 +130,13 @@ export function createDictation(deps: DictationDeps): Dictation {
     refusal,
     settings: deps.settings,
     deps,
-    async transcribeForMember(wav) {
+    async transcribeForMember(wav, command = false) {
       const refused = refusal('ready');
       if (refused) return { error: refused };
       const { model, language, vocabulary } = deps.settings();
+      const names = command ? (deps.commandNames?.() ?? '') : '';
       try {
-        return { text: await engine.transcribe(model, wav, { language, prompt: vocabulary }) };
+        return { text: await engine.transcribe(model, wav, { language, prompt: [vocabulary, names].filter(Boolean).join(', ') }) };
       } catch (err) {
         const words = err instanceof Error ? err.message : String(err);
         console.warn(`[dictation] transcription failed: ${words}`);
@@ -224,7 +227,7 @@ export function registerDictationRoutes(app: FastifyInstance, dictation: Dictati
       return reply.code(413).send({ error: 'too_large', size: wav.length, ...(part.file.truncated ? { truncated: true } : {}) });
     }
     if (wav.length === 0) return reply.code(400).send({ error: 'empty_file' });
-    const result = await dictation.transcribeForMember(wav);
+    const result = await dictation.transcribeForMember(wav, (req.query as { for?: unknown }).for === 'command');
     if ('text' in result) return result;
     return reply.code(result.error === 'failed' ? 502 : 409).send({ error: result.error });
   });

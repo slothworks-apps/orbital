@@ -13,6 +13,7 @@ import { emitFiredAlert } from '../lib/alertEvents'
 import { hostsToReread, outdatesProviders, type ProviderHost } from '../lib/providers'
 import { endRefused, type EndAnswer } from '../lib/worktree'
 import { getSocket } from '../lib/socket'
+import { forgetStreams, replacedRow, withDelta, withStreamsClosed, type StreamEnds } from '../lib/transcriptRows'
 import {
   afterAnswer,
   completedAnswers,
@@ -43,6 +44,7 @@ import { TRANSCRIPT_CHECK_PAGE, holdsMessage, transcriptCheckStep } from '../lib
 import { ENDED_HIDE_MS } from '../map/transition'
 import { REWIND_REFUSED_TOAST } from '../lib/rewind'
 import { isListable } from '../lib/harnessSession'
+import { crewEnabled, leadOfMember, ownStatus } from '../lib/crew'
 import type { ContextThresholds } from '../lib/usage'
 import type { MapStatePills } from '../lib/stateStyle'
 import type { LinesMode } from '../lib/branchStatus'
@@ -83,7 +85,8 @@ import type {
 /** Events delivered on the `sessions` topic. */
 export type SessionsEvent =
   | { event: 'upsert'; session: ApiSession }
-  | { event: 'status'; sessionId: string; status: SessionStatus }
+  /** `leadStatus`: the session leads a crew, `status` is the crew's and this its own. */
+  | { event: 'status'; sessionId: string; status: SessionStatus; leadStatus?: SessionStatus }
   | { event: 'remove'; sessionId: string }
   /**
    * An armed alert rang (spec 2026-12-21-armed-alert-design): play and show
@@ -682,6 +685,8 @@ export interface OrbitalState {
    * something else is opened (77c).
    */
   notesPanel: { sessionId: string; focus: string | null } | null
+  /** The crew the session leads, in the side slot (spec 2026-12-29-crew-design). `memberId`: opened for reading. */
+  crewPanel: { sessionId: string; tab: 'members' | 'board'; memberId: string | null } | null
   /**
    * Where Settings → Harness templates should start, set by the harness
    * panel's links (canvas 30c "both open Settings → Harness templates · scope
@@ -897,6 +902,11 @@ export interface OrbitalActions {
    * no editor selection, no browser selection. Resolves to whether it went.
    */
   sendViewMessage(sessionId: string, text: string): Promise<boolean>
+  /**
+   * A message that is not from the composer: no selection rides along and it
+   * answers no decision. Rejects when it was not taken, for the caller to say.
+   */
+  sendMessageText(sessionId: string, text: string): Promise<void>
   /** The session's allowed view domains, as the server answered them. */
   setViewDomains(sessionId: string, domains: string[]): void
   /**
@@ -1026,6 +1036,9 @@ export interface OrbitalActions {
   /** A transcript row's Open ›: opens the notes at one note, outlined, or moves the open panel to it. */
   showNote(sessionId: string, noteId: string): void
   closeNotes(): void
+  /** The crew in the side slot (canvas `Feature - Crew` 86b), on a tab or at one member. Alone, it toggles. */
+  openCrew(sessionId: string, view?: { tab?: 'members' | 'board'; memberId?: string }): void
+  closeCrew(): void
   /** Opens Settings on Harness with `focus` for it to read. */
   openHarnessTemplates(focus: HarnessTemplatesFocus): void
   /** Applies one event off the open view's `task-output:` topic. */
@@ -1206,6 +1219,10 @@ function heldAbove(current: readonly ChatMessage[], fetched: readonly ChatMessag
   return at > 0 ? current.slice(0, at) : []
 }
 
+/** What a transcript held becomes once its newest page was read again: the page, under what it does not reach and over what it has not written yet. */
+export const rereadTranscript = (current: readonly ChatMessage[], fetched: readonly ChatMessage[]): ChatMessage[] =>
+  [...heldAbove(current, fetched), ...fetched, ...unwrittenTurns(current, fetched)]
+
 /**
  * How many times each session's live notice changed since this page loaded,
  * by whatever path. A page asked for before the newest change carries an
@@ -1287,12 +1304,10 @@ const turnResultSeen: Record<string, boolean | undefined> = {}
  * of it, on a row this tab never saw the head of). Dropped when the row is
  * finalised (adr: streamed-text-rides-as-offset-deltas-on-the-rows-id).
  */
-const streamEnds: Record<string, number> = {}
+const streamEnds: StreamEnds = {}
 
 /** Lets go of the stream bookkeeping of whatever partial rows `rows` holds. */
-function forgetStreamEnds(rows: readonly ChatMessage[]): void {
-  for (const m of rows) if (m.partial) delete streamEnds[m.id]
-}
+const forgetStreamEnds = (rows: readonly ChatMessage[]): void => forgetStreams(rows, streamEnds)
 
 /**
  * `sessions`-topic events waiting for the next frame (`queueSessionsEvent`),
@@ -1512,6 +1527,18 @@ function seedDecision(
  * held until the answers are sent). The text itself is back in the composer.
  */
 export const REVIEW_HOLDS_SEND_TOAST = 'Send the question’s answers first — your message is still in the composer.'
+
+/**
+ * What a session list says waits for the user, and with it what crews'
+ * members wait for, as last read: no list carries a member, so none says that
+ * its request is settled. `seat` in `store/crew.ts` does.
+ */
+function pendingOfList(sessions: Record<string, ApiSession>, held: Record<string, PendingDecision>): Record<string, PendingDecision> {
+  const pending: Record<string, PendingDecision> = {}
+  for (const [id, decision] of Object.entries(held)) if (!(id in sessions) && leadOfMember(id)) pending[id] = decision
+  for (const { id, pendingDecision } of Object.values(sessions)) if (pendingDecision) pending[id] = pendingDecision
+  return pending
+}
 
 /**
  * The drafts after a full list of the pending decisions: a draft whose
@@ -1758,6 +1785,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   harnessPanel: null,
   progressPanel: null,
   notesPanel: null,
+  crewPanel: null,
   harnessTemplatesFocus: null,
 
   async loadInitial() {
@@ -1785,21 +1813,17 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         api.sessionCount().catch(() => 0),
       ])
 
-    const sessionsMap: Record<string, ApiSession> = {}
-    // The one AUTHORITATIVE rebuild of the pending map: this is a full
-    // snapshot of the index, so a decision that was settled while this tab
-    // was gone is correctly absent afterwards. Every other seeding path only
-    // ever adds (see `seedDecision`).
-    const pendingDecisions: Record<string, PendingDecision> = {}
-    for (const session of sessions) {
-      sessionsMap[session.id] = session
-      if (session.pendingDecision) pendingDecisions[session.id] = session.pendingDecision
-    }
+    const sessionsMap: Record<string, ApiSession> = Object.fromEntries(sessions.map((session) => [session.id, session]))
 
     // Anything still queued goes in first and the snapshot overwrites it —
     // the order it had when every event landed on arrival. Applied after,
     // an event older than the snapshot would undo part of it.
     flushSessionsEvents()
+    // The one AUTHORITATIVE rebuild of the pending map: this is a full
+    // snapshot of the index, so a decision that was settled while this tab
+    // was gone is correctly absent afterwards. Every other seeding path only
+    // ever adds (see `seedDecision`).
+    const pendingDecisions = pendingOfList(sessionsMap, get().pendingDecisions)
     set((state) => ({
       sessions: sessionsMap,
       order: sortIdsByLastAtDesc(sessionsMap),
@@ -1827,24 +1851,23 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   seatSessions(list, tags) {
     const sessionsMap: Record<string, ApiSession> = {}
-    const pendingDecisions: Record<string, PendingDecision> = {}
     const held = get().sessions
     for (const listed of list) {
-      const session = withHeldHistory(held[listed.id], listed)
-      sessionsMap[session.id] = session
-      if (session.pendingDecision) pendingDecisions[session.id] = session.pendingDecision
+      sessionsMap[listed.id] = withHeldHistory(held[listed.id], listed)
     }
     // The open session stays even when the list leaves it out: the phone's
     // list does not carry the ENDED fold, and an ended session can be open.
     const selectedId = get().ui.selectedId
     const selected = selectedId ? held[selectedId] : undefined
-    if (selected && !(selected.id in sessionsMap)) {
-      sessionsMap[selected.id] = selected
-      if (selected.pendingDecision) pendingDecisions[selected.id] = selected.pendingDecision
-    }
+    if (selected && !(selected.id in sessionsMap)) sessionsMap[selected.id] = selected
     // As in `loadInitial`: anything queued goes in first, the snapshot over it.
     flushSessionsEvents()
-    set({ sessions: sessionsMap, order: sortIdsByLastAtDesc(sessionsMap), pendingDecisions, tags })
+    set((state) => ({
+      sessions: sessionsMap,
+      order: sortIdsByLastAtDesc(sessionsMap),
+      pendingDecisions: pendingOfList(sessionsMap, state.pendingDecisions),
+      tags,
+    }))
   },
 
   async loadSessions(opts = {}) {
@@ -2007,16 +2030,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         return selectedId && fetched
           ? {
               transcripts: {
-                [selectedId]: withQueuedTurns(
-                  [
-                    // The pages paged in above stay, when the new page reaches them.
-                    ...heldAbove(state.transcripts[selectedId] ?? [], fetched.messages),
-                    ...fetched.messages,
-                    // What the socket delivered while the page was out stays.
-                    ...unwrittenTurns(state.transcripts[selectedId] ?? [], fetched.messages),
-                  ],
-                  fetched.queued,
-                ),
+                [selectedId]: withQueuedTurns(rereadTranscript(state.transcripts[selectedId] ?? [], fetched.messages), fetched.queued),
               },
               historyLoaded: { [selectedId]: true },
               ...seatedLiveNotice(state, selectedId, fetched, asked),
@@ -2071,12 +2085,10 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       if (!state.historyLoaded[id]) return {}
       // The file is the whole truth except for a turn typed a moment ago
       // that it has not echoed yet, and the turns the server holds queued.
-      const current = state.transcripts[id] ?? []
-      const pending = unwrittenTurns(current, fetched)
       return {
         transcripts: {
           ...state.transcripts,
-          [id]: withQueuedTurns([...heldAbove(current, fetched), ...fetched, ...pending], page.queued),
+          [id]: withQueuedTurns(rereadTranscript(state.transcripts[id] ?? [], fetched), page.queued),
         },
         ...seatedLiveNotice(state, id, page, asked),
       }
@@ -2183,15 +2195,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         set({ transcripts: { ...state.transcripts, [sessionId]: existing.filter((_, i) => i !== heldIdx) } })
         return
       }
-      if (heldIdx >= 0) {
-        // A row already held under this id is either the streamed twin of
-        // this block — replaced in place, same position, same key — or the
-        // same message delivered twice, which stays deduped.
-        if (!existing[heldIdx].partial) return
-        delete streamEnds[msg.message.id]
-        const updated = existing.slice()
-        updated[heldIdx] = msg.message
-        set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
+      const replaced = replacedRow(existing, msg.message, streamEnds)
+      if (replaced) {
+        if (replaced !== existing) set({ transcripts: { ...state.transcripts, [sessionId]: replaced } })
         return
       }
 
@@ -2267,39 +2273,16 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
     if (msg.event === 'delta') {
       const existing = state.transcripts[sessionId] ?? []
-      const idx = existing.findIndex((m) => m.id === msg.id)
-      const end = streamEnds[msg.id]
-      if (idx < 0) {
-        // A row this tab has not seen: the block's first delta, or a join
-        // mid-stream (offset ahead of zero), in which case the row starts
-        // at the tail it can see and the complete block fills in the rest.
-        streamEnds[msg.id] = msg.offset + msg.text.length
-        const row: ChatMessage = {
-          id: msg.id,
-          role: msg.role,
-          text: msg.text,
-          timestamp: new Date().toISOString(),
-          partial: true,
-          ...(msg.model ? { model: msg.model } : {}),
-        }
-        set({ transcripts: { ...state.transcripts, [sessionId]: [...existing, row] } })
-        return
-      }
-      const row = existing[idx]
-      // Behind the row: the same delta delivered twice. Not a partial row:
-      // the block has already landed complete, and nothing may grow it.
-      if (!row.partial || end === undefined || msg.offset < end) return
-      streamEnds[msg.id] = msg.offset + msg.text.length
-      const updated = existing.slice()
-      updated[idx] = { ...row, text: (row.text ?? '') + msg.text }
-      set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
+      const updated = withDelta(existing, msg, streamEnds)
+      if (updated !== existing) set({ transcripts: { ...state.transcripts, [sessionId]: updated } })
       return
     }
 
     if (msg.event === 'status') {
       const session = state.sessions[sessionId]
       if (!session) return
-      const previousStatus = session.status
+      // A lead's own status comes here, and its crew's with the session (`ApiSession.crew`).
+      const previousStatus = ownStatus(session)
 
       if (msg.status === 'working') {
         turnResultSeen[sessionId] = false
@@ -2319,7 +2302,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         previousStatus === 'working' &&
         turnResultSeen[sessionId] === false
 
-      const next = { ...session, status: msg.status }
+      const next = session.crew
+        ? { ...session, crew: { ...session.crew, leadStatus: msg.status } }
+        : { ...session, status: msg.status }
       set({
         sessions: { ...state.sessions, [sessionId]: next },
         // Whatever it said ran, nothing runs once the session is not working;
@@ -2442,21 +2427,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       const transcriptErrors = state.transcriptErrors[sessionId]
         ? { ...state.transcriptErrors, [sessionId]: false }
         : state.transcriptErrors
-      // A row still partial when the turn ends keeps its streamed text as
-      // final: the complete block never claimed it, and the file has the
-      // same words (spec: 2026-09-24-streaming-output-design § 1).
       const held = state.transcripts[sessionId]
-      const transcripts = held?.some((m) => m.partial)
-        ? {
-            ...state.transcripts,
-            [sessionId]: held.map((m) => {
-              if (!m.partial) return m
-              delete streamEnds[m.id]
-              const { partial: _partial, ...final } = m
-              return final
-            }),
-          }
-        : state.transcripts
+      const closed = held && withStreamsClosed(held, streamEnds)
+      const transcripts = closed && closed !== held ? { ...state.transcripts, [sessionId]: closed } : state.transcripts
       set({
         transcripts,
         transcriptErrors,
@@ -2643,6 +2616,14 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // redirects to itself.
     if (get().detachedIds.includes(id)) {
       focusSession(id)
+      return
+    }
+
+    // A crew's member has no panel of its own: it is read in its lead's.
+    const known = get().sessions[id]
+    const leadId = known ? known.crewLeadId : leadOfMember(id)
+    if (leadId && crewEnabled(get().settings)) {
+      get().openCrew(leadId, { tab: 'members', memberId: id })
       return
     }
 
@@ -3094,7 +3075,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     return true
   },
 
-  async sendViewMessage(sessionId, text) {
+  async sendMessageText(sessionId, text) {
     const session = get().sessions[sessionId]
     // Queued like a typed message where the server queues it (a limit wait, a
     // worktree not started): no optimistic turn, the queue shows it.
@@ -3109,7 +3090,6 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     }
     try {
       await api.sendMessage(sessionId, text)
-      return true
     } catch (err) {
       set((state) => ({
         transcripts: {
@@ -3117,6 +3097,15 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           [sessionId]: (state.transcripts[sessionId] ?? []).filter((m) => m.id !== optimistic.id),
         },
       }))
+      throw err
+    }
+  },
+
+  async sendViewMessage(sessionId, text) {
+    try {
+      await get().sendMessageText(sessionId, text)
+      return true
+    } catch (err) {
       if (get().refusedOffline(sessionId, err)) return false
       const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
@@ -3539,6 +3528,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeHarness()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     // Release first, not last: the old subscription must be gone before the
     // new one is even requested, or the two topics could both be live for a
     // beat and the outgoing agent's messages would land in the incoming
@@ -3743,6 +3733,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeHarness()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     releaseTaskOutputSubscription()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
 
@@ -3830,6 +3821,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeProgress()
     get().closeNotes()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ harnessPanel: opts?.full ? { sessionId, full: true } : { sessionId } })
     void get().loadHarness(sessionId)
@@ -3849,6 +3841,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeHarness()
     get().closeNotes()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ progressPanel: { sessionId } })
   },
@@ -3867,6 +3860,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     get().closeTaskOutput()
     get().closeHarness()
     get().closeProgress()
+    get().closeCrew()
     if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     set({ notesPanel: { sessionId, focus: null } })
   },
@@ -3877,6 +3871,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       get().closeTaskOutput()
       get().closeHarness()
       get().closeProgress()
+      get().closeCrew()
       if (get().ui.selectedId !== sessionId) void get().select(sessionId)
     }
     set({ notesPanel: { sessionId, focus: noteId } })
@@ -3884,6 +3879,27 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
   closeNotes() {
     if (get().notesPanel) set({ notesPanel: null })
+  },
+
+  openCrew(sessionId, view = {}) {
+    // The header chip toggles it; an *open ↗* names a member and never closes it.
+    const open = get().crewPanel
+    if (open?.sessionId === sessionId && view.memberId === undefined && view.tab === undefined) {
+      get().closeCrew()
+      return
+    }
+    get().closeSubagent()
+    get().closeTaskOutput()
+    get().closeHarness()
+    get().closeProgress()
+    get().closeNotes()
+    if (get().ui.selectedId !== sessionId) void get().select(sessionId)
+    const kept = open?.sessionId === sessionId ? open.tab : 'members'
+    set({ crewPanel: { sessionId, tab: view.tab ?? kept, memberId: view.memberId ?? null } })
+  },
+
+  closeCrew() {
+    if (get().crewPanel) set({ crewPanel: null })
   },
 
   openHarnessTemplates(focus) {
@@ -4004,6 +4020,8 @@ useOrbital.subscribe((state, prevState) => {
   if (progress && progress.sessionId !== state.ui.selectedId) useOrbital.getState().closeProgress()
   const notes = state.notesPanel
   if (notes && notes.sessionId !== state.ui.selectedId) useOrbital.getState().closeNotes()
+  const crew = state.crewPanel
+  if (crew && crew.sessionId !== state.ui.selectedId) useOrbital.getState().closeCrew()
   const left = prevState.ui.selectedId
   if (left) dropTranscript(left)
 })
@@ -4065,7 +4083,7 @@ function sessionsEventPatch(
     return {
       ...seeded,
       ...(rewindSettled ? { rewindSending: withoutKey(state.rewindSending, msg.session.id) } : {}),
-      ...liveNoticeSettled(state, msg.session.id, msg.session.status),
+      ...liveNoticeSettled(state, msg.session.id, ownStatus(msg.session)),
       sessions,
       order: sortIdsByLastAtDesc(sessions),
       ...leavingStamp(state, state.sessions[msg.session.id], msg.session),
@@ -4099,11 +4117,16 @@ function sessionsEventPatch(
       })
       return null
     }
-    const next = { ...existing, status: msg.status }
+    const { leadStatus } = msg
+    const next: ApiSession = {
+      ...existing,
+      status: msg.status,
+      ...(existing.crew && leadStatus ? { crew: { ...existing.crew, leadStatus } } : {}),
+    }
     return {
       sessions: { ...state.sessions, [msg.sessionId]: next },
       ...leavingStamp(state, existing, next),
-      ...liveNoticeSettled(state, msg.sessionId, msg.status),
+      ...liveNoticeSettled(state, msg.sessionId, ownStatus(next)),
     }
   }
 
@@ -4134,6 +4157,7 @@ function sessionsEventPatch(
       if (store.harnessPanel?.sessionId === msg.sessionId) store.closeHarness()
       if (store.progressPanel?.sessionId === msg.sessionId) store.closeProgress()
       if (store.notesPanel?.sessionId === msg.sessionId) store.closeNotes()
+      if (store.crewPanel?.sessionId === msg.sessionId) store.closeCrew()
     })
     return {
       sessions,

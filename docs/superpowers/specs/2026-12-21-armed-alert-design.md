@@ -277,8 +277,9 @@ As specified, with these details and deviations:
 - **Linux**: whether the notification makes a sound depends on the desktop
   environment and was not run; if it does not, Linux needs a player of its
   own in `platformTraits`.
-- **The phone's status row** shows the bell alone when the row has no room
-  for the words; the header bell and the sheet say the rest.
+- **The phone's header** no longer has a bell. The Alert row of Session
+  details says what is armed and opens the choices
+  ([[2026-12-31-phone-session-details-design]]).
 - **Canvas deviations**: a long checklist scrolls the whole menu, not the
   steps block; done steps in the menu are dimmed whole; the settings rows
   use the app's control column width; 81d's footer legend is left out.

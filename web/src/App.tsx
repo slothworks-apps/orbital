@@ -17,13 +17,15 @@ import { getSocket } from './lib/socket'
 import { useCommand } from './lib/commands'
 import { notifyDesktopSettingsChanged, setDesktopOpenSession, setDesktopShortcutModifier, setMenuCommands } from './lib/desktop'
 import { menuCommands, shortcutModifierOf } from './lib/keymap'
-import { harnessEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
+import { harnessEnabled, houstonEnabled, progressListEnabled, terminalEnabled } from './lib/experimental'
 import { nextNeedingInput, sidebarOrder, stepSession } from './lib/sidebarOrder'
 import { useViewportWidth } from './lib/useViewportWidth'
 import { useTranscriptCheck } from './lib/useTranscriptCheck'
 import { useBrowserBridge } from './lib/useBrowserBridge'
 import { STATS_PATH } from './stats/route'
 import type { ApiSession } from './lib/types'
+import { GroupLayer } from './panels/GroupLayer'
+import { escapeGroup } from './store/galaxies'
 import { MapView } from './map/MapView'
 import { Sidebar } from './panels/Sidebar'
 import { SessionMenuHost } from './panels/SessionContextMenu'
@@ -33,6 +35,7 @@ import { SubagentPanel } from './panels/SubagentPanel'
 import { TaskOutputPanel } from './panels/TaskOutputPanel'
 import { HarnessPanel } from './panels/HarnessPanel'
 import { ProgressPanel } from './panels/ProgressPanel'
+import { CrewPanel } from './panels/crew/CrewPanel'
 import { NotesPanel } from './panels/NotesPanel'
 import { NewSessionDialog } from './panels/NewSessionDialog'
 import { Settings } from './panels/Settings'
@@ -47,6 +50,7 @@ import { useSideSlotWidth, useTerminalHost, useTerminalPlacement } from './termi
 import { dockExtent } from './terminal/layout'
 import { useFeedbackNotice } from './ui/FeedbackNotice'
 import { MapNoticeHost } from './ui/MapNoticeHost'
+import { HoustonPanel } from './panels/houston/HoustonPanel'
 import { useNotificationsTip } from './panels/NotificationsTip'
 import { useGhTip } from './panels/GhTip'
 import { useAutoCompactNotice } from './panels/AutoCompactNotice'
@@ -144,6 +148,7 @@ export default function App() {
   const harnessOn = useOrbital((s) => harnessEnabled(s.settings))
   const terminalOn = useOrbital((s) => terminalEnabled(s.settings))
   const progressOn = useOrbital((s) => progressListEnabled(s.settings))
+  const houstonOn = useOrbital((s) => houstonEnabled(s.settings))
   // Off the Mac the accelerators follow the Shortcut modifier, so a change
   // of it rebuilds the menu too, and main learns it for the terminal's keys
   // and the Edit menu. `main.tsx` has already set the keymap's mode.
@@ -151,7 +156,7 @@ export default function App() {
   useEffect(() => {
     setDesktopShortcutModifier(shortcutModifier)
     setMenuCommands(menuCommands(useOrbital.getState().settings, { mode: shortcutModifier }))
-  }, [harnessOn, terminalOn, progressOn, shortcutModifier])
+  }, [harnessOn, terminalOn, progressOn, houstonOn, shortcutModifier])
 
   // Task 8 (spec § 8 "Layout"): with the subagent panel open, it docks at
   // the right edge and the detail panel is pushed left to make room —
@@ -325,6 +330,7 @@ export default function App() {
   // open dialog or panel registers later and therefore outranks it, which is
   // why this no longer needs to check `ui.dialog` itself.
   useEscapeLayer(true, () => {
+    if (escapeGroup(selectedId !== null)) return
     useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
   })
 
@@ -367,6 +373,10 @@ export default function App() {
           style={{ height: WINDOW_DRAG_BAND_PX }}
         />
       )}
+      {/* After the band, which its bar's controls are cut out of. */}
+      <ErrorBoundary label="Groups">
+        <GroupLayer />
+      </ErrorBoundary>
       {/* Docked panels inset 16px from the viewport edge, per the export's
           `left:16px;top:16px;bottom:16px` on both 1a's sidebar and 1b's
           detail panel. */}
@@ -418,6 +428,9 @@ export default function App() {
         <ErrorBoundary label="Notes">
           <NotesPanel widthPx={subagentWidthPx} />
         </ErrorBoundary>
+        <ErrorBoundary label="Crew">
+          <CrewPanel widthPx={subagentWidthPx} />
+        </ErrorBoundary>
         {terminal.sideOnScreen && selectedId && (
           <ErrorBoundary label="Terminal">
             <TerminalSidePanel sessionId={selectedId} widthPx={subagentWidthPx} />
@@ -436,6 +449,11 @@ export default function App() {
       {/* One message at a time at the top centre of the map, over every map
           theme (canvas `Feature - Notifications off` 1a). */}
       <MapNoticeHost />
+      {houstonOn && (
+        <ErrorBoundary label="Houston">
+          <HoustonPanel />
+        </ErrorBoundary>
+      )}
 
       {wsStatus !== 'open' && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center pt-3">

@@ -62,8 +62,6 @@ export function matDropSlot(
 }
 
 /** Cards inside a mat: by session id, so they never reshuffle as their states change. */
-export function cardOrder<T extends { session: { id: string } }>(items: T[]): T[] {
-  return [...items].sort((a, b) =>
-    a.session.id < b.session.id ? -1 : a.session.id > b.session.id ? 1 : 0,
-  )
+export function deskOrder<T>(items: readonly T[], idOf: (item: T) => string): T[] {
+  return [...items].sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0))
 }

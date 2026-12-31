@@ -11,6 +11,7 @@ related:
   - the-phone-may-do-what-the-mac-may
   - 2026-10-05-mobile-next-design
   - desktop-vs-phone-feature-map
+  - 2026-12-31-phone-session-details-design
 tags:
   - mobile
 ---
@@ -21,6 +22,10 @@ Canvas 9b draws the session header's second row with a model chip
 Until now the phone drew them as plain labels. This makes them do what the
 desktop's `ModelSwitcher` and `ModeSwitcher` do. Neither sheet is on the
 canvas; both are built from the phone's existing sheet parts.
+
+> Since [[2026-12-31-phone-session-details-design]] neither is in the header:
+> both are pages of Session details, opened by its Model and Permissions rows.
+> What a switch does, and that a model switch asks first, is unchanged.
 
 ## Behaviour
 

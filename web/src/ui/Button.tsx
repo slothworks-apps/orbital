@@ -33,10 +33,15 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-soft'
     | 'outline-touch'
     | 'outline-quiet'
+    | 'outline-clear'
+    | 'field'
+    | 'field-run'
+    | 'field-lit'
     | 'primary-choice'
     | 'outline-choice'
     | 'foot-chip'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch'
+    | 'over-map'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch' | 'bar' | 'bar-open' | 'bar-back' | 'bar-more' | 'command-answer' | 'command-answer-touch' | 'command-field' | 'command-field-icon'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -132,6 +137,12 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   // `Feature - Views` 69c: a view's Reload, Don't load and Send the error — a
   // line/16 hairline, no fill, the bright ink; the hairline brightens on hover.
   'outline-quiet': 'bg-transparent text-ink-100 font-semibold border border-line/16 hover:border-line/30',
+  // `Feature - Houston` 88d–88g: Open, Undo, Cancel and Try again, a line/24 hairline in bright ink.
+  'outline-clear': 'bg-transparent text-ink-100 font-semibold border border-line/24 hover:bg-line/8 active:bg-line/8',
+  // `Feature - Houston` 88b, 88c: what stands in the command field — Record again and the mic, Run, and Done while it listens.
+  field: 'bg-transparent text-ink-500/90 font-semibold border border-line/18 hover:border-line/34 hover:text-ink-100',
+  'field-run': 'bg-line/10 text-ink-100 font-semibold border border-line/30 hover:bg-line/16',
+  'field-lit': 'bg-accent/18 text-accent font-semibold border border-accent/70',
   // `Feature - Move session folder` 75b `BTN.pri`: the folder-gone strip's
   // filled choice — the accent fill under an edge of its own colour, so it
   // is exactly as tall and wide as the outlined one beside it.
@@ -142,6 +153,8 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   // hairline in rgba(200,220,245,.85) ink, regular weight, lit on hover; `aria-pressed` once copied.
   'foot-chip':
     'bg-transparent text-ink-500/85 border border-line/16 hover:bg-line/8 hover:text-ink-100 aria-pressed:text-ink-100',
+  // `Feature - Galaxy` 85a's ← Map: the outline over a see-through panel fill, as it lies on the map itself.
+  'over-map': 'bg-panel/70 text-ink-100 font-semibold border border-line/20 hover:bg-raised',
 }
 
 // `lg` is the dialog footer button (1d: 9px/18px at 13px); `sm` is 1b's
@@ -241,8 +254,21 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'ask-touch': 'h-13 whitespace-nowrap px-3 fs-15',
   // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
+  // 88d–88f: the buttons under Houston's answer; 88g's are the thumb's height.
+  'command-answer': 'h-8 whitespace-nowrap px-3.5 fs-13',
+  'command-answer-touch': 'h-13 whitespace-nowrap px-3 fs-15',
+  // 88b, 88c: inside the field, 32px tall, 11px sides at 12.5px; the mic alone is a square.
+  'command-field': 'h-8 flex-none gap-[7px] whitespace-nowrap px-[11px] fs-12.5',
+  'command-field-icon': 'h-8 w-8 flex-none p-0',
   // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
   foot: 'h-6 whitespace-nowrap px-[9px] fs-10 tracking-[0.04em]',
+  // `Feature - Galaxy` 85d's Group in the picking bar: 28px tall, 13px sides at 12px, 7px radius;
+  // and 85a's Open on the hover card and the Desk's stack: 26px tall, 11px sides.
+  bar: 'h-7 whitespace-nowrap px-[13px] fs-12',
+  'bar-open': 'h-[26px] whitespace-nowrap px-[11px] fs-12',
+  // 85a's ← Map: 32px tall, 12px sides at 12.5px; and the ⋯ beside it, a 32px square.
+  'bar-back': 'h-8 whitespace-nowrap px-3 fs-12.5',
+  'bar-more': 'h-8 w-8 p-0 fs-14',
 }
 
 export function Button({
@@ -266,12 +292,14 @@ export function Button({
         ? 'rounded-[6px]'
         : size === 'field'
           ? 'rounded-[9px]'
-          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice' || size === 'answer' || size === 'sound-play'
+          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice' || size === 'answer' || size === 'sound-play' || size === 'bar' || size === 'bar-open'
             ? 'rounded-[7px]'
             : size === 'answer-touch'
               ? 'rounded-[10px]'
             : size === 'ask-touch'
               ? 'rounded-[13px]'
+            : size === 'command-answer-touch'
+              ? 'rounded-[15px]'
             : size === 'touch' || size === 'icon-touch'
               ? 'rounded-[9px]'
             : size === 'row-action'

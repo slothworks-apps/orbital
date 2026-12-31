@@ -166,8 +166,9 @@ the fidelity pass comes after the canvas.
 
 ## The phone
 
-Left out on purpose. The phone has no map, and its session list already has
-the ⋯ sheet with the same actions (`SessionMenuSheet`). A long-press on a
+Left out on purpose. The phone has no map, and an open session already has
+the same actions in Session details (`SessionDetailsSheet`,
+[[2026-12-31-phone-session-details-design]]). A long-press on a
 list row opening that same sheet would be the phone's counterpart; it is
 written down as an idea, not built here. The phone's bundle changes — the
 store's `setDialog`, the moved `menuFor` and the moved `primaryTag` are in

@@ -45,6 +45,8 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | Fork, Hand off (Labs; here or `to` another member) | `fork_session`, `handoff_session` — on itself, a handoff brings its own `summary` and the session is not ended; listed only while the switch is on |
 | switch model, switch permission mode | `set_model`, `set_permission_mode` |
 | stop a turn | `interrupt_session` |
+| groups of sessions (Experimental) | not reachable: a session joins one by being started from it; the user makes, changes and ends them |
+| a crew: a lead and members with roles (Experimental) | the lead: `crew_propose`, `crew_assign`, `crew_send`, `crew_stop`, `crew_status`; a member: `crew_status`, `crew_report`. The user approves a proposal, answers members' permission requests, edits templates and ends the crew |
 | retention sweep preview | `retention_preview`; the sweep itself through `update_settings` |
 
 ## Conversation
@@ -76,6 +78,12 @@ area `harness`. A session's own checklist keeps its `harness_*` tools.
 Tags (create, rename, recolour, move their cluster, delete), a session's
 tags, and the rules that tag automatically (add, reorder, enable, delete,
 preview) — areas `tags` and `tag_rules`.
+
+## Houston
+
+Labs. The user says or types a command and the window runs it; a session does not reach
+it. It covers starting, finding and opening a session, a message, a session's own actions
+and tags. The trust rules are in [[the-window-runs-houstons-steps]].
 
 ## Settings
 

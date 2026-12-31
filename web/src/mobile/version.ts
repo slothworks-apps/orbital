@@ -92,7 +92,7 @@ export const MAC_FEATURES = {
   /**
    * Session notes: `noteCount` on the session, `GET …/notes`, `DELETE …/notes/:noteId` and
    * `POST …/notes/:noteId/restore` (spec 2026-12-12-session-notes-design § Phone). Against an
-   * older Mac the status row offers no "notes ›" and no sheet opens (an older Mac has no note
+   * older Mac the header counts no notes and no sheet opens (an older Mac has no note
    * tools, so no note rows are written).
    */
   sessionNotes: '0.55.0',
@@ -129,6 +129,18 @@ export const MAC_FEATURES = {
    * words and starts Claude, so against it the phone offers no choice of agent.
    */
   providers: '0.57.0',
+  /**
+   * Crews: `crew` on a lead and `crewLeadId` on a member, and the crew's routes under the lead's
+   * id (spec 2026-12-29-crew-design § Phone). Against an older Mac the phone shows no crew and
+   * asks for none.
+   */
+  crew: '0.59.0',
+  /**
+   * Houston: `POST /api/command` on the allowlist, and `command` with a recording (spec
+   * 2026-12-30-command-orbital-in-words-design § Phone). Against an older Mac the phone shows
+   * no Houston at all.
+   */
+  houston: '0.59.0',
 } as const
 
 export type MacFeature = keyof typeof MAC_FEATURES

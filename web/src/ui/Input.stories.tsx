@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { usePathPatternTokens } from '../lib/useRegexTokens'
-import { Input, TextArea, type FieldSize, type InputProps, type InputSeam, type TextAreaProps } from './Input'
+import { Input, TextArea, type FieldSize, type InputProps, type InputSeam, type TextAreaProps, type TextAreaSize } from './Input'
 
 /** A field that holds its own text, so the catalogue's fields can be typed in. */
 function LiveInput(props: InputProps) {
@@ -38,7 +38,7 @@ type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
 
-const VARIANTS: NonNullable<InputProps['variant']>[] = ['field', 'inline', 'bare', 'chip', 'combobox', 'in-list', 'in-list-touch']
+const VARIANTS: NonNullable<InputProps['variant']>[] = ['field', 'inline', 'bare', 'chip', 'combobox', 'in-list', 'in-list-touch', 'naming', 'title']
 
 export const Variants: Story = {
   render: (args) => (
@@ -126,11 +126,13 @@ export const ComboboxSeams: Story = {
   ),
 }
 
+const TEXT_SIZES: TextAreaSize[] = [...SIZES, 'answer', 'answer-touch']
+
 /** `TextArea` shares `Input`'s file and its sizes; it has no variants. */
 export const TextAreaSizes: Story = {
   render: () => (
     <div className="flex w-[420px] flex-col gap-4">
-      {SIZES.map((size) => (
+      {TEXT_SIZES.map((size) => (
         <div key={size} className="flex flex-col items-start gap-1.5">
           <LiveTextArea
             size={size}

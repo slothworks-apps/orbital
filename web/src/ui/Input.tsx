@@ -2,6 +2,8 @@ import type { CodeToken } from '../lib/highlight'
 import { useRef, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from 'react'
 
 export type FieldSize = 'sm' | 'md' | 'lg'
+/** `answer`: the text of Houston's forms (`Feature - Houston` 88e), `answer-touch` the phone's (88g). */
+export type TextAreaSize = FieldSize | 'answer' | 'answer-touch'
 
 /**
  * Field geometry per artboard. `md` is the app-wide default (sidebar,
@@ -17,9 +19,11 @@ const sizeClasses: Record<FieldSize, string> = {
 }
 
 /** Canvas 1d's textarea: 12px/14px padding, radius 10, 13.5px / 1.55. */
-const textAreaSizeClasses: Record<FieldSize, string> = {
+const textAreaSizeClasses: Record<TextAreaSize, string> = {
   ...sizeClasses,
   lg: 'rounded-[10px] bg-space/60 px-3.5 py-3 fs-13.5 leading-[1.55]',
+  answer: 'block resize-none rounded-lg bg-space/45 px-[11px] py-2 fs-13 leading-normal',
+  'answer-touch': 'block resize-none rounded-[12px] bg-space/45 px-[13px] py-[11px] fs-14.5 leading-normal',
 }
 
 // The border colour is picked here, in one place, rather than concatenated
@@ -29,8 +33,8 @@ const textAreaSizeClasses: Record<FieldSize, string> = {
 const fieldClass = (
   font: 'sans' | 'mono',
   variant: InputVariant,
-  size: FieldSize,
-  sizes: Record<FieldSize, string>,
+  size: TextAreaSize,
+  sizes: Partial<Record<TextAreaSize, string>>,
   invalid: boolean,
   className?: string,
   seam?: InputSeam,
@@ -39,7 +43,7 @@ const fieldClass = (
   [
     'w-full text-ink-100 focus:outline-none',
     variant === 'combobox' || variant === 'ringed' || variant === 'in-list' || variant === 'in-list-touch' ? 'placeholder:text-ink-900/45' : 'placeholder:text-ink-900/70',
-    variant === 'bare' || variant === 'chip' || variant === 'combobox' || variant === 'ringed' || variant === 'in-list' || variant === 'in-list-touch'
+    variant === 'naming' || variant === 'title' || variant === 'bare' || variant === 'chip' || variant === 'combobox' || variant === 'ringed' || variant === 'in-list' || variant === 'in-list-touch'
       ? ''
       : `focus:ring-1 ${invalid ? 'focus:ring-red-400/70' : 'focus:ring-ink-300'}`,
     variant === 'combobox'
@@ -55,6 +59,15 @@ const fieldClass = (
         `block ${variant === 'in-list-touch' ? 'h-10 fs-13' : 'h-8 fs-12'} rounded-[7px] border bg-space/60 px-2.5 shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_10%,transparent)] ${
           invalid ? 'border-red-400/60' : 'border-accent/50'
         }`
+      : variant === 'naming'
+      ? // Naming variant: the field that takes a label's place on the map
+        // (canvas `Feature - Galaxy` 85d MAKE 3) — 32px tall, centred, 12px
+        // mono, the accent edge worn whenever it shows, as it only shows focused.
+        'block h-8 rounded-lg border border-accent/60 bg-space/70 px-2 text-center fs-12 selection:bg-accent/25'
+      : variant === 'title'
+      ? // Title variant: a name edited in place in a bar (85a) — 16px bold, no
+        // box until it is hovered or focused.
+        'rounded-[7px] border border-transparent bg-transparent px-1.5 py-1 fs-16 font-bold hover:border-line/20 focus:border-accent/60 focus:bg-space/60'
       : variant === 'bare'
       ? // Bare variant: no box at all — the caller's frame draws the edge
         // (canvas 50a's device name over a dashed underline), 14px semibold.
@@ -111,7 +124,7 @@ const ringedClass = (lit: boolean) =>
       : 'border-line/18',
   ].join(' ')
 
-type InputVariant = 'field' | 'inline' | 'bare' | 'chip' | 'combobox' | 'ringed' | 'in-list' | 'in-list-touch'
+type InputVariant = 'field' | 'inline' | 'bare' | 'chip' | 'combobox' | 'ringed' | 'in-list' | 'in-list-touch' | 'naming' | 'title'
 
 /** The edge of a combobox field an open list hangs from. */
 export type InputSeam = 'top' | 'bottom'
@@ -122,6 +135,7 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
    * 'field' (default) is the standard bordered input; 'inline' is for editing a value in place (borderless until
    * focused); 'bare' has no box of its own, for a field whose frame is drawn around it; 'chip' is 'bare' in a
    * chip's type, for a field inside a chip; 'combobox' is a field with a suggestion list hanging from it;
+   * 'naming' takes a label's place on the map; 'title' is a name edited in place in a bar;
    * 'in-list' is a field typed into in place of a list row, 'in-list-touch' the same on the phone.
    */
   variant?: InputVariant
@@ -256,7 +270,7 @@ function HighlightedInput({
 export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   font?: 'sans' | 'mono'
   /** Field geometry: 'md' (default, app-wide), 'sm', 'lg' (dialog composer, canvas 1d). */
-  size?: FieldSize
+  size?: TextAreaSize
   /** Layout-only passthrough (margin, grid-area). Never use to override the field styling. */
   className?: string
 }

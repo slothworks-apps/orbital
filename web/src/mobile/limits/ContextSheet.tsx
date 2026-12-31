@@ -9,7 +9,7 @@ import { CONTEXT_INK, CONTEXT_TRACK, sheetHeadline, type ContextReading } from '
 
 /**
  * Canvas 10l "CONTEXT SHEET · ON TAP": read-only facts about the session's
- * context. Nothing here acts — Clear lives in ⋯, and compacting is not a
+ * context. Nothing here acts — Clear lives in Session details, and compacting is not a
  * phone action (spec 2026-10-05-mobile-next § 5).
  */
 export function ContextSheet({

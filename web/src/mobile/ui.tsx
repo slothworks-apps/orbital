@@ -86,9 +86,10 @@ export function PrimaryButton({
   /**
    * `plain` and `plain-tall` are `Feature - Move session folder` 75c's
    * choices: the full-width fill without the bloom, 52px, and at least 56px
-   * for a label with a line under it.
+   * for a label with a line under it. `tall` is `Feature - Houston` 88g's
+   * New session, 64px beside Houston's disc.
    */
-  variant?: ButtonProps['variant'] | 'compact' | 'plain' | 'plain-tall'
+  variant?: ButtonProps['variant'] | 'compact' | 'plain' | 'plain-tall' | 'tall'
   ready?: boolean; tone?: 'accent' | 'light'; explains?: boolean
 }) {
   const fill = tone === 'light'
@@ -105,11 +106,13 @@ export function PrimaryButton({
       className={[
         variant === 'compact'
           ? 'flex h-11 shrink-0 items-center justify-center rounded-[10px] px-4 fs-14 font-bold'
+          : variant === 'tall'
+            ? 'flex h-16 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-[18px] px-4 fs-15 font-bold'
           : variant === 'plain-tall'
             ? 'flex min-h-14 w-full items-center justify-center gap-2.5 rounded-[14px] px-4 py-2 fs-15 font-bold'
             : 'flex h-13 w-full items-center justify-center gap-2.5 rounded-[14px] px-4 fs-15 font-bold',
         ready ? fill : 'cursor-default border border-line/14 bg-transparent text-ink-900/50',
-        !ready || tone === 'light' || variant === 'compact' || variant === 'plain' || variant === 'plain-tall' ? '' : variant === 'sheet' ? 'shadow-[0_0_18px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]' : 'shadow-[0_0_22px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]',
+        !ready || tone === 'light' || variant === 'compact' || variant === 'plain' || variant === 'plain-tall' || variant === 'tall' ? '' : variant === 'sheet' ? 'shadow-[0_0_18px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]' : 'shadow-[0_0_22px_color-mix(in_oklab,var(--color-accent)_30%,transparent)]',
       ].join(' ')}
     >
       {children}
@@ -132,6 +135,9 @@ export function PrimaryButton({
  * Views` 69e): ‹ and › in a 44px square, and the wide ↩ between them, in a
  * fainter outline with 12px corners.
  *
+ * `variant="tall"` and `variant="tall-narrow"` stand beside Houston's disc
+ * (`Feature - Houston` 88g): 64px tall, sharing the row or 120px wide.
+ *
  * `tone="loses"` is the outlined action that throws something away
  * (`Feature - Work in a worktree` 63f/63g: *Discard, remove*): the soft error
  * ink on its border and label, never a red fill. On `text`, the softer error
@@ -140,7 +146,7 @@ export function PrimaryButton({
 export function SecondaryButton({
   children, onClick, disabled, type = 'button', variant = 'screen', tone, 'aria-label': ariaLabel,
 }: Omit<ButtonProps, 'variant'> & {
-  variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar'
+  variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar' | 'tall' | 'tall-narrow'
   /**
    * `loses` for what destroys something. On `text`, `accent` and `muted` are
    * `Feature - Move session folder` 75c's sheet: Continue in accent ink at
@@ -164,6 +170,19 @@ export function SecondaryButton({
               ? 'w-full rounded-[12px] fs-14.5 font-medium text-ink-900/70'
               : `rounded-[10px] fs-14 font-semibold ${tone === 'loses' ? 'text-danger-soft' : 'text-ink-100'}`,
         ].join(' ')}
+      >
+        {children}
+      </button>
+    )
+  }
+  if (variant === 'tall' || variant === 'tall-narrow') {
+    return (
+      <button
+        type={type}
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        className={`flex h-16 items-center justify-center gap-2 rounded-[18px] border border-line/24 bg-transparent p-0 fs-15 font-semibold text-ink-100 disabled:opacity-40 ${variant === 'tall' ? 'min-w-0 flex-1' : 'w-[120px] flex-none'}`}
       >
         {children}
       </button>
@@ -382,6 +401,17 @@ const SHEET_VARIANTS = {
     handle: 'h-[22px]',
   },
   /**
+   * `Feature - Phone session header` 89c: Session details and its pages, as
+   * tall as what is in it up to 92 % of the screen, a fixed head over a
+   * middle that scrolls. The inside pads itself.
+   */
+  details: {
+    backdrop: 'bg-shade/62',
+    panel:
+      'flex max-h-[92%] flex-col rounded-t-[22px] border border-b-0 border-line/18 bg-panel-solid shadow-[0_-20px_60px_color-mix(in_oklab,_var(--color-shadow)_60%,_transparent)]',
+    handle: 'h-[18px] shrink-0',
+  },
+  /**
    * `Feature - Move session folder` 75c: the menu's shell with 18px sides,
    * never taller than 60 % of the screen.
    */
@@ -425,6 +455,16 @@ const SHEET_VARIANTS = {
       'flex flex-col overflow-hidden rounded-t-[26px] border-t border-line/18 bg-panel/98 shadow-[0_-20px_60px_color-mix(in_oklab,_var(--color-shadow)_50%,_transparent)] transition-[height] duration-200 ease-out',
     handle: 'h-5 shrink-0',
   },
+  /**
+   * `Feature - Houston` 88g: Houston's sheet, a column whose answer scrolls
+   * between its header and the field. No handle: the header has its ×.
+   */
+  houston: {
+    backdrop: 'bg-shade/55',
+    panel:
+      'flex max-h-[calc(100%-60px)] flex-col rounded-t-[24px] border border-b-0 border-accent/42 bg-panel-solid shadow-[inset_0_1px_0_color-mix(in_oklab,_var(--color-highlight)_6%,_transparent),0_-8px_40px_color-mix(in_oklab,_var(--color-accent)_10%,_transparent)]',
+    handle: null,
+  },
   /** `Feature - Feedback` 61i: Settings → Send feedback, a short sheet of two choices. */
   feedback: {
     backdrop: 'bg-space/55',
@@ -439,12 +479,13 @@ export function BottomSheet({
   onDismiss,
   variant = 'menu',
   swipeToDismiss = false,
+  onBack,
   height,
   children,
 }: {
   /** The sheet's accessible name: its title, or what its menu is for. */
   label: string
-  /** Backdrop tap and the hardware back button — and a swipe down, with `swipeToDismiss`. */
+  /** Backdrop tap and the hardware back button (`onBack` aside) — and a swipe down, with `swipeToDismiss`. */
   onDismiss: () => void
   variant?: keyof typeof SHEET_VARIANTS
   /**
@@ -453,12 +494,14 @@ export function BottomSheet({
    * list instead; mark such a list `data-sheet-scroll`.
    */
   swipeToDismiss?: boolean
+  /** On a page inside the sheet: the hardware back button leaves the page, not the sheet. */
+  onBack?: () => void
   /** A fixed height for the panel (a CSS length): a sheet with detents sets it. */
   height?: string
   children: ReactNode
 }) {
-  const entry = useRef({ dismiss: onDismiss })
-  entry.current.dismiss = onDismiss
+  const entry = useRef({ dismiss: onBack ?? onDismiss })
+  entry.current.dismiss = onBack ?? onDismiss
   useEffect(() => registerSheet(entry.current), [])
   const touchY = useRef<number | null>(null)
   const look = SHEET_VARIANTS[variant]
@@ -495,9 +538,11 @@ export function BottomSheet({
         style={height ? { height } : undefined}
         className={['orbital-sheet-panel relative pb-[max(22px,env(safe-area-inset-bottom))]', look.panel].join(' ')}
       >
-        <div aria-hidden className={['grid place-items-center', look.handle].join(' ')}>
-          <span className="block h-1 w-9 rounded-[2px] bg-ink-500/30" />
-        </div>
+        {look.handle && (
+          <div aria-hidden className={['grid place-items-center', look.handle].join(' ')}>
+            <span className="block h-1 w-9 rounded-[2px] bg-ink-500/30" />
+          </div>
+        )}
         {children}
       </div>
     </div>

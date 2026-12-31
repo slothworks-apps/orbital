@@ -1,6 +1,9 @@
 import { OrbitalMentionsServedContext, OrbitalRosterContext } from '../lib/useOrbitalCatalog'
 import { Banner } from './Banner'
+import { MemberScreen } from './crew/MemberScreen'
+import { MembersScreen } from './crew/MembersScreen'
 import { FileChoiceSheet } from './files/FileChoiceSheet'
+import { PhoneHouston } from './houston/PhoneHouston'
 import { JoinRequestSheet } from './JoinRequestSheet'
 import { usePhoneMentionsServed, usePhoneRoster } from './mentionRoster'
 import { ColoursScreen } from './screens/ColoursScreen'
@@ -58,6 +61,8 @@ export function MobileApp() {
       {screen === 'subagent' && <SubagentScreen />}
       {screen === 'task' && <TaskScreen />}
       {screen === 'media' && <MediaScreen />}
+      {screen === 'crew' && <MembersScreen />}
+      {screen === 'member' && <MemberScreen />}
       {screen === 'file' && <FileScreen />}
       {screen === 'settings' && <SettingsScreen />}
       {screen === 'code' && <OwnCodeScreen />}
@@ -70,6 +75,8 @@ export function MobileApp() {
       {!locked && <JoinRequestSheet />}
       {/* A bare file name's matches, over the transcript it was tapped in (canvas `Feature - Path menu glyphs` 1f). */}
       {!locked && <FileChoiceSheet />}
+      {/* Houston, over the list or a session (canvas `Feature - Houston` 88g). */}
+      {!locked && <PhoneHouston />}
       {locked && <LockScreen />}
       {restarting && <RestartFrame version={restarting} />}
     </div>

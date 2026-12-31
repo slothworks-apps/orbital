@@ -1,3 +1,5 @@
+import { limitsAccountKey } from '@orbital/shared/limits';
+import { asksForHuman } from '@orbital/shared/parked';
 import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
@@ -18,7 +20,7 @@ import { derivedTitle, readTranscriptFile } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
 import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
-import { regenerateRuleTags, matchRule } from '../tags/rules.js';
+import { effectiveTagIds, regenerateRuleTags, matchRule } from '../tags/rules.js';
 import { registerForkRoutes } from '../fork/routes.js';
 import type { HandoffOutcome } from '../fork/summary.js';
 import { findTranscript, type TranscriptStaging } from '../fork/transcript.js';
@@ -48,6 +50,7 @@ import { collectCommands, findCommandFile, type CatalogCommand } from '../comman
 import type { OrbitalDb } from '../db/database.js';
 import {
   compactionFailures,
+  crewMembers,
   sessionColumns,
   sessions,
   sessionTags,
@@ -72,7 +75,7 @@ import { keepContextReport, keptContextReport } from '../contextReport/store.js'
 import type { LiveSessions } from '../watcher/registry.js';
 import { endCli, type EndCliOutcome } from '../watcher/endCli.js';
 import type { Hub } from './hub.js';
-import { shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
+import { harnessGateOf, shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
 import type { GitStore } from '../git/store.js';
 import { LINES_SETTING, PR_SETTING, type BranchStatusStore } from '../git/branchStatusStore.js';
 import type { DeliveryStore } from '../git/deliveryStore.js';
@@ -96,6 +99,13 @@ import { refusedBody, registerHarnessRoutes, type CarryHarness, type LaunchHarne
 import type { KeptSessionStats } from '../stats/keptStats.js';
 import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
+import { registerGalaxyRoutes } from './galaxies.js';
+import { GalaxyService } from '../galaxies/service.js';
+import { CREW_ENABLED_KEY, type CrewTemplateBody } from '@orbital/shared/crew';
+import { CrewRefusal, type CrewService } from '../crew/service.js';
+import { agentFiles, type CrewTemplates } from '../crew/templates.js';
+import { CREW_MEMBER_REFUSAL, pickedTemplate, registerCrewRoutes } from './crew.js';
+import { HOUSTON_PROJECTS, HOUSTON_SESSIONS_READ, registerHoustonRoutes, type AskHouston } from '../houston/routes.js';
 import { registerTerminalRoutes } from './terminals.js';
 import { registerLoginRoutes } from './logins.js';
 import { registerWorktreeRoutes } from './worktree.js';
@@ -112,7 +122,7 @@ import { recordDecisions, serverFile, undecidedServers, type McpjsonDecisions } 
 import { dbFingerprints } from '../mcp/approvals.js';
 import type { McpConfig } from '../mcp/config.js';
 import { registerRemoteRoutes } from './remoteRoutes.js';
-import { memberRefusal } from '../remote/grants.js';
+import { memberHasGrant, memberRefusal, parseGrants } from '../remote/grants.js';
 import { DEVICE_HEADER, callerSession, isControlRequest } from '../remote/inject.js';
 import type { DeliveryOutcome } from './delivery.js';
 import type { Presence } from '../remote/presence.js';
@@ -155,6 +165,9 @@ import {
 } from '../claudeDirs/service.js';
 
 export interface RouteContext {
+  /** Crews; absent, there are none. */
+  crew?: CrewService;
+  crewTemplates?: CrewTemplates;
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
   senders?: MessageSenders;
   /** The sessions no client is shown; absent, there are none. */
@@ -200,6 +213,8 @@ export interface RouteContext {
   updateChannelChanged?: () => void;
   /** The providers' settings changed: a switch, a path. */
   providersChanged?: () => void;
+  /** Crew was switched on or off: members leave the lists, or come back to them. */
+  crewSwitched?: () => void;
   /** The editors open on this machine, per workspace (spec
    * 2026-09-23-ide-bridge-design). Read through `toApiSession`, and directly
    * by the open-files route. */
@@ -266,6 +281,8 @@ export interface RouteContext {
   endCli?: (pid: number) => Promise<EndCliOutcome>;
   /** Issues on Orbital's repository like a title; `findSimilarIssues` when absent. Tests swap it. */
   findSimilarIssues?: (title: string) => Promise<SimilarIssue[] | null>;
+  /** Houston's model call (`houston/ask.ts`), built in `index.ts` where the SDK is; absent, there is no `POST /api/command`. */
+  askHouston?: AskHouston;
   /** A model's reading of which filed issues the draft repeats; built in `index.ts`, where the SDK is. */
   checkDuplicates?: (draft: { title: string; body: string }, model: string) => Promise<DuplicateCheck>;
   /**
@@ -382,6 +399,7 @@ export function settingsChangedEffects(
     alerts?: Pick<AlertsService, 'settingsChanged'>;
     dictation?: Pick<Dictation, 'settingsChanged'>;
     providersChanged?: () => void;
+    crewSwitched?: () => void;
   },
 ): void {
   const changed = new Set(keys);
@@ -399,6 +417,7 @@ export function settingsChangedEffects(
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
+  if (changed.has(CREW_ENABLED_KEY)) ctx.crewSwitched?.();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
   // What sessions compacted against was measured under the old value; each
   // one's next turn says it again (spec 2026-12-30-auto-compact-window-design § The gauge).
@@ -721,6 +740,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
     if (row) ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, row) });
   };
+  /** The groups of sessions (spec 2026-12-29-galaxy-design). */
+  const galaxies = new GalaxyService({
+    db,
+    setting: (key) => ctx.settings.get(key),
+    isOpen: (row) => statusOf(ctx, row) !== 'ended'
+      && !ctx.hidden?.providers().includes(row.provider) && ctx.claudeDirs.shows(row.provider, row.claude_dir_id),
+    branchOf: (row) => {
+      const git = ctx.git.locate(row.cwd);
+      return git && !git.detached && !git.defaultBranch ? git.ref : null;
+    },
+  });
   /** Parsed transcripts by path, so paging back does not re-parse per page. */
   const transcriptMessages = new StampedCache<BranchRead>(TRANSCRIPT_CACHE_SESSIONS);
   /** Pending and sent rewinds (spec 2026-09-29-rewind-design § Pending rewind). */
@@ -764,6 +794,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     ctx.claudeDirs.profileOf(provider, id)?.id ?? (keepsHistory(provider) ? UNOWNED_CLAUDE_DIR_ID : id);
   /** The sessions of a provider that is not switched off. */
   const ofShownProvider = () => notInArray(sessions.provider, ctx.hidden?.providers() ?? []);
+  /** A crew's members are read from their lead, and listed nowhere. */
+  const outsideCrews = () => ctx.crew?.isEnabled() ? notInArray(sessions.id, db.select({ id: crewMembers.sessionId }).from(crewMembers)) : undefined;
   /**
    * The sessions that are shown (`ClaudeDirsService.shows`): those of a
    * configured directory, and those that belong to none where their provider
@@ -771,7 +803,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   const isShown = () => {
     const withProfiles = [...new Set([DEFAULT_PROVIDER, ...ctx.claudeDirs.list().map((d) => d.provider)])];
-    return and(ofShownProvider(), or(
+    return and(ofShownProvider(), outsideCrews(), or(
       inArray(sessions.claudeDirId, configuredDirIds()),
       and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), notInArray(sessions.provider, withProfiles)),
     ));
@@ -865,7 +897,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         }
       }
       // The mode and model as the row has them now: either can be changed while the worktree is made.
-      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model, effort: sessions.effort })
+      const row = db.select({ permissionMode: sessions.permissionMode, model: sessions.model, effort: sessions.effort, purpose: sessions.purpose })
         .from(sessions).where(eq(sessions.id, rec.sessionId)).get();
       const effort = row?.effort ?? rec.launch.effort;
       // A harness launch's first turn is its kickoff, attached at the launch;
@@ -883,6 +915,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           ...(harness ? { harness: { plan: harness, text: harness.text } } : {}),
           ...(rec.launch.from ? { from: rec.launch.from } : {}),
           progressList, progressListChoice,
+          ...(row?.purpose ? { purpose: row.purpose } : {}),
           launched: true,
         });
       } catch (err) {
@@ -1921,6 +1954,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
        */
       ringSteps?: unknown;
       /**
+       * `{ templateId }` or `{ propose: true }`: the session leads a crew (spec
+       * 2026-12-29-crew-design § Starting). Only the user starts one.
+       */
+      crew?: unknown;
+      /**
        * Start with a progress list (spec 2026-11-09-progress-list-design):
        * only while `progress_list_enabled` is on, and never on a resume — a
        * resume keeps what its session was started with.
@@ -1999,6 +2037,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const worktree = parseWorktreeRequest(rawWorktree);
     // A resume keeps the directory its transcript ran in.
     if (worktree === null || (worktree && body.resume)) return reply.code(400).send({ error: 'invalid_worktree' });
+    // It would write to a member past its lead, in whatever mode was asked for.
+    if (body.resume && ctx.crew?.hides(body.resume)) return reply.code(409).send(CREW_MEMBER_REFUSAL);
     // A resume runs under the session's own directory, whatever was sent: its
     // transcript and its login are there (spec § 3).
     const resumed = body.resume
@@ -2077,6 +2117,17 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       if (!checked.ok) return reply.code(checked.status).send(refusedBody(checked));
       harnessPlan = checked.plan;
     }
+    let crewTemplate: CrewTemplateBody | null = null;
+    const crewAsked = body.crew !== undefined && body.crew !== null;
+    if (crewAsked) {
+      if (body.resume || isControlRequest(req.headers, ctx.controlKey)) return reply.code(400).send({ error: 'invalid_crew' });
+      if (!ctx.crew?.isEnabled() || !ctx.crewTemplates) return reply.code(403).send({ error: 'crew_off' });
+      const refusal = ctx.runner.providers.refusal(provider, 'Leading a crew', 'crew');
+      if (refusal) return reply.code(refusal.statusCode).send(refusalBody(refusal));
+      const picked = pickedTemplate(body.crew, ctx.crewTemplates);
+      if (!picked.ok) return reply.code(400).send({ error: 'invalid_crew', message: picked.error });
+      crewTemplate = picked.value;
+    }
     const userPrompt = typeof body.prompt === 'string' ? body.prompt : '';
     // A kickoff is the harness's own, whoever asked for it.
     const from = harnessPlan ? undefined : senderOf(req, (req.body as { from?: unknown }).from);
@@ -2105,7 +2156,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       // worktree's setup is kept under it. With a harness, the first turn is
       // its kickoff with the prompt as a note after it: one message, so the
       // agent has the checklist before it starts on anything (§ The first message).
-      const launchId = clientId ?? (check || harnessPlan ? randomUUID() : undefined);
+      const launchId = clientId ?? (check || harnessPlan || crewAsked ? randomUUID() : undefined);
       let harness: { plan: LaunchHarnessPlan; text: string } | undefined;
       if (harnessPlan) {
         const attached = harnessLaunch!.attach(launchId!, harnessPlan, userPrompt);
@@ -2113,6 +2164,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         harness = { plan: harnessPlan, text: attached.text };
         if (ringSteps.length > 0) ctx.alerts?.armAtLaunch(launchId!, ringSteps);
       }
+      // Before the start, which tells its agent whom it leads.
+      if (crewAsked) ctx.crew!.beginLaunch(launchId!, crewTemplate);
       let sessionId: string;
       try {
         sessionId = check
@@ -2130,6 +2183,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           ctx.alerts?.forgetLaunch(launchId!);
           harnessLaunch!.discard(launchId!);
         }
+        if (crewAsked && !setupStore.get(launchId!)) ctx.crew!.forgetLaunch(launchId!);
         throw err;
       }
       // The dialog's choice, remembered for the next one (spec § 3) — stored
@@ -2347,6 +2401,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * End, through the same `endSession`; what it refuses without `force` is
    * what the trash would ask about first.
    */
+  // A lead at rest leads a crew at work: archiving it would end them all.
+  const shownStatusOf = (row: SessionRow) => ctx.crew?.effectiveStatus(row, statusOf(ctx, row)) ?? statusOf(ctx, row);
   ctx.runner.sessionKeeper = {
     list: (callerId, input) => {
       const limit = Math.min(input.limit ?? 50, 200);
@@ -2361,7 +2417,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const listed: ListedSession[] = [];
       for (const row of rows) {
         if (listed.length >= limit) break;
-        const status = statusOf(ctx, row);
+        const status = shownStatusOf(row);
         if (status === 'ended' && !input.includeArchived) continue;
         const setup = setupStore.pending(row.id) ? setupStore.get(row.id)?.phase : undefined;
         listed.push({
@@ -2385,7 +2441,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         if (!row) { outcomes.push({ id, result: 'not_found' }); continue; }
         // Ending itself would stop the very turn that is waiting on this call.
         if (id === callerId) { refuse('this is the calling session'); continue; }
-        const status = statusOf(ctx, row);
+        if (ctx.crew?.hides(id)) { refuse('a member of a crew: it ends with its lead'); continue; }
+        const status = shownStatusOf(row);
         if (status === 'ended' && row.pinned_at === null) { outcomes.push({ id, result: 'already_archived' }); continue; }
         // A terminal session ends when its CLI exits; no stamp here stops it.
         // An Orbital session a terminal resumed is held there all the same.
@@ -2419,7 +2476,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   function beginWorktreeLaunch(check: LaunchCheck, opts: {
     cwd: string; prompt: string; permissionMode: PermissionMode; tagIds?: number[]; model?: string; effort?: string;
     sessionId: string; attachments?: string[]; claudeDirId: number; provider: string; mcpjson: McpjsonDecisions | null; from?: SenderSession;
-    progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness;
+    progressList?: boolean; progressListChoice?: boolean; harness?: SetupHarness; purpose?: SessionPurpose; spawnedBy?: string;
   }): string {
     const { sessionId: id, tagIds = [] } = opts;
     // The setup remembers one tag, as the launch that follows it re-applies it.
@@ -2442,6 +2499,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .values({
           id, projectDir: '', cwd: opts.cwd, source: 'web', claudeDirId: opts.claudeDirId, provider: opts.provider,
           permissionMode: opts.permissionMode, model: opts.model ?? null, effort: opts.effort ?? null, lastAt: now,
+          purpose: opts.purpose ?? null, spawnedBy: opts.spawnedBy ?? null,
           ...bornWith(opts.provider, opts.prompt, id),
         })
         .run();
@@ -2608,6 +2666,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         .onConflictDoNothing()
         .run();
     }
+    if (spawnedBy && purpose !== 'crew_member' && galaxies.joinParent(spawnedBy, sessionId)) publishSession(spawnedBy);
     // A browser that minted the id subscribed before this row existed, when
     // its `cwd` could not be looked up yet — so the watch starts here. A
     // setup's session was watched in the main checkout while it was set up:
@@ -2802,14 +2861,18 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return limits.snapshot(own);
     });
 
+    /** A crew waits as a whole: its lead's Cancel is everybody's. */
+    const cancelWait = (id: string, cancelled: boolean): boolean =>
+      [id, ...(ctx.crew?.isEnabled() ? ctx.crew.members(id).map((m) => m.sessionId) : [])].filter((one) => limits.setCancelled(one, cancelled)).length > 0;
+
     /** Cancel and Undo apply to this wait only; the setting is untouched. */
     app.post('/api/sessions/:id/limit-wait/cancel', (req, reply) => {
       const { id } = req.params as { id: string };
-      return limits.setCancelled(id, true) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
+      return cancelWait(id, true) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
     });
     app.post('/api/sessions/:id/limit-wait/undo', (req, reply) => {
       const { id } = req.params as { id: string };
-      return limits.setCancelled(id, false) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
+      return cancelWait(id, false) ? reply.code(204).send() : reply.code(404).send({ error: 'no_wait' });
     });
   }
 
@@ -3025,6 +3088,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       throw err;
     }
     if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, attachments, from);
+    if (delivery.uuid && !from) ctx.crew?.userActed(id);
     if ((delivery.outcome === 'sent' || delivery.outcome === 'revived')
       && launched?.source === 'web' && !launched.purpose) nameFromFirstMessage(id, text);
     return deliveryReply(delivery, reply, 'session is live in a terminal');
@@ -3350,6 +3414,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       (req.params as { id: string }).id,
       typeof stopHookNotice === 'string' ? { stopHookNotice } : {},
     );
+    if (stopHookNotice === undefined) ctx.crew?.leadStopped((req.params as { id: string }).id);
     return { ok: true };
   });
 
@@ -3408,6 +3473,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // An ended session keeps the choice too: the revive resumes in it.
     db.update(sessions).set({ permissionMode: mode }).where(eq(sessions.id, id)).run();
+    await ctx.crew?.modeChanged(id);
     publishRow(id);
     return { ok: true };
   });
@@ -3460,6 +3526,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     ctx.terminals.closeSession(id);
     await ctx.runner.stop(id);
     publishRow(id);
+    await ctx.crew?.leadEnded(id);
     // An ended drafting conversation is gone from everywhere, the map included.
     const ended = db.select({ purpose: sessions.purpose }).from(sessions).where(eq(sessions.id, id)).get();
     if (ended?.purpose === 'harness_draft') ctx.hub.publish('sessions', { event: 'remove', sessionId: id });
@@ -3476,6 +3543,73 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     } catch (err) {
       console.warn(`orbital: session ${id} had not stopped before its worktree was removed:`, err);
     }
+  }
+
+  /** Ends a session without removing its worktree, which is the user's *Keep* of it. */
+  async function endKeepingWorktree(row: SessionRow, end: (id: string) => Promise<void>): Promise<void> {
+    const tree = worktrees.linkedTreeOf(row);
+    await end(row.id);
+    if (tree) worktrees.dismiss(tree.dirs.root);
+  }
+
+  registerGalaxyRoutes(app, {
+    galaxies,
+    sessionExists: (id) => !ctx.crew?.hides(id) && db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+    statusOf: (row) => statusOf(ctx, row),
+    sourceOf: (row) => sourceOf(ctx, row),
+    end: (row) => endKeepingWorktree(row, endSession),
+    failed: (sessionId, err) => {
+      ctx.errors.record({
+        source: 'server', kind: 'api_request', sessionId,
+        message: `The session could not be ended with its group: ${err instanceof Error ? err.message : String(err)}`,
+        detail: err instanceof Error ? (err.stack ?? null) : null,
+        context: { while: 'ending a group' },
+      });
+    },
+    publish: publishSession,
+  });
+
+  if (ctx.crew && ctx.crewTemplates) {
+    const { crew } = ctx;
+    const nameMember = (id: string, title: string) =>
+      db.update(sessions).set({ title, titleSource: 'manual' }).where(eq(sessions.id, id)).run();
+    crew.useHost({
+      launch: async ({ id, leadId, worktree, title, ...launch }) => {
+        const opts = { ...launch, sessionId: id, purpose: 'crew_member' as const, spawnedBy: leadId };
+        if (worktree) {
+          const check = await worktrees.checkLaunch({ cwd: launch.cwd, base: worktree.base, branch: worktree.branch });
+          if (!check.ok) throw new Error(check.message);
+          beginWorktreeLaunch(check, { ...opts, mcpjson: null });
+        } else await launchSession(opts);
+        nameMember(id, title);
+      },
+      deliver: async (id, text, from) => {
+        const delivery = await deliverToSession(id, text, undefined, from);
+        if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, undefined, from);
+        return delivery.outcome;
+      },
+      end: (id) => {
+        const row = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow | undefined;
+        return row ? endKeepingWorktree(row, endSession) : Promise.resolve();
+      },
+      reopen: (id, cutOff) => {
+        if (cutOff) db.update(sessions).set({ interruptedAt: Date.now() }).where(eq(sessions.id, id)).run();
+        stampEnded(id, null);
+      },
+      discard: discardSession,
+    });
+    registerCrewRoutes(app, {
+      crew, templates: ctx.crewTemplates,
+      shape: (row) => toApiSession(ctx, row),
+      sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+      isAgents: (req) => isControlRequest(req.headers, ctx.controlKey),
+      agentFiles: (cwd) => agentFiles(claudeDirPathOf(claudesDefaultId()), cwd),
+      restartForTools: async (id) => {
+        if (ctx.runner.status(id) === undefined) return;
+        if (ctx.runner.busy(id)) throw new CrewRefusal('The session is working and was started before Crew was switched on. Try again when its turn is over.', 'busy');
+        await ctx.runner.stopAndWait(id, ctx.rewindStopTimeoutMs);
+      },
+    });
   }
 
   // End session (spec 2026-09-23-end-session-design): the header's plain
@@ -3509,9 +3643,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     if (discardSession(id)) return { ok: true } satisfies EndSessionResult;
     const end = (sid: string) => endSession(sid, { unpin: unpin === true });
     if (!removeWorktree) {
-      const tree = worktrees.linkedTreeOf(row);
-      await end(id);
-      if (tree) worktrees.dismiss(tree.dirs.root);
+      await endKeepingWorktree(row, end);
       return { ok: true } satisfies EndSessionResult;
     }
     const res = await worktrees.remove(row, {
@@ -3560,14 +3692,19 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    * 2026-09-24-sessions-end-only-by-hand-design § 3). The session comes back
    * `idle`, with no process — the next message revives it, as for any
    * sleeping session. A terminal session is refused: its end is the CLI
-   * exiting, which no stamp here can take back.
+   * exiting, which no stamp here can take back. `cutOff: true` says the End
+   * stopped it mid-turn: that turn does not come back, and the session says
+   * so until it runs another.
    */
   app.post('/api/sessions/:id/reopen', (req, reply) => {
     const { id } = req.params as { id: string };
+    const { cutOff } = (req.body ?? {}) as { cutOff?: unknown };
     const row = db.select({ source: sessions.source }).from(sessions).where(eq(sessions.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not found' });
     if (row.source !== 'web') return reply.code(409).send({ error: 'terminal_session' });
+    if (cutOff === true) db.update(sessions).set({ interruptedAt: Date.now() }).where(eq(sessions.id, id)).run();
     stampEnded(id, null);
+    ctx.crew?.leadReopened(id);
     return { ok: true };
   });
 
@@ -3676,6 +3813,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // The manual picks and the rule tags taken off by hand; the rule tags
     // themselves follow from the folder once the rules are applied below.
     copyManualTags(id, newId);
+    galaxies.succeed(id, newId);
     const newRow = db.select(sessionColumns).from(sessions).where(eq(sessions.id, newId)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, newRow) });
     if (carryHarness !== true) return { ok: true, sessionId: newId };
@@ -4017,7 +4155,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     return rule ? { tagId: rule.tag_id, ruleId: rule.id } : { tagId: null, ruleId: null };
   });
 
-  app.get('/api/projects', () => {
+  const recentProjects = (limit: number) => {
     // Reduced in JS rather than grouped in SQL: the answer needs a *column
     // from* the newest row per cwd, not an aggregate of it, and first-seen
     // over a lastAt-ordered scan is the same thing without a correlated
@@ -4080,10 +4218,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         lastAt: row.lastAt ?? null,
         lastProgressList: progressLists.get(cwd) ?? false,
       });
-      if (projects.length === PROJECTS_LIMIT) break;
+      if (projects.length === limit) break;
     }
-    return { projects };
-  });
+    return projects;
+  };
+  app.get('/api/projects', () => ({ projects: recentProjects(PROJECTS_LIMIT) }));
 
   // What the New Session dialog pre-sets, as three values and nothing more.
   // It exists for the phone: `/api/settings` is denied to it (the remote
@@ -4505,6 +4644,40 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   if (ctx.notes) registerNoteRoutes(app, { db, notes: ctx.notes });
   if (ctx.alerts) registerAlertRoutes(app, { alerts: ctx.alerts, harness: ctx.harness, controlKey: ctx.controlKey });
   registerStatsRoutes(app, ctx);
+  if (ctx.askHouston) {
+    registerHoustonRoutes(app, {
+      settings: ctx.settings,
+      ask: ctx.askHouston,
+      errors: ctx.errors,
+      projects: () => recentProjects(HOUSTON_PROJECTS),
+      sessions: () => {
+        const rows = db.select(sessionColumns).from(sessions)
+          .where(and(isShown(), ne(sessions.title, ''), ne(sessions.cwd, '')))
+          .orderBy(desc(sessions.lastAt)).limit(HOUSTON_SESSIONS_READ).all() as SessionRow[];
+        return rows.filter((r) => r.purpose !== 'harness_draft').map((r) => ({
+          id: r.id, title: r.title, cwd: r.cwd, lastAt: r.last_at, tagIds: effectiveTagIds(db, r.id),
+          status: statusOf(ctx, r),
+          asks: asksForHuman({
+            pendingDecision: ctx.runner.pendingDecision(r.id), harnessGate: harnessGateOf(db, r.id), loginWait: ctx.logins?.waitFor(r.id),
+          }),
+          source: sourceOf(ctx, r), provider: r.provider,
+          // The account the question is asked under: another one's titles stay out of it.
+          sameAccount: isClaudes(r) && r.claude_dir_id === ctx.claudeDirs.defaultId(),
+        }));
+      },
+      tags: () => db.select({ id: tags.id, name: tags.name }).from(tags).all(),
+      harnesses: () => ctx.harness.listTemplates({ savedOnly: true }),
+      models: async () => (await ctx.claudeDirs.context(ctx.claudeDirs.defaultId())?.models.list()) ?? [],
+      providers: () => ctx.runner.availability.list(),
+      sameAccountThere: (machine, claudeDirId) => {
+        const dirs = ctx.limits?.snapshot().dirs ?? [];
+        const here = dirs.find((d) => !d.machine && d.id === ctx.claudeDirs.defaultId());
+        const there = dirs.find((d) => d.machine?.id === machine && d.id === claudeDirId);
+        return here !== undefined && there !== undefined && limitsAccountKey(here) === limitsAccountKey(there);
+      },
+      mayStart: (device) => memberHasGrant(parseGrants(ctx.settings.get('remote_grants')), device, 'spawn'),
+    });
+  }
   registerMcpRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);
   registerRelocationRoutes(app, {

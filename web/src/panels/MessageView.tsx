@@ -23,6 +23,7 @@ import { useCopied } from '../lib/useCopied'
 import { RewindGlyph } from '../ui/UtilityButton'
 import { parseViewMessage } from '@orbital/shared/views'
 import { ViewMessageBubble } from './ViewMessage'
+import { CrewMessageBlocks } from './crew/CrewRows'
 import { FromSessionBlock } from './FromSessionBlock'
 
 /** 7a: two or more images share one wrapping row, each capped narrower. */
@@ -553,7 +554,8 @@ export function MessageView({ message, streaming = false, rewindMark, waiting = 
           {textBubble}
         </div>
       )}
-      {sender && (
+      {sender?.crew && <CrewMessageBlocks parts={sender.crew} />}
+      {sender && !sender.crew && (
         <FromSessionBlock sender={sender} rewindMark={rewindMark} waiting={waiting}>
           {textBubble}
           {imageRow}

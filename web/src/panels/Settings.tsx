@@ -1,3 +1,4 @@
+import { GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY, galaxiesEnabled, groupsSpawned } from '../lib/galaxies'
 import { othersOn } from '../lib/providers'
 import { TRANSCRIPT_PREVIEW_CHOICES, TRANSCRIPT_PREVIEWS_KEY, transcriptPreviewChoice } from '../lib/transcriptPreviews'
 import { swatch } from '../lib/palette'
@@ -124,12 +125,17 @@ import type { MapStatePills } from '../lib/stateStyle'
 import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
+import { CrewTemplatesSection } from './crewTemplates/CrewTemplatesSection'
+import { CREW_ENABLED_KEY, crewEnabled } from '../lib/crew'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
 import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
 import { DictationLabsRow, DictationSection } from './dictation/DictationSettings'
-import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING, viewsEnabled } from '../lib/experimental'
+import { HoustonLabsRow, HoustonSection } from './houston/HoustonSettings'
+import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING,
+  HOUSTON_SETTING,
+  houstonEnabled, viewsEnabled } from '../lib/experimental'
 import { ViewsLabsRow, ViewsSection } from './ViewsSettingsRows'
 import { BROWSER_BRIDGE_SETTING, browserBridgeEnabled } from '../lib/browserBridge'
 import { parseDictationSettings, type DictationStatus } from '@orbital/shared/dictation'
@@ -367,9 +373,13 @@ const NAV_ITEMS = [
   { key: 'notifications', label: 'Notifications', disabled: false },
   { key: 'permissions', label: 'Permissions', disabled: false },
   { key: 'tags', label: 'Tags & rules', disabled: false },
+  // Listed only while its Labs switch is on; its place is 88i's.
+  { key: 'houston', label: 'Houston', disabled: false },
   // Harness and Terminal left Labs for good: each section is always listed,
   // with its switch at the top and the rest below it only while it is on.
   { key: 'harness', label: 'Harness', disabled: false },
+  // Listed only while Experimental → Crew is on (canvas `Feature - Crew` 86f).
+  { key: 'crewTemplates', label: 'Crew templates', disabled: false },
   { key: 'terminal', label: 'Terminal', disabled: false },
   { key: 'appearance', label: 'Appearance', disabled: false },
   // Always listed, not behind Experimental: the section is inert until its
@@ -418,10 +428,13 @@ const SECTION_KEYS = {
   approving: ['permission_guard_gesture', 'questions_review_before_send'],
   reports: [ISSUE_CHECK_ENABLED_KEY],
   // The switches alone; each feature's other keys go with the section that shows them.
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled] as string[],
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled, HOUSTON_SETTING.enabled] as string[],
   dictation: Object.values(DICTATION_SETTING).filter((key) => key !== DICTATION_SETTING.enabled),
+  houston: [HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
+    GALAXIES_ENABLED_KEY,
+    CREW_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
     NARRATE_MODEL_KEY,
     NARRATE_COMMENTARY_KEY,
@@ -460,6 +473,7 @@ const SECTION_KEYS = {
     'default_project_dir',
     'name_sessions_automatically',
     'session_name_rules',
+    GROUP_SPAWNED_KEY,
   ],
   worktrees: ['worktree_auto_on_when_occupied', 'worktree_copy_patterns'],
   clear: ['confirm_before_clear'],
@@ -495,7 +509,7 @@ export function initialSection(
 
 /**
  * The nav as drawn: Experimental stays out until unlocked, Labs while it
- * holds nothing, Updates outside the desktop app, Dictation, Views and
+ * holds nothing, Crew templates while Crew is off, Updates outside the desktop app, Dictation, Views and
  * Browser bridge while they are off in Labs or cannot work here. Dictation is listed
  * until the server has said that it cannot.
  */
@@ -508,8 +522,10 @@ function visibleNavItems(settings: Record<string, string | undefined>, hasUpdate
       (item.key !== 'labs' || SECTION_KEYS.labs.length > 0) &&
       (item.key !== 'dictation' ||
         (parseDictationSettings(settings).enabled && canDictate)) &&
+      (item.key !== 'houston' || houstonEnabled(settings)) &&
       (item.key !== 'views' || viewsEnabled(settings)) &&
       (item.key !== 'browser' || (browserBridgeEnabled(settings) && browserBridgeOfferedHere())) &&
+      (item.key !== 'crewTemplates' || settings[CREW_ENABLED_KEY] === 'true') &&
       (item.key !== 'updates' || hasUpdates),
   )
 }
@@ -1304,6 +1320,8 @@ export function Settings({ open, onClose }: SettingsProps) {
                     <div />
                   )}
                 </div>
+              ) : section === 'crewTemplates' ? (
+                <CrewTemplatesSection />
               ) : section === 'devices' ? (
                 <ScopeSection scope="device">
                   <DevicesSection
@@ -1716,10 +1734,18 @@ export function Settings({ open, onClose }: SettingsProps) {
                       {browserBridgeOfferedHere() && (
                         <BrowserBridgeLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('browser')} />
                       )}
+                      {/* `Feature - Houston` 88i: above Dictation, which it listens with. */}
+                      <HoustonLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('houston')} />
                       {/* `Feature - Voice dictation` 83g. */}
                       <DictationLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('dictation')} />
                       </ScopeSection>
                     </>
+                  )}
+
+                  {section === 'houston' && (
+                    <ScopeSection keys={SECTION_KEYS.houston}>
+                      <HoustonSection settings={settings} patchAndSet={patchAndSet} />
+                    </ScopeSection>
                   )}
 
                   {section === 'dictation' && (
@@ -1754,6 +1780,32 @@ export function Settings({ open, onClose }: SettingsProps) {
                             void patchAndSet({
                               [ARCHIPELAGO_ENABLED_KEY]: checked ? 'true' : 'false',
                             })
+                          }
+                        />
+                      </Row>
+                      <Row
+                        title="Groups"
+                        setting={GALAXIES_ENABLED_KEY}
+                        desc="Fold the sessions of one task into one body on the map and the Desk. ⇧-click sessions and press Group, or hold one over another."
+                      >
+                        <Toggle
+                          aria-label="Groups"
+                          checked={galaxiesEnabled(settings)}
+                          onChange={(checked) =>
+                            void patchAndSet({ [GALAXIES_ENABLED_KEY]: checked ? 'true' : 'false' })
+                          }
+                        />
+                      </Row>
+                      <Row
+                        title="Crew"
+                        setting={CREW_ENABLED_KEY}
+                        desc="One session leads others on a large task. You write to the lead; its members stay out of the map and the list, and their requests come to you through it. Every member is a whole session and uses your plan as one. Switching it off stops the members at work and lists them as ordinary sessions."
+                      >
+                        <Toggle
+                          aria-label="Crew"
+                          checked={crewEnabled(settings)}
+                          onChange={(checked) =>
+                            void patchAndSet({ [CREW_ENABLED_KEY]: checked ? 'true' : 'false' })
                           }
                         />
                       </Row>
@@ -2425,6 +2477,21 @@ export function Settings({ open, onClose }: SettingsProps) {
                           className="w-full"
                         />
                       </Row>
+                      {galaxiesEnabled(settings) && (
+                        <Row
+                          title="Group a session with the one it starts"
+                          setting={GROUP_SPAWNED_KEY}
+                          desc="When a session outside any group starts another, put both in a new group."
+                        >
+                          <Toggle
+                            aria-label="Group a session with the one it starts"
+                            checked={groupsSpawned(settings)}
+                            onChange={(checked) =>
+                              void patchAndSet({ [GROUP_SPAWNED_KEY]: checked ? 'true' : 'false' })
+                            }
+                          />
+                        </Row>
+                      )}
                       <Row
                         title="Name sessions automatically"
                         setting="name_sessions_automatically"

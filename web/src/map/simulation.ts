@@ -23,7 +23,7 @@
  * React: the driver holds it in a ref and applies positions imperatively.
  */
 
-import type { ApiSession } from '../lib/types'
+import type { ApiSession, SessionStateKey } from '../lib/types'
 import { statePill } from '../lib/types'
 import { limitPillText } from '../lib/limits'
 import { stateDot, type MapStatePills } from '../lib/stateStyle'
@@ -38,6 +38,8 @@ import {
   BRACKET_INSET,
   COMPACT_BADGE_OFFSET_X,
   COMPACT_BADGE_OFFSET_Y,
+  GROUP_LABEL_Y,
+  GROUP_PILL_Y,
   HOLE_LABEL_GAP,
   HOLE_RADIUS,
   labelRestY,
@@ -303,6 +305,18 @@ export interface SimState {
    * zero by TICK_SLACK of a tick.
    */
   accumulator: number
+  /**
+   * A body in hand passes over the others instead of pushing them away, so
+   * it can be held over one to group the two (canvas `Feature - Galaxy` 85d).
+   */
+  dragPasses: boolean
+  /**
+   * The clump keeps its place while one of it is in hand: inside a group,
+   * where a planet is dragged out of it and the rest do not come along.
+   */
+  clumpStays: boolean
+  /** The body the one in hand is held over: it keeps still, or it would trail off with its clump. */
+  heldOver: string | null
 }
 
 // --- API ---------------------------------------------------------------------
@@ -314,6 +328,9 @@ export function createSimulation(): SimState {
     homes: new Map(),
     hole: null,
     accumulator: 0,
+    dragPasses: false,
+    clumpStays: false,
+    heldOver: null,
   }
 }
 
@@ -603,6 +620,10 @@ export function dragSimBody(
   const body = sim.bodies.get(id)
   if (!body) return
   body.drag = position ? { x: position.x, y: position.y } : null
+  if (position) {
+    body.x = position.x
+    body.y = position.y
+  }
   for (const other of sim.bodies.values()) other.asleep = false
 }
 
@@ -758,6 +779,32 @@ export function planetOutline(
     pillY: planet.gauged ? COMPACT_BADGE_OFFSET_Y : BADGE_OFFSET_Y,
     pillWidthPx: pill.width,
     pillHeightPx: pill.height,
+  }
+}
+
+/**
+ * What a group's body draws around itself, for `bodyExtent`: its name under
+ * the ellipse and its pill centred over it (canvas `Feature - Galaxy` 85b).
+ */
+export function groupOutline(
+  name: string,
+  pill: { label: string; key: SessionStateKey } | null,
+  planetScale: number,
+  labelFont: { title: number; family: number },
+  pillMode: MapStatePills,
+  secondLine: string | null = null,
+): PlanetOutline {
+  const label = restingLabelSizePx(name, secondLine, labelFont)
+  const size = pill ? statePillSizePx(pill.label, stateDot(pill.key, pillMode).shape, pillMode) : { width: 0, height: 0 }
+  return {
+    scale: planetScale,
+    labelTop: -GROUP_LABEL_Y,
+    labelWidthPx: label.width,
+    labelHeightPx: label.height,
+    pillX: 0,
+    pillY: GROUP_PILL_Y + (size.height * OUTLINE_PER_PX) / (planetScale * OUTLINE_BODY_FACTOR),
+    pillWidthPx: size.width / 2,
+    pillHeightPx: size.height,
   }
 }
 
@@ -1208,6 +1255,13 @@ function tick(sim: SimState): void {
       centre = { x: 0, y: 0, w: 0, held: false }
       centres.set(body.tagId, centre)
     }
+    if (body.drag && sim.clumpStays) {
+      // Counted as if it stood in its slot: `c = Σ r·x / W` with its own
+      // `x = c + slot`, solved for `c`.
+      centre.x += body.slotX * body.r
+      centre.y += body.slotY * body.r
+      continue
+    }
     centre.x += body.x * body.r
     centre.y += body.y * body.r
     centre.w += body.r
@@ -1258,6 +1312,7 @@ function tick(sim: SimState): void {
 
     for (const other of sim.bodies.values()) {
       if (other === body) continue
+      if (sim.dragPasses && other.drag) continue
       const dx = body.x - other.x
       const dy = body.y - other.y
       const d = Math.hypot(dx, dy)
@@ -1306,7 +1361,7 @@ function tick(sim: SimState): void {
   // where they were and the one moved last see them where they had gone,
   // so a touching pair's two pushes did not quite cancel.
   for (const body of sim.bodies.values()) {
-    if (body.drag) continue
+    if (body.drag || body.id === sim.heldOver) continue
     const accel = Math.hypot(body.ax, body.ay)
     if (body.asleep) {
       if (accel < WAKE_ACCEL) continue
@@ -1364,4 +1419,41 @@ function holeLabelPush(body: SimBody, label: Extent, air: number): number {
   }
   const vn = body.vx * HOLE_LABEL_PUSH.x + body.vy * HOLE_LABEL_PUSH.y
   return Math.min(1, depth / (CONTACT_RAMP * span)) * HOLE_REPEL_STRENGTH - vn * CONTACT_DAMPING
+}
+
+/**
+ * The body whose room the one in hand is over, nearest first: what letting go
+ * would group it with (canvas `Feature - Galaxy` 85d). `reach` is a body's
+ * drawn radius at the live zoom. Null over open map.
+ */
+export function bodyUnderDrag(sim: SimState, dragId: string, reach: (id: string) => number): string | null {
+  const dragged = sim.bodies.get(dragId)
+  if (!dragged?.drag) return null
+  let best: string | null = null
+  let nearest = Infinity
+  for (const body of sim.bodies.values()) {
+    if (body === dragged) continue
+    const d = Math.hypot(body.x - dragged.x, body.y - dragged.y)
+    if (d < reach(body.id) && d < nearest) {
+      best = body.id
+      nearest = d
+    }
+  }
+  return best
+}
+
+/**
+ * Starts bodies that just appeared where they come from rather than in their
+ * slot, for the springs to walk them out: a group's body in the middle of the
+ * planets that made it, a session taken out at the group it was in, a session
+ * started by another at its parent.
+ */
+export function startFrom(sim: SimState, starts: ReadonlyMap<string, { x: number; y: number }>): void {
+  for (const [id, at] of starts) {
+    const body = sim.bodies.get(id)
+    if (!body) continue
+    body.x = at.x
+    body.y = at.y
+    body.asleep = false
+  }
 }

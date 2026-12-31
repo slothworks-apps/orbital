@@ -72,6 +72,16 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['PUT', '/api/sessions/:id/alert', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/allow', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/decline', 'sessions'],
+  // A crew, all of it by its lead's id: who is in it, what a member wrote, answering and stopping one, and the lead's
+  // proposal (spec 2026-12-29-crew-design § Phone). Making a session a lead and the templates stay on the computer that runs it.
+  ['GET', '/api/sessions/:id/crew', 'sessions'],
+  ['GET', '/api/sessions/:id/crew/members/:memberId/messages', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/decision/:decisionId', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/stop', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/members/:memberId/continue', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/proposals/:proposalId', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/stop-members', 'sessions'],
+  ['POST', '/api/sessions/:id/crew/continue', 'sessions'],
   ['GET', '/api/sessions/:id/context-report', 'sessions'],
   ['POST', '/api/sessions/:id/messages', 'sessions'],
   ['GET', '/api/sessions/:id/subagents/:toolUseId/messages', 'sessions'],
@@ -127,6 +137,9 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   // travels as a `blob_put`; downloading and deleting stay this Mac's own.
   ['GET', '/api/dictation', 'sessions'],
   ['POST', '/api/dictation/warm', 'sessions'],
+  // Houston (spec 2026-12-30-command-orbital-in-words-design § Phone): proposes
+  // steps and changes nothing; each step then goes through its own route here.
+  ['POST', '/api/command', 'sessions'],
   // The detail panel's file preview, a bare file name's lookup (spec
   // 2026-11-02-bare-file-names-and-path-menu-design) and the composer's `@`
   // and `/` completion.

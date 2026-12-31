@@ -46,13 +46,34 @@ function announceHooks(tools: OrbitalTool[]): HookCallbackMatcher[] {
   }));
 }
 
-export function claudeSessionTools({ tools, instructions, disallowedTools }: SessionTools): ClaudeSessionTools {
-  const preToolUse = announceHooks(tools);
+/** The CLI's tools that wait for the user's word: a question, and a plan to approve. */
+const ASKING_TOOLS = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
+
+/** Asks `guardEdit` before the CLI's own editing tools run. */
+function editHook(guardEdit: (path: string) => string | null): HookCallbackMatcher {
+  return {
+    matcher: 'Edit|MultiEdit|Write|NotebookEdit',
+    hooks: [(input) => {
+      if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
+      const { file_path: file, notebook_path: notebook } = (input.tool_input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
+      const path = typeof file === 'string' ? file : typeof notebook === 'string' ? notebook : null;
+      const refusal = path === null ? null : guardEdit(path);
+      return Promise.resolve(refusal === null ? {} : {
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal },
+      });
+    }],
+  };
+}
+
+export function claudeSessionTools(given: SessionTools): ClaudeSessionTools {
+  const { tools, instructions, guardEdit } = given;
+  const disallowedTools = [...(given.disallowedTools ?? []), ...(given.asksNobody ? ASKING_TOOLS : [])];
+  const preToolUse = [...announceHooks(tools), ...(guardEdit ? [editHook(guardEdit)] : [])];
   return {
     tools: tools.map(sdkTool),
     allowedTools: tools.filter((t) => !t.asks).map((t) => cliName(t.name)),
     ...(instructions ? { instructions } : {}),
-    ...(disallowedTools ? { disallowedTools } : {}),
+    ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
     ...(preToolUse.length > 0 ? { preToolUse } : {}),
   };
 }

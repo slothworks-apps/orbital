@@ -30,10 +30,12 @@
  *   guessing one would delete on a null rather than on an age.
  */
 
-import { and, inArray, isNull, lt, ne, notExists, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, lt, ne, not, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { OrbitalDb } from './db/database.js';
+import { pruneGalaxies } from './galaxies/service.js';
 import {
-  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, narrations, pendingRewinds, permissionWaits, rewinds, messageSenders, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
+  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, crewAssignments, crewMembers, crewMessages, crewProposals, crews, narrations, pendingRewinds, permissionWaits, rewinds, messageSenders, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
   sessionTags, sweptSessions,
 } from './db/schema.js';
 
@@ -76,9 +78,13 @@ export function retentionCutoff(days: number | null, now: number): number | null
  * NULL in SQLite, which is not true, so an undated session never matches.
  */
 function sweepable(cutoff: number, db: OrbitalDb) {
+  // A crew's members are in no list and cannot be pinned: they stay as long as their lead does, and go with it.
+  const lead = alias(sessions, 'lead');
+  const goesWithLead = exists(db.select({ one: sql`1` }).from(crewMembers).innerJoin(lead, eq(lead.id, crewMembers.leadId))
+    .where(and(sql`${crewMembers.sessionId} = ${sessions.id}`, lt(lead.lastAt, cutoff), isNull(lead.pinnedAt), isNull(lead.runnerStatus))));
+  const inCrew = exists(db.select({ one: sql`1` }).from(crewMembers).where(sql`${crewMembers.sessionId} = ${sessions.id}`));
   return and(
-    lt(sessions.lastAt, cutoff),
-    isNull(sessions.pinnedAt),
+    or(and(not(inCrew), lt(sessions.lastAt, cutoff), isNull(sessions.pinnedAt)), goesWithLead),
     isNull(sessions.runnerStatus),
     // A session that has not started yet keeps its first prompt nowhere
     // else; a clock does not discard it for the user.
@@ -129,8 +135,13 @@ function deleteSessionRows(tx: Tx, ids: string[], keepSetup = false): void {
   tx.delete(armedAlerts).where(inArray(armedAlerts.sessionId, ids)).run();
   tx.delete(alertProposals).where(inArray(alertProposals.sessionId, ids)).run();
   tx.delete(alertLog).where(inArray(alertLog.sessionId, ids)).run();
+  // A crew's own rows go with its lead; a member's place in it with the member.
+  tx.delete(crewMembers).where(or(inArray(crewMembers.sessionId, ids), inArray(crewMembers.leadId, ids))).run();
+  tx.delete(crews).where(inArray(crews.leadId, ids)).run();
+  for (const table of [crewAssignments, crewMessages, crewProposals]) tx.delete(table).where(inArray(table.leadId, ids)).run();
   if (!keepSetup) tx.delete(sessionSetups).where(inArray(sessionSetups.sessionId, ids)).run();
   tx.delete(sessions).where(inArray(sessions.id, ids)).run();
+  pruneGalaxies(tx);
 }
 
 /**

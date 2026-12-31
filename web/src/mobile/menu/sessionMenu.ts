@@ -1,12 +1,13 @@
 import { sessionModelLabel } from '../../lib/models'
 import { formatTokens } from '../../lib/format'
 import type { ApiSession, OrbitalModel, Tag } from '../../lib/types'
+import { capital, numberWord } from '../../lib/galaxies'
 import { homePath } from '../../lib/format'
 import { modeShapeOf } from '../../lib/providers'
 import type { PermissionModeInfo } from '@orbital/shared/providers'
 
 /**
- * The ⋯ sheet's logic (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j):
+ * The logic of Session details' actions (spec 2026-10-05-mobile-next § 4; canvas 10i, 10j):
  * what End's and Clear's confirms list, and when Rename may save. Which items
  * a session gets is `menuFor` in `lib/sessionMenu`, shared with the desktop's
  * context menu. Pure, so the components only draw it.
@@ -63,6 +64,13 @@ export function clearKeepsLines(
 }
 
 export { carriesHarness } from '../../lib/harnessSession'
+
+/** What End does to a crew. The phone has no Undo to promise, which the desktop's question does. */
+export function endCrewSentence({ members, working }: { members: number; working: number }): string {
+  const who = members === 0 ? 'the lead' : members === 1 ? 'the lead and its one member' : `the lead and its ${numberWord(members)} members`
+  const cut = working === 0 ? '' : ` ${working === 1 ? 'One member is' : `${capital(numberWord(working))} members are`} working now, and that step is cut off.`
+  return `Stops ${who} and moves the crew to Ended — the transcript stays readable there.${cut}`
+}
 
 /** Rename's Save (canvas 10j): a title with something in it, other than the one it has. */
 export function canSaveTitle(draft: string, current: string): boolean {

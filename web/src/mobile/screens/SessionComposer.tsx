@@ -23,6 +23,7 @@ import { DictationLine, DictationRow, PhoneStage, UnsentCard } from '../dictatio
 import { usePhoneDictation, type PhoneDictation } from '../dictation/usePhoneDictation'
 import { sessionProviderName } from '../../lib/providers'
 import { useDenial } from '../../store/denial'
+import { leadsCrew, ownStatus } from '../../lib/crew'
 
 /**
  * The session screen's footer (spec 2026-10-02-mobile-app-design § 6.1;
@@ -65,7 +66,8 @@ export function SessionComposer({ id }: { id: string }) {
 }
 
 function LiveComposer({ id }: { id: string }) {
-  const status = useOrbital((s) => s.sessions[id]?.status)
+  const status = useOrbital((s) => (s.sessions[id] ? ownStatus(s.sessions[id]) : undefined))
+  const leads = useOrbital((s) => leadsCrew(s.sessions[id]))
   // 26c: an Orbital session compacting its context takes no message (as `DetailPanel`).
   const compacting = useOrbital((s) => s.sessions[id]?.source === 'web' && s.sessions[id]?.compacting != null)
   // A composer locked from outside (`ComposerLockContext`; the website's
@@ -149,6 +151,7 @@ function LiveComposer({ id }: { id: string }) {
     setup,
     tellWhy,
     provider,
+    leads,
   })
 
   // A send waits for its uploads: the well is taken only once every chip has landed.

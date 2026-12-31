@@ -101,9 +101,12 @@ export interface SelectProps<T> {
    * `branch` is 63c's BASE field (`Feature - Work in a worktree`, Worktree
    * Group) — a mono field the width of its column carrying the name and its
    * `triggerTrail` note, over a menu as wide as the field whose rows put an
-   * option's `sub` under its name and its `trail` on its right, ✓ trailing.
+   * option's `sub` under its name and its `trail` on its right, ✓ trailing;
+   * `answer` is a value in Houston's forms (`Feature - Houston` 88e) — the
+   * name with its `sub` quiet after it, over 50g's rows; `answer-touch` is
+   * the phone's (88g). `font="mono"` sets the name in mono: a folder.
    */
-  variant?: 'field' | 'pill' | 'tag' | 'ghost' | 'device' | 'chip' | 'swatch' | 'branch'
+  variant?: 'field' | 'pill' | 'tag' | 'ghost' | 'device' | 'chip' | 'swatch' | 'branch' | 'answer' | 'answer-touch'
   /** `branch` only: an error stands on the field — its edge takes the soft error ink. */
   invalid?: boolean
   /** A search field over one group of the options (`SelectSearch`). */
@@ -277,7 +280,7 @@ export function Select<T extends string | number>({
   // end of a 300px panel and a left-aligned menu would spill onto the map.
   usePopupPosition(open, triggerRef, popupRef, {
     gap: variant === 'branch' ? BRANCH_POPUP_GAP : POPUP_GAP,
-    matchAnchorWidth: variant === 'branch',
+    matchAnchorWidth: variant === 'branch' || variant === 'answer' || variant === 'answer-touch',
     align: variant === 'ghost' || variant === 'chip' ? 'right' : 'left',
     minWidth:
       variant === 'tag'
@@ -449,6 +452,7 @@ export function Select<T extends string | number>({
   const isChip = variant === 'chip'
   const isSwatch = variant === 'swatch'
   const isBranch = variant === 'branch'
+  const isAnswer = variant === 'answer' || variant === 'answer-touch'
   // 3a paints the ghost trigger in two states only: bare, or lit. Open and
   // "narrowing something" are the same state — both mean it has the floor.
   const lit = isGhost && (open || active)
@@ -510,7 +514,7 @@ export function Select<T extends string | number>({
         />
       )
     }
-    if (isDevice) {
+    if (isDevice || isAnswer) {
       return (
         <DeviceRow
           key={String(option.value)}
@@ -638,7 +642,7 @@ export function Select<T extends string | number>({
           // so a caller's `w-[200px]` never has to out-order a built-in
           // `w-full` in the stylesheet (see the v4 footguns in web/CLAUDE.md).
           'relative inline-flex min-w-0 cursor-pointer items-center text-left disabled:cursor-not-allowed disabled:opacity-50',
-          isGhost || isChip ? 'gap-[5px]' : isDevice || isSwatch ? 'gap-2.5' : isBranch ? 'gap-2' : 'gap-1.5',
+          isGhost || isChip ? 'gap-[5px]' : isDevice || isSwatch ? 'gap-2.5' : isBranch || isAnswer ? 'gap-2' : 'gap-1.5',
           // The ghost branch owns its own ink in both states, so it must not
           // also inherit `text-ink-100` — two colour utilities on one
           // element are settled by stylesheet order, not by this array's.
@@ -687,6 +691,13 @@ export function Select<T extends string | number>({
                   'rounded-[9px] border bg-space/60 px-3 py-[9px] font-sans',
                   'transition-[border-color] duration-[180ms] ease-[ease]',
                   open ? 'border-accent/50' : 'border-line/18',
+                ].join(' ')
+            : isAnswer
+              ? // 88e: 34px, 11px sides, radius 8; 88g: 46px, radius 12.
+                [
+                  'border bg-space/45 px-[11px] font-sans transition-[border-color] duration-[180ms] ease-[ease]',
+                  variant === 'answer' ? 'h-[34px] rounded-lg' : 'h-[46px] rounded-[12px]',
+                  open ? 'border-accent/50' : 'border-line/18 hover:border-line/34',
                 ].join(' ')
             : isTag
               ? // 1b's session-tag pill: 4px/9px/4px/10px inside a 999px
@@ -744,6 +755,24 @@ export function Select<T extends string | number>({
             )}
             <span aria-hidden className="flex-1" />
           </>
+        ) : isAnswer ? (
+          <>
+            <span
+              className={[
+                'min-w-0 shrink truncate',
+                // A long name leaves its note a share.
+                selected?.sub ? 'max-w-[70%]' : '',
+                font === 'mono' ? 'font-mono font-medium' : 'font-semibold',
+                variant === 'answer' ? (font === 'mono' ? 'fs-12.5' : 'fs-13') : font === 'mono' ? 'fs-13' : 'fs-14',
+              ].join(' ')}
+            >
+              {label}
+            </span>
+            {selected?.sub && (
+              <span className="min-w-0 shrink-[100] truncate fs-12 text-ink-900/85">{selected.sub}</span>
+            )}
+            <span aria-hidden className="flex-1" />
+          </>
         ) : isDevice ? (
           // 50g: glyph, the name at 13px/600, the sub-line in mono 11px, then
           // the caret pushed right.
@@ -774,7 +803,7 @@ export function Select<T extends string | number>({
               : isSwatch
               ? // 1f: 9px, inline at the right end.
                 'block shrink-0 fs-9 text-ink-900/60'
-              : isDevice || isBranch
+              : isDevice || isBranch || isAnswer
               ? // 50g and 63c: 8px, inline, flips while open (`transform .2s ease`).
                 `block shrink-0 fs-8 text-ink-900/60 transition-transform duration-200 ease-[ease] ${open ? 'rotate-180' : ''}`
               : isTag || isGhost
@@ -915,7 +944,11 @@ function DeviceRow<T>({
         .join(' ')}
     >
       {option.glyph && <span aria-hidden className="flex shrink-0">{option.glyph}</span>}
-      <span className="shrink-0 font-sans fs-13 font-semibold">{option.label}</span>
+      {option.dotColor && (
+        <span aria-hidden className="block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: option.dotColor }} />
+      )}
+      {/* A folder or a title can be longer than the menu, and leaves its note a share; a device's name never is. */}
+      <span className={`min-w-0 shrink truncate font-sans fs-13 font-semibold ${option.sub ? 'max-w-[65%]' : ''}`}>{option.label}</span>
       <span
         className={[
           'min-w-0 flex-1 truncate font-mono fs-10.5',

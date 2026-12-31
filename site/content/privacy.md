@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -40,6 +40,12 @@ says of the Mac app holds for them too, except for updates (below).
   the sending session's id, title, provider and tag, and the device's name when
   it is another one. The record goes when the session that got the message is
   deleted.
+- With Settings → Experimental → Crew on, it also keeps there the crews you
+  make: their roles, the work handed out, the reports, and what their sessions
+  write to each other, with the text. That goes when the crew's lead is
+  deleted. Your crew templates stay until you delete them. A role can be
+  started from an agent file in `~/.claude/agents` or in the project; Orbital
+  reads those files when you ask for one, and never changes them.
 - It keeps its own index of your sessions, your settings, and the images and
   files you attach to a session in that data folder. Images and attachments
   are kept under a size cap.
@@ -105,6 +111,12 @@ policy.
   Claude account, as any session would. On the phone, Send feedback opens
   GitHub's form in your browser with the app version, the system and the
   phone model filled in, and you send it there.
+- **Houston.** If you turn on Houston (Labs), each command you say or type
+  goes to Claude through your own Claude account, with the names of your
+  projects, tags and harnesses and the titles of your sessions, so it can
+  tell what you mean. A session of another provider or another account goes
+  without its title, and so does one on another device when Orbital can't
+  tell which account it is on. A recording of your voice is not sent.
 - **Logging in a profile.** When you press Log in or Sign in to Claude
   Design (on a lost-login notice or in Settings → Profiles), Orbital runs
   Claude Code's own sign-in, `claude auth login` or `claude design-login`,
@@ -255,7 +267,7 @@ for the camera or your photos only when you choose to scan a code, take a
 photo or pick one; a large photo is downscaled on the phone, and photos are
 sent, encrypted, only to the device the session runs on. The phone and the
 Mac ask for the microphone only when you turn Dictation on in Labs and tap
-the mic. A recording is turned into text on the Mac, by a speech model
+the mic, or open Houston on the phone, which listens as it opens. A recording is turned into text on the Mac, by a speech model
 downloaded once to the Mac; it is not sent to any speech service, and the
 Mac keeps no copy. On the phone, a recording that could not be sent stays
 on the phone until you send it again or discard it.

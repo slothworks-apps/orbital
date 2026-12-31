@@ -19,7 +19,7 @@ export function placementIn(settings: Record<string, string>): TerminalPlacement
 
 /** A subagent, ▣ output, harness, progress list or the notes hold the side slot. */
 export function agentSlotOpen(state: ReturnType<typeof useOrbital.getState>): boolean {
-  return state.subagentPanel !== null || state.taskOutput !== null || state.harnessPanel !== null || state.progressPanel !== null || state.notesPanel !== null
+  return state.subagentPanel !== null || state.taskOutput !== null || state.harnessPanel !== null || state.progressPanel !== null || state.notesPanel !== null || state.crewPanel !== null
 }
 
 /**
@@ -35,6 +35,7 @@ function reclaimSideSlot(): void {
   orbital.closeHarness()
   orbital.closeProgress()
   orbital.closeNotes()
+  orbital.closeCrew()
 }
 
 /** Whether the session's terminal is on screen, not merely shown and waiting behind an agent's panel. */

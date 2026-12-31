@@ -173,7 +173,8 @@ The look comes from Claude Design, "Feature - Session notes", artboards
 
 Built for the phone too:
 
-- "3 notes ›" at the right end of the session's status row, only while the
+- An icon and the number of notes, the last counter in the session's header
+  ([[2026-12-31-phone-session-details-design]]), only while the
   session has notes, opens a sheet (77e) with fold, copy, delete and Undo.
   Tapping a save row in the transcript opens the sheet at that note. No
   swipe to delete.

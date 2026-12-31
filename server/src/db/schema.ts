@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { sql, getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type {
+  CrewAssignmentState, CrewMessagePart, CrewPause, CrewProposal, CrewRole,
+} from '@orbital/shared/crew';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import {
   sqliteTable,
@@ -111,7 +114,9 @@ export const sessions = sqliteTable(
      * The session whose `spawn_session` call started this one, null for every
      * session the user started (spec 2026-09-30-a-session-spawns-sessions-design
      * § Chains). Nothing reads it yet: it is kept so a limit on chains can be
-     * added later without guessing which sessions were spawned. Declared last
+     * added later without guessing which sessions were spawned. The group both
+     * end up in is written at the launch (`GalaxyService.joinParent`), not
+     * read from here. Declared last
      * for the same reason as `runnerStatus`.
      */
     spawnedBy: text('spawned_by'),
@@ -205,6 +210,19 @@ export const sessions = sqliteTable(
      * `runnerStatus`.
      */
     compactWindow: integer('compact_window'),
+    /**
+     * The group the session is in (`galaxies.id`), null for none (spec
+     * 2026-12-29-galaxy-design). Kept when the session ends: a group is what
+     * its sessions that have not ended make of it (`GalaxyService`). Declared
+     * last for the same reason as `runnerStatus`.
+     */
+    galaxyId: text('galaxy_id'),
+    /**
+     * When the user took this session out of a group (epoch ms), null when
+     * they did not: what it starts then makes no group with it. Declared last
+     * for the same reason as `runnerStatus`.
+     */
+    ungroupedAt: integer('ungrouped_at'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),
@@ -212,8 +230,120 @@ export const sessions = sqliteTable(
     index('idx_sessions_claude_dir_last_at').on(table.claudeDirId, table.lastAt),
     // Which session a conversation of a provider is, asked for each one it lists.
     index('idx_sessions_provider_session').on(table.provider, table.providerSessionId),
+    // A group's sessions, asked with every change to one.
+    index('idx_sessions_galaxy').on(table.galaxyId),
   ],
 );
+
+/**
+ * The groups of sessions (spec 2026-12-29-galaxy-design). Which sessions are
+ * in one is `sessions.galaxy_id`; a row no session names is dropped.
+ */
+export const galaxies = sqliteTable('galaxies', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** Epoch ms. */
+  createdAt: integer('created_at').notNull(),
+});
+
+/** Crew templates (spec 2026-12-29-crew-design § Templates and the editor). */
+export const crewTemplates = sqliteTable('crew_templates', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  leadInstructions: text('lead_instructions').notNull().default(''),
+  limit: integer('member_limit').notNull(),
+  roles: text('roles', { mode: 'json' }).$type<CrewRole[]>().notNull().default([]),
+  /** The project it belongs to (`projectRootOf`), null for a global one. */
+  scopeRoot: text('scope_root'),
+  /** Epoch ms. */
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** The crews, each named by its lead. A row is written once the user approved it. */
+export const crews = sqliteTable('crews', {
+  leadId: text('lead_id').primaryKey(),
+  /** What it was made from, copied: editing the template changes no crew. */
+  templateName: text('template_name'),
+  leadInstructions: text('lead_instructions').notNull().default(''),
+  roles: text('roles', { mode: 'json' }).$type<CrewRole[]>().notNull().default([]),
+  limit: integer('member_limit').notNull(),
+  paused: text('paused').$type<CrewPause>(),
+  /** The sessions a pause stopped mid-turn, which Continue sends on. */
+  pausedWorking: text('paused_working', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  /** Turns the crew's messages started in the lead since the user last wrote. */
+  rounds: integer('rounds').notNull().default(0),
+  /** The user stopped the lead: what the members send waits until they write to it. */
+  held: integer('held').$type<0 | 1>().notNull().default(0),
+  /** The members that ended with the lead and come back with it, and which of them were stopped mid-turn. */
+  endedWith: text('ended_with', { mode: 'json' }).$type<{ id: string; cutOff: boolean }[]>(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const crewMembers = sqliteTable('crew_members', {
+  sessionId: text('session_id').primaryKey(),
+  leadId: text('lead_id').notNull(),
+  /** The session that started it: the lead or another member. */
+  parentId: text('parent_id').notNull(),
+  role: text('role', { mode: 'json' }).$type<CrewRole>().notNull(),
+  label: text('label').notNull(),
+  place: text('place').$type<'shared' | 'own'>().notNull(),
+  /** The user stopped it: what its own members send waits until it goes on. */
+  held: integer('held').$type<0 | 1>().notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+}, (table) => [index('idx_crew_members_lead').on(table.leadId)]);
+
+/** The board. */
+export const crewAssignments = sqliteTable('crew_assignments', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  leadId: text('lead_id').notNull(),
+  /** Null while it is planned. */
+  memberId: text('member_id'),
+  role: text('role').notNull(),
+  parentId: text('parent_id').notNull(),
+  title: text('title').notNull(),
+  text: text('text').notNull(),
+  place: text('place').$type<'shared' | 'own'>().notNull(),
+  territory: text('territory', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  after: text('after_ids', { mode: 'json' }).$type<number[]>().notNull().default([]),
+  state: text('state').$type<CrewAssignmentState>().notNull(),
+  report: text('report'),
+  unreported: integer('unreported').$type<0 | 1>().notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  openedAt: integer('opened_at'),
+  closedAt: integer('closed_at'),
+}, (table) => [index('idx_crew_assignments_lead').on(table.leadId)]);
+
+/** What sessions of a crew wrote each other; one without `delivered_at` waits for its reader's turn to end. */
+export const crewMessages = sqliteTable('crew_messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  leadId: text('lead_id').notNull(),
+  fromId: text('from_id').notNull(),
+  toId: text('to_id').notNull(),
+  part: text('part', { mode: 'json' }).$type<CrewMessagePart>().notNull(),
+  assignmentId: integer('assignment_id'),
+  /** It starts no turn by itself and goes with the next message that does. */
+  quiet: integer('quiet').$type<0 | 1>().notNull().default(0),
+  at: integer('at').notNull(),
+  deliveredAt: integer('delivered_at'),
+}, (table) => [index('idx_crew_messages_to').on(table.toId, table.deliveredAt)]);
+
+/** What the lead asked the user to approve. */
+export const crewProposals = sqliteTable('crew_proposals', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  leadId: text('lead_id').notNull(),
+  kind: text('kind').$type<CrewProposal['kind']>().notNull(),
+  said: text('said').notNull(),
+  roles: text('roles', { mode: 'json' }).$type<CrewRole[]>().notNull(),
+  limit: integer('member_limit').notNull(),
+  templateName: text('template_name'),
+  forRole: text('for_role'),
+  state: text('state').$type<CrewProposal['state']>().notNull(),
+  savedAs: text('saved_as'),
+  at: integer('at').notNull(),
+  answeredAt: integer('answered_at'),
+}, (table) => [index('idx_crew_proposals_lead').on(table.leadId)]);
 
 /**
  * The Claude configuration directories Orbital watches and launches under

@@ -29,6 +29,8 @@ import { AskCard } from './AskCard'
 import { DeniedRow, wasDeclined } from './DeniedRow'
 import { sessionProfile } from '../limits/usedUp'
 import { PictureBlock } from './PictureBlock'
+import { crewCallOf, type CrewCall } from '../lib/crew'
+import { CrewCallRow, CrewLineRow } from './crew/CrewRows'
 import { SentMessageRow, type SessionMessageAction } from './SentMessageRow'
 import { ToolRow, salientInput, toolDurationMs } from './ToolRow'
 import { actionOf } from '@orbital/shared/toolActions'
@@ -147,6 +149,8 @@ export type TranscriptGroup =
   /** A message sent to another session, or a session started with one: a quiet row (canvas 84d). */
   | { kind: 'sent'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; action: SessionMessageAction }
   /** A call the user denied: a quiet row, since it never ran (canvas 84d). */
+  /** A call of the crew's own tools (spec 2026-12-29-crew-design). */
+  | { kind: 'crew'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; call: CrewCall }
   | { kind: 'denied'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }> }
   /** The agent proposed an armed alert: its card (spec 2026-12-21-armed-alert-design § 7). */
   | { kind: 'alert'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; proposalId: string }
@@ -252,6 +256,11 @@ export function groupToolRuns(
     const proposalId = alerts && item.toolUse.toolName === PROPOSE_ALERT_TOOL ? alertProposalIdOf(item.toolResult) : null
     if (proposalId) {
       groups.push({ kind: 'alert', key: item.key, item, proposalId })
+      continue
+    }
+    const call = crewCallOf(item.toolUse, item.toolResult)
+    if (call) {
+      groups.push({ kind: 'crew', key: item.key, item, call })
       continue
     }
     const action = actionOf(item.toolUse)
@@ -617,6 +626,7 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'note':
     case 'alert':
     case 'sent':
+    case 'crew':
     case 'denied':
       return [group.item.toolUse.id, group.item.toolResult?.id].filter(Boolean).join(' ')
     case 'model-divider':
@@ -1436,6 +1446,8 @@ export function TranscriptView({
           />
         ) : group.kind === 'sent' ? (
           <SentMessageRow action={group.action} toolUse={group.item.toolUse} toolResult={group.item.toolResult!} />
+        ) : group.kind === 'crew' ? (
+          <CrewCallRow call={group.call} />
         ) : group.kind === 'denied' ? (
           <DeniedRow toolUse={group.item.toolUse} />
         ) : group.kind === 'tools' ? (
@@ -1485,6 +1497,8 @@ export function TranscriptView({
             hue={compaction?.hue ?? NEUTRAL_MARK_HUE}
             onCompactAgain={group.item.message.id === newestFailedId ? compaction?.onCompactAgain : undefined}
           />
+        ) : group.item.message.crewLine ? (
+          <CrewLineRow line={group.item.message.crewLine} />
         ) : group.item.message.role === 'harness' ? (
           // Orbital's own line (canvas 30b): never `MessageView`, never a bubble.
           <HarnessTranscriptRow message={group.item.message} />

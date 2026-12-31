@@ -10,6 +10,7 @@
  */
 
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork'
+import { HOUSTON_SETTING } from '@orbital/shared/houston'
 import { VIEWS_ENABLED_KEY } from '@orbital/shared/views'
 import { SESSION_NOTES_ENABLED_KEY } from '@orbital/shared/notes'
 import { ARMED_ALERTS_ENABLED_KEY } from '@orbital/shared/alerts'
@@ -79,6 +80,12 @@ export { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } fro
  * keys are the group's language and vocabulary and this Mac's own choices.
  */
 export { DICTATION_SETTING } from '@orbital/shared/dictation'
+/**
+ * Labs: Houston, a field that does what is said or typed into it (spec
+ * 2026-12-30-command-orbital-in-words-design). Off, it shows nowhere and
+ * nothing is sent.
+ */
+export { HOUSTON_SETTING } from '@orbital/shared/houston'
 /** Where each sun sits: JSON, account key to map coordinates. The server's default is `{}`. */
 export const LIMIT_SUN_POSITIONS_KEY = 'map_limit_sun_positions'
 /** The suns' style, `eclipse` (the server's default) or `dim` (canvas 60e). */
@@ -134,6 +141,10 @@ export function limitSunsEnabled(settings: Settings): boolean {
 
 export function forkEnabled(settings: Settings): boolean {
   return settings[FORK_ENABLED_KEY] === 'true'
+}
+
+export function houstonEnabled(settings: Settings): boolean {
+  return settings[HOUSTON_SETTING.enabled] === 'true'
 }
 
 export function progressListEnabled(settings: Settings): boolean {

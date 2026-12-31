@@ -50,6 +50,8 @@ export const CODEX_PATH_KEY = 'codex_executable_path';
 
 /** What a provider's sessions may lack. Each one hides at least one control; add none that nothing reads. */
 export const CAPABILITIES = [
+  /** Leading a crew or being its member: its edits can be refused, and its asking the user taken away. */
+  'crew',
   /** Changing the model of a session that exists. */
   'setModel',
   /** Changing its permission mode. */

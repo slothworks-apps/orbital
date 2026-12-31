@@ -5,7 +5,7 @@ import { baseSheetLines, noteIsKey } from '../worktree'
 
 /**
  * BASE FOR THE NEW WORKTREE (canvas 63g BASE SHEET): what New session's BASE
- * row opens — `BranchSheet`'s shell with its handle and mono title, a search
+ * row opens — the phone sheets' shell with its handle and mono title, a search
  * over the branches, then the desktop picker's rows in its order, ✓ on the
  * one chosen. A pick closes the sheet; the backdrop keeps the base as it was.
  */

@@ -32,7 +32,7 @@ import { MissingDirectorySheet } from './MissingDirectorySheet'
 import { blocksLaunch, directoryLine, useDirectoryState } from '../../lib/useDirectoryState'
 import { defaultSupports, deviceSupports, macSupports } from '../version'
 import { useArmedAlertSetting } from '../alert/ArmedAlertSoundRow'
-import { askOnArm } from '../alert/AlertSheet'
+import { askOnArm } from '../alert/AlertPage'
 import { useWorktreeChoice } from '../../lib/useWorktreeChoice'
 import { useLaunchAttempt } from '../../lib/useLaunchAttempt'
 import { recentDirectories, worktreeLaunchError } from '../../lib/worktree'
@@ -107,10 +107,11 @@ export function NewSessionScreen() {
    * directory, prompt and attachments, with Worktree off.
    */
   const [carried] = useState(() => {
-    const taken = useNewSessionPrefill.getState().prefill
-    useNewSessionPrefill.setState({ prefill: null })
-    return taken
+    return useNewSessionPrefill.getState().prefill
   })
+  /** A first prompt left for this open and nothing else (Houston's Start a session with this). */
+  const [seeded] = useState(() => useNewSessionPrefill.getState().prompt)
+  useEffect(() => useNewSessionPrefill.setState({ prefill: null, prompt: null }), [])
   const [remembered] = useState(rememberedDevice)
   const opening = phoneOpeningDevice(options, remembered)
   const settles = openingSettles({ link, rechecking, devices }, options, remembered)
@@ -150,7 +151,7 @@ export function NewSessionScreen() {
   const [pickedEfforts, setPickedEfforts] = useState<Picks>(() => carriedPick(carried, carried?.effort))
   /** A Claude directory picked by hand; until then the Mac's prefill (`prefillClaudeDir`). */
   const [pickedDir, setPickedDir] = useState<number | null>(carried?.claudeDirId ?? null)
-  const [prompt, setPrompt] = useState(carried?.prompt ?? '')
+  const [prompt, setPrompt] = useState(carried?.prompt ?? seeded ?? '')
   const [pending, setPending] = useState(false)
   const [notFound, setNotFound] = useState(false)
   /** Any other refused Start, in words (provisional copy). */
@@ -216,7 +217,7 @@ export function NewSessionScreen() {
     servesWorktree && !asleep && (dirState === null || dirState === 'directory'),
     machine ?? undefined,
     // Without a worktree, in the directory it was asked for.
-    carried !== null && cwd.trim() === carried.cwd,
+    carried?.replaces != null && cwd.trim() === carried.cwd,
   )
   /**
    * *With harness…* (canvas 65d; spec 2026-11-09-harness-from-new-session-design

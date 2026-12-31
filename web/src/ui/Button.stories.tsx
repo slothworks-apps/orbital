@@ -45,9 +45,14 @@ const VARIANTS: NonNullable<ButtonProps['variant']>[] = [
   'outline-soft',
   'outline-touch',
   'outline-quiet',
+  'outline-clear',
+  'field',
+  'field-run',
+  'field-lit',
   'primary-choice',
   'outline-choice',
   'foot-chip',
+  'over-map',
 ]
 
 export const Variants: Story = {
@@ -72,6 +77,10 @@ const SIZES: NonNullable<ButtonProps['size']>[] = [
   'field',
   'row',
   'check',
+  'command-answer',
+  'command-answer-touch',
+  'command-field',
+  'command-field-icon',
   'chooser',
   'command',
   'notice',

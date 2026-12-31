@@ -6,6 +6,9 @@ import {
   FORK_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, VIEWS_ENABLED_KEY, armedAlertsEnabled, forkEnabled, harnessEnabled, sessionNotesEnabled,
   viewsEnabled,
 } from '../lib/experimental'
+import { CREW_ENABLED_KEY, crewEnabled } from '../lib/crew'
+import { GALAXIES_ENABLED_KEY, galaxiesEnabled } from '../lib/galaxies'
+import { HOUSTON_SETTING } from '@orbital/shared/houston'
 import { useOrbital } from '../store/store'
 import { channelSettingRead } from './update/channel'
 import { defaultSupports, type MacFeature } from './version'
@@ -25,10 +28,14 @@ export const useMacHarnessSetting = create<{ on: boolean | null }>(() => ({ on: 
 
 /**
  * A Labs switch into the phone's settings, as the Mac holds it, and only
- * when the Mac serves the feature: absent reads as off.
+ * when the Mac serves the feature: absent reads as off. `feature` is null
+ * for one the phone asks no route for.
  */
-function takeMacLabsSetting(key: string, feature: MacFeature, on: boolean): void {
-  const value = on && defaultSupports(feature) ? 'true' : undefined
+function takeMacLabsSetting(key: string, feature: MacFeature | null, on: boolean): void {
+  takeMacValue(key, on && (feature === null || defaultSupports(feature)) ? 'true' : undefined)
+}
+
+function takeMacValue(key: string, value: string | undefined): void {
   useOrbital.setState((state) => {
     if (state.settings[key] === value) return {}
     const next = { ...state.settings }
@@ -86,6 +93,35 @@ export function takeMacDictationSetting(on: boolean): void {
 }
 
 /**
+ * Settings → Crew (spec 2026-12-29-crew-design § Phone), when the Mac serves
+ * crews (`MAC_FEATURES.crew`): a session is asked for its crew before the Mac
+ * has said that it leads one. A lead is known by its `crew` anyway.
+ */
+export function takeMacCrewSetting(on: boolean): void {
+  takeMacLabsSetting(CREW_ENABLED_KEY, 'crew', on)
+}
+
+/**
+ * Settings → Groups (spec 2026-12-29-galaxy-design): the list folds a group
+ * into one row by it. No version to ask about: a Mac from before groups names
+ * none on its sessions, and nothing of them is requested here.
+ */
+export function takeMacGalaxiesSetting(on: boolean): void {
+  takeMacLabsSetting(GALAXIES_ENABLED_KEY, null, on)
+}
+
+/**
+ * Labs → Houston (spec 2026-12-30-command-orbital-in-words-design § Phone),
+ * when the Mac serves it (`MAC_FEATURES.houston`), with the two settings that
+ * decide what waits for a tap and how it answers.
+ */
+export function takeMacHoustonSettings(settings: Record<string, string>): void {
+  takeMacLabsSetting(HOUSTON_SETTING.enabled, 'houston', settings[HOUSTON_SETTING.enabled] === 'true')
+  takeMacValue(HOUSTON_SETTING.startingWork, settings[HOUSTON_SETTING.startingWork])
+  takeMacValue(HOUSTON_SETTING.radio, settings[HOUSTON_SETTING.radio])
+}
+
+/**
  * Reads the Mac's `questions_review_before_send` into the phone's settings.
  * The phone holds no settings of its own otherwise, so only this key is
  * taken. Best-effort: a Mac too old to have the key, or a pairing without
@@ -114,6 +150,9 @@ export function refreshQuestionSetting(): void {
       takeMacSessionNotesSetting(sessionNotesEnabled(settings))
       takeMacArmedAlertsSetting(armedAlertsEnabled(settings))
       takeMacDictationSetting(settings[DICTATION_SETTING.enabled] === 'true')
+      takeMacCrewSetting(crewEnabled(settings))
+      takeMacGalaxiesSetting(galaxiesEnabled(settings))
+      takeMacHoustonSettings(settings)
       useOrbital.setState((state) => {
         if (state.settings[KEY] === settings[KEY]) return {}
         const next = { ...state.settings }

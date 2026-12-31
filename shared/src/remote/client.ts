@@ -165,8 +165,8 @@ export class RemoteClient {
   }
 
   /** Sends a recording to be transcribed; `Channel.putDictation` says how. */
-  putDictation(wav: Uint8Array): Promise<DictationResult> {
-    return this.channel ? this.channel.putDictation(wav) : Promise.reject(new TunnelError('offline'));
+  putDictation(wav: Uint8Array, command = false): Promise<DictationResult> {
+    return this.channel ? this.channel.putDictation(wav, command) : Promise.reject(new TunnelError('offline'));
   }
 
   getNotifications(): Promise<NotificationSettings> {

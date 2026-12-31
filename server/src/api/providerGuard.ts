@@ -47,6 +47,7 @@ export const NEEDS: Record<string, Need | ((body: Body) => Need | null)> = {
     body.mode === 'handoff'
       ? { operation: 'Handing the session off', ...(handoffSummaryOf(body) !== undefined ? {} : { capability: 'helperQueries' as const }) }
       : { operation: 'Forking the session', capability: 'fork' },
+  'POST /api/sessions/:id/crew': { operation: 'Leading a crew', capability: 'crew' },
   'POST /api/sessions/:id/retitle': { operation: 'Naming the session from its contents', capability: 'helperQueries' },
   'POST /api/sessions/:id/walkthrough/narrate': { operation: 'Narrating the walkthrough', capability: 'helperQueries' },
   // A Clear that starts nothing only ends the session.

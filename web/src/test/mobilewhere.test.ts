@@ -9,7 +9,7 @@ const plain: WhereForm = { kind: 'plain' }
 function fit(availPx: number | null, patch: Partial<WhereFitInput> = {}) {
   return fitWhere({
     project: 'orbital', branch: 'feature/header-pull-request-and-line-changes', inWorktree: false, form: formA,
-    availPx, charPx: charPxOf(11), caretPx: 0, ...patch,
+    availPx, charPx: charPxOf(11), ...patch,
   })
 }
 
@@ -50,12 +50,6 @@ describe('the phone’s where line (canvas 2h, what gives way)', () => {
     expect(fit(140, { form: formB, branch: 'main', project: 'auth-service' })).toMatchObject({
       stage: 1, project: 'auth-service', count: 'compact',
     })
-  })
-
-  it('the header’s caret makes the count go compact sooner', () => {
-    const at = widths.find((w) => fit(w).stage === 1)!
-    expect(fit(at + 1).count).toBe('full')
-    expect(fit(at + 1, { caretPx: 13 }).count).toBe('compact')
   })
 
   it('without a count only the branch gives way', () => {

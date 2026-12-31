@@ -24,7 +24,7 @@ import { BottomSheet, MobileScreen } from '../ui'
 /**
  * A session's media on the phone (canvas `Feature - Media` 24g gallery;
  * `Feature - Media tiles` 26c; spec 2026-10-09-session-media-design §
- * Phone): pushed over the session from the ⋯ sheet, newest first in an
+ * Phone): pushed over the session from Session details, newest first in an
  * edge-to-edge grid of three, whole images with a caption under each, tool
  * runs stacked as on the Mac, and the same per-session Sources filter in a
  * sheet. A tile opens the viewer on its item, which pages on through the rest.

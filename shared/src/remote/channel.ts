@@ -25,7 +25,7 @@ import {
 import { RELAY_PING_INTERVAL_MS } from './relayApi.js';
 import { RESPONDER_FIRST_ID } from './device.js';
 import { slowRequestTimeoutMs } from '../worktree.js';
-import { DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS, type DictationError } from '../dictation.js';
+import { DICTATION_COMMAND_MEDIA_TYPE, DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS, type DictationError } from '../dictation.js';
 
 /**
  * Silence on a live tunnel before the link is dropped and rebuilt. The Mac's
@@ -364,10 +364,11 @@ export class Channel {
    * (spec 2026-12-29-voice-dictation-design § Phone) and answers the text.
    * A cold model and a long clip take longer than an image:
    * `DICTATION_REQUEST_TIMEOUT_MS` for the answer. A recording that never
-   * arrived rejects with a `TunnelError`, as `putBlob` does.
+   * arrived rejects with a `TunnelError`, as `putBlob` does. `command`: spoken
+   * into Houston.
    */
-  async putDictation(wav: Uint8Array): Promise<DictationResult> {
-    const done = await this.upload(wav, DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS);
+  async putDictation(wav: Uint8Array, command = false): Promise<DictationResult> {
+    const done = await this.upload(wav, command ? DICTATION_COMMAND_MEDIA_TYPE : DICTATION_MEDIA_TYPE, DICTATION_REQUEST_TIMEOUT_MS);
     if (done.text !== undefined) return { text: done.text };
     return { error: done.error ?? 'internal' };
   }

@@ -6,7 +6,7 @@ import { contextFractionFor } from '../../lib/usage'
 
 /**
  * The phone's context readout and sheet (spec 2026-10-05-mobile-next § 5;
- * canvas 10k, 10l). Pure; `session/ContextReadout.tsx` and
+ * canvas 10k, 10l). Pure; `session/useContextReadout.tsx` and
  * `ContextSheet.tsx` draw it.
  *
  * The fill gets brighter, never warmer: three steps of one neutral ink, the
@@ -28,6 +28,8 @@ export const CONTEXT_INK: Record<PhoneContextLevel, string> = {
   full: swatch('ink-100'),
 }
 export const CONTEXT_TRACK = swatch('line', 0.1)
+const RING_INK = swatch('line', 0.62)
+const RING_TRACK = swatch('line', 0.16)
 
 export function phoneContextLevel(fraction: number): PhoneContextLevel {
   if (fraction >= CONTEXT_FULL_INK_AT) return 'full'
@@ -67,13 +69,12 @@ export function contextReading(
   return { used, window, fill, percent, level: phoneContextLevel(fill ?? 0) }
 }
 
-/** The header's two lines: "640k" over "/ 1M"; "—" unmeasured; no second line without a window. */
-export function readoutLines(reading: ContextReading): { used: string; window: string | null } {
-  return {
-    // Rounded to the k, as 10k prints it; `formatContextWindow` is that form.
-    used: reading.used === null ? '—' : formatContextWindow(reading.used),
-    window: reading.window === null ? null : `/ ${formatContextWindow(reading.window)}`,
-  }
+/** The session details' "311k of 1M"; without a window only what is used. */
+export function usedOfWindow(reading: ContextReading): string {
+  if (reading.used === null) return 'Not measured yet'
+  // Rounded to the k, as 10k prints it; `formatContextWindow` is that form.
+  const used = formatContextWindow(reading.used)
+  return reading.window === null ? used : `${used} of ${formatContextWindow(reading.window)}`
 }
 
 const exact = (n: number) => n.toLocaleString('en-US')
@@ -93,5 +94,7 @@ export function sheetHeadline(reading: ContextReading): { used: string; rest: st
 export function ringGradient(reading: ContextReading): string | null {
   if (reading.window === null) return null
   const pct = Math.round((reading.fill ?? 0) * 1000) / 10
-  return `conic-gradient(${CONTEXT_INK[reading.level]} 0 ${pct}%,${CONTEXT_TRACK} ${pct}%)`
+  // Canvas 89a: the ring stands without its numbers, so its fill and track are a step stronger than the sheet's bar.
+  const ink = reading.level === 'normal' ? RING_INK : CONTEXT_INK[reading.level]
+  return `conic-gradient(${ink} 0 ${pct}%,${RING_TRACK} ${pct}%)`
 }

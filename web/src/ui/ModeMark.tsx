@@ -5,7 +5,7 @@ import { modeShapeOf } from '../lib/providers'
 import { ModeDot } from './ModeDot'
 
 /** The one meaning every provider's modes share: red never asks (canvas 84c). */
-const NEVER_ASKS_INK = permissionMode('bypassPermissions')!.dot
+export const NEVER_ASKS_INK = permissionMode('bypassPermissions')!.dot
 
 /**
  * A mode's mark in its provider's family (canvas 84c "Two families of
