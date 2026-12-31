@@ -5,19 +5,20 @@ import { api } from '../lib/api'
 import { LOCAL_DEVICE } from '../lib/devices'
 import { modelByAnyId } from '../lib/models'
 import { useOrbital } from '../store/store'
+import { isReadOnly } from '../lib/types'
 import type { NewSessionPrefill } from '../lib/setup'
 import { StepFields, filledIn } from './fields'
 import { StateMark } from './glyphs'
 import { useNames } from './names'
 import { Act, Actions, CannotBeUndone, Line, OptionRow, Options, Text, TextLink, Title, useTouch } from './parts'
 import { houstonPlatform } from './platform'
-import { ASKS_YOU } from './run'
+import { ASKS_YOU, asksSomething } from './run'
 import { RanSteps, WaitingSteps } from './Steps'
 import {
   askAgain, cancelReview, canSkip, closeHouston, confirmHouston, handTextOver, leaveIt, openDone, openable, pickAnotherWay, pickOption,
   skipStep, stopAfterThisStep, tryStepAgain, undoHouston, undoable, useHouston, type HoustonView, type RunItem,
 } from './store'
-import { RADIO_FAILED, doneLine, failedTitle, problemWords, sessionName, stepLine, stepsWord, type Names } from './words'
+import { RADIO_FAILED, doneLine, failedTitle, plainText, problemWords, sessionName, stepLine, stepsWord, type Names } from './words'
 
 /**
  * Houston's answer, under the field on the desktop (`Feature - Houston`
@@ -142,7 +143,7 @@ function allOptions(step: HoustonStart & HoustonStep): void {
 function MessageReview({ step, names }: { step: Extract<HoustonStep, { op: 'send_message' }>; names: Names }) {
   const id = 'id' in step.session ? step.session.id : null
   const session = useOrbital((s) => (id === null ? undefined : s.sessions[id]))
-  const asks = useOrbital((s) => id !== null && (s.pendingDecisions[id] != null || s.sessions[id]?.pendingDecision != null))
+  const asks = useOrbital((s) => id !== null && asksSomething(id, s))
   return (
     <>
       <Title>Send a message to another session</Title>
@@ -334,7 +335,7 @@ function Done({ view }: { view: Extract<HoustonView, { kind: 'done' }> }) {
 function staysAsItIs(step: HoustonStep, names: Names): string {
   if (step.op === 'send_message') return `The message to ${sessionName(step.session, names)} stays sent.`
   if (step.op === 'delete_tag') return `The tag ${step.name} stays deleted.`
-  return `${stepLine(step, names).map((p) => (typeof p === 'string' ? p : p.strong)).join('')} stays as it is.`
+  return `${plainText(stepLine(step, names))} stays as it is.`
 }
 
 function Failed({ items, others }: { items: readonly RunItem[]; others: HoustonOption[] | null }) {
@@ -351,7 +352,7 @@ function Failed({ items, others }: { items: readonly RunItem[]; others: HoustonO
     <>
       {radio && <Text>{RADIO_FAILED}</Text>}
       <Title>{failedTitle(item.step, several ? at + 1 : null)}</Title>
-      {several ? <RanSteps items={items} names={names} over /> : <Text>{item.error} Nothing was changed.</Text>}
+      {several ? <RanSteps items={items} names={names} over /> : <Text selectable>{item.error} Nothing was changed.</Text>}
       <Title quiet>How do you want to go on?</Title>
       <Options>
         {/* The place of another way is kept while it is looked for, so nothing moves under the pointer. */}
@@ -381,7 +382,7 @@ function NotACommand() {
   const sessionId = useHouston((s) => s.sessionId)
   const canPut = useOrbital((s) => {
     const session = sessionId === null ? undefined : s.sessions[sessionId]
-    return session !== undefined && (session.source !== 'terminal' || session.status === 'ended')
+    return session !== undefined && !isReadOnly(session)
   })
   return (
     <>

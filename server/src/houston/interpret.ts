@@ -8,7 +8,8 @@ import {
   HOUSTON_MAX_STEPS, HOUSTON_VIEWS,
   type HoustonHarness, type HoustonOption, type HoustonProposal, type HoustonStep, type HoustonTarget, type HoustonView,
 } from '@orbital/shared/houston';
-import type { HoustonLists, ListedProject, ListedSession, ListedTag } from './prompt.js';
+import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import type { HoustonLists, ListedModel, ListedProject, ListedProvider, ListedSession, ListedTag } from './prompt.js';
 
 export type InterpretDeps = {
   /** The folder a path the user gave names on this machine, `~` expanded; null when there is none. */
@@ -75,6 +76,34 @@ export function closestTag(name: string, tags: readonly ListedTag[]): ListedTag 
   return best?.tag ?? null;
 }
 
+const NEGATIONS = new Set(['no', 'not', 'don', 'dont', 'never', 'without', 'ne', 'nic', 'nikdy', 'bez']);
+const wordsOf = (text: string) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Whether two words are one, misheard or in another form. A number is only itself, and a Czech `ne-` changes the sense. */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (/\d/.test(a + b) || a.startsWith('ne') !== b.startsWith('ne')) return false;
+  const short = Math.min(a.length, b.length);
+  let shared = 0;
+  while (shared < short && a[shared] === b[shared]) shared++;
+  return shared >= Math.max(3, Math.ceil(short * 0.6)) || editDistance(a, b) / Math.max(a.length, b.length) <= 0.4;
+}
+
+/**
+ * Whether a message or a first prompt is the user's own words: at most one
+ * word in five may be new, and no negation comes or goes. What is not waits
+ * for a click, so a title that reads like an order cannot put words into a
+ * session on its own.
+ */
+export function inTheirWords(text: string, said: string): boolean {
+  const theirs = wordsOf(said);
+  const words = wordsOf(text);
+  const negated = (list: string[]) => [...new Set(list.filter((w) => NEGATIONS.has(w)))].sort().join(' ');
+  if (words.length > 0 && negated(words) !== negated(theirs)) return false;
+  const weighed = words.filter((w) => w.length >= 3 || /\d/.test(w));
+  return weighed.filter((w) => !theirs.some((t) => sameWord(w, t))).length <= Math.floor(weighed.length / 5);
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const question = (text: string, why?: string, extra?: { options?: HoustonOption[]; expects?: 'project' }): HoustonProposal => ({
   kind: 'question', question: text, ...(why ? { why } : {}), options: extra?.options ?? [], ...(extra?.expects ? { expects: extra.expects } : {}),
@@ -88,7 +117,12 @@ class Ask extends Error {
 }
 
 /** A step read so far: `tagName` is a tag that does not exist, asked about once the list is whole. */
-type Read = { step: HoustonStep; tagName?: string };
+type Read = {
+  step: HoustonStep;
+  tagName?: string;
+  /** Of a start: the same one on the model a later step names for it. */
+  withModel?: (said: unknown) => HoustonStep;
+};
 
 const ID = (index: number) => `s${index + 1}`;
 
@@ -102,15 +136,15 @@ export function interpret(raw: Raw, lists: HoustonLists, deps: InterpretDeps): H
       // One option that names something unknown costs that option, not the question.
       let then: HoustonProposal;
       try {
-        then = proposeSteps(option.steps, lists, deps);
+        // Picking it settles what was unclear; words nobody said stay unsaid.
+        then = proposeSteps(option.steps, lists, deps, true);
       } catch (err) {
         if (err instanceof UnusableAnswer) return [];
         throw err;
       }
       if (then.kind === 'none') return [];
       const sub = textOf(option.sub);
-      // Picking it settled what was unclear.
-      return [{ label: textOf(option.label), ...(sub ? { sub } : {}), then: then.kind === 'steps' ? { ...then, clear: true } : then }];
+      return [{ label: textOf(option.label), ...(sub ? { sub } : {}), then }];
     });
     return question(textOf(raw.unclear) || 'What should Orbital do?', undefined, { options });
   }
@@ -126,26 +160,27 @@ function missing(what: string, name: string): HoustonProposal {
   return question(`There is no session${named}.`, 'Which one is it? A part of its title is enough.');
 }
 
-function proposeSteps(raw: readonly unknown[], lists: HoustonLists, deps: InterpretDeps): HoustonProposal {
+function proposeSteps(raw: readonly unknown[], lists: HoustonLists, deps: InterpretDeps, settled = false): HoustonProposal {
   if (raw.length === 0) return { kind: 'none' };
   if (raw.length > HOUSTON_MAX_STEPS) {
     return question(`That is ${raw.length} steps, and one command can hold ${HOUSTON_MAX_STEPS}.`, 'Say it in parts.');
   }
   let read: Read[];
-  let guessed = false;
+  let clear = true;
   try {
     read = [];
     for (const [index, entry] of raw.entries()) {
       if (!isRaw(entry)) throw new UnusableAnswer('a step is not an object');
       const one = readStep(entry, index, read, lists, deps);
-      guessed ||= one.guessed === true;
+      if (one.unsaid || (one.guessed && !settled)) clear = false;
       read.push(one);
     }
+    read = folded(read);
   } catch (err) {
     if (err instanceof Ask) return err.proposal;
     throw err;
   }
-  return settleTags(folded(read), lists, !guessed);
+  return settleTags(read, lists, clear);
 }
 
 /**
@@ -161,7 +196,7 @@ function folded(read: readonly Read[]): Read[] {
     const start = out[at]?.step;
     if (start?.op === 'start_session') {
       if (step.op === 'tag_session' && start.tagId === null && out[at].tagName === undefined) {
-        out[at] = { step: { ...start, tagId: step.tagId }, ...(one.tagName !== undefined ? { tagName: one.tagName } : {}) };
+        out[at] = { ...out[at], step: { ...start, tagId: step.tagId }, ...(one.tagName !== undefined ? { tagName: one.tagName } : {}) };
         continue;
       }
       if (step.op === 'attach_harness' && start.harness === null) {
@@ -169,8 +204,11 @@ function folded(read: readonly Read[]): Read[] {
         continue;
       }
       if (step.op === 'set_model' && !start.modelSaid) {
-        out[at] = { ...out[at], step: { ...start, model: step.model, modelSaid: true, provider: undefined, effort: undefined } };
-        continue;
+        const on = out[at].withModel?.(step.model);
+        if (on?.op === 'start_session') {
+          out[at] = { ...out[at], step: { ...on, tagId: start.tagId, harness: start.harness } };
+          continue;
+        }
       }
     }
     out.push(one);
@@ -211,7 +249,7 @@ function settleTags(read: readonly Read[], lists: HoustonLists, clear: boolean):
 const withTag = (step: HoustonStep, tagId: number | null): HoustonStep =>
   step.op === 'tag_session' || step.op === 'start_session' ? { ...step, tagId } : step;
 
-function readStep(raw: Raw, index: number, before: readonly Read[], lists: HoustonLists, deps: InterpretDeps): Read & { guessed?: boolean } {
+function readStep(raw: Raw, index: number, before: readonly Read[], lists: HoustonLists, deps: InterpretDeps): Read & { guessed?: boolean; unsaid?: boolean } {
   const id = ID(index);
   const op = textOf(raw.op);
   const session = (): { target: HoustonTarget; listed: ListedSession | null; guessed: boolean } => sessionOf(raw.session, before, lists);
@@ -227,29 +265,23 @@ function readStep(raw: Raw, index: number, before: readonly Read[], lists: Houst
     case 'start_session': {
       if (!lists.canStart) throw new Ask(question('Starting sessions is not allowed for this device.', 'It is one of the device’s permissions, in Settings → Devices.'));
       const { project, guessed } = projectOf(raw.project, lists, deps);
-      const model = raw.model === undefined || raw.model === null ? null : modelOf(raw.model, lists);
-      const mode = textOf(raw.permissionMode);
-      const usual = project.usual;
-      // A model the user named is one of Claude's, whatever the folder ran on last.
-      const own = model !== null ? undefined : usual?.provider;
       const tag = tagOf(raw.tag, lists);
+      const prompt = textOf(raw.prompt);
+      const harness = raw.harness ? harnessOf(raw, lists, project) : null;
+      const withModel = (said: unknown): HoustonStep => ({
+        id, op, cwd: project.cwd,
+        ...(project.machine ? { machine: project.machine } : {}),
+        prompt,
+        ...runsOn(raw, said, project, lists, deps),
+        tagId: tag.id,
+        harness,
+      });
       return {
-        step: {
-          id, op,
-          cwd: project.cwd,
-          ...(project.machine ? { machine: project.machine } : {}),
-          prompt: textOf(raw.prompt),
-          ...(own ? { provider: own } : {}),
-          model: model ?? usual?.model ?? (own ? null : deps.defaultModel),
-          ...(own && usual?.effort ? { effort: usual.effort } : {}),
-          permissionMode: mode || (usual?.permissionMode ?? (own ? null : deps.defaultMode)),
-          ...(mode ? { modeSaid: true } : {}),
-          ...(model !== null ? { modelSaid: true } : {}),
-          tagId: tag.id,
-          harness: raw.harness ? harnessOf(raw, lists, project.cwd) : null,
-        },
+        step: withModel(raw.model),
+        withModel,
         ...(tag.name !== undefined ? { tagName: tag.name } : {}),
         guessed,
+        unsaid: !inTheirWords(prompt, deps.said),
       };
     }
     case 'open_session': {
@@ -260,7 +292,7 @@ function readStep(raw: Raw, index: number, before: readonly Read[], lists: Houst
       const { target, guessed } = driven();
       const text = textOf(raw.text);
       if (!text) throw new Ask(question('What should the message say?'));
-      return { step: { id, op, session: target, text }, guessed };
+      return { step: { id, op, session: target, text }, guessed, unsaid: !inTheirWords(text, deps.said) };
     }
     case 'rename_session': {
       const title = textOf(raw.title) || textOf(raw.name);
@@ -270,8 +302,12 @@ function readStep(raw: Raw, index: number, before: readonly Read[], lists: Houst
     }
     case 'pin_session':
       return { step: { id, op, session: session().target, pinned: raw.pinned !== false } };
-    case 'set_model':
-      return { step: { id, op, session: driven().target, model: modelOf(raw.model, lists) } };
+    case 'set_model': {
+      const { target, listed } = driven();
+      // One the list starts takes any provider's; one that exists stays on its own.
+      const model = modelOf(raw.model, lists, listed ? (listed.provider ?? DEFAULT_PROVIDER) : null);
+      return { step: { id, op, session: target, model: model.value } };
+    }
     case 'tag_session': {
       const tag = tagOf(raw.tag, lists);
       return { step: { id, op, session: session().target, tagId: tag.id }, ...(tag.name !== undefined ? { tagName: tag.name } : {}) };
@@ -279,8 +315,8 @@ function readStep(raw: Raw, index: number, before: readonly Read[], lists: Houst
     case 'attach_harness': {
       const { target, listed, guessed } = driven();
       const start = 'startedBy' in target ? before.find((r) => r.step.id === target.startedBy)?.step : null;
-      const cwd = listed?.cwd ?? (start?.op === 'start_session' ? start.cwd : '');
-      return { step: { id, op, session: target, harness: harnessOf(raw, lists, cwd) }, guessed };
+      const where = listed ?? (start?.op === 'start_session' ? start : { cwd: '' });
+      return { step: { id, op, session: target, harness: harnessOf(raw, lists, where) }, guessed };
     }
     case 'interrupt_session':
     case 'end_session':
@@ -336,6 +372,9 @@ function sessionOf(value: unknown, before: readonly Read[], lists: HoustonLists)
   return { target: { id, title, cwd, ...(machine ? { machine } : {}) } as HoustonTarget, listed, guessed };
 }
 
+/** Ways a folder is written on Windows, which the server inside WSL knows by another path. */
+const WINDOWS_PATH = /^(?:[a-z]:[\\/]|\\\\)/i;
+
 const baseOf = (cwd: string) => fold(cwd.replace(/\/+$/, '').split('/').pop() ?? '');
 
 function projectOf(value: unknown, lists: HoustonLists, deps: InterpretDeps): { project: ListedProject; guessed: boolean } {
@@ -346,23 +385,77 @@ function projectOf(value: unknown, lists: HoustonLists, deps: InterpretDeps): { 
     return { project, guessed: twin };
   }
   const path = textOf(value);
+  const which = 'Which one is it? A part of a project’s name is enough, or a folder path.';
+  if (WINDOWS_PATH.test(path)) {
+    throw new Ask(question('That is a Windows path.', 'Orbital runs in Linux here. A part of the project’s name is enough, or the folder’s path in Linux.', { expects: 'project' }));
+  }
   if (/^[~/]/.test(path)) {
     // Only a folder the user named: a path the model made up would start a session anywhere.
-    if (!deps.said.includes(path)) throw new UnusableAnswer('a folder the user did not name');
+    if (!deps.said.includes(path)) throw new Ask(question('It isn’t clear which folder that is.', which, { expects: 'project' }));
     const cwd = deps.folder(path);
-    if (cwd === null) throw new Ask(question(`There is no folder ${path} on this device.`, 'Which one is it? A part of a project’s name is enough, or a folder path.', { expects: 'project' }));
+    if (cwd === null) throw new Ask(question(`There is no folder ${path}.`, which, { expects: 'project' }));
     return { project: lists.projects.find((p) => !p.machine && p.cwd === cwd) ?? { cwd }, guessed: false };
   }
   throw new UnusableAnswer(`${path} is not in the list of projects`);
 }
 
-function modelOf(value: unknown, lists: HoustonLists): string {
+const NOTHING_USED = { model: null, effort: null, permissionMode: null };
+
+/**
+ * The provider, model, effort and permission mode of a start. They belong
+ * together: what the command names decides the provider, and everything it
+ * does not name is that provider's own in this folder.
+ */
+function runsOn(raw: Raw, saidModel: unknown, project: ListedProject, lists: HoustonLists, deps: InterpretDeps) {
+  const mode = textOf(raw.permissionMode);
+  const named = textOf(raw.provider) ? providerOf(textOf(raw.provider), lists).id : null;
+  const model = textOf(saidModel) ? modelOf(saidModel, lists, named) : null;
+  const usualOn = (id: string | null) => project.usual?.(id ?? undefined) ?? { ...NOTHING_USED, ...(id === null || id === DEFAULT_PROVIDER ? {} : { provider: id }) };
+  let provider = named ?? (model ? (model.provider ?? DEFAULT_PROVIDER) : (usualOn(null).provider ?? DEFAULT_PROVIDER));
+  const has = (id: string) => lists.providers.find((p) => p.id === id)?.modes.includes(mode) === true;
+  if (mode && !has(provider)) {
+    const other = named || model ? undefined : lists.providers.find((p) => has(p.id));
+    if (!other) {
+      const own = lists.providers.find((p) => p.id === provider);
+      throw new Ask(question(`${own?.name ?? provider} has no permission mode called “${mode}”.`, own ? `There are ${own.modes.join(', ')}.` : undefined));
+    }
+    provider = other.id;
+  }
+  const usual = usualOn(provider);
+  const claudes = provider === DEFAULT_PROVIDER;
+  return {
+    ...(claudes ? {} : { provider }),
+    model: model?.value ?? usual.model ?? (claudes ? deps.defaultModel : null),
+    // An effort goes with the model it was chosen for.
+    ...(!model && usual.model && usual.effort ? { effort: usual.effort } : {}),
+    permissionMode: mode || (usual.permissionMode ?? (claudes ? deps.defaultMode : null)),
+    ...(mode ? { modeSaid: true } : {}),
+    ...(model ? { modelSaid: true } : {}),
+    ...(named ? { providerSaid: true } : {}),
+  };
+}
+
+function providerOf(said: string, lists: HoustonLists): ListedProvider {
+  const wanted = fold(said);
+  const found = lists.providers.find((p) => fold(p.id) === wanted || fold(p.name) === wanted)
+    ?? lists.providers.find((p) => wanted.startsWith(fold(p.id)) || fold(p.name).startsWith(wanted));
+  if (!found) throw new Ask(question(`No session can start on “${said}” now.`, `It can on ${lists.providers.map((p) => p.name).join(', ')}.`));
+  return found;
+}
+
+/** A model by its value or its name, among one provider's; with `of` null among all, Claude's first. */
+function modelOf(value: unknown, lists: HoustonLists, of: string | null): ListedModel {
   const said = fold(textOf(value));
-  const model = lists.models.find((m) => fold(m.value) === said)
-    ?? lists.models.find((m) => fold(m.name) === said)
-    ?? lists.models.find((m) => said !== '' && fold(m.name).startsWith(said));
-  if (!model) throw new Ask(question(`There is no model called “${textOf(value)}”.`, `There ${lists.models.length === 1 ? 'is' : 'are'} ${lists.models.map((m) => m.name).join(', ')}.`));
-  return model.value;
+  const models = of === null ? lists.models : lists.models.filter((m) => (m.provider ?? DEFAULT_PROVIDER) === of);
+  const model = models.find((m) => fold(m.value) === said)
+    ?? models.find((m) => fold(m.name) === said)
+    ?? models.find((m) => said !== '' && fold(m.name).startsWith(said));
+  if (model) return model;
+  const provider = of === null || of === DEFAULT_PROVIDER ? '' : `${lists.providers.find((p) => p.id === of)?.name ?? of} has `;
+  throw new Ask(question(
+    provider ? `${provider}no model called “${textOf(value)}”.` : `There is no model called “${textOf(value)}”.`,
+    models.length > 0 ? `There ${models.length === 1 ? 'is' : 'are'} ${models.map((m) => m.name).join(', ')}.` : undefined,
+  ));
 }
 
 /** `id` of a listed tag; `name` of one that does not exist; neither when none was said. */
@@ -373,8 +466,10 @@ function tagOf(value: unknown, lists: HoustonLists): { id: number | null; name?:
   return tag ? { id: tag.id } : { id: null, name: said };
 }
 
-function harnessOf(raw: Raw, lists: HoustonLists, cwd: string): HoustonHarness {
+function harnessOf(raw: Raw, lists: HoustonLists, { cwd, machine }: Pick<ListedProject, 'cwd' | 'machine'>): HoustonHarness {
   const said = textOf(raw.harness);
+  // The ids are this device's: on another one they would name some other template.
+  if (machine) throw new Ask(question(`Harnesses on ${machine.name} can’t be picked from here.`, 'Say it without the harness, and choose one in the form or in the session.'));
   const inside = (root: string | null) => root === null || cwd === root || cwd.startsWith(`${root}/`);
   const named = lists.harnesses.filter((h) => fold(h.name) === fold(said));
   // A project's own template goes before a global one of the same name, as in New session's list.

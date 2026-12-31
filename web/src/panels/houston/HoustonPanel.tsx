@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation'
 import { Answer } from '../../houston/Answer'
@@ -18,6 +18,7 @@ import { formatElapsed } from '../../lib/format'
 import { useViewportWidth } from '../../lib/useViewportWidth'
 import { useMapInsets } from '../../map/shell/MapShell'
 import { openSettingsSection, useOrbital } from '../../store/store'
+import { Button, type ButtonProps } from '../../ui/Button'
 import { useEscapeLayer } from '../../ui/escapeLayer'
 import { usePresence } from '../../ui/usePresence'
 import { AgainGlyph, MicGlyph } from '../dictation/DictationControl'
@@ -33,8 +34,9 @@ import { installDesktopHouston } from './desktopPlatform'
 
 /** 88b's card. */
 const WIDTH_PX = 592
+/** 88b: under the top edge of the map. */
 const TOP_PX = 16
-/** The least it keeps from what stands beside it. */
+/** The least it keeps from the sidebar and the session: the same as from the top, no artboard says. */
 const SIDE_PX = 16
 /** 88j: it drops in; it goes the same way, a little quicker. */
 const ENTER_MS = 180
@@ -206,21 +208,9 @@ function CommandField({ hidden, view, speaks }: { hidden: boolean; view: Houston
   )
 }
 
-function FieldButton({ tone = 'plain', className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'plain' | 'run' | 'lit' }) {
-  const tones = {
-    plain: 'border-line/18 bg-transparent text-ink-500/90 hover:border-line/34 hover:text-ink-100',
-    run: 'border-line/30 bg-line/10 text-ink-100 hover:bg-line/16',
-    lit: 'border-accent/70 bg-accent/18 text-accent',
-  }
-  return (
-    <button
-      type="button"
-      // The caret stays in the text.
-      onMouseDown={(e) => e.preventDefault()}
-      className={`flex h-8 flex-none cursor-pointer items-center justify-center gap-[7px] whitespace-nowrap rounded-lg border fs-12.5 font-semibold transition-colors disabled:cursor-default disabled:opacity-40 ${tones[tone]} ${className}`}
-      {...rest}
-    />
-  )
+/** A button of the field; the caret stays in the text. */
+function FieldButton(props: Omit<ButtonProps, 'className'>) {
+  return <Button variant="field" size="command-field" onMouseDown={(e) => e.preventDefault()} {...props} />
 }
 
 const Status = ({ children }: { children: ReactNode }) => (
@@ -240,11 +230,11 @@ function Controls({ mic, phase, speaks, view, text }: {
     return (
       <div className={row}>
         <Status>listening {formatElapsed(mic.seconds * 1000)}</Status>
-        <FieldButton className="px-[11px]" onClick={() => mic.dispatch({ type: 'again' })}>
+        <FieldButton onClick={() => mic.dispatch({ type: 'again' })}>
           <AgainGlyph />
           Record again
         </FieldButton>
-        <FieldButton tone="lit" className="px-[11px]" aria-label="Done" onClick={press}>
+        <FieldButton variant="field-lit" aria-label="Done" onClick={press}>
           <MicGlyph />
           <span className="text-ink-100">Done</span>
         </FieldButton>
@@ -255,7 +245,7 @@ function Controls({ mic, phase, speaks, view, text }: {
     return (
       <div className={row}>
         <Status>transcribing…</Status>
-        <FieldButton className="w-8 p-0" disabled aria-label="Speak">
+        <FieldButton size="command-field-icon" disabled aria-label="Speak">
           <MicGlyph />
         </FieldButton>
       </div>
@@ -265,7 +255,7 @@ function Controls({ mic, phase, speaks, view, text }: {
     return (
       <div className={row}>
         <Status>understanding…</Status>
-        <FieldButton className="px-[11px]" onClick={stopThinking}>Stop</FieldButton>
+        <FieldButton onClick={stopThinking}>Stop</FieldButton>
       </div>
     )
   }
@@ -273,11 +263,11 @@ function Controls({ mic, phase, speaks, view, text }: {
   return (
     <div className={row}>
       {speaks && (
-        <FieldButton className="w-8 p-0" aria-label="Speak" title="Speak" disabled={busy} onClick={press}>
+        <FieldButton size="command-field-icon" aria-label="Speak" title="Speak" disabled={busy} onClick={press}>
           <MicGlyph />
         </FieldButton>
       )}
-      <FieldButton tone="run" className="px-[11px]" disabled={busy || !text.trim()} onClick={() => void submitHouston()}>
+      <FieldButton variant="field-run" disabled={busy || !text.trim()} onClick={() => void submitHouston()}>
         Run
         <span aria-hidden className="font-mono fs-11 font-medium">⏎</span>
       </FieldButton>

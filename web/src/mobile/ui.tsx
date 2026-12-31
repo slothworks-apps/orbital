@@ -135,6 +135,9 @@ export function PrimaryButton({
  * Views` 69e): ‹ and › in a 44px square, and the wide ↩ between them, in a
  * fainter outline with 12px corners.
  *
+ * `variant="tall"` and `variant="tall-narrow"` stand beside Houston's disc
+ * (`Feature - Houston` 88g): 64px tall, sharing the row or 120px wide.
+ *
  * `tone="loses"` is the outlined action that throws something away
  * (`Feature - Work in a worktree` 63f/63g: *Discard, remove*): the soft error
  * ink on its border and label, never a red fill. On `text`, the softer error
@@ -143,7 +146,7 @@ export function PrimaryButton({
 export function SecondaryButton({
   children, onClick, disabled, type = 'button', variant = 'screen', tone, 'aria-label': ariaLabel,
 }: Omit<ButtonProps, 'variant'> & {
-  variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar'
+  variant?: ButtonProps['variant'] | 'compact' | 'row-pill' | 'text' | 'square' | 'bar' | 'tall' | 'tall-narrow'
   /**
    * `loses` for what destroys something. On `text`, `accent` and `muted` are
    * `Feature - Move session folder` 75c's sheet: Continue in accent ink at
@@ -167,6 +170,19 @@ export function SecondaryButton({
               ? 'w-full rounded-[12px] fs-14.5 font-medium text-ink-900/70'
               : `rounded-[10px] fs-14 font-semibold ${tone === 'loses' ? 'text-danger-soft' : 'text-ink-100'}`,
         ].join(' ')}
+      >
+        {children}
+      </button>
+    )
+  }
+  if (variant === 'tall' || variant === 'tall-narrow') {
+    return (
+      <button
+        type={type}
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        className={`flex h-16 items-center justify-center gap-2 rounded-[18px] border border-line/24 bg-transparent p-0 fs-15 font-semibold text-ink-100 disabled:opacity-40 ${variant === 'tall' ? 'min-w-0 flex-1' : 'w-[120px] flex-none'}`}
       >
         {children}
       </button>

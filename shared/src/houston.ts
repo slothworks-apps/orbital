@@ -8,6 +8,8 @@
  * class that says whether it waits for a click, and the shapes of the route.
  */
 
+import { DEFAULT_PROVIDER, type LastUsed } from './providers.js';
+
 export const HOUSTON_SETTING = {
   /** The Labs switch: off, Houston shows nowhere and nothing is sent. */
   enabled: 'houston_enabled',
@@ -67,6 +69,8 @@ export type HoustonStart = {
   modeSaid?: boolean;
   /** The command named the model itself; otherwise it is the folder's usual one. */
   modelSaid?: boolean;
+  /** The command named the provider itself. */
+  providerSaid?: boolean;
   tagId: number | null;
   harness: HoustonHarness | null;
 };
@@ -167,6 +171,62 @@ export function withoutStep(steps: readonly HoustonStep[], id: string): HoustonS
   return steps.filter((step) => !gone.has(step.id));
 }
 
+/** What a new session runs on where the command does not say. `provider` is absent for Claude; a null is left to the default. */
+export type HoustonUsual = { provider?: string; model: string | null; effort: string | null; permissionMode: string | null };
+
+/**
+ * What New session would open this folder on: the provider last used here
+ * while it can run, else Claude, each with its own last model, effort and
+ * mode. `provider` asks for one of them instead. A mode that never asks is
+ * picked on purpose each time, so it is never the usual one.
+ */
+export function usualIn(
+  folder: { last?: { provider: string; model: string | null; effort: string | null }; lastUsed?: Record<string, LastUsed | undefined> },
+  knows: { ready: (provider: string) => boolean; neverAsks: (provider: string, mode: string) => boolean; remembersModel: boolean },
+  provider?: string,
+): HoustonUsual {
+  const last = folder.last;
+  const id = provider ?? (last && last.provider !== DEFAULT_PROVIDER && knows.ready(last.provider) ? last.provider : DEFAULT_PROVIDER);
+  const used = folder.lastUsed?.[id] ?? (last?.provider === id ? { ...last, permissionMode: null } : null);
+  const mode = used?.permissionMode ?? null;
+  const forgets = id === DEFAULT_PROVIDER && !knows.remembersModel;
+  return {
+    ...(id === DEFAULT_PROVIDER ? {} : { provider: id }),
+    model: forgets ? null : (used?.model ?? null),
+    // It was chosen for that model.
+    effort: forgets ? null : (used?.effort ?? null),
+    permissionMode: mode === null || knows.neverAsks(id, mode) ? null : mode,
+  };
+}
+
+/** How another device's ids are said here. `tag` throws for one it cannot name, so it never becomes another tag. */
+export type HoustonIds = { tag: (id: number) => number; machine?: (machine: HoustonMachine | undefined) => HoustonMachine | undefined };
+
+export function mapStep(step: HoustonStep, ids: HoustonIds): HoustonStep {
+  switch (step.op) {
+    case 'start_session':
+      return {
+        ...step,
+        tagId: step.tagId === null ? null : ids.tag(step.tagId),
+        ...(ids.machine ? { machine: ids.machine(step.machine) } : {}),
+      };
+    case 'tag_session':
+      return { ...step, tagId: step.tagId === null ? null : ids.tag(step.tagId) };
+    case 'delete_tag':
+      return { ...step, tagId: ids.tag(step.tagId) };
+    default:
+      return step;
+  }
+}
+
+export function mapProposal(proposal: HoustonProposal, ids: HoustonIds): HoustonProposal {
+  if (proposal.kind === 'steps') return { ...proposal, steps: proposal.steps.map((step) => mapStep(step, ids)) };
+  if (proposal.kind === 'question') {
+    return { ...proposal, options: proposal.options.map((option) => ({ ...option, then: mapProposal(option.then, ids) })) };
+  }
+  return proposal;
+}
+
 export type HoustonOption = { label: string; sub?: string; then: HoustonProposal };
 
 export type HoustonProposal =
@@ -194,7 +254,8 @@ export type HoustonStepOutcome = {
 
 /** What an answer, or a request for another way, follows. A command is otherwise understood on its own. */
 export type HoustonFollowUp =
-  | { kind: 'question'; command: string; question: string; options: string[] }
+  /** `done`: what an earlier part of the command already did, when the question came after a failure. */
+  | { kind: 'question'; command: string; question: string; options: string[]; done?: HoustonStepOutcome[] }
   | { kind: 'failure'; command: string; steps: HoustonStepOutcome[] };
 
 /** A session of another device of the group, as the client shows it: the Mac that answers knows only its own. */
@@ -204,6 +265,8 @@ export type HoustonElsewhere = {
   cwd: string;
   machine: HoustonMachine;
   provider?: string;
+  /** The profile it runs under, as that device numbers them; without it the title stays out of the question. */
+  claudeDirId?: number;
   state: string;
   tagIds: number[];
   readOnly?: boolean;

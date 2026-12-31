@@ -3,10 +3,10 @@
  * 88d–88g). Radio chatter (Settings → Houston) changes only its own lines:
  * what failed, why, and what a click is about to do stay plain beside them.
  */
-import type { HoustonStep, HoustonTarget } from '@orbital/shared/houston'
+import type { HoustonMachine, HoustonStep, HoustonTarget } from '@orbital/shared/houston'
 import type { HoustonProblem } from './api'
-import { clockTime } from '../lib/appUpdate'
-import { homePath } from '../lib/format'
+import { formatResetAt } from '../lib/limits'
+import { folderName } from '../lib/relocation'
 
 /** A run of a line; `strong` is a name in it. */
 export type Piece = string | { strong: string }
@@ -14,6 +14,8 @@ export type Piece = string | { strong: string }
 export type Names = {
   tag(id: number): string
   model(value: string): string
+  /** The device a new session starts on; null where it goes without saying. */
+  device(machine: HoustonMachine | undefined): string | null
   /** The session's title as it is now; null when it is not in the list. */
   title(id: string): string | null
   /** The folder of the session a step of this command starts. */
@@ -29,7 +31,6 @@ export function tagName(step: HoustonStep, names: Names): string | null {
 }
 
 const strong = (text: string): Piece => ({ strong: text })
-export const folderName = (cwd: string) => cwd.replace(/\/+$/, '').split('/').pop() || homePath(cwd)
 
 export const plainText = (pieces: readonly Piece[]) => pieces.map((p) => (typeof p === 'string' ? p : p.strong)).join('')
 
@@ -41,12 +42,17 @@ export function sessionName(target: HoustonTarget, names: Names): string {
   return names.title(target.id) || target.title || `the session in ${folderName(target.cwd)}`
 }
 
+function onDevice(machine: HoustonMachine | undefined, names: Names): string[] {
+  const device = names.device(machine)
+  return device === null ? [] : [` on ${device}`]
+}
+
 /** A step as a row of a list says it (88e). */
 export function stepLine(step: HoustonStep, names: Names): Piece[] {
   const session = 'session' in step ? strong(sessionName(step.session, names)) : ''
   switch (step.op) {
     case 'start_session':
-      return ['Start a session in ', strong(folderName(step.cwd)), ...(step.machine ? [` on ${step.machine.name}`] : [])]
+      return ['Start a session in ', strong(folderName(step.cwd)), ...onDevice(step.machine, names)]
     case 'open_session':
       return ['Open ', session]
     case 'open_view':
@@ -108,7 +114,7 @@ function donePlain(step: HoustonStep, names: Names): Piece[] {
     case 'start_session':
       return [
         'Session started in ', strong(folderName(step.cwd)),
-        ...(step.machine ? [` on ${step.machine.name}`] : []),
+        ...onDevice(step.machine, names),
         ...(tagName(step, names) !== null ? [`, tagged ${tagName(step, names)}`] : []),
         '.',
       ]
@@ -177,7 +183,7 @@ export function problemWords(problem: HoustonProblem, host: string, radio = fals
     switch (problem.error) {
       case 'limit':
         return {
-          title: problem.until ? `Claude’s limit is used up until ${clock(problem.until)}` : 'Claude’s limit is used up',
+          title: problem.until ? `Claude’s limit is used up until ${formatResetAt(new Date(problem.until).toISOString())}` : 'Claude’s limit is used up',
           text: `Houston needs Claude to understand a command. ${kept}`,
         }
       case 'signed_out':
@@ -195,10 +201,4 @@ export function problemWords(problem: HoustonProblem, host: string, radio = fals
     }
   })()
   return radio ? { ...words, text: `Comms are down. ${words.text}` } : words
-}
-
-function clock(at: number): string {
-  const time = clockTime(at)
-  const day = new Date(at)
-  return day.toDateString() === new Date().toDateString() ? time : `${day.toLocaleDateString('en-GB', { weekday: 'long' })} ${time}`
 }

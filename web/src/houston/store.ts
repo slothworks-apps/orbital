@@ -11,19 +11,20 @@
  * - An answer that comes after Stop, a close or a newer command is dropped.
  * - A step that failed stops the list, and nothing goes on without a click.
  * - A click that goes on after a failure covers only what was agreed to: a
- *   step that always waits and was not in the list is shown again first.
+ *   step that starts work or always waits, and was not in the list just so,
+ *   is shown again first.
  */
 import { create } from 'zustand'
 import {
   HOUSTON_MAX_ELSEWHERE, classOf, dependentsOf, parseHoustonSettings, waitsForClick, withoutStep,
-  type HoustonElsewhere, type HoustonFollowUp, type HoustonOption, type HoustonProposal, type HoustonStep,
+  type HoustonElsewhere, type HoustonFollowUp, type HoustonOption, type HoustonProposal, type HoustonStep, type HoustonStepOutcome,
 } from '@orbital/shared/houston'
-import type { ApiSession } from '../lib/types'
+import { asksForHuman, isReadOnly, type ApiSession } from '../lib/types'
 import { useOrbital } from '../store/store'
 import { askHouston, type HoustonProblem } from './api'
 import { currentNames } from './names'
 import { houstonPlatform } from './platform'
-import { runStep, targetId, whyFailed, type StepResult } from './run'
+import { runStep, StepRefused, targetId, whyFailed, type StepResult } from './run'
 import { doneLine, failedTitle, plainText } from './words'
 
 export type ItemState = 'pending' | 'running' | 'done' | 'failed' | 'skipped'
@@ -86,7 +87,7 @@ export function openHouston(): void {
   const { view, open } = get()
   if (open) return
   // What waits keeps the session it was said over.
-  const waits = view.kind !== 'empty' && view.kind !== 'problem'
+  const waits = houstonWaits(view) || view.kind === 'thinking'
   set({ open: true, ...(waits ? {} : { sessionId: houstonPlatform().currentSession() }) })
 }
 
@@ -99,7 +100,8 @@ export function closeHouston(): void {
   const { view, open } = get()
   if (!open) return
   if (view.kind === 'thinking') stopThinking()
-  if (view.kind === 'done' || view.kind === 'none') set({ open: false, ...CLEAR })
+  // An Undo still under way reports in a notice, or stays to be seen where there is none.
+  if (view.kind === 'none' || (view.kind === 'done' && (!view.undoing || houstonPlatform().notices))) set({ open: false, ...CLEAR })
   else set({ open: false })
 }
 
@@ -139,26 +141,27 @@ let before: HoustonView | null = null
 /** What the text follows, as the Mac is told it. */
 function followUp(view: HoustonView, asked: string): HoustonFollowUp | undefined {
   if (view.kind === 'question') {
-    return { kind: 'question', command: asked, question: view.question, options: view.options.map((o) => o.label) }
+    return {
+      kind: 'question', command: asked, question: view.question, options: view.options.map((o) => o.label),
+      ...(earlier.length > 0 ? { done: outcomes(earlier) } : {}),
+    }
   }
   if (view.kind === 'failed') return failure(view.items, asked)
   return undefined
 }
 
-function failure(items: readonly RunItem[], command: string): HoustonFollowUp {
-  return {
-    kind: 'failure',
-    command,
-    steps: items
-      .filter((item) => item.state !== 'skipped')
-      .map((item) => ({
-        step: item.step,
-        state: item.state === 'done' ? 'done' : item.state === 'failed' ? 'failed' : 'not_run',
-        ...(item.made?.sessionId ? { sessionId: item.made.sessionId } : {}),
-        ...(item.error ? { error: item.error } : {}),
-      })),
-  }
+function outcomes(items: readonly RunItem[]): HoustonStepOutcome[] {
+  return items
+    .filter((item) => item.state !== 'skipped')
+    .map((item) => ({
+      step: item.step,
+      state: item.state === 'done' ? 'done' : item.state === 'failed' ? 'failed' : 'not_run',
+      ...(item.made?.sessionId ? { sessionId: item.made.sessionId } : {}),
+      ...(item.error ? { error: item.error } : {}),
+    }))
 }
+
+const failure = (items: readonly RunItem[], command: string): HoustonFollowUp => ({ kind: 'failure', command, steps: outcomes(items) })
 
 /** Run, ⏎, or a take that was just transcribed: the text goes to be understood. */
 export async function submitHouston(): Promise<void> {
@@ -182,7 +185,7 @@ export async function submitHouston(): Promise<void> {
     return
   }
   const command = asked ? `${asked}, ${said}` : said
-  const kept = from.kind === 'failed' ? from.items.filter((item) => item.state === 'done') : []
+  const kept = from.kind === 'failed' ? from.items.filter((item) => item.state === 'done') : from.kind === 'question' ? earlier : []
   before = null
   present(answer.proposal, command, kept)
 }
@@ -209,9 +212,10 @@ export function elsewhere(sessions: Record<string, ApiSession> = useOrbital.getS
       cwd: s.cwd,
       machine: { id: s.machine!.id, name: s.machine!.name },
       ...(s.provider ? { provider: s.provider } : {}),
-      state: s.status === 'needs_input' ? (s.pendingDecision ? 'needs input' : 'done') : s.status,
+      ...(s.claudeDirId !== undefined ? { claudeDirId: s.claudeDirId } : {}),
+      state: s.status === 'needs_input' ? (asksForHuman(s) ? 'needs input' : 'done') : s.status,
       tagIds: s.tagIds,
-      ...(s.source === 'terminal' && s.status !== 'ended' ? { readOnly: true } : {}),
+      ...(isReadOnly(s) ? { readOnly: true } : {}),
     }))
 }
 
@@ -317,7 +321,11 @@ function nextOf(items: readonly RunItem[]): RunItem | undefined {
 
 const madeBy = (items: readonly RunItem[]) => new Map(items.flatMap((i) => (i.state === 'done' && i.made ? [[i.step.id, i.made] as const] : [])))
 
+/** The list that runs now; another number is nobody's any more (`forgetHouston`). */
+let runs = 0
+
 async function run(start: RunItem[]): Promise<void> {
+  const mine = ++runs
   earlier = []
   let items = start
   const put = (step: HoustonStep, change: Partial<RunItem>) => {
@@ -331,7 +339,18 @@ async function run(start: RunItem[]): Promise<void> {
     if (view.kind === 'running' && view.stopping) break
     const { step } = item
     if (isWindow(step)) {
-      openIt(items, step)
+      try {
+        openIt(items, step)
+      } catch (err) {
+        const why = whyFailed(err, null, houstonPlatform().hostName())
+        if (items.length === 1) {
+          set({ text: '', asked: command(), sent: null, view: { kind: 'question', question: why, options: [] } })
+          return
+        }
+        put(step, { state: 'failed', error: why })
+        failed(items)
+        return
+      }
       if (items.length === 1) {
         // It is on screen; there is nothing more to say.
         set({ open: false, ...CLEAR })
@@ -343,20 +362,24 @@ async function run(start: RunItem[]): Promise<void> {
     put(step, { state: 'running', error: undefined })
     try {
       const made = await runStep(step, madeBy(items), item.launchId)
+      if (mine !== runs) return
       put(step, { state: 'done', made })
     } catch (err) {
+      if (mine !== runs) return
       put(step, { state: 'failed', error: whyFailed(err, machineOf(step), houstonPlatform().hostName()) })
       failed(items)
       return
     }
   }
   set({ view: { kind: 'done', items, undoing: false } })
-  if (!get().open) tellDone(items)
+  if (!get().open && houstonPlatform().notices) tellDone(items)
 }
 
 function openIt(items: readonly RunItem[], step: HoustonStep): void {
-  if (step.op === 'open_view') houstonPlatform().openView(step.view)
-  else if (step.op === 'open_session') houstonPlatform().openSession(targetId(step.session, madeBy(items)))
+  if (step.op === 'open_view') {
+    const why = houstonPlatform().openView(step.view)
+    if (why !== null) throw new StepRefused(why)
+  } else if (step.op === 'open_session') houstonPlatform().openSession(targetId(step.session, madeBy(items)))
 }
 
 function machineOf(step: HoustonStep): string | null {
@@ -376,7 +399,8 @@ const command = () => get().asked || get().sent || get().text
 function failed(items: RunItem[]): void {
   const asked = command()
   set({ text: '', asked, sent: null, view: { kind: 'failed', items, others: null } })
-  if (!get().open) tell(failedWords(items), { label: 'Open', run: openHouston })
+  // It waits for an answer, so it stays until it is seen.
+  if (!get().open) tell(failedWords(items), { label: 'Open', run: openHouston }, 'error')
   void ask('', failure(items, asked)).then((answer) => {
     if (!answer) return
     const { view } = get()
@@ -420,7 +444,7 @@ export function leaveIt(): void {
   else set({ text: asked, asked: '', sent: null, view: { kind: 'empty' } })
 }
 
-/** Another way around the failure. The click runs it, unless it holds a step that always waits and was not in the list. */
+/** Another way around the failure. The click runs it, unless it holds a step that can wait for a click and was not in the list just so. */
 export function pickAnotherWay(option: HoustonOption): void {
   const { view, asked } = get()
   if (view.kind !== 'failed') return
@@ -433,15 +457,17 @@ export function pickAnotherWay(option: HoustonOption): void {
   const { steps } = option.then
   const agreed = new Set(view.items.filter((item) => item.state !== 'done').map((item) => sameStep(item.step)))
   set({ text: asked, asked: '', sent: asked })
-  if (steps.every((step) => classOf(step) !== 'confirm' || agreed.has(sameStep(step)))) void run(itemsOf(steps))
+  if (steps.every((step) => classOf(step) === 'now' || agreed.has(sameStep(step)))) void run(itemsOf(steps))
   else set({ view: { kind: 'review', steps } })
 }
 
-/** What a step that always waits does, and to what. */
-function sameStep(step: HoustonStep): string {
-  if (step.op === 'delete_tag') return `${step.op} ${step.tagId}`
-  if (step.op === 'start_session') return `${step.op} ${step.machine?.id ?? ''} ${step.cwd} ${step.permissionMode ?? ''}`
-  return `${step.op} ${'session' in step && 'id' in step.session ? step.session.id : step.id}`
+/** All that a step does, its place in the list apart: two that differ in any value are not the same one. */
+function sameStep({ id: _id, tagFrom: _tagFrom, ...step }: HoustonStep): string {
+  const values = (of: object) => JSON.stringify(Object.entries(of).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b)))
+  if (!('session' in step)) return values(step)
+  // A title may have changed meanwhile; the session is its id.
+  const session = 'id' in step.session ? step.session.id : 'started'
+  return values({ ...step, session })
 }
 
 // ── after ──
@@ -490,8 +516,10 @@ export function openDone(id: string): void {
   houstonPlatform().openSession(id)
 }
 
-function tell(message: string, action?: { label: string; run: () => void }): void {
-  useOrbital.setState({ toast: { kind: 'info', message, ...(action ? { action } : {}) } })
+/** A notice, where the window has them; an `error` one stays until it is seen. */
+function tell(message: string, action?: { label: string; run: () => void }, kind: 'info' | 'error' = 'info'): void {
+  if (!houstonPlatform().notices) return
+  useOrbital.setState({ toast: { kind, message, ...(action ? { action } : {}) } })
 }
 
 /** The field is closed: the result comes as the usual reply, and leaves nothing behind in the field. */
@@ -519,12 +547,16 @@ export function handTextOver(to: 'new' | 'composer'): void {
   const { text, sessionId } = get()
   set({ open: false, ...CLEAR })
   if (to === 'new') houstonPlatform().newSessionWithPrompt(text)
-  else if (sessionId !== null) houstonPlatform().putInComposer(sessionId, text)
+  else if (sessionId !== null) {
+    const draft = useOrbital.getState().composerDrafts[sessionId]?.trim()
+    houstonPlatform().putInComposer(sessionId, draft ? `${draft}\n${text}` : text)
+  }
 }
 
-/** The switch in Labs went off: nothing of it stays. */
+/** The switch in Labs went off: nothing of it stays, and a list that runs ends with the step it is on. */
 export function forgetHouston(): void {
   stopAsking()
+  runs++
   earlier = []
   before = null
   set({ open: false, sessionId: null, ...CLEAR })

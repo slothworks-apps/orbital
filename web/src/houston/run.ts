@@ -37,8 +37,9 @@ export function targetId(target: HoustonTarget, made: Made): string {
 }
 
 /** Whether the session waits for an answer, which a message would be taken as. */
-export function asksSomething(id: string): boolean {
-  const state = useOrbital.getState()
+export function asksSomething(
+  id: string, state: Pick<ReturnType<typeof useOrbital.getState>, 'pendingDecisions' | 'sessions'> = useOrbital.getState(),
+): boolean {
   return state.pendingDecisions[id] != null || state.sessions[id]?.pendingDecision != null
 }
 
@@ -136,10 +137,10 @@ async function removeTag(id: number): Promise<void> {
 
 /** New session's progress list switch remembers the folder; a session started from here gets what it would. */
 async function progressListHere(step: Extract<HoustonStep, { op: 'start_session' }>): Promise<boolean> {
-  if (step.machine || (step.provider ?? DEFAULT_PROVIDER) !== DEFAULT_PROVIDER) return false
+  if ((step.provider ?? DEFAULT_PROVIDER) !== DEFAULT_PROVIDER) return false
   if (!progressListEnabled(useOrbital.getState().settings)) return false
   try {
-    return (await api.listProjects()).find((row) => row.cwd === step.cwd)?.lastProgressList === true
+    return (await api.listProjects(step.machine?.id)).find((row) => row.cwd === step.cwd)?.lastProgressList === true
   } catch {
     return false
   }

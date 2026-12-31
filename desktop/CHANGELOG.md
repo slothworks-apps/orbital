@@ -4,7 +4,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Added
-- Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it, or several of these at once. What can't be taken back always waits for your click, and the rest has Undo. Off by default: Settings → Labs → Houston, then the button beside Search or ⌘⇧K (Ctrl+Shift+K). Speaking needs Dictation.
+- Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it, or several of these at once. Ending a session, deleting a tag and several steps at once always wait for your click; what can be taken back has Undo, a message once sent does not. Off by default: Settings → Labs → Houston, then the button beside Search or ⌘⇧K (Alt+Shift+K on Windows and Linux). Speaking needs Dictation.
 ### Fixed
 - New session opened to start a session again without a worktree keeps that session's model instead of going back to the default one.
 

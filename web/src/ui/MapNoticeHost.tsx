@@ -10,7 +10,7 @@ import { useNoticeSwap } from './useNoticeSwap'
 const NOTICE_TOP_PX = 14
 /** 1a: the toast's width; it narrows with a narrower strip. */
 const NOTICE_WIDTH_PX = 540
-/** The gap between Houston's open field and the notice under it. */
+/** The gap between Houston's open field and the notice under it; no artboard draws the two together. */
 const UNDER_HOUSTON_PX = 10
 /** A session window has no map: its strip is the whole window. */
 const NO_INSETS = { left: 0, right: 0 }

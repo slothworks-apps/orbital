@@ -34,10 +34,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'outline-touch'
     | 'outline-quiet'
     | 'outline-clear'
+    | 'field'
+    | 'field-run'
+    | 'field-lit'
     | 'primary-choice'
     | 'outline-choice'
     | 'foot-chip'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch' | 'command-answer' | 'command-answer-touch'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch' | 'command-answer' | 'command-answer-touch' | 'command-field' | 'command-field-icon'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -135,6 +138,10 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   'outline-quiet': 'bg-transparent text-ink-100 font-semibold border border-line/16 hover:border-line/30',
   // `Feature - Houston` 88d–88g: Open, Undo, Cancel and Try again, a line/24 hairline in bright ink.
   'outline-clear': 'bg-transparent text-ink-100 font-semibold border border-line/24 hover:bg-line/8 active:bg-line/8',
+  // `Feature - Houston` 88b, 88c: what stands in the command field — Record again and the mic, Run, and Done while it listens.
+  field: 'bg-transparent text-ink-500/90 font-semibold border border-line/18 hover:border-line/34 hover:text-ink-100',
+  'field-run': 'bg-line/10 text-ink-100 font-semibold border border-line/30 hover:bg-line/16',
+  'field-lit': 'bg-accent/18 text-accent font-semibold border border-accent/70',
   // `Feature - Move session folder` 75b `BTN.pri`: the folder-gone strip's
   // filled choice — the accent fill under an edge of its own colour, so it
   // is exactly as tall and wide as the outlined one beside it.
@@ -244,10 +251,13 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'ask-touch': 'h-13 whitespace-nowrap px-3 fs-15',
   // `Feature - Armed alert` 81i's Play beside the sound picker: 30px tall, 12px sides at 12.5px, 7px radius, its glyph 7px off.
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
-  // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
   // 88d–88f: the buttons under Houston's answer; 88g's are the thumb's height.
   'command-answer': 'h-8 whitespace-nowrap px-3.5 fs-13',
   'command-answer-touch': 'h-13 whitespace-nowrap px-3 fs-15',
+  // 88b, 88c: inside the field, 32px tall, 11px sides at 12.5px; the mic alone is a square.
+  'command-field': 'h-8 flex-none gap-[7px] whitespace-nowrap px-[11px] fs-12.5',
+  'command-field-icon': 'h-8 w-8 flex-none p-0',
+  // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
   foot: 'h-6 whitespace-nowrap px-[9px] fs-10 tracking-[0.04em]',
 }
 

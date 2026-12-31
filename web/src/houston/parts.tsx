@@ -21,9 +21,10 @@ export function Title({ children, quiet = false }: { children: ReactNode; quiet?
   )
 }
 
-export function Text({ children }: { children: ReactNode }) {
+/** `selectable`: words worth copying, a reason a step failed. */
+export function Text({ children, selectable = false }: { children: ReactNode; selectable?: boolean }) {
   const touch = useTouch()
-  return <p className={`m-0 max-w-[520px] leading-[1.55] text-ink-600/88 ${touch ? 'fs-14' : 'fs-13'}`}>{children}</p>
+  return <p data-selectable={selectable || undefined} className={`m-0 max-w-[520px] leading-[1.55] text-ink-600/88 ${touch ? 'fs-14' : 'fs-13'}`}>{children}</p>
 }
 
 /** The quiet word on what nothing can take back; it sits on the step itself (88e). */

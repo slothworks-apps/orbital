@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
-import type { HoustonMachine, HoustonStart, HoustonStep, HoustonTarget } from '@orbital/shared/houston'
+import { useShallow } from 'zustand/react/shallow'
+import { DEFAULT_PROVIDER, type ApiProvider } from '@orbital/shared/providers'
+import { usualIn, type HoustonMachine, type HoustonStart, type HoustonStep, type HoustonTarget } from '@orbital/shared/houston'
 import { api } from '../lib/api'
 import type { DirectoryRow } from '../lib/directorySearch'
 import { homePath } from '../lib/format'
 import { modelByAnyId, modelChipLabel } from '../lib/models'
-import { lastUsedHere, providerById, providerCatalog } from '../lib/providers'
+import { providerById, providerCatalog, providerModes, sessionCatalog, sessionProvider } from '../lib/providers'
 import { tagColor, type HarnessTemplate, type OrbitalModel } from '../lib/types'
+import { useClaudeDirModels } from '../lib/useClaudeDirModels'
 import { recentDirectories } from '../lib/worktree'
 import { useOrbital } from '../store/store'
-import { useProviders } from '../store/useProviders'
+import { useProviders, useSessionProvider } from '../store/useProviders'
 import { Chip } from '../ui/Chip'
 import { TextArea } from '../ui/Input'
 import { Select, type SelectOption } from '../ui/Select'
@@ -62,38 +64,27 @@ function useFolders(): Folder[] {
   return folders
 }
 
-/** What New session would open this folder on, for everything the command did not say (`houston/routes.ts` reads the same). */
-function usualHere(row: DirectoryRow, step: StartStep, rememberModel: boolean): Partial<HoustonStart> {
-  const provider = step.modelSaid ? (step.provider ?? DEFAULT_PROVIDER) : (row.last?.provider ?? DEFAULT_PROVIDER)
-  const used = lastUsedHere(row, provider)
-  const mode = used?.permissionMode ?? null
+/** What New session would open this folder on, for everything the command did not say (`usualIn`, as the Mac reads it). */
+function usualHere(row: DirectoryRow, step: StartStep, remembersModel: boolean, providers: readonly ApiProvider[]): Partial<HoustonStart> {
+  const named = step.modelSaid || step.providerSaid || step.modeSaid ? (step.provider ?? DEFAULT_PROVIDER) : undefined
+  const usual = usualIn(row, {
+    ready: (id) => providerById(id, providers)?.status === 'ready',
+    neverAsks: (id, mode) => providerModes(id, providerById(id, providers))?.list.find((m) => m.id === mode)?.neverAsks === true,
+    remembersModel,
+  }, named)
   return {
-    ...(step.modelSaid ? {} : {
-      provider: provider === DEFAULT_PROVIDER ? undefined : provider,
-      model: (provider === DEFAULT_PROVIDER && !rememberModel ? null : used?.model) ?? null,
-      effort: used?.effort ?? undefined,
-    }),
-    // A mode that never asks is picked on purpose each time, as in New session.
-    ...(step.modeSaid ? {} : { permissionMode: mode === 'bypassPermissions' ? null : mode }),
+    provider: usual.provider,
+    ...(step.modelSaid ? {} : { model: usual.model, effort: usual.effort ?? undefined }),
+    ...(step.modeSaid ? {} : { permissionMode: usual.permissionMode }),
   }
 }
 
 function useModels(step: StartStep): OrbitalModel[] {
   const machine = step.machine?.id
   const provider = step.provider ?? DEFAULT_PROVIDER
-  const own = useOrbital((s) => s.models)
-  const providers = useProviders(machine, provider !== DEFAULT_PROVIDER)
-  const [theirs, setTheirs] = useState<OrbitalModel[]>([])
-  useEffect(() => {
-    if (machine === undefined || provider !== DEFAULT_PROVIDER) return
-    let live = true
-    api.listModels(undefined, machine).then((answer) => live && setTheirs(answer.models), () => {})
-    return () => {
-      live = false
-    }
-  }, [machine, provider])
-  if (provider !== DEFAULT_PROVIDER) return providerCatalog(providerById(provider, providers)) ?? []
-  return machine === undefined ? own : theirs
+  const claudes = useClaudeDirModels(null, provider === DEFAULT_PROVIDER, machine)
+  const providers = useProviders(machine, true)
+  return provider === DEFAULT_PROVIDER ? claudes : (providerCatalog(providerById(provider, providers)) ?? [])
 }
 
 /** `null` until read, and where there is nothing to offer: the switch off, a phone without the right. */
@@ -122,6 +113,7 @@ export function StartFields({ step, names, onReady }: { step: StartStep; names: 
   const folders = useFolders()
   const models = useModels(step)
   const templates = useTemplates(step.cwd, step.machine?.id)
+  const known = useOrbital(useShallow((s) => ({ providers: s.providers, machineProviders: s.machineProviders })))
   const rememberModel = useOrbital((s) => s.settings.remember_model_per_project !== 'false')
 
   const here = houstonPlatform().devices()[0]
@@ -143,7 +135,7 @@ export function StartFields({ step, names, onReady }: { step: StartStep; names: 
     patch(step.id, {
       cwd: folder.row.cwd,
       machine: folder.device.machine,
-      ...usualHere(folder.row, step, rememberModel),
+      ...usualHere(folder.row, step, rememberModel, (folder.device.machine && known.machineProviders[folder.device.machine.id]) || known.providers),
       // A project's own template stays with its project, and another device has its own.
       ...(own?.scope.kind === 'project' || folder.device.machine?.id !== step.machine?.id ? { harness: null } : {}),
     })
@@ -307,8 +299,12 @@ function SessionField({ step, target, label, names }: { step: HoustonStep; targe
       </Field>
     )
   }
-  const listed = pickable(sessions)
-  const current = sessions[target.id]
+  // A checklist belongs to its device, and a model to its provider.
+  const from = sessions[target.id]
+  const listed = pickable(sessions).filter((s) =>
+    (step.op !== 'attach_harness' || s.machine?.id === target.machine?.id)
+    && (step.op !== 'set_model' || !from || sessionProvider(s) === sessionProvider(from)))
+  const current = from
   const rows = current && !listed.includes(current) ? [current, ...listed] : listed
   const several = houstonPlatform().devices().length > 1
   const options = rows.map((s): SelectOption<string> => {
@@ -349,7 +345,10 @@ function TextField({ id, label, value, prop, rows = 1 }: { id: string; label: st
 
 function ModelField({ step }: { step: Extract<HoustonStep, { op: 'set_model' }> }) {
   const variant = useVariant()
-  const own = useOrbital((s) => s.models)
+  const session = useOrbital((s) => ('id' in step.session ? s.sessions[step.session.id] : undefined))
+  const provider = useSessionProvider(session)
+  const claudes = useClaudeDirModels(session?.claudeDirId ?? null, true, session?.machine?.id)
+  const own = session ? sessionCatalog(session, provider, claudes) : claudes
   const row = modelByAnyId(step.model, own)
   const options = own.map((m): SelectOption<string> => ({ value: m.value, label: modelChipLabel(m) }))
   if (!row) options.unshift({ value: step.model, label: step.model })

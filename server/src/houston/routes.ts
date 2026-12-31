@@ -10,9 +10,9 @@
  */
 import { tmpdir } from 'node:os';
 import type { FastifyInstance } from 'fastify';
-import { isKnownProvider, DEFAULT_PROVIDER } from '@orbital/shared/providers';
+import { DEFAULT_PROVIDER, type ApiProvider, type LastUsed } from '@orbital/shared/providers';
 import {
-  HOUSTON_MAX_ELSEWHERE, HOUSTON_MODEL_TIMEOUT_MS, HOUSTON_SETTING, HOUSTON_TEXT_MAX,
+  HOUSTON_MAX_ELSEWHERE, HOUSTON_MODEL_TIMEOUT_MS, HOUSTON_SETTING, HOUSTON_TEXT_MAX, usualIn,
   type HoustonElsewhere, type HoustonErrorCode, type HoustonFollowUp, type HoustonProposal, type HoustonRequest,
 } from '@orbital/shared/houston';
 import { inputRequired } from '../api/harness.js';
@@ -39,13 +39,14 @@ type OwnSession = {
   /** It waits for an answer: a permission, a question, a gate. */
   asks: boolean;
   source: string;
+  provider: string;
   sameAccount: boolean;
 };
 
 type OwnProject = {
   cwd: string;
   last: { provider: string; model: string | null; effort: string | null };
-  lastUsed: Record<string, { permissionMode?: string | null } | undefined>;
+  lastUsed: Record<string, LastUsed | undefined>;
 };
 
 export type HoustonDeps = {
@@ -57,6 +58,13 @@ export type HoustonDeps = {
   tags: () => { id: number; name: string }[];
   harnesses: () => Pick<HarnessTemplate, 'id' | 'name' | 'scope' | 'inputs'>[];
   models: () => Promise<Pick<OrbitalModel, 'value' | 'shortVersion'>[]>;
+  /** Every provider as New session is told of it. */
+  providers: () => Promise<Pick<ApiProvider, 'id' | 'name' | 'status' | 'models' | 'modes'>[]>;
+  /**
+   * Whether a profile of another device is on the account the question is
+   * asked under; false where that is not known.
+   */
+  sameAccountThere: (machine: string, claudeDirId: number) => boolean;
   /** Whether the device that asks may start sessions here; asked only of a request that came over a channel. */
   mayStart: (device: string) => boolean;
 };
@@ -84,57 +92,59 @@ function readElsewhere(raw: unknown): HoustonElsewhere[] {
     && Array.isArray(s.tagIds) && s.tagIds.every((t) => typeof t === 'number'));
 }
 
+const areOutcomes = (raw: unknown): boolean =>
+  Array.isArray(raw) && raw.every((s) => isRecord(s) && isRecord(s.step) && isText(s.step.op) && isText(s.state));
+
 /** What the text follows; null when it is not one of the two shapes. */
 function readFollowUp(raw: unknown): HoustonFollowUp | null | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!isRecord(raw) || !isText(raw.command)) return null;
   if (raw.kind === 'question') {
-    return isText(raw.question) && Array.isArray(raw.options) && raw.options.every(isText) ? (raw as HoustonFollowUp) : null;
+    return isText(raw.question) && Array.isArray(raw.options) && raw.options.every(isText)
+      && (raw.done === undefined || areOutcomes(raw.done)) ? (raw as HoustonFollowUp) : null;
   }
-  if (raw.kind !== 'failure' || !Array.isArray(raw.steps)) return null;
-  const told = raw.steps.every((s) => isRecord(s) && isRecord(s.step) && isText(s.step.op) && isText(s.state));
-  return told ? (raw as HoustonFollowUp) : null;
+  return raw.kind === 'failure' && areOutcomes(raw.steps) ? (raw as HoustonFollowUp) : null;
 }
 
 export async function houstonLists(
   deps: HoustonDeps,
   req: { sessionId: string | null; elsewhere: HoustonElsewhere[]; after?: HoustonFollowUp; device?: string },
 ): Promise<HoustonLists> {
+  const [models, known] = await Promise.all([deps.models(), deps.providers()]);
+  const ready = known.filter((p) => p.id === DEFAULT_PROVIDER || p.status === 'ready');
   const own = deps.sessions();
   // A session a failed list has started is named by what follows, whatever its age or title.
-  const started = new Set(req.after?.kind === 'failure' ? req.after.steps.flatMap((s) => s.sessionId ?? []) : []);
+  const ran = req.after?.kind === 'failure' ? req.after.steps : (req.after?.done ?? []);
+  const started = new Set(ran.flatMap((s) => s.sessionId ?? []));
   const keep = (id: string) => id === req.sessionId || started.has(id);
   const here = own
     .filter((s) => keep(s.id) || !inTemporary(s.cwd))
     .map((s): ListedSession => ({
       id: s.id, title: s.title, cwd: s.cwd, state: stateOf(s), tagIds: s.tagIds, lastAt: s.lastAt,
+      ...(s.provider === DEFAULT_PROVIDER ? {} : { provider: s.provider }),
       ...(s.source === 'terminal' && s.status !== 'ended' ? { readOnly: true } : {}),
       ...(s.sameAccount ? {} : { untitled: true }),
     }));
-  const known = new Set(own.map((s) => s.id));
-  const there = req.elsewhere.filter((s) => !known.has(s.id)).map((s): ListedSession => ({
+  const mine = new Set(own.map((s) => s.id));
+  const titled = (s: HoustonElsewhere) => (s.provider ?? DEFAULT_PROVIDER) === DEFAULT_PROVIDER
+    && typeof s.claudeDirId === 'number' && deps.sameAccountThere(s.machine.id, s.claudeDirId);
+  const there = req.elsewhere.filter((s) => !mine.has(s.id)).map((s): ListedSession => ({
     id: s.id, title: s.title, cwd: s.cwd, machine: { id: s.machine.id, name: s.machine.name },
     state: s.state, tagIds: s.tagIds, lastAt: null,
     ...(s.readOnly ? { readOnly: true } : {}),
-    ...((s.provider ?? DEFAULT_PROVIDER) === DEFAULT_PROVIDER ? {} : { untitled: true }),
+    ...(s.provider !== undefined && s.provider !== DEFAULT_PROVIDER ? { provider: s.provider } : {}),
+    ...(titled(s) ? {} : { untitled: true }),
   }));
   const listed = [...here.filter((s, i) => i < SESSIONS_LISTED || keep(s.id)), ...there];
 
-  const projects = deps.projects().filter((p) => !inTemporary(p.cwd)).map((p): ListedProject => {
-    const { provider, model, effort } = p.last;
-    const mode = p.lastUsed[provider]?.permissionMode ?? null;
-    return {
-      cwd: p.cwd,
-      usual: {
-        ...(provider !== DEFAULT_PROVIDER && isKnownProvider(provider) ? { provider } : {}),
-        // Remembering the model per project is a setting of New session's; Houston starts what it would.
-        model: provider === DEFAULT_PROVIDER && deps.settings.get('remember_model_per_project') === 'false' ? null : model,
-        effort,
-        // A mode that never asks is picked on purpose each time, as in New session.
-        permissionMode: mode === 'bypassPermissions' ? null : mode,
-      },
-    };
-  });
+  const knows = {
+    ready: (id: string) => ready.some((p) => p.id === id),
+    neverAsks: (id: string, mode: string) => known.find((p) => p.id === id)?.modes.list.find((m) => m.id === mode)?.neverAsks === true,
+    // A setting of New session's; Houston starts what it would.
+    remembersModel: deps.settings.get('remember_model_per_project') !== 'false',
+  };
+  const projects = deps.projects().filter((p) => !inTemporary(p.cwd))
+    .map((p): ListedProject => ({ cwd: p.cwd, usual: (provider) => usualIn(p, knows, provider) }));
   const seen = new Set<string>();
   for (const { cwd, machine } of there) {
     const key = `${machine!.id}\n${cwd}`;
@@ -153,7 +163,12 @@ export async function houstonLists(
       id: t.id, name: t.name, root: t.scope.kind === 'project' ? t.scope.root : null,
       inputs: t.inputs.map((input) => ({ key: input.key, label: input.label, required: inputRequired(input) })),
     })),
-    models: (await deps.models()).map((m) => ({ value: m.value, name: m.shortVersion })),
+    models: [
+      ...models.map((m) => ({ value: m.value, name: m.shortVersion })),
+      ...ready.filter((p) => p.id !== DEFAULT_PROVIDER).flatMap((p) => (p.models ?? []).map((m) => ({ value: m.id, name: m.name, provider: p.id }))),
+    ],
+    providers: ready.map((p) => ({ id: p.id, name: p.name, modes: p.modes.list.map((m) => m.id) }))
+      .sort((a, b) => Number(b.id === DEFAULT_PROVIDER) - Number(a.id === DEFAULT_PROVIDER)),
     current: req.sessionId === null ? -1 : listed.findIndex((s) => s.id === req.sessionId),
     canStart: req.device === undefined || deps.mayStart(req.device),
   };

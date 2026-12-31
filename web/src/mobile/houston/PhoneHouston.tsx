@@ -22,7 +22,7 @@ import { useMachineDictationStatus } from '../dictation/status'
 import { deniedLine, shellRecords } from '../dictation/usePhoneDictation'
 import { useMobile } from '../state'
 import { clientRef } from '../transport/clientRef'
-import { BottomSheet, SheetPresence } from '../ui'
+import { BottomSheet, SecondaryButton, SheetPresence } from '../ui'
 import { defaultSupports } from '../version'
 import { HoustonDisc } from './HoustonDisc'
 import { installPhoneHouston } from './phonePlatform'
@@ -51,6 +51,7 @@ function useSpeaks(on: boolean): boolean | null {
 }
 
 export function PhoneHouston() {
+  // The Labs switch alone: a device out of reach for a moment (`useHoustonShown`) must not drop what waits here.
   const on = useOrbital((s) => houstonEnabled(s.settings))
   const open = useHouston((s) => s.open)
   // Read before the sheet opens, so it can listen at once.
@@ -126,7 +127,8 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
     if (begun.current || known === null) return
     begun.current = true
     const now = useHouston.getState()
-    if (houstonWaits(now.view) || now.text.trim() || document.activeElement === field.current) return
+    // A result that came while it was closed is read first.
+    if (houstonWaits(now.view) || now.view.kind === 'done' || now.text.trim() || document.activeElement === field.current) return
     if (known) {
       left.current = false
       dispatch({ type: 'press', ready: true })
@@ -204,10 +206,10 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
                 {phase === 'listening' && <span className="font-mono fs-13 text-ink-500/85">{formatElapsed(mic.seconds * 1000)}</span>}
               </div>
               {phase === 'listening' && (
-                <WideButton onClick={() => dispatch({ type: 'again' })}>
+                <SecondaryButton variant="tall" onClick={() => dispatch({ type: 'again' })}>
                   <AgainGlyph />
                   Record again
-                </WideButton>
+                </SecondaryButton>
               )}
               <HoustonDisc label={phase === 'listening' ? 'Done' : 'Transcribing'} lit={phase === 'listening'} disabled={phase !== 'listening'} onClick={() => dispatch({ type: 'press', ready: true })}>
                 <MicGlyph size="big" />
@@ -244,7 +246,7 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
               {thinking ? (
                 <div className="flex h-16 items-center gap-3">
                   <span role="status" className="flex-1 pl-1 fs-14.5 font-semibold">Understanding</span>
-                  <WideButton narrow onClick={stopThinking}>Stop</WideButton>
+                  <SecondaryButton variant="tall-narrow" onClick={stopThinking}>Stop</SecondaryButton>
                 </div>
               ) : typing ? (
                 <div className="flex items-center justify-end gap-3">
@@ -276,18 +278,6 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
         </div>
       </BottomSheet>
     </TouchContext.Provider>
-  )
-}
-
-function WideButton({ children, onClick, narrow = false }: { children: ReactNode; onClick: () => void; narrow?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex h-16 items-center justify-center gap-2 rounded-[18px] border border-line/24 bg-transparent p-0 fs-15 font-semibold text-ink-100 ${narrow ? 'w-[120px] flex-none' : 'min-w-0 flex-1'}`}
-    >
-      {children}
-    </button>
   )
 }
 

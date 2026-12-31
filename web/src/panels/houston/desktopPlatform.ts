@@ -16,15 +16,16 @@ export function installDesktopHouston(): void {
       else if (view === 'limits') window.location.assign(LIMITS_PATH)
       else if (view === 'map') useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: null, dialog: null } }))
       else setDialog(view)
+      return null
     },
     newSession: openNewSessionWith,
     newSessionWithPrompt: openNewSessionWithPrompt,
     putInComposer(sessionId, text) {
-      const { composerDrafts, setComposerDraft, select, ui } = useOrbital.getState()
-      const draft = composerDrafts[sessionId]?.trim()
-      setComposerDraft(sessionId, draft ? `${draft}\n${text}` : text)
+      const { setComposerDraft, select, ui } = useOrbital.getState()
+      setComposerDraft(sessionId, text)
       if (ui.selectedId !== sessionId) void select(sessionId)
     },
+    notices: true,
     hostName: () => 'Orbital on this computer',
     devices: () =>
       deviceOptions(useOrbital.getState().remote?.group?.members, Date.now())

@@ -14,11 +14,13 @@ export function Rows({ children }: { children: ReactNode }) {
 }
 
 /** One step: its mark or number, what it does, a quiet line under it, and what stands on the right. */
-function Row({ mark, step, names, sub, right, dim = false, onToggle, open = false, children }: {
+function Row({ mark, step, names, sub, selectable = false, right, dim = false, onToggle, open = false, children }: {
   mark: ReactNode
   step: HoustonStep
   names: Names
   sub?: string | null
+  /** The line under it is worth copying: why the step failed. */
+  selectable?: boolean
   right?: ReactNode
   dim?: boolean
   onToggle?: () => void
@@ -32,7 +34,7 @@ function Row({ mark, step, names, sub, right, dim = false, onToggle, open = fals
         <Line pieces={stepLine(step, names)} />
       </span>
       {cannotBeUndone(step) && <CannotBeUndone />}
-      {sub && <span className="line-clamp-3 basis-full fs-12.5 leading-normal text-ink-900/85 [overflow-wrap:anywhere]">{sub}</span>}
+      {sub && <span data-selectable={selectable || undefined} className="line-clamp-3 basis-full fs-12.5 leading-normal text-ink-900/85 [overflow-wrap:anywhere]">{sub}</span>}
     </>
   )
   const body = 'flex min-w-0 flex-1 flex-wrap items-center gap-x-[9px] gap-y-[3px]'
@@ -89,7 +91,7 @@ export function WaitingSteps({ steps, names }: { steps: HoustonStep[]; names: Na
             }
           >
             {open && (
-              <div className={`flex flex-col gap-2 pb-1 pl-[27px] ${touch ? 'gap-3 pt-3' : 'pt-[9px]'}`}>
+              <div className={`flex flex-col pb-1 pl-[27px] ${touch ? 'gap-3 pt-3' : 'gap-2 pt-[9px]'}`}>
                 <StepFields step={step} names={names} />
                 {touch && (
                   <button
@@ -125,7 +127,7 @@ export function RanSteps({ items, names, over, words = true }: { items: readonly
         const word = item.undone ? 'undone' : waits ? (over || state === 'skipped' ? STATE_WORDS[state] : '') : words ? STATE_WORDS[state] : ''
         return (
           <Row
-            key={step.id} mark={<StateMark state={state} />} step={step} names={names} dim={waits} sub={item.error}
+            key={step.id} mark={<StateMark state={state} />} step={step} names={names} dim={waits} sub={item.error} selectable
             right={
               <span className={`flex-none font-mono fs-10.5 ${touch ? 'leading-[22px]' : 'leading-5'} ${state === 'failed' ? 'text-ink-100' : 'text-ink-900/85'}`}>
                 {word}

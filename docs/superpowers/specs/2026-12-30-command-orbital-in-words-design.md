@@ -247,8 +247,11 @@ Typing works on every system. The mic is there only where dictation is.
 - **Who it is for:** anyone who runs several sessions and wants to start, find
   or steer one without going through the screens.
 - **Where it lives:** Labs, off.
-- **What an existing user notices after updating:** a new row in Labs.
+- **What an existing user notices after updating:** a new row in Labs, and Houston
+  marked as off in Settings → Shortcuts.
 - **What can be set:** § Settings.
+- **What it adds to the screen:** once on, a button beside Search. Search finds and opens; Houston does. One field for both would have to guess
+  whether a text is searched for or carried out.
 
 ## Design
 
@@ -275,6 +278,21 @@ Typing works on every system. The mic is there only where dictation is.
 - **On the phone** the three settings follow the Mac and are changed there. Stats and the
   error log are not opened: they are the Mac's screens. The button is left out while no
   device is awake. A take cut by leaving the app waits in the field for Run.
+- **Run when it is clear** also needs the message or the first prompt to be in the user's own
+  words, give or take a misheard one (`inTheirWords`); otherwise it waits for the click.
+- **The provider, model, effort and mode of a new session belong together.** What the
+  command names decides the provider (a provider, a model or a mode); the rest is what that
+  provider last ran on in the folder, as New session opens it. A mode that never asks is
+  used only when it is named.
+- **A session of another device goes by its title only when both devices are known to be on
+  one account**, read from the plan limits each device reports. Otherwise by its folder.
+- **A harness is picked only for a session on the device that answers**: the templates of
+  another device are not known to it.
+- **On the phone every new session names its device**, the one that answered, so a list
+  stays on one Mac even when the phone's default changes while it runs. Tag ids are
+  translated on the way there and back (`GroupFederation`).
+- **The phone has no notices**, so what a list did, with its Undo, waits in the field until
+  it is opened again.
 - **Closing on the desktop while it listens** throws the recording away, as on the phone.
 
 ## Prompt for Claude Design

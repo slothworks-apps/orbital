@@ -1,5 +1,6 @@
 import { HOUSTON_SETTING, parseHoustonSettings, type StartingWork } from '@orbital/shared/houston'
 import { HoustonGlyph } from '../../houston/glyphs'
+import { useDictationStatus } from '../../lib/dictation/status'
 import { Toggle } from '../../ui/Checkbox'
 import { Segmented } from '../../ui/Segmented'
 import { Row, SectionLabel, SettingsInLink, type PatchAndSet, type Settings } from '../settingsRows'
@@ -19,6 +20,7 @@ export function HoustonLabsRow({ settings, patchAndSet, onOpenSettings }: {
   onOpenSettings: () => void
 }) {
   const { enabled } = parseHoustonSettings(settings)
+  const transcribes = useDictationStatus(true)?.available === true
   return (
     <Row
       labs
@@ -30,11 +32,11 @@ export function HoustonLabsRow({ settings, patchAndSet, onOpenSettings }: {
           {LINE}
           <span className="mt-2 block">
             <b className="font-semibold text-ink-100">Sent to Claude:</b> the command, the names of your projects, tags and
-            harnesses, and session titles.
+            harnesses, and session titles. A command takes about 5,000 tokens of your Claude plan.
           </span>
           <span className="mt-1 block">
-            <b className="font-semibold text-ink-100">Never leaves your devices:</b> the recording. Speech is turned into text
-            by Dictation, on your Mac.
+            <b className="font-semibold text-ink-100">Never leaves your devices:</b> the recording. Speaking needs Dictation,
+            which turns speech into text on {transcribes ? 'your Mac' : 'a Mac; it works only there for now'}.
           </span>
         </>
       }

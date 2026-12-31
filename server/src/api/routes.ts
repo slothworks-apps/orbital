@@ -1,3 +1,5 @@
+import { limitsAccountKey } from '@orbital/shared/limits';
+import { asksForHuman } from '@orbital/shared/parked';
 import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
@@ -4521,8 +4523,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
           .orderBy(desc(sessions.lastAt)).limit(HOUSTON_SESSIONS_READ).all() as SessionRow[];
         return rows.filter((r) => r.purpose !== 'harness_draft').map((r) => ({
           id: r.id, title: r.title, cwd: r.cwd, lastAt: r.last_at, tagIds: effectiveTagIds(db, r.id),
-          status: statusOf(ctx, r), asks: ctx.runner.pendingDecision(r.id) !== null || harnessGateOf(db, r.id) === 'waiting',
-          source: sourceOf(ctx, r),
+          status: statusOf(ctx, r),
+          asks: asksForHuman({
+            pendingDecision: ctx.runner.pendingDecision(r.id), harnessGate: harnessGateOf(db, r.id), loginWait: ctx.logins?.waitFor(r.id),
+          }),
+          source: sourceOf(ctx, r), provider: r.provider,
           // The account the question is asked under: another one's titles stay out of it.
           sameAccount: isClaudes(r) && r.claude_dir_id === ctx.claudeDirs.defaultId(),
         }));
@@ -4530,6 +4535,13 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       tags: () => db.select({ id: tags.id, name: tags.name }).from(tags).all(),
       harnesses: () => ctx.harness.listTemplates({ savedOnly: true }),
       models: async () => (await ctx.claudeDirs.context(ctx.claudeDirs.defaultId())?.models.list()) ?? [],
+      providers: () => ctx.runner.availability.list(),
+      sameAccountThere: (machine, claudeDirId) => {
+        const dirs = ctx.limits?.snapshot().dirs ?? [];
+        const here = dirs.find((d) => !d.machine && d.id === ctx.claudeDirs.defaultId());
+        const there = dirs.find((d) => d.machine?.id === machine && d.id === claudeDirId);
+        return here !== undefined && there !== undefined && limitsAccountKey(here) === limitsAccountKey(there);
+      },
       mayStart: (device) => memberHasGrant(parseGrants(ctx.settings.get('remote_grants')), device, 'spawn'),
     });
   }

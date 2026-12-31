@@ -1,9 +1,18 @@
 import { useMemo } from 'react'
-import type { HoustonStep } from '@orbital/shared/houston'
+import type { HoustonMachine, HoustonStep } from '@orbital/shared/houston'
 import { modelByAnyId, modelChipLabel } from '../lib/models'
 import type { ApiSession, OrbitalModel, Tag } from '../lib/types'
 import { useOrbital } from '../store/store'
-import { folderName, type Names } from './words'
+import { folderName } from '../lib/relocation'
+import { houstonPlatform } from './platform'
+import type { Names } from './words'
+
+/** A new session's device, said only where there is another it could be on. */
+function device(machine: HoustonMachine | undefined): string | null {
+  if (!machine) return null
+  const devices = houstonPlatform().devices()
+  return devices.length === 1 && devices[0].machine?.id === machine.id ? null : machine.name
+}
 
 /** The names a line needs, from what the app holds now and the steps of the same command. */
 function namesOf(held: { tags: Tag[]; models: OrbitalModel[]; sessions: Record<string, ApiSession> }, steps: readonly HoustonStep[]): Names {
@@ -14,6 +23,7 @@ function namesOf(held: { tags: Tag[]; models: OrbitalModel[]; sessions: Record<s
       const model = modelByAnyId(value, held.models)
       return model ? modelChipLabel(model) : value
     },
+    device,
     title: (id) => held.sessions[id]?.title || null,
     startedIn: (id) => {
       const step = stepOf(id)

@@ -760,6 +760,8 @@ export function Select<T extends string | number>({
             <span
               className={[
                 'min-w-0 shrink truncate',
+                // A long name leaves its note a share.
+                selected?.sub ? 'max-w-[70%]' : '',
                 font === 'mono' ? 'font-mono font-medium' : 'font-semibold',
                 variant === 'answer' ? (font === 'mono' ? 'fs-12.5' : 'fs-13') : font === 'mono' ? 'fs-13' : 'fs-14',
               ].join(' ')}
@@ -945,8 +947,8 @@ function DeviceRow<T>({
       {option.dotColor && (
         <span aria-hidden className="block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: option.dotColor }} />
       )}
-      {/* A folder or a title can be longer than the menu; a device's name never is. */}
-      <span className="min-w-0 shrink truncate font-sans fs-13 font-semibold">{option.label}</span>
+      {/* A folder or a title can be longer than the menu, and leaves its note a share; a device's name never is. */}
+      <span className={`min-w-0 shrink truncate font-sans fs-13 font-semibold ${option.sub ? 'max-w-[65%]' : ''}`}>{option.label}</span>
       <span
         className={[
           'min-w-0 flex-1 truncate font-mono fs-10.5',

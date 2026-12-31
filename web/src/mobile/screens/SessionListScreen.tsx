@@ -1,7 +1,7 @@
 import { HoustonGlyph } from '../../houston/glyphs'
 import { openHouston } from '../../houston/store'
-import { houstonEnabled } from '../../lib/experimental'
 import { HoustonDisc } from '../houston/HoustonDisc'
+import { useHoustonShown } from '../houston/shown'
 import { setupRowNote } from '../../lib/setup'
 import { swatch } from '../../lib/palette'
 import { useMemo, useState } from 'react'
@@ -55,7 +55,7 @@ const useTagFilter = create<{ tagIds: number[]; setTagIds: (tagIds: number[]) =>
 
 /** 9a, updated by 10a (spec 2026-10-05-mobile-next-design): the sessions, grouped by what they need from you. */
 export function SessionListScreen() {
-  const houstonOn = useOrbital((s) => houstonEnabled(s.settings))
+  const houstonOn = useHoustonShown()
   const sessions = useOrbital(
     useShallow((s) => s.order.map((id) => s.sessions[id]).filter((x): x is ApiSession => x !== undefined)),
   )

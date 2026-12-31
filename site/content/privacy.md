@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -109,7 +109,8 @@ policy.
   goes to Claude through your own Claude account, with the names of your
   projects, tags and harnesses and the titles of your sessions, so it can
   tell what you mean. A session of another provider or another account goes
-  without its title. A recording of your voice is not sent.
+  without its title, and so does one on another device when Orbital can't
+  tell which account it is on. A recording of your voice is not sent.
 - **Logging in a profile.** When you press Log in or Sign in to Claude
   Design (on a lost-login notice or in Settings → Profiles), Orbital runs
   Claude Code's own sign-in, `claude auth login` or `claude design-login`,

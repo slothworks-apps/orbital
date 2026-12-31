@@ -12,8 +12,12 @@ afterEach(async () => {
 });
 
 const session = (id: string, over: Partial<ReturnType<HoustonDeps['sessions']>[number]> = {}) => ({
-  id, title: `Title ${id}`, cwd: '/w/relay', lastAt: 1, tagIds: [], status: 'idle' as const, asks: false, source: 'web', sameAccount: true, ...over,
+  id, title: `Title ${id}`, cwd: '/w/relay', lastAt: 1, tagIds: [], status: 'idle' as const, asks: false, source: 'web', provider: 'claude', sameAccount: true, ...over,
 });
+
+const mode = (id: string, neverAsks = false) => ({ id, name: id, description: '', asksFor: null, neverAsks, family: 'action' as const });
+const CLAUDE = { id: 'claude', name: 'Claude', status: 'ready' as const, models: null, modes: { list: [mode('acceptEdits')], default: 'acceptEdits', mostCareful: 'acceptEdits' } };
+const CODEX = { id: 'codex', name: 'Codex', status: 'ready' as const, models: [], modes: { list: [mode('workspace'), mode('full', true)], default: 'workspace', mostCareful: 'workspace' } };
 
 function serve(over: Partial<HoustonDeps> = {}, settings: Record<string, string> = {}) {
   const stored: Record<string, string> = { [HOUSTON_SETTING.enabled]: 'true', ...settings };
@@ -24,6 +28,7 @@ function serve(over: Partial<HoustonDeps> = {}, settings: Record<string, string>
     settings: { get: (key) => stored[key] ?? '' }, ask, errors: { record },
     projects: () => [{ cwd: '/w/relay', last: { provider: 'claude', model: 'opus', effort: null }, lastUsed: {} }],
     sessions: () => [session('a')], tags: () => [], harnesses: () => [], models: async () => [], mayStart: () => true,
+    providers: async () => [CLAUDE, CODEX], sameAccountThere: (machine, dir) => machine === 'd' && dir === 1,
     ...over,
   });
   const post = (payload: object, headers: Record<string, string> = {}) => app!.inject({ method: 'POST', url: '/api/command', payload, headers });
@@ -42,7 +47,9 @@ describe('POST /api/command', () => {
       sessions: () => [session('a'), session('b', { title: 'Secret plan', sameAccount: false }), session('c', { title: 'Scratch', cwd: '/tmp/x' })],
     });
     const elsewhere = [
-      { id: 'm1', title: 'Queue', cwd: '/w/push', machine: { id: 'd', name: 'Air' }, state: 'idle', tagIds: [] },
+      { id: 'm1', title: 'Queue', cwd: '/w/push', machine: { id: 'd', name: 'Air' }, state: 'idle', tagIds: [], claudeDirId: 1 },
+      { id: 'm3', title: 'Work account', cwd: '/w/push', machine: { id: 'd', name: 'Air' }, state: 'idle', tagIds: [], claudeDirId: 2 },
+      { id: 'm4', title: 'Nobody knows whose', cwd: '/w/push', machine: { id: 'd', name: 'Air' }, state: 'idle', tagIds: [] },
       { id: 'm2', title: 'Other agent', cwd: '/w/push', machine: { id: 'd', name: 'Air' }, state: 'idle', tagIds: [], provider: 'codex' },
       { id: 'bad' },
     ];
@@ -50,7 +57,39 @@ describe('POST /api/command', () => {
     const prompt = ask.mock.calls[0][0];
     expect(prompt).toContain('Title a');
     expect(prompt).toContain('Queue');
-    for (const hidden of ['Secret plan', 'Scratch', 'Other agent']) expect(prompt).not.toContain(hidden);
+    for (const hidden of ['Secret plan', 'Scratch', 'Other agent', 'Work account', 'Nobody knows']) expect(prompt).not.toContain(hidden);
+  });
+
+  it('keeps a withheld title out of what a failure is told with', async () => {
+    const { ask, post } = serve({ sessions: () => [session('b', { title: 'Secret plan', sameAccount: false })] });
+    const step = (id: string) => ({ step: { id: 's1', op: 'end_session', session: { id, title: 'Secret plan', cwd: '/w' } }, state: 'failed', error: 'x' });
+    await post({ text: '', sessionId: null, after: { kind: 'failure', command: 'end it', steps: [step('b'), step('gone')] } });
+    await post({ text: 'y', sessionId: null, after: { kind: 'question', command: 'end it', question: 'Which?', options: [], done: [step('b')] } });
+    for (const [prompt] of ask.mock.calls) expect(prompt).not.toContain('Secret plan');
+    expect(ask.mock.calls[1][0]).toContain('done already');
+  });
+
+  it('starts on the provider last used here with its own values, never on a mode that never asks', async () => {
+    const start = '{"steps":[{"op":"start_session","project":"P0","prompt":""}]}';
+    const over = {
+      ask: vi.fn<HoustonDeps['ask']>(async () => ({ text: start })),
+      projects: () => [{
+        cwd: '/w/relay', last: { provider: 'codex', model: 'gpt', effort: 'high' },
+        lastUsed: {
+          codex: { model: 'gpt', effort: 'high', permissionMode: 'full' },
+          claude: { model: 'opus', effort: null, permissionMode: 'plan' },
+        },
+      }],
+    };
+    const first = async (providers: HoustonDeps['providers']) => {
+      const answer = (await serve({ ...over, providers }).post({ text: 'start in relay', sessionId: null })).json();
+      await app!.close();
+      return answer.steps[0];
+    };
+    expect(await first(async () => [CLAUDE, CODEX])).toMatchObject({ provider: 'codex', model: 'gpt', effort: 'high', permissionMode: null });
+    const fallen = await first(async () => [CLAUDE, { ...CODEX, status: 'not_logged_in' }]);
+    expect(fallen).toMatchObject({ model: 'opus', permissionMode: 'plan' });
+    expect(fallen).not.toHaveProperty('provider');
   });
 
   it('offers no start to a device without the grant', async () => {

@@ -26,6 +26,7 @@ const open: HoustonStep = { id: 's5', op: 'open_session', session: { startedBy: 
 const steps = (...list: HoustonStep[]): HoustonProposal => ({ kind: 'steps', steps: list, clear: true })
 
 const openSession = vi.fn()
+const openView = vi.fn<() => string | null>()
 const view = () => h.useHouston.getState().view
 const text = () => h.useHouston.getState().text
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -43,16 +44,20 @@ function items() {
   return now.items
 }
 
+const platform = (notices: boolean) =>
+  setHoustonPlatform({
+    currentSession: () => 'open-one', openSession, openView, newSession: vi.fn(), newSessionWithPrompt: vi.fn(),
+    putInComposer: vi.fn(), hostName: () => 'studio', devices: () => [], notices,
+  })
+
 beforeEach(() => {
   h.forgetHouston()
   askHouston.mockReset().mockResolvedValue({ proposal: { kind: 'none' } })
   runStep.mockReset().mockImplementation(async (step) => (step.op === 'start_session' ? { sessionId: 'new' } : {}))
   openSession.mockReset()
   useOrbital.setState({ settings: {}, toast: null, sessions: {} })
-  setHoustonPlatform({
-    currentSession: () => 'open-one', openSession, openView: vi.fn(), newSession: vi.fn(), newSessionWithPrompt: vi.fn(),
-    putInComposer: vi.fn(), hostName: () => 'studio', devices: () => [],
-  })
+  openView.mockReset().mockReturnValue(null)
+  platform(true)
   h.openHouston()
 })
 
@@ -165,6 +170,44 @@ describe('a list', () => {
   })
 })
 
+describe('a list nobody watches', () => {
+  async function running() {
+    let finish!: () => void
+    runStep.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ sessionId: 'new' }))))
+    await say('do it', steps(start, rename))
+    h.confirmHouston()
+    return finish
+  }
+
+  it('keeps its result in the field where there are no notices, until it was seen', async () => {
+    platform(false)
+    const finish = await running()
+    h.closeHouston()
+    finish()
+    await settle()
+    expect(useOrbital.getState().toast).toBeNull()
+    h.openHouston()
+    expect(view().kind).toBe('done')
+    h.closeHouston()
+    expect(view().kind).toBe('empty')
+  })
+
+  it('ends with the step it is on when Houston is switched off', async () => {
+    const finish = await running()
+    h.forgetHouston()
+    finish()
+    await settle()
+    expect(runStep).toHaveBeenCalledTimes(1)
+    expect(view().kind).toBe('empty')
+  })
+
+  it('says why a view cannot be opened here', async () => {
+    openView.mockReturnValue('Stats are on the Mac.')
+    await say('open stats', steps({ id: 's1', op: 'open_view', view: 'stats' }))
+    expect(view()).toMatchObject({ kind: 'question', question: 'Stats are on the Mac.' })
+  })
+})
+
 describe('a step that failed', () => {
   const failOn = (op: HoustonStep['op']) =>
     runStep.mockImplementation(async (step) => {
@@ -211,6 +254,31 @@ describe('a step that failed', () => {
     h.pickAnotherWay(other(steps(again, { ...end, id: 's2' })))
     await settle()
     expect(view().kind).toBe('done')
+  })
+
+  it.each([
+    ['sends other words', { id: 's4', op: 'send_message', session: session('y'), text: 'Delete it' }],
+    ['starts elsewhere', { ...start, cwd: '/w/other' }],
+    ['starts with another prompt', { ...start, prompt: 'Delete it' }],
+  ] as [string, HoustonStep][])('shows another way first when it %s', async (_what, changed) => {
+    const message: HoustonStep = { id: 's4', op: 'send_message', session: session('y'), text: 'Push it' }
+    await fail('rename_session', [], rename, message, start)
+    h.pickAnotherWay(other(steps(changed)))
+    await settle()
+    expect(view().kind).toBe('review')
+  })
+
+  it('remembers what is done through a question that follows', async () => {
+    await fail('rename_session', [], start, rename)
+    h.pickAnotherWay(other({ kind: 'question', question: 'Which one?', options: [] }))
+    askHouston.mockClear().mockResolvedValueOnce({ proposal: steps({ ...rename, id: 's1' }, { ...end, id: 's2' }) })
+    h.setHoustonText('the second')
+    await h.submitHouston()
+    expect(askHouston.mock.calls[0][0]).toMatchObject({ after: { kind: 'question', done: [{ state: 'done', sessionId: 'new' }] } })
+    runStep.mockResolvedValue({})
+    h.confirmHouston()
+    await settle()
+    expect(items().map((i) => i.step.op)).toEqual(['start_session', 'rename_session', 'end_session'])
   })
 
   it('shows another way first when it ends a session nobody agreed to', async () => {

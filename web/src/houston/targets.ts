@@ -1,11 +1,11 @@
 import type { HoustonSession } from '@orbital/shared/houston'
-import type { ApiSession } from '../lib/types'
+import { asksForHuman, isReadOnly, type ApiSession } from '../lib/types'
 import { spacedAgo } from '../lib/devices'
 
 /** The sessions a step can be pointed at by hand: those that run or can be written to, newest first. */
 export function pickable(sessions: Record<string, ApiSession>): ApiSession[] {
   return Object.values(sessions)
-    .filter((s) => s.status !== 'ended' && s.source !== 'terminal' && s.setup == null)
+    .filter((s) => s.status !== 'ended' && !isReadOnly(s) && s.setup == null)
     .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
 }
 
@@ -19,12 +19,12 @@ export function targetOf(session: ApiSession): HoustonSession {
 }
 
 /** What a session is doing, as the quiet words beside its name. */
-export function stateWords(session: Pick<ApiSession, 'status' | 'lastAt' | 'pendingDecision'>, now: number): string {
+export function stateWords(session: Pick<ApiSession, 'status' | 'lastAt' | 'pendingDecision' | 'harnessGate' | 'loginWait'>, now: number): string {
   switch (session.status) {
     case 'working':
       return 'working'
     case 'needs_input':
-      return session.pendingDecision ? 'waiting for your answer' : 'done, waiting for you'
+      return asksForHuman(session) ? 'waiting for your answer' : 'done, waiting for you'
     case 'ended':
       return 'ended'
     case 'idle': {
