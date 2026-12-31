@@ -23,7 +23,7 @@ const task = (patch: Partial<BackgroundTask>): BackgroundTask => ({
 describe('menuFor', () => {
   it('gives a live Orbital session every item, in the canvas order', () => {
     expect(menuFor(session({ status: 'working' }), false)).toEqual({
-      items: ['rename', 'tag', 'pin', 'clear', 'end'], terminalNote: false, inert: false,
+      items: ['rename', 'tag', 'pin', 'clear', 'end'], inert: false,
     })
   })
 
@@ -34,7 +34,7 @@ describe('menuFor', () => {
   it('never offers a terminal session End or Clear, ended or not, and says why', () => {
     for (const status of ['idle', 'working', 'ended'] as const) {
       expect(menuFor(session({ source: 'terminal', status }), false)).toEqual({
-        items: ['rename', 'tag', 'pin'], terminalNote: true, inert: false,
+        items: ['rename', 'tag', 'pin'], inert: false,
       })
     }
   })
@@ -74,7 +74,7 @@ describe('menuFor', () => {
   })
 
   it('keeps the same items asleep, all inert', () => {
-    expect(menuFor(session(), true)).toEqual({ items: ['rename', 'tag', 'pin', 'clear', 'end'], terminalNote: false, inert: true })
+    expect(menuFor(session(), true)).toEqual({ items: ['rename', 'tag', 'pin', 'clear', 'end'], inert: true })
     expect(menuFor(session({ source: 'terminal' }), true).inert).toBe(true)
   })
 })

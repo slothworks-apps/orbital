@@ -5,9 +5,9 @@ import {
   CONTEXT_FULL_INK_AT,
   contextReading,
   phoneContextLevel,
-  readoutLines,
   ringGradient,
   sheetHeadline,
+  usedOfWindow,
 } from '../mobile/limits/context'
 import { limitNoticeKey, phoneLimitNotice } from '../mobile/limits/limitCopy'
 import { phoneLimitsView } from '../mobile/limits/limitsView'
@@ -55,7 +55,7 @@ describe('phoneContextLevel', () => {
 describe('contextReading', () => {
   it('reads used over the window, k-rounded in the header and exact in the sheet', () => {
     const r = reading()
-    expect(readoutLines(r)).toEqual({ used: '640k', window: '/ 1M' })
+    expect(usedOfWindow(r)).toBe('640k of 1M')
     expect(sheetHeadline(r)).toEqual({ used: '640,212', rest: 'of 1,000,000 tokens · 64%' })
     expect(ringGradient(r)).toContain('64%')
   })
@@ -68,7 +68,7 @@ describe('contextReading', () => {
 
   it('shows a dash over the window while unmeasured, with an empty ring', () => {
     const r = reading({ contextUsedTokens: null })
-    expect(readoutLines(r)).toEqual({ used: '—', window: '/ 1M' })
+    expect(usedOfWindow(r)).toBe('Not measured yet')
     expect(sheetHeadline(r)).toEqual({ used: '—', rest: 'of 1,000,000 tokens' })
     expect(r.fill).toBeNull()
     expect(ringGradient(r)).toContain(' 0%')
@@ -76,14 +76,14 @@ describe('contextReading', () => {
 
   it('shows the count alone and no ring when the window is unknown', () => {
     const r = reading({ model: 'mystery', resolvedModel: 'claude-mystery' })
-    expect(readoutLines(r)).toEqual({ used: '640k', window: null })
+    expect(usedOfWindow(r)).toBe('640k')
     expect(sheetHeadline(r)).toEqual({ used: '640,212', rest: 'tokens' })
     expect(ringGradient(r)).toBeNull()
   })
 
   it("takes a window the Mac has measured for a model the catalog lacks", () => {
     const r = reading({ model: null, resolvedModel: 'claude-mystery' }, { 'claude-mystery': 200_000 })
-    expect(readoutLines(r)).toEqual({ used: '640k', window: '/ 200k' })
+    expect(usedOfWindow(r)).toBe('640k of 200k')
   })
 
   it('draws a context above its window full, with the number as measured', () => {
@@ -91,7 +91,7 @@ describe('contextReading', () => {
     expect(r.fill).toBe(1)
     expect(r.level).toBe('full')
     expect(r.percent).toBe(104)
-    expect(readoutLines(r).used).toBe('1M')
+    expect(usedOfWindow(r)).toMatch(/^1M/)
     expect(sheetHeadline(r).rest).toBe('of 1,000,000 tokens · 104%')
   })
 

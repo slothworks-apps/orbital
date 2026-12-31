@@ -451,7 +451,7 @@ interface MobileActions {
   openSubagent(ref: { sessionId: string; toolUseId: string }): void
   openTask(ref: { sessionId: string; taskId: string }): void
   openFile(ref: Omit<PushedOf<'file'>, 'kind'>): void
-  /** The ⋯ sheet's Media: the session's gallery, pushed over it. */
+  /** Session details' Media: the session's gallery, pushed over it. */
   openMedia(sessionId: string): void
   /** The lead's *10 members*: who is in its crew, pushed over it. */
   openCrew(leadId: string): void

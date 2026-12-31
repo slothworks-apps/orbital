@@ -13,7 +13,7 @@ type Outcome =
   | { sessionId: string; kind: 'copied-id' }
 
 /**
- * What the ⋯ sheet's End or Clear just did, for the session it left on
+ * What Session details' End or Clear just did, for the session it left on
  * screen: the ended one, or the fresh one Clear opened in its place. Outside
  * the sheet, because Clear swaps the session screen (and the sheet with it)
  * for the new session's. It goes away by itself after `FEEDBACK_NOTICE_MS`,

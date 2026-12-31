@@ -6,7 +6,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 ### Added
 - Crews: a session that leads a crew is one row in the list, with how many members it has and whether one needs your OK. On its screen you answer what its members ask one after another, approve or refuse the crew it proposes, stop its members or let a paused crew go on, and open any member to read what it does. Needs a Mac that has crews too, with Crew switched on there.
 - A group of sessions is one row in the list, which opens into its sessions. Needs a Mac that has groups too, with Groups switched on there.
-- Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it. A button beside New session, and in a session's ⋯ menu. Needs a Mac that has this too, with Houston switched on there in Settings → Labs.
+- Houston: say or type what you want, and Orbital does it — start a session, find and open one, send it a message, tag, pin, rename or end it. A button beside New session, and at the bottom of Session details. Needs a Mac that has this too, with Houston switched on there in Settings → Labs.
+### Changed
+- The top of an open session is down to its title, how full its context is, what it is doing, and small counters for progress, subagents and tasks, and notes. Tap the title for Session details: branch, changes, pull request, context, model, permissions, alert and everything the ⋯ menu had.
+- A session that skips every permission check keeps a red mark beside its title. No other mode shows one.
 
 ## [0.34.0] — 2026-12-30
 ### Added

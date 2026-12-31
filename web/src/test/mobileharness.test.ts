@@ -221,41 +221,15 @@ describe('segmentTone (canvas 10b segC)', () => {
   })
 })
 
-describe('progress', () => {
-  const noStep = { harnessStep: null, harnessGate: null }
-
-  it('from the harness: one tone per step, the count at the first step not done', () => {
-    const h = harness([done, done, done, waitingState, pending, pending, pending])
-    expect(progress(h, [], noStep)).toEqual({
-      tones: ['done', 'done', 'done', 'waiting', 'pending', 'pending', 'pending'],
-      count: '4/7',
-    })
+describe('progress (the header counter)', () => {
+  it('counts to the first step not done, a finished harness n/n', () => {
+    expect(progress(harness([done, done, done, waitingState, pending, pending, pending]), { harnessStep: null })).toBe('4/7')
+    expect(progress(harness([done, done, done, done, done, done, done]), { harnessStep: null })).toBe('7/7')
   })
 
-  it('a reopened step reads neutral, a finished harness n/n', () => {
-    const events = [event(1, 'reopened', T0 + 9000, { step: 's3', index: 3 })]
-    const reopened = harness([done, done, done, { status: 'active' }, pending, pending, pending])
-    expect(progress(reopened, events, noStep)?.tones[3]).toBe('reopened')
-    const finished = harness([done, done, done, done, done, done, done])
-    expect(progress(finished, [], noStep)?.count).toBe('7/7')
-  })
-
-  it('before the harness arrives: from the snapshot step and the gate', () => {
-    expect(progress(null, [], { harnessStep: { index: 3, total: 5 }, harnessGate: 'waiting' })).toEqual({
-      tones: ['done', 'done', 'done', 'waiting', 'pending'],
-      count: '4/5',
-    })
-    expect(progress(null, [], { harnessStep: { index: 1, total: 3 }, harnessGate: 'reviewing' })?.tones).toEqual([
-      'done',
-      'reviewing',
-      'pending',
-    ])
-    expect(progress(null, [], { harnessStep: { index: 0, total: 2 }, harnessGate: null })?.tones).toEqual(['active', 'pending'])
-  })
-
-  it('no harness and no step: nothing to draw', () => {
-    expect(progress(null, [], noStep)).toBeNull()
-    expect(progress(harness([done], { removedAt: T0 }), [], noStep)).toBeNull()
+  it('reads the snapshot step before the harness arrives, and nothing without one', () => {
+    expect(progress(null, { harnessStep: { index: 3, total: 5 } })).toBe('4/5')
+    expect(progress(null, { harnessStep: null })).toBeNull()
   })
 })
 

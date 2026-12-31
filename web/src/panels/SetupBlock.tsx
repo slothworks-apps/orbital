@@ -37,7 +37,7 @@ const LINE_INK: Record<SetupLine['tone'], { text: string; glyph: string; mono: s
  * lines, and a bottom row with the worktree's path or, once it failed, the
  * ways out. It keeps its place for the life of the session; once ready it
  * says how long setup took. Discarding is never here: it is the strip's end
- * button on the desktop and the ⋯ sheet's last row on the phone.
+ * button on the desktop and one in Session details on the phone.
  */
 export function SetupBlock({
   sessionId,
@@ -57,7 +57,7 @@ export function SetupBlock({
   const phone = surface === 'phone'
   const withoutWorktree = onWithoutWorktree ?? (() => startWithoutWorktree(sessionId))
   // 66c `sb()`: Try again, Without a worktree and Copy prompt as 24px chips;
-  // 66d: only the first two, as 44px halves — Copy first prompt is in the ⋯ sheet.
+  // 66d: only the first two, as 44px halves — Copy first prompt is in Session details.
   const button = phone
     ? ({ size: 'block-half', className: 'flex-1', quiet: 'outline-touch' } as const)
     : ({ size: 'block-chip', className: 'flex-none', quiet: 'outline-soft' } as const)

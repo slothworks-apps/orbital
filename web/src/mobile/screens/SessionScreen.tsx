@@ -7,25 +7,23 @@
  * not yet there) that `TranscriptTail` folds into the transcript's footerKey.
  *
  *   slot                       file                              filled by
- *   header row 1, after title  session/ContextReadout.tsx        T5.1
- *   header row 1, last         session/SessionMenuButton.tsx     T4.1
+ *   header                     session/SessionHeader.tsx         89a: the title and what opens from it, the ring
+ *   the title's sheet          details/SessionDetailsSheet.tsx   89c: checkout, context, model, mode, alert, actions
  *   header row 2, first        session/StateLine.tsx             F2 (words: stateWords.ts)
- *   header row 2, after state  session/HarnessProgress.tsx       T1.2
- *     or the progress list     progress/ProgressReadout.tsx      67g (its sheet: progress/ProgressSheet.tsx)
- *   header row 2, after that   session/MoonsChip.tsx             T3.1
- *   header row 2, right        session/ModelSwitch.tsx, ModeSwitch.tsx
+ *   header row 2, counters     session/Counter.tsx               89a, one form for all of them:
+ *     harness, or the list     session/HarnessProgress.tsx, progress/ProgressReadout.tsx
+ *     subagents and tasks      session/MoonsChip.tsx
+ *     notes                    notes/NotesSheet.tsx              its sheet, and a save row opening it (77e)
+ *     members of a crew        crew/MembersChip.tsx              89g; the crew's requests stand above the composer (86h)
  *   transcript tail            session/TranscriptTail.tsx        F2: GateCard, LimitNotice, MenuOutcome, divider
  *     gate card + its key      session/GateCard.tsx              T1.1, T1.3 (thumbnails: harness/GateThumbs.tsx)
  *     limit notice + its key   session/LimitNotice.tsx           T5.1
  *     ✓ after End / Clear      menu/MenuOutcome.tsx              T4.1
  *   harness rows               session/harnessRows.ts            F2 (T1.3 adds the cached copy)
  *   progress list rows         progress/progressRows.ts          67g, the desktop's rows (67d)
- *   header row 2, right end    notes/NotesSheet.tsx              77e: "3 notes ›", its sheet, and a save row opening it
- *   header row 1, before ⋯     alert/AlertSheet.tsx              81f: the bell, what still waits at row 2's right end, the sheet
  *   tool rows: chips, images   session/TranscriptChip.tsx        Z1, through `PhoneToolRowContext`
  *   path and image presses     files/open.ts (`installFileOpen`) T2.1
  *   composer focus + hint      `focusComposer` (state)           T1.1 calls it on Reopen
- *   header row 2, after moons  crew/MembersChip.tsx              86h: "10 members ›"; the crew's requests stand above the composer
  *   worktree cleanup row       where/WorktreeCleanup.tsx         under an ended session's tail (canvas 63g)
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -47,26 +45,17 @@ import { useOrbital } from '../../store/store'
 import { useSessionModels } from '../../store/useProviders'
 import { isKnownProvider } from '@orbital/shared/providers'
 import { UnknownProviderScreen } from './UnknownProviderScreen'
-import { FullTextTip } from '../FullTextTip'
 import { notificationId } from '../notify'
 import { readTranscriptCache } from '../platform/cache'
 import { removeDeliveredNotification } from '../platform/localNotify'
-import { ContextReadout } from '../session/ContextReadout'
+import { SessionHeader } from '../session/SessionHeader'
 import { ContextReportSheetHost } from '../session/ContextReportSheet'
-import { HarnessProgress } from '../session/HarnessProgress'
 import { useHarnessRows } from '../session/harnessRows'
-import { ModelSwitch } from '../session/ModelSwitch'
-import { ModeSwitch } from '../session/ModeSwitch'
-import { MoonsChip } from '../session/MoonsChip'
-import { ProgressReadout } from '../progress/ProgressReadout'
 import { ProgressSheetHost } from '../progress/ProgressSheet'
-import { NotesReadout, NotesSheetHost, openNotesSheet } from '../notes/NotesSheet'
-import { AlertBell, AlertSheetHost, ArmedReadout } from '../alert/AlertSheet'
+import { NotesSheetHost, openNotesSheet } from '../notes/NotesSheet'
 import { alertNotificationId } from '../alert/ring'
 import { NoteRowPhoneContext } from '../../panels/NoteTranscriptRow'
 import { useProgressRows } from '../progress/progressRows'
-import { SessionMenuButton } from '../session/SessionMenuButton'
-import { StateLine } from '../session/StateLine'
 import { usePhoneToolRow } from '../session/TranscriptChip'
 import { TranscriptTail, useLiveHookRow, useTranscriptTailKey } from '../session/TranscriptTail'
 import { keepsSelection, useMobile } from '../state'
@@ -74,7 +63,6 @@ import { sessionReady } from '../deviceList'
 import { useSessionAsleep, useSessionReady } from '../useDevice'
 import { clientRef } from '../transport/clientRef'
 import { MobileScreen, SheetPresence } from '../ui'
-import { WhereLine } from '../where/WhereLine'
 import { WorktreeCleanupRow, WorktreeCleanupSheet, useWorktreeCleanup } from '../where/WorktreeCleanup'
 import { phoneLoginSurface } from '../session/loginSurface'
 import { SessionComposer } from './SessionComposer'
@@ -82,7 +70,6 @@ import { pendingProposals, withoutCrew } from '../../lib/crew'
 import { CrewTalkProvider, type CrewTalk } from '../../panels/crew/parts'
 import { CrewQueue } from '../../panels/crew/CrewQueue'
 import { ProposalCard } from '../../panels/crew/ProposalCard'
-import { MembersChip } from '../crew/MembersChip'
 import { landsOn } from '../crew/model'
 import { useCrewRows, usePhoneCrew } from '../crew/usePhoneCrew'
 import { primaryTag } from '../../lib/primaryTag'
@@ -220,50 +207,7 @@ function SessionView({ id }: { id: string }) {
 
   const tagHue = tag ? tagColor(tag.hue) : 'var(--state-neutral)'
   const phoneRows = usePhoneToolRow(id, tagHue, offline)
-  const header = (
-    <div className="px-1.5 pb-0.5">
-      <div className="flex h-13 items-center gap-1">
-        <button
-          type="button"
-          aria-label="Back to sessions"
-          onClick={() => goBack()}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] fs-28 leading-none text-ink-200/85"
-        >
-          ‹
-        </button>
-        <div className="min-w-0 flex-1 pr-2">
-          <h1 className="flex fs-16.5 font-bold tracking-[-0.01em]">
-            <FullTextTip text={session?.title || 'Untitled session'} className="truncate">
-              {session?.title || 'Untitled session'}
-            </FullTextTip>
-          </h1>
-          {session && (
-            // 9b's cwd · branch line; 2h adds the worktree count, which opens their list.
-            <div className="mt-0.5 min-w-0">
-              <WhereLine session={session} dotColor={tagHue} variant="header" />
-            </div>
-          )}
-        </div>
-        {session && <ContextReadout session={session} offline={offline} />}
-        {session && <AlertBell session={session} offline={offline} />}
-        {whole && <SessionMenuButton session={whole} offline={offline} />}
-      </div>
-      {session && (
-        <div className="flex h-11 min-w-0 items-center gap-0.5 pl-2.5">
-          <StateLine session={session} offline={offline} />
-          <HarnessProgress session={session} offline={offline} />
-          <ProgressReadout session={session} offline={offline} />
-          <MoonsChip session={session} offline={offline} />
-          {whole && <MembersChip session={whole} />}
-          <span aria-hidden className="flex-1" />
-          <ModelSwitch session={session} offline={offline} />
-          <ModeSwitch session={session} offline={offline} />
-          <NotesReadout session={session} offline={offline} />
-          <ArmedReadout session={session} offline={offline} />
-        </div>
-      )}
-    </div>
-  )
+  const header = <SessionHeader session={session} whole={whole} offline={offline} onBack={() => goBack()} />
 
   const footer = whole && !codeFocused && (
     <>
@@ -349,7 +293,6 @@ function SessionView({ id }: { id: string }) {
       <SheetPresence>{cleanup.sheet && <WorktreeCleanupSheet cleanup={cleanup} />}</SheetPresence>
       {session && <ProgressSheetHost session={session} />}
       {session && <NotesSheetHost session={session} />}
-      {session && <AlertSheetHost session={session} />}
       <ContextReportSheetHost sessionId={id} />
     </MobileScreen>
   )

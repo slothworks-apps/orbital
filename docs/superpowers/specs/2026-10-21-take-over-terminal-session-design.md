@@ -101,8 +101,8 @@ The terminal itself is left as it is: its CLI exits, its shell stays.
 
 ## The phone
 
-Built for the phone too. The ⋯ menu of a live terminal session gets a
-**Take over** row next to its read-only note, which always asks first
+Built for the phone too. Session details of a live terminal session has a
+**Take over** button under its read-only note, which always asks first
 (§ 3). The route goes on the allowlist, and the row is
 gated in `MAC_FEATURES` as `takeOver`: against a Mac older than the release
 that serves it, the row is left out. A phone taking over a session ends a

@@ -2,8 +2,8 @@
  * The phone's harness gate, the pure part (spec 2026-10-05-mobile-next § 1;
  * canvas 10b, 10c): what the transcript's last row says about the harness —
  * the waiting card, the reviewer's card, the folded line after an answer, the
- * reopened note — what the Go back sheet says, and what the header's
- * segments and the steps sheet's rail show. The desktop's model
+ * reopened note — what the Go back sheet says, and what the
+ * steps sheet's rail shows. The desktop's model
  * (`panels/harness/model.ts`) decides every step's kind; this only picks
  * what the phone draws from it.
  */
@@ -211,7 +211,7 @@ export function goBackLines(
 }
 
 /**
- * A header segment's tone (canvas 10b `segC`): done mint, waiting amber, at
+ * A rail segment's tone (canvas 10b `segC`): done mint, waiting amber, at
  * work cyan, reopened neutral, pending faint. The reviewer reading and a
  * pause the canvas does not draw take the desktop pill's tones.
  */
@@ -237,29 +237,21 @@ export function segmentTone(kind: StepKind): SegmentTone {
 }
 
 /**
- * The header's segments and count. From the harness when one is held; else
- * from the snapshot's `harnessStep` (the steps before it done, its own tone
- * from the gate), so the header reads before the harness arrives.
+ * The header's count, "4/7". From the harness when one is held; else from the
+ * snapshot's `harnessStep`, so the header reads before the harness arrives.
  */
 export function progress(
   harness: SessionHarness | null | undefined,
-  events: readonly HarnessEvent[],
-  session: Pick<ApiSession, 'harnessStep' | 'harnessGate'>,
-): { tones: SegmentTone[]; count: string } | null {
+  session: Pick<ApiSession, 'harnessStep'>,
+): string | null {
   if (harness && harness.removedAt == null && harness.steps.length > 0) {
-    const tones = kindsOf(harness, events).map(segmentTone)
     const at = currentIndex(harness)
     const total = harness.steps.length
-    return { tones, count: at === -1 ? `${total}/${total}` : `${at + 1}/${total}` }
+    return `${at === -1 ? total : at + 1}/${total}`
   }
   const step = session.harnessStep
   if (!step || step.total <= 0) return null
-  const here: SegmentTone =
-    session.harnessGate === 'waiting' ? 'waiting' : session.harnessGate === 'reviewing' ? 'reviewing' : 'active'
-  const tones = Array.from({ length: step.total }, (_, i): SegmentTone =>
-    i < step.index ? 'done' : i === step.index ? here : 'pending',
-  )
-  return { tones, count: `${Math.min(step.index + 1, step.total)}/${step.total}` }
+  return `${Math.min(step.index + 1, step.total)}/${step.total}`
 }
 
 /** One rail row of the steps sheet (10b fourth phone, `hSteps`). */
