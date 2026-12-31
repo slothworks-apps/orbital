@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { REQUEST_TIMEOUT_MS } from '../src/remote/channel.js';
 import {
-  FORK_REQUEST_TIMEOUT_MS, WORKTREE_FETCH_REQUEST_TIMEOUT_MS, WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS, leafOf, repoOfWorktreeDir,
+  FORK_REQUEST_TIMEOUT_MS, WORKTREE_FETCH_REQUEST_TIMEOUT_MS, WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS,
+  WORKTREE_REMOVE_REQUEST_TIMEOUT_MS, leafOf, repoOfWorktreeDir,
   slowRequestTimeoutMs, stripOrigin, worktreeChoice,
 } from '../src/worktree.js';
 
 describe('the slow worktree routes', () => {
-  it('are a fetch and a launch that asks for a worktree, nothing else', () => {
+  it('are a fetch, a removal and a launch that asks for a worktree, nothing else', () => {
     expect(slowRequestTimeoutMs('POST', '/api/worktree/fetch', { cwd: '/r' })).toBe(WORKTREE_FETCH_REQUEST_TIMEOUT_MS);
     expect(slowRequestTimeoutMs('POST', '/api/worktree/fetch?machine=m', { cwd: '/r' })).toBe(WORKTREE_FETCH_REQUEST_TIMEOUT_MS);
     expect(slowRequestTimeoutMs('POST', '/api/sessions', { worktree: { base: 'main' } })).toBe(WORKTREE_LAUNCH_REQUEST_TIMEOUT_MS);
@@ -15,6 +16,8 @@ describe('the slow worktree routes', () => {
     expect(slowRequestTimeoutMs('POST', '/api/sessions')).toBeNull();
     expect(slowRequestTimeoutMs('GET', '/api/worktree/fetch')).toBeNull();
     expect(slowRequestTimeoutMs('POST', '/api/sessions/x/end', { worktree: {} })).toBeNull();
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/abc/worktree/remove', { path: '/r' })).toBe(WORKTREE_REMOVE_REQUEST_TIMEOUT_MS);
+    expect(slowRequestTimeoutMs('POST', '/api/sessions/abc/worktree/keep')).toBeNull();
     expect(WORKTREE_FETCH_REQUEST_TIMEOUT_MS).toBeGreaterThan(REQUEST_TIMEOUT_MS);
   });
 });

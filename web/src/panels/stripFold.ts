@@ -19,10 +19,10 @@
 export type StripForm = 'expanded' | 'folded'
 
 /** The strip's buttons in their on-screen order. `more` is the ⋯. */
-export type StripButton = 'bell' | 'stats' | 'harness' | 'pin' | 'clear' | 'end' | 'more' | 'detach' | 'collapse'
+export type StripButton = 'bell' | 'stats' | 'harness' | 'pin' | 'clear' | 'end' | 'hide' | 'more' | 'detach' | 'collapse'
 
 /** Which of the strip's own buttons this session and this build offer. The ⋯ is derived. */
-export type StripPresence = Record<Exclude<StripButton, 'more' | 'harness' | 'bell'>, boolean> & {
+export type StripPresence = Record<Exclude<StripButton, 'more' | 'harness' | 'bell' | 'hide'>, boolean> & {
   /**
    * The armed alert's bell (canvas `Feature - Armed alert` 81b: bell · pin ·
    * end · more ‖ collapse): first in the session group, while Labs → Armed
@@ -34,6 +34,8 @@ export type StripPresence = Record<Exclude<StripButton, 'more' | 'harness' | 'be
    * · clear · end): only while the session has none. Folds like stats.
    */
   harness?: boolean
+  /** Hide until the session's offline device is back: in the place of Clear and End, and like End it never folds. */
+  hide?: boolean
 }
 
 /** What the ⋯ menu lists, in order (23c form 4). */
@@ -55,7 +57,7 @@ export const FOLD_HYSTERESIS_PX = 16
 const FOLDING_BUTTONS = ['stats', 'harness', 'clear', 'detach'] as const
 const FOLDING: ReadonlySet<StripButton> = new Set<StripButton>(FOLDING_BUTTONS)
 
-const ORDER: readonly StripButton[] = ['bell', 'stats', 'harness', 'pin', 'clear', 'end', 'more', 'detach', 'collapse']
+const ORDER: readonly StripButton[] = ['bell', 'stats', 'harness', 'pin', 'clear', 'end', 'hide', 'more', 'detach', 'collapse']
 
 export interface StripSlot {
   button: StripButton

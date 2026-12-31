@@ -92,6 +92,8 @@ const initialSnapshot: OrbitalState = {
   settings: {},
   transcripts: {},
   historyLoaded: {},
+  transcriptPreviews: {},
+  historyLoading: null,
   transcriptErrors: {},
   lastTurnResultAt: {},
   statsRevision: {},
@@ -2956,6 +2958,45 @@ describe('resyncAfterReconnect', () => {
     expect(state.historyLoaded).toEqual({ s1: true })
   })
 
+  it('leaves the session opened meanwhile alone', async () => {
+    const [left, opened]: ChatMessage[] = [
+      { id: 'a1', role: 'assistant', text: 'left' },
+      { id: 'b1', role: 'assistant', text: 'opened' },
+    ]
+    vi.mocked(api.listSessions).mockResolvedValueOnce([makeSession({ id: 's1' }), makeSession({ id: 's2' })])
+    let land: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages)
+      .mockImplementationOnce(() => new Promise((resolve) => { land = resolve }))
+      .mockResolvedValueOnce([opened])
+    useOrbital.setState((state) => ({
+      transcripts: { s1: [left] }, historyLoaded: { s1: true }, ui: { ...state.ui, selectedId: 's1' },
+    }))
+
+    const resync = useOrbital.getState().resyncAfterReconnect()
+    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledTimes(1))
+    await useOrbital.getState().select('s2')
+    land([left])
+    await resync
+
+    expect(useOrbital.getState().transcripts).toEqual({ s2: [opened] })
+    // s1 is read afresh when it is opened again.
+    expect(useOrbital.getState().historyLoaded).toEqual({ s2: true })
+  })
+
+  it('keeps nothing of a session closed meanwhile, which nobody listens to', async () => {
+    let land: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise((resolve) => { land = resolve }))
+    useOrbital.setState((state) => ({ historyLoaded: { s1: true }, ui: { ...state.ui, selectedId: 's1' } }))
+
+    const resync = useOrbital.getState().resyncAfterReconnect()
+    await vi.waitFor(() => expect(api.getMessages).toHaveBeenCalledTimes(1))
+    useOrbital.setState((state) => ({ ui: { ...state.ui, selectedId: null } }))
+    land([])
+    await resync
+
+    expect(useOrbital.getState().historyLoaded).toEqual({})
+  })
+
   it('drops every cache when nothing is selected', async () => {
     useOrbital.setState({
       transcripts: { s1: [{ id: 'stale', role: 'user', text: 'stale' }] },
@@ -3160,6 +3201,79 @@ describe('select, coming back to a session', () => {
 
     expect(useOrbital.getState().transcripts.s1).toBeUndefined()
     expect(useOrbital.getState().historyLoaded.s1).toBeUndefined()
+  })
+})
+
+// spec: 2026-12-30-transcript-previews-design
+describe('transcript previews', () => {
+  const row = (id: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, role: 'assistant', text: id, ...extra })
+  const open = async (id: string, messages: ChatMessage[]) => {
+    vi.mocked(api.getMessages).mockResolvedValueOnce(messages)
+    await useOrbital.getState().select(id)
+  }
+  const kept = () => Object.keys(useOrbital.getState().transcriptPreviews)
+  beforeEach(() => useOrbital.setState({ transcriptPreviews: {}, historyLoading: null, settings: { transcript_previews: '5' } }))
+
+  it('keeps what a left session showed, and the fetched page replaces it whole', async () => {
+    await open('s1', [row('old')])
+    await open('s2', [])
+    expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('old')])
+
+    // The conversation was rewound meanwhile: nothing of the preview may stay.
+    await open('s1', [row('new')])
+    expect(useOrbital.getState().transcripts.s1).toEqual([row('new')])
+  })
+
+  it('keeps the preview of a session left again before its history landed', async () => {
+    await open('s1', [row('old')])
+    await open('s2', [])
+    let land: (m: ChatMessage[]) => void = () => {}
+    vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise<ChatMessage[]>((r) => { land = r }))
+    const selecting = useOrbital.getState().select('s1')
+    useOrbital.getState().applySessionEvent('s1', { event: 'message', message: row('live') })
+    await open('s2', [])
+    land([row('late')])
+    await selecting
+    expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('old')])
+  })
+
+  it('lets the session left longest ago go first, and trims at once when the limit is lowered', async () => {
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'b', 'g']) await open(id, [row(id)])
+    expect(kept()).toEqual(['c', 'd', 'e', 'f', 'b'])
+    useOrbital.setState({ settings: { transcript_previews: '0' } })
+    expect(kept()).toEqual([])
+    await open('a', [row('a')])
+    expect(kept()).toEqual([])
+  })
+
+  it('leaves out a row that was still streaming', async () => {
+    await open('s1', [row('done'), row('streaming', { partial: true })])
+    await open('s2', [])
+    expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('done')])
+  })
+
+  it('leaves out a sent turn whose echo has not come back', async () => {
+    await open('s1', [row('done')])
+    useOrbital.setState((s) => ({
+      transcripts: { ...s.transcripts, s1: [...s.transcripts.s1, { id: 'local:1', role: 'user', text: 'just sent' }] },
+    }))
+    await open('s2', [])
+    expect(useOrbital.getState().transcriptPreviews.s1).toEqual([row('done')])
+  })
+
+  it('says a history is being read until the newest read ends, a failed one too', async () => {
+    let fail: (e: Error) => void = () => {}
+    vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise<ChatMessage[]>((_, reject) => { fail = reject }))
+    const first = useOrbital.getState().select('s1')
+    let failSecond: (e: Error) => void = () => {}
+    vi.mocked(api.getMessages).mockImplementationOnce(() => new Promise<ChatMessage[]>((_, reject) => { failSecond = reject }))
+    const second = useOrbital.getState().select('s2')
+    fail(new Error('x'))
+    await first
+    expect(useOrbital.getState().historyLoading).toBe('s2')
+    failSecond(new Error('x'))
+    await second
+    expect(useOrbital.getState().historyLoading).toBeNull()
   })
 })
 

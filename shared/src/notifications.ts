@@ -28,6 +28,7 @@
  *   `working → ended` — a session stopping mid-turn — is worth an interruption.
  */
 
+import { deliveryWord, type SessionDelivery } from './delivery.js';
 import { asksForHuman } from './parked.js';
 import type { NotificationSettings } from './remote/messages.js';
 
@@ -124,6 +125,8 @@ type Known = {
   asks: boolean;
   /** The last upsert's harness gate is with its reviewer, who comes back to the session on its own. */
   reviewing: boolean;
+  /** What the last upsert says a finished turn handed over: `PR`, `Merged + changes` (`deliveryWord`). */
+  delivered: string | null;
   /** Cancels the held `needs_input` report, while one is held. */
   held: (() => void) | null;
 };
@@ -334,7 +337,7 @@ export class SessionNotifier {
       // Unknown status on a first sighting: remember the name, but do not
       // invent a state we would later report a transition away from.
       if (!status || !STATUSES.has(status)) return;
-      known = { status, name, asks: false, reviewing: false, held: null };
+      known = { status, name, asks: false, reviewing: false, delivered: null, held: null };
       this.seen.set(id, known);
       if (session) this.wants(known, session);
       // Only a question: a first sighting that is already `ended` has no
@@ -374,6 +377,7 @@ export class SessionNotifier {
   private wants(known: Known, session: Record<string, unknown>): void {
     known.asks = asksForHuman(session);
     known.reviewing = session.harnessGate === 'reviewing';
+    known.delivered = deliveryWord(session.delivery as SessionDelivery | undefined);
   }
 
   /** Hold a `needs_input` report until it settles; one held report per session. */
@@ -401,7 +405,8 @@ export class SessionNotifier {
     if (known.asks) {
       this.notify({ kind: 'needs_input', title, body: NEEDS_INPUT_BODY, sessionId: id });
     } else if (!known.reviewing) {
-      this.notify({ kind: 'done', title, body: DONE_BODY, sessionId: id });
+      const body = known.delivered ? `${DONE_BODY} · ${known.delivered}` : DONE_BODY;
+      this.notify({ kind: 'done', title, body, sessionId: id });
     }
   }
 

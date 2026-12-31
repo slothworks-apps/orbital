@@ -1,5 +1,5 @@
 import { STOP_HOOK_EVENT } from '@orbital/shared/hookNotice';
-import { TOOL_HOOK_EVENTS, configuredHookCommands, hookMatchQuery, hookSettingsSources } from '../../runner/hookCommand.js';
+import { TOOL_HOOK_EVENTS, configuredHookCommands, hookMatchQuery, settingsSources } from '../../runner/hookCommand.js';
 import { HOOK_NOTICE_AFTER_MS } from '../hookNotice.js';
 import type { Hold, HoldNotice } from '../types.js';
 
@@ -225,7 +225,7 @@ export class SessionHooks {
     // configure exactly that many: one a plugin or a policy added, or one an
     // `if` skipped, would make the counts differ.
     const configured = count === started
-      ? configuredHookCommands(hookSettingsSources(this.deps.cwd, this.deps.claudeDir), shown.event, shown.query)
+      ? configuredHookCommands(settingsSources(this.deps.cwd, this.deps.claudeDir), shown.event, shown.query)
       : null;
     return {
       event: shown.event,

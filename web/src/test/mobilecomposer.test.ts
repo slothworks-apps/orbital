@@ -153,15 +153,20 @@ describe('desktopCommandLine', () => {
 })
 
 describe('isDesktopCommand', () => {
-  it("is Orbital's own /rewind and /mcp, sent alone", () => {
+  it("is Orbital's own /rewind and /mcp, sent alone, and /autocompact with or without a size", () => {
     expect(isDesktopCommand('/rewind')).toBe(true)
     expect(isDesktopCommand('  /mcp ')).toBe(true)
+    expect(isDesktopCommand('/autocompact 500k', { compactWindow: null })).toBe(true)
   })
 
   it('is not /compact, an unknown command, or a command inside a message', () => {
     expect(isDesktopCommand('/compact')).toBe(false)
     expect(isDesktopCommand('/rewind please')).toBe(false)
     expect(isDesktopCommand('use /mcp to check')).toBe(false)
+  })
+
+  it('is not /autocompact on a Mac from before the setting, which takes the command', () => {
+    expect(isDesktopCommand('/autocompact 500k', {})).toBe(false)
   })
 })
 

@@ -85,9 +85,11 @@ policy.
 
 **Other connections the Mac app makes**, only when you ask for them:
 
-- **Pull request status.** If you turn on the pull request badge in Settings
-  (off by default), Orbital runs your own `gh` command-line tool, signed in
-  with your own GitHub account, to look up the pull request for a branch.
+- **Pull request status.** If you turn on the pull request badge or the pull
+  request beside DONE in Settings (both off by default), Orbital runs your own
+  `gh` command-line tool, signed in with your own GitHub account, to look up
+  the pull request for a branch. The badge looks up the sessions you have open;
+  beside DONE, every finished session, again every few minutes.
   That request goes from your Mac to GitHub, under GitHub's terms.
 - **Reports and feedback.** When you press Report on an error, or Send
   feedback in Settings, Orbital shows you the issue it would publish on
@@ -121,7 +123,7 @@ policy.
 - **Views** (Labs). A view is a small page a session writes and Orbital
   shows in its transcript, on the Mac and on your phone. A view that loads
   a library fetches it from a public code host: cdnjs, jsDelivr, unpkg,
-  esm.sh, or a host you add in Settings → Labs → Views. A view that shows
+  esm.sh, or a host you add in the settings of Views. A view that shows
   live data fetches it only from the domains it names, and only after you
   allow them for that session. Those hosts see the request, as any web
   page's would, including your IP address. The view's code and data stay

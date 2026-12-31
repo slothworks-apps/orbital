@@ -2,6 +2,7 @@ import { swatch } from '../lib/palette'
 import type { ModifierEventLike } from '../lib/keymap'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { tagColor } from '../lib/types'
+import { HideGlyph, ShowGlyph } from './UtilityButton'
 
 /**
  * The session header's state-row chip (canvas 25a/25c, 77d): the subagent,
@@ -41,6 +42,14 @@ export interface ChipProps {
   /** Half opacity: a device that is offline (canvas 50e). */
   dimmed?: boolean
   /**
+   * How many sessions of an offline device are hidden until it is back (canvas
+   * `Feature - Hide offline sessions` 87e): a closed eye and the number, in
+   * full ink beside the dimmed name; hover or focus opens the eye. A click
+   * shows them, so it is no toggle then, and `title` names it whole. `active`
+   * keeps the fill, for a device that still shows something.
+   */
+  hidden?: number
+  /**
    * How an active chip with a hue shows it: `hue` tints border and fill
    * (canvas 1b, and 1d at .5/.12 for `size="field"`); `neutral` keeps the
    * accent-blue pressed look of a filter (canvas `Feature - Tag chips` 80a).
@@ -65,7 +74,7 @@ export interface ChipProps {
 }
 
 export function Chip({
-  label, active = false, hue, dot = false, pulse = false, glyph, note, dimmed = false, activeTint = 'hue', muted = false,
+  label, active = false, hue, dot = false, pulse = false, glyph, note, dimmed = false, hidden, activeTint = 'hue', muted = false,
   lifted = false, input, size = 'row', title, onClick, onRemove,
 }: ChipProps) {
   const interactive = Boolean(onClick)
@@ -81,7 +90,8 @@ export function Chip({
           color: swatch('ink-100'),
         }
       : undefined
-  const style = dimmed ? { ...hueStyle, opacity: 0.5 } : hueStyle
+  const hides = hidden !== undefined
+  const style = dimmed && !hides ? { ...hueStyle, opacity: 0.5 } : hueStyle
 
   const handleKeyDown = (e: KeyboardEvent<HTMLSpanElement>) => {
     if (!interactive) return
@@ -100,18 +110,22 @@ export function Chip({
     <span
       role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}
-      aria-pressed={glyph !== undefined && interactive ? active : undefined}
+      aria-pressed={glyph !== undefined && interactive && !hides ? active : undefined}
+      aria-label={hides ? title : undefined}
       data-active={active}
       title={title}
       onClick={onClick}
       onKeyDown={handleKeyDown}
       style={style}
       className={[
-        'inline-flex items-center gap-1.5 rounded-full border font-semibold transition-colors',
+        'inline-flex items-center rounded-full border font-semibold transition-colors',
+        hides ? 'group max-w-full gap-[7px]' : 'gap-1.5',
         field ? 'box-border h-fit min-h-[26px] px-[11px] fs-11.5' : 'px-2.5 py-1 fs-11',
         interactive ? 'cursor-pointer select-none' : '',
         lifted
           ? 'whitespace-nowrap border-line/30 bg-panel/96 text-ink-100 shadow-[0_10px_24px_color-mix(in_oklab,_var(--color-shadow)_50%,_transparent)]'
+          : hides
+            ? `border-line/32 text-ink-100 outline-none hover:border-line/50 hover:bg-line/20 focus-visible:shadow-[0_0_0_1.5px_var(--color-accent)] ${active ? 'bg-line/14' : ''}`
           : active
             ? 'border-line/30 bg-line/14 text-ink-100'
             : glyph !== undefined || muted
@@ -133,8 +147,30 @@ export function Chip({
             style={{ background: hue !== undefined ? tagColor(hue) : 'currentColor' }}
           />
         ))}
-      {glyph}
-      {input ?? <span>{label}</span>}
+      {hides ? (
+        <>
+          {/* 87e: the device stays dim as an offline one is; its name is cut before the eye and the number are. */}
+          <span className="flex min-w-0 items-center gap-1.5 opacity-62">
+            {glyph}
+            <span className="truncate">{label}</span>
+          </span>
+          <span aria-hidden className="h-[11px] w-px flex-none bg-line/30" />
+          <span className="flex flex-none items-center gap-[5px] font-mono fs-10 font-medium">
+            <span className="group-hover:hidden group-focus-visible:hidden">
+              <HideGlyph size={12} />
+            </span>
+            <span className="hidden group-hover:block group-focus-visible:block">
+              <ShowGlyph size={12} />
+            </span>
+            {hidden}
+          </span>
+        </>
+      ) : (
+        <>
+          {glyph}
+          {input ?? <span>{label}</span>}
+        </>
+      )}
       {note && (
         <span className="font-mono fs-9.5 font-normal tracking-[0.06em] text-ink-900/75">
           {note}

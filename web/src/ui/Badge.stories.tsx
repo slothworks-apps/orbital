@@ -42,6 +42,14 @@ export const Status: Story = {
           name: 'needs_input · waitsFor',
           props: { variant: 'status', state: 'needs_input', waitsFor: 'LOG IN TO WORK PROFILE' },
         },
+        {
+          name: 'done · pull request',
+          props: { variant: 'status', state: 'done', delivery: { pr: 'open', number: 12, uncommittedFiles: 0, missingCommits: 0 } },
+        },
+        {
+          name: 'done · merged, with changes',
+          props: { variant: 'status', state: 'done', delivery: { pr: 'merged', number: 12, uncommittedFiles: 3, missingCommits: 1 } },
+        },
         { name: 'working · asOf', props: { variant: 'status', state: 'working', asOf: 'AS OF 12 MIN AGO' } },
         { name: 'needs_input · asOf', props: { variant: 'status', state: 'needs_input', asOf: 'AS OF 3 MIN AGO' } },
       ]}

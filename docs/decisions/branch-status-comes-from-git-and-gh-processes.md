@@ -51,4 +51,7 @@ cannot say anything about GitHub.
 - The packaged app does not inherit the shell's `PATH`, so `gh` is also
   looked up on the Homebrew paths.
 - Spawns are gated to directories someone has open and to settings that are
-  on, so a user who never enables the feature pays nothing.
+  on, so a user who never enables the feature pays nothing. One setting goes
+  further: the pull request beside DONE reads the tree of every finished
+  session, open or not, one tree at a time and every few minutes
+  (spec `2026-12-30-done-says-pull-request-design`).

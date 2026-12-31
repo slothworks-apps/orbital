@@ -8,6 +8,7 @@ related:
   - 2026-09-22-ws-reconnect-resync-design
   - the-tail-yields-to-the-runner
   - first-turn-can-outrun-the-ws-subscription
+  - a-message-is-lost-while-a-session-opens
 tags:
   - websocket
   - desktop
@@ -176,3 +177,7 @@ the transport. That is the next thing to read.
 Not seen by the user since the transcript check landed: the 5 s repair
 catches each gap before it is noticed. Closed as `done`: the check is the
 fix. The `heldCount` lead above is where to start if a gap ever outlasts it.
+
+The lead was followed on 2026-12-30: about a hundred held is one page and
+whatever came after it, so the session had just been opened. See
+[[a-message-is-lost-while-a-session-opens]].

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { buildServer } from '../src/index.js';
 import { GitCommands } from '../src/worktree/git.js';
+import { Runner } from '../src/runner/runner.js';
 import { makeTmpDir } from './tmp.js';
 
 /**
@@ -918,6 +919,107 @@ describe('removing the worktree', () => {
     } finally {
       await app.close();
     }
+  });
+
+  // fix: removing-a-large-worktree-is-cut-off-halfway
+  it('offers a worktree to nobody while it is being removed', async () => {
+    const { app, sessionId, path } = await launched('feat/being-removed');
+    const real = GitCommands.prototype.removeWorktree;
+    let go: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree').mockImplementation(async function (this: GitCommands, ...args) {
+      await gate;
+      return real.apply(this, args);
+    });
+    try {
+      const remove = () => app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/worktree/remove`, payload: { force: true, endSession: true, path } });
+      const first = remove();
+      await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+      expect((await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/worktree` })).json()).toBeNull();
+      expect((await remove()).json().error).toBe('not_worktree');
+      go();
+      expect((await first).statusCode).toBe(200);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      go();
+      slow.mockRestore();
+      await app.close();
+    }
+  });
+
+  it('starts nothing in a worktree git is deleting', async () => {
+    const { app, starts, repo, sessionId, path } = await launched('feat/no-return');
+    const real = GitCommands.prototype.removeWorktree;
+    let go: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree').mockImplementation(async function (this: GitCommands, ...args) {
+      await gate;
+      return real.apply(this, args);
+    });
+    try {
+      await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/end`, payload: { removeWorktree: 'clean', worktreePath: path } });
+      await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+      const before = starts.length;
+      const res = await send(app, sessionId, 'one more thing');
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'folder_missing', path });
+      expect((await launch(app, { cwd: join(path, 'server') })).statusCode).toBeGreaterThanOrEqual(400);
+      expect(starts.length).toBe(before);
+      expect((await launch(app, { cwd: repo })).statusCode).toBe(201);
+    } finally {
+      go();
+      slow.mockRestore();
+      await app.close();
+    }
+  });
+
+  it('keeps the worktree when another session started in it while this one was ending', async () => {
+    const { app, sessionId, path } = await launched('feat/taken-over');
+    const real = Runner.prototype.stopAndWait;
+    let taken = false;
+    const stop = vi.spyOn(Runner.prototype, 'stopAndWait').mockImplementation(async function (this: Runner, ...args) {
+      const stopped = await real.apply(this, args);
+      if (!taken) {
+        taken = true;
+        expect((await launch(app, { cwd: path })).statusCode).toBe(201);
+      }
+      return stopped;
+    });
+    try {
+      const res = await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/worktree/remove`, payload: { force: true, endSession: true, path } });
+      expect(taken).toBe(true);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe('worktree_shared');
+      expect(existsSync(path)).toBe(true);
+    } finally {
+      stop.mockRestore();
+      await app.close();
+    }
+  });
+
+  it('says that a removal was stopped for taking too long, and gives one longer than other git commands', async () => {
+    const { app, sessionId, path } = await launched('feat/slow');
+    const slow = vi.spyOn(GitCommands.prototype, 'removeWorktree')
+      .mockResolvedValue({ code: null, stdout: '', stderr: '', timedOut: true });
+    try {
+      await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/end`, payload: { removeWorktree: 'clean', worktreePath: path } });
+      await vi.waitFor(async () => {
+        const logged = (await app.inject({ method: 'GET', url: '/api/errors' })).json().errors;
+        expect(logged).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'worktree_failed', sessionId, detail: expect.stringMatching(/took too long/) })]));
+      });
+    } finally {
+      slow.mockRestore();
+      await app.close();
+    }
+
+    const timeouts: number[] = [];
+    const cmd = new GitCommands(async (_file, _args, opts) => {
+      timeouts.push(opts.timeout);
+      return { code: 0, stdout: '', stderr: '', timedOut: false };
+    });
+    await cmd.removeWorktree('/r', '/r/w', false);
+    await cmd.pruneWorktrees('/r');
+    expect(timeouts[0]).toBeGreaterThan(timeouts[1]);
   });
 
   it('removes once when the first End is done before the second has read the state', async () => {

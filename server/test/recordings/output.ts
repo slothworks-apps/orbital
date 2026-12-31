@@ -39,9 +39,9 @@ export class OutputLog {
   }
 }
 
-/** Callback arguments as they are stored; an `Error` would otherwise be `{}`. */
+/** Callback arguments as they are stored: an optional last one not given is left out, and an `Error` would otherwise be `{}`. */
 export function shownArgs(args: unknown[]): unknown[] {
-  return args.map((a) => (a instanceof Error ? { error: errorText(a) } : a));
+  return (args.at(-1) === undefined ? args.slice(0, -1) : args).map((a) => (a instanceof Error ? { error: errorText(a) } : a));
 }
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g;

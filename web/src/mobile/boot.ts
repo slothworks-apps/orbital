@@ -9,7 +9,7 @@ import { hostsToReread } from '../lib/providers'
 import { configurePdf } from '../lib/pdf'
 import { configureSocket, getSocket } from '../lib/socket'
 import { configureViewSource } from '../lib/views/source'
-import { configureTranscriptPages, rereadProviders, rereadProvidersOf, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
+import { configureTranscriptPages, configureTranscriptPreviews, rereadProviders, rereadProvidersOf, useOrbital, type ErrorsEvent, type SessionsEvent } from '../store/store'
 import { connect, recheckOnForeground } from './connect'
 import { wireCache } from './cacheWriter'
 import { markSummarized, wireEndedFold } from './endedFold'
@@ -36,7 +36,7 @@ import { loadEnded, loadStandalone, loadUnpaired } from './platform/pairing'
 import { goStandalone, standaloneRelay } from './standalone'
 import { pairingFromGroup, type GroupRecord, type Pairing } from './platform/parse'
 import { installNotificationChannels, installPushListeners, registerPush } from './platform/push'
-import { dismissTopSheet, isGated, lockEnabled, openFromNotice, pairGoneFor, useMobile, type DeviceView } from './state'
+import { dismissTopSheet, isGated, isPushedScreen, lockEnabled, openFromNotice, pairGoneFor, useMobile, type DeviceView } from './state'
 import { clientRef } from './transport/clientRef'
 import { groupRef, type GroupHandle } from './transport/groupRef'
 import { makeImageResolver } from './transport/imageResolver'
@@ -46,6 +46,7 @@ import { anySupports, sessionSupports } from './version'
 import { sessionForWake } from './wakeOpen'
 import { configureTakeReport } from '../store/takeContextReport'
 import { sessionOffline } from './deviceList'
+import { rereadReturned, rereadSession } from './returned'
 import { decideWhatsNew } from './WhatsNew'
 import { makeTunnelUpload } from './transport/tunnelUpload'
 import { applySystemTextScale } from './platform/textScale'
@@ -85,6 +86,7 @@ export async function boot(): Promise<void> {
   // Armed alerts that ring while the phone is connected (spec 2026-12-21-armed-alert-design § 6).
   wireArmedAlerts()
   configureTranscriptPages(TRANSCRIPT_PAGE_SIZE)
+  configureTranscriptPreviews(false)
   applySystemTextScale()
   configureApi({
     fetch: makeTunnelFetch(clientRef),
@@ -118,7 +120,9 @@ export async function boot(): Promise<void> {
   installFileOpen()
   clientRef.on(onClientEvent)
   wireSocket()
+  wireSelection()
   wireProviders()
+  wireReturns()
   wireCache()
   wireEndedFold()
   await installLifecycle()
@@ -247,6 +251,28 @@ function wireProviders(): void {
   })
 }
 
+/** A Mac that comes back while another kept the tunnel up opens no socket, so `resync` does not run for it. */
+function wireReturns(): void {
+  useMobile.subscribe((state, previous) => {
+    if (state.devices === previous.devices) return
+    rereadReturned(previous.devices, state.devices).catch((err: unknown) =>
+      console.warn('[mobile] could not read the open session of a returned Mac again', err),
+    )
+  })
+}
+
+/**
+ * A screen pushed over a session keeps it selected (`keepsSelection`). Left
+ * for the list by a tapped notice, say, nothing else would let go of it, and
+ * its topic would keep coming over the relay.
+ */
+function wireSelection(): void {
+  useMobile.subscribe((state, previous) => {
+    if (!isPushedScreen(previous.screen) || isPushedScreen(state.screen) || state.screen === 'session') return
+    useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
+  })
+}
+
 function wireSocket(): void {
   const socket = getSocket()
   socket.subscribe('sessions', (msg: SessionsEvent) => useOrbital.getState().queueSessionsEvent(msg))
@@ -281,11 +307,7 @@ export async function resync(): Promise<void> {
     pruneAfterResync(keptRecording, { endedToo, endedSummary, readyBefore, listed: useOrbital.getState() }).catch((err: unknown) =>
       console.warn('[mobile] could not drop the kept recording of a gone session', err),
     )
-    if (!id) return
-    if (useOrbital.getState().historyLoaded[id]) {
-      // What ended while the tunnel was down, and the session itself when the list left it out.
-      await Promise.all([useOrbital.getState().reloadTranscript(id), useOrbital.getState().loadSessionHistory(id)])
-    } else await useOrbital.getState().select(id)
+    if (id) await rereadSession(id)
   } catch {
     // The next open, or the next return to the foreground, tries again.
   }

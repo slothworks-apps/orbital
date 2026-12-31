@@ -2,7 +2,7 @@ import type { EndedSummary } from '../lib/api'
 import type { StateDot } from '../lib/stateStyle'
 import { continuesAtReset, formatResetAt } from '../lib/limits'
 import {
-  gateWaits, sessionStateKey, type ApiSession, type BackgroundTask, type PendingDecision, type SessionStateKey, type Subagent, type Tag,
+  doneLabel, gateWaits, sessionStateKey, type ApiSession, type BackgroundTask, type PendingDecision, type SessionStateKey, type Subagent, type Tag,
 } from '../lib/types'
 import { asOfLabel } from './format'
 import { subagentStatus as subagentRowStatus, taskStatus as taskRowStatus, type RowStatus } from './subagents/model'
@@ -314,7 +314,11 @@ export const STATE_WORD: Record<SessionStateKey, string> = {
 }
 
 /** 9b's header state: live, the word; offline, what it was and when (spec § 5). */
-export function stateLine(key: SessionStateKey, offline: boolean, asOf: number | null, now: number): string {
-  if (!offline) return STATE_WORD[key]
-  return asOf === null ? `WAS ${STATE_WORD[key]}` : `WAS ${STATE_WORD[key]} · ${asOfLabel(asOf, now)}`
+export function stateLine(
+  key: SessionStateKey, offline: boolean, asOf: number | null, now: number, delivery?: ApiSession['delivery'],
+): string {
+  // Short: the row's model and mode need the width. Offline the date takes it, and the list still shows the pull request.
+  if (!offline) return key === 'done' ? doneLabel(delivery, true) : STATE_WORD[key]
+  const word = STATE_WORD[key]
+  return asOf === null ? `WAS ${word}` : `WAS ${word} · ${asOfLabel(asOf, now)}`
 }

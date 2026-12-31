@@ -145,7 +145,8 @@ hour.
 - **Web:** a *Fork / Hand off* dialog (mode switch, note, device, folder,
   warning), which cannot be closed while its request is out. The context
   menu offers both only where the session's device serves them (`forkIn` on
-  its member). Settings → Labs: the switch and the two instruction texts. The
+  its member). Settings → Labs: the switch. Settings → Sessions, while it is on: the two
+  instruction texts. The
   three settings are shared across the group.
 
 ## Phone

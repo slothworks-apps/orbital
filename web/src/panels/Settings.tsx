@@ -1,4 +1,5 @@
 import { othersOn } from '../lib/providers'
+import { TRANSCRIPT_PREVIEW_CHOICES, TRANSCRIPT_PREVIEWS_KEY, transcriptPreviewChoice } from '../lib/transcriptPreviews'
 import { swatch } from '../lib/palette'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -17,6 +18,7 @@ import {
   headerSessionStats,
   headerLineChanges,
   headerPullRequest,
+  statePullRequest,
   mapStatePills,
   mapTheme,
   expandDiffOnPermission,
@@ -38,6 +40,8 @@ import {
 } from '../map/frameSchedule'
 import { api, type ServerHealth, type SessionTip } from '../lib/api'
 import { reportError } from '../lib/errors'
+import { AUTO_COMPACT_CLAUDE, AUTO_COMPACT_FULL, AUTO_COMPACT_KEY, parseAutoCompact } from '@orbital/shared/autoCompact'
+import { DELIVERY_SETTING } from '@orbital/shared/delivery'
 import { DEFAULT_PROVIDER } from '@orbital/shared/providers'
 import { dirsOfProvider } from '../lib/claudeDirs'
 import { bindingCount, chordLabel, command, scopeCount } from '../lib/keymap'
@@ -70,12 +74,9 @@ import {
   LIMIT_SUNS_ENABLED_KEY,
   PROGRESS_LIST_ENABLED_KEY,
   FORK_ENABLED_KEY,
-  FORK_INSTRUCTIONS_KEY,
-  HANDOFF_INSTRUCTIONS_KEY,
   progressListEnabled,
   SESSION_NOTES_ENABLED_KEY,
   sessionNotesEnabled,
-  VIEWS_CDN_HOSTS_KEY,
   VIEWS_ENABLED_KEY,
   LIMIT_SUN_COLORS_KEY,
   LIMIT_SUN_POSITIONS_KEY,
@@ -93,7 +94,7 @@ import {
   type TerminalPlacement,
 } from '../lib/experimental'
 import { Panel } from '../ui/Panel'
-import { EscapeBoundary, useEscapeLayer } from '../ui/escapeLayer'
+import { EscapeBoundary, useEscapeLayer, useScrimDismiss } from '../ui/escapeLayer'
 import { usePresence } from '../ui/usePresence'
 import {
   MODAL_CLOSED,
@@ -114,6 +115,7 @@ import { CustomModelField } from '../ui/CustomModelField'
 import { Select } from '../ui/Select'
 import { Checkbox, Toggle } from '../ui/Checkbox'
 import { Segmented } from '../ui/Segmented'
+import { formatContextWindow } from '../lib/format'
 import { modelByValue } from '../lib/models'
 import type { GhAvailability, PermissionMode } from '../lib/types'
 import { lineGroups, type LinesMode } from '../lib/branchStatus'
@@ -123,13 +125,15 @@ import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { DevicesSection } from './DevicesSection'
-import { BrowserBridgeRows } from './BrowserBridgeSection'
-import { ForkSettingsRows } from './ForkSettingsRows'
+import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
+import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
 import { ArmedAlertLabsRow, ArmedAlertSoundGroup } from './ArmedAlertSettings'
-import { DictationLabs } from './dictation/DictationLabs'
-import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING } from '../lib/experimental'
-import { ViewsSettingsRows } from './ViewsSettingsRows'
-import { BROWSER_BRIDGE_SETTING } from '../lib/browserBridge'
+import { DictationLabsRow, DictationSection } from './dictation/DictationSettings'
+import { ARMED_ALERTS_ENABLED_KEY, DICTATION_SETTING, viewsEnabled } from '../lib/experimental'
+import { ViewsLabsRow, ViewsSection } from './ViewsSettingsRows'
+import { BROWSER_BRIDGE_SETTING, browserBridgeEnabled } from '../lib/browserBridge'
+import { parseDictationSettings, type DictationStatus } from '@orbital/shared/dictation'
+import { useDictationStatusStore } from '../lib/dictation/status'
 import { EditorsRow } from './EditorsRow'
 import { browserBridgeOfferedHere } from '../lib/useBrowserBridge'
 import { UpdatesSection } from './UpdatesSection'
@@ -189,6 +193,12 @@ export interface SettingsProps {
   onClose: () => void
 }
 
+/** Settings → General → "Sessions kept ready" (spec 2026-12-30-transcript-previews-design). */
+const PREVIEW_OPTIONS = TRANSCRIPT_PREVIEW_CHOICES.map((value) => ({
+  value,
+  label: value === '0' ? 'Off' : `${value} sessions`,
+}))
+
 /**
  * Settings → General → "Delete sessions older than" (spec
  * 2026-09-21-settings-sections-design § 4). `never` is first and is the
@@ -200,6 +210,15 @@ const RETENTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '30', label: '30 days' },
   { value: '90', label: '90 days' },
   { value: '365', label: '1 year' },
+]
+
+const AUTO_COMPACT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: AUTO_COMPACT_FULL, label: 'Full window' },
+  { value: '800000', label: '800k tokens' },
+  { value: '600000', label: '600k tokens' },
+  { value: '400000', label: '400k tokens' },
+  { value: '200000', label: '200k tokens' },
+  { value: AUTO_COMPACT_CLAUDE, label: 'Claude Code’s default' },
 ]
 
 /**
@@ -361,7 +380,14 @@ const NAV_ITEMS = [
   // The desktop app's own updates (canvas `Feature - App update`): listed
   // only where the update bridge is, so never in a browser or on the phone.
   { key: 'updates', label: 'Updates', disabled: false },
-  // Finished features to try, each off until turned on (docs/why-orbital.md
+  // Labs features with enough settings for a section of their own, each listed
+  // only while its Labs switch is on.
+  { key: 'dictation', label: 'Dictation', disabled: false },
+  { key: 'views', label: 'Views', disabled: false },
+  { key: 'browser', label: 'Browser bridge', disabled: false },
+  // Finished features to try, each off until turned on, and only their
+  // switches: what a feature lets you set is in the section it belongs to or
+  // in its own (docs/why-orbital.md
   // → Experimental, Labs, and out). Listed only while it holds a feature
   // (`SECTION_KEYS.labs`): everything it held has moved into the regular
   // settings, and an empty section would read as broken.
@@ -382,7 +408,7 @@ type SectionKey = (typeof NAV_ITEMS)[number]['key']
  */
 const SECTION_KEYS = {
   claudeCode: ['claude_executable_path'],
-  data: ['delete_sessions_older_than_days'],
+  data: ['delete_sessions_older_than_days', TRANSCRIPT_PREVIEWS_KEY],
   notifyWhen: [
     NOTIFICATION_SETTING_KEYS.needsInput,
     NOTIFICATION_SETTING_KEYS.sessionEnded,
@@ -391,11 +417,9 @@ const SECTION_KEYS = {
   delivery: [NOTIFICATION_SETTING_KEYS.sound, NOTIFICATION_SETTING_KEYS.onlyWhenBackground],
   approving: ['permission_guard_gesture', 'questions_review_before_send'],
   reports: [ISSUE_CHECK_ENABLED_KEY],
-  // The browser bridge, offered only where it can work (`browserBridgeOfferedHere`),
-  // the progress list (spec 2026-11-09-progress-list-design) and views with
-  // their CDN hosts (spec 2026-11-18-generated-views-design), and session
-  // notes (spec 2026-12-12-session-notes-design).
-  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, VIEWS_CDN_HOSTS_KEY, FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY, BROWSER_BRIDGE_SETTING, ...Object.values(DICTATION_SETTING)] as string[],
+  // The switches alone; each feature's other keys go with the section that shows them.
+  labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled] as string[],
+  dictation: Object.values(DICTATION_SETTING).filter((key) => key !== DICTATION_SETTING.enabled),
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -407,7 +431,7 @@ const SECTION_KEYS = {
   terminal: [TERMINAL_ENABLED_KEY, TERMINAL_PLACEMENT_KEY, TERMINAL_CURSOR_KEY, TERMINAL_CURSOR_BLINK_KEY],
   colours: [COLOUR_THEME_KEY, COLOUR_THEME_FOLLOW_SYSTEM_KEY, COLOUR_THEME_LIGHT_KEY, COLOUR_THEME_DARK_KEY],
   text: [TEXT_SCALE_KEY, TRANSCRIPT_TEXT_SCALE_KEY],
-  detailPanel: ['header_session_stats', 'header_pull_request', 'header_line_changes', 'end_closes_panel'],
+  detailPanel: ['header_session_stats', 'header_pull_request', DELIVERY_SETTING, 'header_line_changes', 'end_closes_panel'],
   map: [
     'map_theme',
     'planet_scale',
@@ -440,6 +464,7 @@ const SECTION_KEYS = {
   worktrees: ['worktree_auto_on_when_occupied', 'worktree_copy_patterns'],
   clear: ['confirm_before_clear'],
   instructions: ['session_instructions_tips', 'session_instructions_custom', 'session_instructions_custom_text'],
+  compaction: [AUTO_COMPACT_KEY],
   limits: [AUTO_CONTINUE_KEY, CONTINUE_TEXT_KEY],
 } satisfies Record<string, readonly string[]>
 
@@ -461,25 +486,37 @@ const RENAMED_SECTIONS: Record<string, SectionKey> = { mobile: 'devices' }
 export function initialSection(
   settings: Record<string, string | undefined>,
   hasUpdates: boolean = useAppUpdate.getState().source !== null,
+  canDictate: boolean = mayDictate(useDictationStatusStore.getState()),
 ): SectionKey {
   const stored = RENAMED_SECTIONS[settings.settings_last_section ?? ''] ?? settings.settings_last_section
-  const match = visibleNavItems(settings, hasUpdates).find((item) => item.key === stored)
+  const match = visibleNavItems(settings, hasUpdates, canDictate).find((item) => item.key === stored)
   return match && !match.disabled ? match.key : NAV_ITEMS[0].key
 }
 
 /**
  * The nav as drawn: Experimental stays out until unlocked, Labs while it
- * holds nothing, Updates outside the desktop app.
+ * holds nothing, Updates outside the desktop app, Dictation, Views and
+ * Browser bridge while they are off in Labs or cannot work here. Dictation is listed
+ * until the server has said that it cannot.
  */
-function visibleNavItems(settings: Record<string, string | undefined>, hasUpdates: boolean) {
+function visibleNavItems(settings: Record<string, string | undefined>, hasUpdates: boolean, canDictate: boolean) {
   return NAV_ITEMS.filter(
     (item) =>
       (item.key !== 'experimental' || experimentalUnlocked(settings)) &&
       // Labs holds the progress list everywhere, and the browser bridge
       // where it is offered (`browserBridgeOfferedHere`).
       (item.key !== 'labs' || SECTION_KEYS.labs.length > 0) &&
+      (item.key !== 'dictation' ||
+        (parseDictationSettings(settings).enabled && canDictate)) &&
+      (item.key !== 'views' || viewsEnabled(settings)) &&
+      (item.key !== 'browser' || (browserBridgeEnabled(settings) && browserBridgeOfferedHere())) &&
       (item.key !== 'updates' || hasUpdates),
   )
+}
+
+/** Whether this server can dictate, as far as is known: only its own no counts. */
+function mayDictate({ status }: { status: DictationStatus | null }): boolean {
+  return status?.available !== false
 }
 
 /** Nav row geometry from canvas 1h: 9px/12px padding, 8px radius, 13px. */
@@ -619,7 +656,22 @@ export function Settings({ open, onClose }: SettingsProps) {
     null,
   )
   const [saved, setSaved] = useState(false)
-  const [section, setSection] = useState<SectionKey>(() => initialSection(settings))
+  const [chosenSection, setSection] = useState<SectionKey>(() => initialSection(settings))
+  const canDictate = useDictationStatusStore(mayDictate)
+  // A section can leave the nav while it is on screen: its Labs switch turned
+  // off on another device, Experimental locked again, or a server that cannot
+  // dictate. The first row takes its place, and stays if the section returns.
+  const section = visibleNavItems(settings, hasUpdates, canDictate).some((item) => item.key === chosenSection)
+    ? chosenSection
+    : NAV_ITEMS[0].key
+  useEffect(() => setSection(section), [section])
+  /** The group a Labs link leads to, scrolled to once its section is drawn. */
+  const groupToShow = useRef<string | null>(null)
+  useEffect(() => {
+    if (groupToShow.current === null) return
+    document.querySelector(`[data-settings-group="${groupToShow.current}"]`)?.scrollIntoView({ block: 'start' })
+    groupToShow.current = null
+  }, [section])
   // Harness templates' editor takes the whole panel, header and nav included (canvas 30k).
   const [harnessEditing, setHarnessEditing] = useState(false)
   const editorTakesPanel = section === 'harness' && harnessEditing
@@ -640,9 +692,7 @@ export function Settings({ open, onClose }: SettingsProps) {
     // user out of the section they are looking at.
   }, [open])
 
-  // The reveal chord, only while the dialog is open. Locking again while the
-  // section is on screen moves to the first row rather than leaving a page
-  // whose nav row just vanished.
+  // The reveal chord, only while the dialog is open.
   useEffect(() => {
     if (!open) return
     function onKeyDown(e: KeyboardEvent) {
@@ -650,8 +700,6 @@ export function Settings({ open, onClose }: SettingsProps) {
       e.preventDefault()
       const unlocked = !experimentalUnlocked(useOrbital.getState().settings)
       void patchAndSet({ [EXPERIMENTAL_UNLOCKED_KEY]: unlocked ? 'true' : 'false' })
-      if (!unlocked)
-        setSection((current) => (current === 'experimental' ? NAV_ITEMS[0].key : current))
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -720,7 +768,8 @@ export function Settings({ open, onClose }: SettingsProps) {
    * next visit its starting section and nothing else, which is not worth an
    * error toast.
    */
-  function selectSection(key: SectionKey) {
+  function selectSection(key: SectionKey, group: string | null = null) {
+    groupToShow.current = group
     setSection(key)
     useOrbital.setState((state) => ({
       settings: { ...state.settings, settings_last_section: key },
@@ -962,6 +1011,8 @@ export function Settings({ open, onClose }: SettingsProps) {
   // Closes the dialog. A rule row open inside Tags & rules registers a deeper
   // layer and is peeled first (see `TagsRulesSection`).
   useEscapeLayer(open, onClose)
+  const scrim = useRef<HTMLDivElement>(null)
+  const onScrimClick = useScrimDismiss(open, scrim)
   // Held mounted through the close transition (see `ui/usePresence`).
   const { mounted, state: presence } = usePresence(open, MODAL_ENTER_MS, MODAL_EXIT_MS)
 
@@ -988,6 +1039,11 @@ export function Settings({ open, onClose }: SettingsProps) {
   const instructionTips = settings.session_instructions_tips !== 'false'
   const instructionCustom = settings.session_instructions_custom !== 'false'
   const autoContinue = limitSettings(settings).autoContinue
+  // A count set outside this list (`update_settings`) is offered as it is.
+  const autoCompact = String(parseAutoCompact(settings[AUTO_COMPACT_KEY]))
+  const autoCompactOptions = AUTO_COMPACT_OPTIONS.some((o) => o.value === autoCompact)
+    ? AUTO_COMPACT_OPTIONS
+    : [...AUTO_COMPACT_OPTIONS, { value: autoCompact, label: `${formatContextWindow(Number(autoCompact))} tokens` }]
   const continueIsDefault = continueDraft === DEFAULT_CONTINUE_TEXT
   // Off unless the stored value is one of the offered policies: an absent or
   // unreadable row must show as "Never", the same way the server parses it.
@@ -1029,6 +1085,7 @@ export function Settings({ open, onClose }: SettingsProps) {
   // left alone, so it comes back as it was once gh works again.
   const ghBlocked = gh !== null && gh !== 'ready'
   const prInHeader = headerPullRequest(settings) && !ghBlocked
+  const prBesideDone = statePullRequest(settings) && !ghBlocked
   // 61c's Open the session ›: Settings makes way for the session it started.
   const openSession = (id: string) => {
     onClose()
@@ -1067,11 +1124,13 @@ export function Settings({ open, onClose }: SettingsProps) {
   return (
     <EscapeBoundary>
       <div
+        ref={scrim}
+        onClick={onScrimClick}
         data-state={presence}
         // Still painted on the way out, but no longer a live surface.
         inert={presence === 'exiting' || undefined}
         className={[
-          'orbital-no-drag fixed inset-0 z-50 flex items-center justify-center bg-shade/50 p-6 backdrop-blur-[3px]',
+          'orbital-no-drag fixed inset-0 z-50 flex items-center justify-center bg-shade/50 px-6 py-[clamp(24px,5vh,64px)] backdrop-blur-[3px]',
           MODAL_TRANSITION,
           duration,
           entered ? SCRIM_OPEN : SCRIM_CLOSED,
@@ -1083,7 +1142,9 @@ export function Settings({ open, onClose }: SettingsProps) {
           utility would resolve by stylesheet order rather than by intent. */}
         <div
           className={[
-            'flex h-[740px] max-h-full w-full max-w-[1120px]',
+            // The window's height less the scrim's padding, not 1h's 740px: a tall
+            // display shows more rows.
+            'flex h-full w-full max-w-[1120px]',
             MODAL_TRANSITION,
             duration,
             entered ? MODAL_OPEN : MODAL_CLOSED,
@@ -1157,7 +1218,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                 aria-label="Settings sections"
               >
                 <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-                  {visibleNavItems(settings, hasUpdates).map((item) => (
+                  {visibleNavItems(settings, hasUpdates, canDictate).map((item) => (
                     <button
                       key={item.key}
                       type="button"
@@ -1177,9 +1238,12 @@ export function Settings({ open, onClose }: SettingsProps) {
                     </button>
                   ))}
                 </div>
-                {/* Not in the website's demo, where it would file a real issue. */}
-                {!isDemo() && <SendFeedback onPick={(kind) => setFeedback({ kind, open: true })} />}
-                <SettingsVersions orbitalVersion={orbitalVersion} />
+                {/* A hairline between the list that scrolls and what stays. */}
+                <div className="mt-2 flex flex-none flex-col border-t border-line/10 pt-2">
+                  {/* Not in the website's demo, where it would file a real issue. */}
+                  {!isDemo() && <SendFeedback onPick={(kind) => setFeedback({ kind, open: true })} />}
+                  <SettingsVersions orbitalVersion={orbitalVersion} />
+                </div>
               </nav>
 
               {/* Tags & rules brings its own two columns, and Shortcuts pins a
@@ -1367,6 +1431,22 @@ export function Settings({ open, onClose }: SettingsProps) {
                         </>
                       )}
 
+                      <Row
+                        title="Sessions kept ready"
+                        setting={TRANSCRIPT_PREVIEWS_KEY}
+                        desc="Going back to one of the sessions you left last shows its conversation at once, while the newest messages load. More sessions take more memory."
+                      >
+                        <Select
+                          id="settings-transcript-previews"
+                          aria-label="Sessions kept ready"
+                          font="sans"
+                          options={PREVIEW_OPTIONS}
+                          value={transcriptPreviewChoice(settings)}
+                          onChange={(next) => void patchAndSet({ [TRANSCRIPT_PREVIEWS_KEY]: next })}
+                          className="w-[220px]"
+                        />
+                      </Row>
+
                       {/* The one row in this dialog that destroys anything. The
                     description has to carry the distinction the whole design
                     rests on: index rows go, transcripts do not. */}
@@ -1533,7 +1613,9 @@ export function Settings({ open, onClose }: SettingsProps) {
                       </p>
                       </ScopeSection>
                       {/* `Feature - Armed alert` 81i: at the end, only while its Labs switch is on. */}
-                      <ArmedAlertSoundGroup settings={settings} patchAndSet={patchAndSet} />
+                      <div data-settings-group="armed-alert">
+                        <ArmedAlertSoundGroup settings={settings} patchAndSet={patchAndSet} />
+                      </div>
                     </>
                   )}
 
@@ -1601,6 +1683,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       <ScopeSection keys={SECTION_KEYS.labs}>
                       <SectionLabel first aside="Finished features, each off until you turn it on.">LABS</SectionLabel>
                       <Row
+                        labs
                         title="Progress list"
                         setting={PROGRESS_LIST_ENABLED_KEY}
                         desc="New session offers a switch for it: the agent keeps a list of what it is going to do and how far it has got, beside the session panel and in the transcript. You only read it."
@@ -1613,6 +1696,7 @@ export function Settings({ open, onClose }: SettingsProps) {
                       </Row>
                       {/* `Feature - Session notes` 77f. */}
                       <Row
+                        labs
                         title="Session notes"
                         setting={SESSION_NOTES_ENABLED_KEY}
                         desc="The agent can keep short notes with a session: a procedure, a command for later, where something lives. You read, copy and delete them; only the agent writes them. Sessions Orbital starts only, from the next one started or resumed after it is turned on."
@@ -1624,17 +1708,30 @@ export function Settings({ open, onClose }: SettingsProps) {
                         />
                       </Row>
                       {/* `Feature - Armed alert` 81i. */}
-                      <ArmedAlertLabsRow settings={settings} patchAndSet={patchAndSet} />
+                      <ArmedAlertLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('notifications', 'armed-alert')} />
                       {/* `Feature - Views` 69f: above the Browser bridge. */}
-                      <ViewsSettingsRows settings={settings} patchAndSet={patchAndSet} />
+                      <ViewsLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('views')} />
                       {/* Spec 2026-11-29-fork-and-handoff-design § Scope: above the Browser bridge, after Views. */}
-                      <ForkSettingsRows settings={settings} patchAndSet={patchAndSet} />
-                      {browserBridgeOfferedHere() && <BrowserBridgeRows settings={settings} patchAndSet={patchAndSet} />}
+                      <ForkLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('sessions', 'fork')} />
+                      {browserBridgeOfferedHere() && (
+                        <BrowserBridgeLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('browser')} />
+                      )}
                       {/* `Feature - Voice dictation` 83g. */}
-                      <DictationLabs open={open} settings={settings} patchAndSet={patchAndSet} />
+                      <DictationLabsRow settings={settings} patchAndSet={patchAndSet} onOpenSettings={() => selectSection('dictation')} />
                       </ScopeSection>
                     </>
                   )}
+
+                  {section === 'dictation' && (
+                    <ScopeSection keys={SECTION_KEYS.dictation}>
+                      <SectionLabel first>DICTATION</SectionLabel>
+                      <DictationSection open={open} settings={settings} patchAndSet={patchAndSet} />
+                    </ScopeSection>
+                  )}
+
+                  {section === 'views' && <ViewsSection settings={settings} patchAndSet={patchAndSet} />}
+
+                  {section === 'browser' && <BrowserBridgeSection />}
 
                   {section === 'experimental' && (
                     <>
@@ -1891,6 +1988,26 @@ export function Settings({ open, onClose }: SettingsProps) {
                             }
                           />
                           <GhLine status={gh} brew={ghBrew} onOpenSession={openSession} />
+                        </div>
+                      </Row>
+                      {/* No canvas row; it is the switch above, for the state word. */}
+                      <Row
+                        title="Pull request beside DONE"
+                        setting={DELIVERY_SETTING}
+                        desc="A finished session says when its branch has a pull request: DONE · PR, DRAFT or MERGED, and + CHANGES when something in the folder is not in it. On the map (with State on the map set to Dot, when you point at the planet), in the lists, on the phone and in notifications. Uses the gh CLI for every finished session."
+                      >
+                        <div className="flex flex-col items-start">
+                          <Toggle
+                            aria-label="Pull request beside DONE"
+                            checked={prBesideDone}
+                            disabled={ghBlocked}
+                            onChange={(checked) =>
+                              void patchAndSet({ [DELIVERY_SETTING]: checked ? 'true' : 'false' })
+                            }
+                          />
+                          {ghBlocked && (
+                            <span className="mt-2 font-mono fs-10 text-ink-900/50">needs gh, as above</span>
+                          )}
                         </div>
                       </Row>
                       <Row
@@ -2483,6 +2600,28 @@ export function Settings({ open, onClose }: SettingsProps) {
                           className="resize-y"
                         />
                       </div>
+                      </ScopeSection>
+                      <div data-settings-group="fork">
+                        <ForkInstructionsGroup settings={settings} patchAndSet={patchAndSet} />
+                      </div>
+                      {/* spec 2026-12-30-auto-compact-window-design § The setting. */}
+                      <ScopeSection keys={SECTION_KEYS.compaction}>
+                      <SectionLabel>COMPACTION</SectionLabel>
+                      <Row
+                        title="Compact automatically at"
+                        setting={AUTO_COMPACT_KEY}
+                        desc="How large a Claude session’s context may grow before it is summarised, up to what its model holds. A larger one keeps more of the conversation and uses up your plan’s limits faster. Full window steps aside, for every model, once Claude Code’s own settings hold a size, even for one model. Applies when a session next starts or resumes."
+                      >
+                        <Select
+                          id="settings-auto-compact"
+                          aria-label="Compact automatically at"
+                          font="sans"
+                          options={autoCompactOptions}
+                          value={autoCompact}
+                          onChange={(next) => void patchAndSet({ [AUTO_COMPACT_KEY]: next })}
+                          className="w-[220px]"
+                        />
+                      </Row>
                       </ScopeSection>
                       {/* `Feature - Plan limits` 31c (spec
                           2026-10-03-usage-limits-design § 1 "Settings"). */}

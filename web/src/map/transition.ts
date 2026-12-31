@@ -823,9 +823,9 @@ export function usePointTween(x: number, y: number, durationMs: number = BODY_MO
 }
 
 /** 0 ⇄ 1 fade with a shorter exit than entrance, per `ui/motion.ts`'s rule. */
-export function useFadeTween(open: boolean, enterMs: number, exitMs: number): Tween {
+export function useFadeTween(open: boolean, enterMs: number, exitMs: number, from = open): Tween {
   const ref = useRef<Tween | null>(null)
-  if (ref.current === null) ref.current = createTween(open ? 1 : 0, enterMs)
+  if (ref.current === null) ref.current = createTween(from ? 1 : 0, enterMs)
   const tw = ref.current
   useLayoutEffect(() => {
     retargetTween(tw, open ? 1 : 0, open ? enterMs : exitMs, prefersReducedMotion())

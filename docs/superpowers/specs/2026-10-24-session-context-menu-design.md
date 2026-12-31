@@ -121,7 +121,9 @@ trash's own End confirm stays in `SpaceMap`, since it ends the trash's way.
 
 A session on another device whose machine is offline keeps its menu: Open
 and Copy path still work (they need nothing from that machine), every other
-item is drawn but inert, so the menu still shows what it would offer.
+item is drawn but inert, so the menu still shows what it would offer. Clear,
+End and Discard are the exception: Hide stands in their place
+([[2026-12-30-hide-offline-sessions-design]]).
 
 ## How it is built
 

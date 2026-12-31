@@ -2,12 +2,13 @@ import { endClosesPanel, useOrbital } from '../store/store'
 import { ClearDialog } from './ClearDialog'
 import { ForkDialog } from './ForkDialog'
 import { EndDialog } from './EndDialog'
+import { HideDialog } from './HideDialog'
 import { TakeOverDialog } from './TakeOverDialog'
 import { RemoveWorktreeDialog } from './WorktreeCleanup'
 import { endRefused } from '../lib/worktree'
 
 /**
- * Take over, Clear and End, for whichever session asked: the detail header
+ * Take over, Clear, Hide and End, for whichever session asked: the detail header
  * asks for the selected one, the context menu for any session on the map or
  * in the sidebar without selecting it (spec
  * 2026-10-24-session-context-menu-design) — `dialogSessionId`. One mount
@@ -15,7 +16,7 @@ import { endRefused } from '../lib/worktree'
  * which draws nothing while no session is open.
  *
  * `standalone`: a detached session window, which is the panel itself, so an
- * End never closes it.
+ * End or a Hide never closes it.
  */
 export function SessionDialogs({ standalone = false }: { standalone?: boolean }) {
   const dialog = useOrbital((s) => s.ui.dialog)
@@ -32,6 +33,7 @@ export function SessionDialogs({ standalone = false }: { standalone?: boolean })
         onClose={close}
       />
       <RemoveWorktreeDialog open={dialog === 'remove-worktree'} sessionId={sessionId} onClose={close} />
+      <HideDialog open={dialog === 'hide'} sessionId={sessionId} onClose={close} standalone={standalone} />
       <EndDialog
         open={dialog === 'end'}
         sessionId={sessionId}

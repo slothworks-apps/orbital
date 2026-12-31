@@ -1,5 +1,6 @@
 import { swatch } from '../lib/palette'
-import type { SessionStateKey } from '../lib/types'
+import type { SessionDelivery } from '@orbital/shared/delivery'
+import { doneLabel, type SessionStateKey } from '../lib/types'
 import { OFFLINE_STATE_INK, stateBorder, stateColor, stateDot, stateWord, stillDot } from '../lib/stateStyle'
 import { PROVIDER_INK } from './ProviderMark'
 import { StateDot } from './StateDot'
@@ -33,6 +34,8 @@ export type BadgeProps =
        * (ADR what-a-session-waits-for-is-a-label).
        */
       waitsFor?: string | null
+      /** The pull request a DONE session handed over in: `DONE · PR`. A label, like `waitsFor`. */
+      delivery?: SessionDelivery
     }
   | {
       /**
@@ -227,7 +230,7 @@ export function Badge(props: BadgeProps) {
           glow={state === 'working' && !asOf}
         />
         <span className="min-w-0 truncate">
-          {gate ? 'NEEDS YOUR OK' : stateWord(state, awaiting)}
+          {gate ? 'NEEDS YOUR OK' : state === 'done' ? doneLabel(props.delivery) : stateWord(state, awaiting)}
           {props.waitsFor && state === 'needs_input' && ` · ${props.waitsFor}`}
           {asOf && ` · ${asOf}`}
         </span>

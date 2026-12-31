@@ -5,7 +5,7 @@ import {
   SUBAGENT_PANEL_DEFAULT_PX,
   WINDOW_PANEL_PAIR_MIN_PX,
 } from './store/store'
-import type { ErrorsEvent, SessionEvent, SessionsEvent } from './store/store'
+import type { ErrorsEvent, RemoteEvent, SessionsEvent } from './store/store'
 import { getSocket } from './lib/socket'
 import { api } from './lib/api'
 import { openInMainWindow, setSubagentPanel } from './lib/desktop'
@@ -73,9 +73,10 @@ async function seatSession(id: string): Promise<void> {
 export function SessionWindow({ id }: { id: string }) {
   const loadInitial = useOrbital((s) => s.loadInitial)
   const queueSessionsEvent = useOrbital((s) => s.queueSessionsEvent)
-  const applySessionEvent = useOrbital((s) => s.applySessionEvent)
   const applyErrorsEvent = useOrbital((s) => s.applyErrorsEvent)
   const setWsStatus = useOrbital((s) => s.setWsStatus)
+  const refreshRemote = useOrbital((s) => s.refreshRemote)
+  const applyRemoteEvent = useOrbital((s) => s.applyRemoteEvent)
   const setDialog = useOrbital((s) => s.setDialog)
   const dialog = useOrbital((s) => s.ui.dialog)
   const wsStatus = useOrbital((s) => s.ui.wsStatus)
@@ -105,15 +106,19 @@ export function SessionWindow({ id }: { id: string }) {
     return socket.subscribe('errors', (msg: ErrorsEvent) => applyErrorsEvent(msg))
   }, [applyErrorsEvent])
 
-  // Also what triggers the store's catch-up after a reconnect.
+  // Also what triggers the store's catch-up after a reconnect. Every open
+  // re-reads the group as well, as App does: its members say which device has a
+  // chip, and with it whether Hide is offered here.
   useEffect(() => {
-    return socket.onStatusChange((status) => setWsStatus(status))
-  }, [setWsStatus])
+    return socket.onStatusChange((status) => {
+      setWsStatus(status)
+      if (status === 'open') void refreshRemote()
+    })
+  }, [setWsStatus, refreshRemote])
+  useEffect(() => {
+    return socket.subscribe('remote', (msg: RemoteEvent) => applyRemoteEvent(msg))
+  }, [applyRemoteEvent])
 
-  // Fixed for the window's lifetime, unlike App's, which follows the selection.
-  useEffect(() => {
-    return socket.subscribe(`session:${id}`, (msg: SessionEvent) => applySessionEvent(id, msg))
-  }, [id, applySessionEvent])
   useTranscriptCheck(id)
   // Browser events reach the session open here when this window was focused last.
   useBrowserBridge({ isMainWindow: false })

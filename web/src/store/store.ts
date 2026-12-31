@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { transcriptPreviewLimit, trimPreviews, withPreview, type TranscriptPreviews } from '../lib/transcriptPreviews'
 import { api, ApiError, type EndedSummary, type MessagesPage } from '../lib/api'
 import { asksToLeaveSandbox } from '../lib/crossing'
 import { errorMessage, historyUnavailableIn, providerRefusalIn } from '../lib/providerRefusal'
@@ -38,18 +39,20 @@ import { MAX_SUBAGENT_MESSAGES, pendingSetup, shownStatus, type GroupMember } fr
 import type { SessionSetup } from '@orbital/shared/worktree'
 import { EMPTY_OUTPUT, appendOutput, type OutputLines } from '../lib/backgroundTasks'
 import { historyEndedOutOfList, withDetailHistory, withHeldHistory } from '../lib/listedHistory'
-import { TRANSCRIPT_CHECK_PAGE, transcriptCheckStep } from '../lib/transcriptCheck'
+import { TRANSCRIPT_CHECK_PAGE, holdsMessage, transcriptCheckStep } from '../lib/transcriptCheck'
 import { ENDED_HIDE_MS } from '../map/transition'
 import { REWIND_REFUSED_TOAST } from '../lib/rewind'
 import { isListable } from '../lib/harnessSession'
 import type { ContextThresholds } from '../lib/usage'
 import type { MapStatePills } from '../lib/stateStyle'
 import type { LinesMode } from '../lib/branchStatus'
+import { DELIVERY_SETTING } from '@orbital/shared/delivery'
 import { archipelagoEnabled } from '../lib/experimental'
 import { isContextCommand } from '../lib/contextReport'
 import { isContextAnswer, useContextReport } from './contextReport'
 import type { MachineEvent } from '@orbital/shared/remote/device'
 import { VIEW_DOMAINS_EVENT, type ViewDomainsEvent, type ViewResult } from '@orbital/shared/views'
+import { isHiddenOffline, offlineHides } from '../lib/offlineHides'
 import { LOCAL_DEVICE, deviceChips, deviceOf, devicesOn, ideHere, isMemberOffline, machineOffline, withMachine, withMachineOffline } from '../lib/devices'
 import type {
   ApiSession,
@@ -267,6 +270,13 @@ export interface Toast {
   kind: 'error' | 'info' | 'rewind_refused'
   message: string
   /**
+   * `message` in the pieces it is drawn from, where a long name must be cut
+   * in the middle of the line and not the words after it (canvas `Feature -
+   * Hide offline sessions` 87f). `cut` ends in … first; `name` only past a
+   * width of its own.
+   */
+  parts?: { text: string; fit?: 'cut' | 'name' }[]
+  /**
    * One optional action button ("Undo" on an absorption toast). `run` is
    * called on click; the toast is cleared by the caller of `run`, not here.
    */
@@ -293,9 +303,9 @@ export interface OrbitalUiState {
   hiddenDeviceIds?: string[]
   wsStatus: string
   /** `tips`: All tips (spec 2026-11-16-tips-design); the one-tip card is not a dialog. */
-  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips' | 'fork' | 'handoff'
+  dialog: null | 'new' | 'clear' | 'end' | 'stop' | 'take-over' | 'remove-worktree' | 'settings' | 'errors' | 'tips' | 'fork' | 'handoff' | 'hide'
   /**
-   * The session Clear, End or Take over is open for when it is not the
+   * The session Clear, End, Hide or Take over is open for when it is not the
    * selected one — the context menu opens them over the map without
    * selecting (spec 2026-10-24-session-context-menu-design). Absent or null:
    * the selected session, as the header opens them. Every `setDialog` sets it.
@@ -428,6 +438,10 @@ export interface OrbitalState {
    * `select()` only ever fetches once per session regardless of how many
    * live messages have already arrived over the WS for that session. */
   historyLoaded: Record<string, boolean>
+  /** What the sessions left last showed, drawn on the way back until the history is seated (`lib/transcriptPreviews`). */
+  transcriptPreviews: TranscriptPreviews
+  /** The session whose history `select()` is reading now, or null. */
+  historyLoading: string | null
   /**
    * Sessions of an offline member whose history this device has no copy of:
    * their first read answered 409 `member_offline` (spec 2026-10-16
@@ -1169,6 +1183,15 @@ function unwrittenTurns(current: readonly ChatMessage[], fetched: readonly ChatM
 }
 
 /**
+ * Whether a held row is in `page`. A message the socket delivered has another
+ * id than the file's copy of it, and the same entry `uuid`.
+ */
+function inPage(held: ChatMessage, page: readonly ChatMessage[]): boolean {
+  const { id, uuid } = held
+  return page.some((m) => m.id === id || (uuid !== undefined && carriesUuid(m, uuid)))
+}
+
+/**
  * The rows held above a freshly read newest page: everything before the
  * page's first row, when the transcript held holds that row too. A re-read
  * replaces only the newest page, so the pages the reader paged in above it —
@@ -1336,8 +1359,8 @@ function followProviderOf(session: ApiSession, state: Pick<OrbitalState, 'provid
  * Unsubscribe functions for the `session:<id>` topics `launchSession` opened
  * before their session existed.
  *
- * App also subscribes to whichever session is selected, and these overlap with
- * that on purpose: `OrbitalSocket.subscribe` is refcounted and carries several
+ * `select` also subscribes to whichever session is selected, and these overlap
+ * with that on purpose: `OrbitalSocket.subscribe` is refcounted and carries several
  * handlers per topic, so both live side by side and each releases
  * independently. A message delivered twice is harmless — the transcript
  * reducer dedups by message id, and `status`/`turn_result` are idempotent.
@@ -1370,6 +1393,26 @@ export function holdLaunchSubscription(sessionId: string): () => void {
     ),
   )
   return () => releaseLaunchSubscription(sessionId)
+}
+
+/**
+ * The selected session's `session:<id>` subscription. `select()` opens it
+ * before it asks for the history, and the store subscription at the bottom
+ * of this file closes it when the selection leaves. Not a component's effect: that runs after a
+ * React commit, and whatever the server published between reading the file
+ * and hearing the subscribe was in neither (fix
+ * a-message-is-lost-while-a-session-opens).
+ */
+let selectionSubscription: { id: string; release: () => void } | null = null
+
+function holdSelectionSubscription(id: string): void {
+  if (selectionSubscription?.id === id) return
+  selectionSubscription = {
+    id,
+    release: getSocket().subscribe(`session:${id}`, (msg: SessionEvent) =>
+      useOrbital.getState().applySessionEvent(id, msg),
+    ),
+  }
 }
 
 /**
@@ -1631,6 +1674,23 @@ export function configureTranscriptPages(size: number | undefined): void {
   transcriptPageSize = size
 }
 
+/** Off on the phone, which keeps its own copies on disk (`mobile/cacheWriter`). */
+let keepsPreviews = true
+
+export function configureTranscriptPreviews(on: boolean): void {
+  keepsPreviews = on
+}
+
+/** The newest `select()` that reads a history: an older one's end must not clear `historyLoading`. */
+let historyRead = 0
+
+/**
+ * How many times each session's transcript was to be reloaded. A `select()`
+ * that sees it move under its read holds a page from before a rewind, say,
+ * and reads again.
+ */
+const reloadsAsked: Record<string, number> = {}
+
 /** One page of a transcript: the newest, or the one before `before`. */
 function messagesPage(id: string, before?: string): Promise<MessagesPage> {
   if (before === undefined) {
@@ -1660,6 +1720,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   settings: {},
   transcripts: {},
   historyLoaded: {},
+  transcriptPreviews: {},
+  historyLoading: null,
   transcriptErrors: {},
   lastTurnResultAt: {},
   statsRevision: {},
@@ -1930,8 +1992,19 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       const asked = selectedId ? liveNoticeStamp(selectedId) : 0
       const fetched = selectedId ? await messagesPage(selectedId) : null
 
-      set((state) =>
-        selectedId && fetched
+      set((state) => {
+        // The selection moved while this was read. What it left is dropped:
+        // nothing listens to it now. A session opened instead keeps what its
+        // own `select()` read, on the new connection.
+        const now = state.ui.selectedId
+        if (now !== selectedId) {
+          const held = now ? state.transcripts[now] : undefined
+          return {
+            transcripts: now && held ? { [now]: held } : {},
+            historyLoaded: now && state.historyLoaded[now] ? { [now]: true } : {},
+          }
+        }
+        return selectedId && fetched
           ? {
               transcripts: {
                 [selectedId]: withQueuedTurns(
@@ -1948,8 +2021,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
               historyLoaded: { [selectedId]: true },
               ...seatedLiveNotice(state, selectedId, fetched, asked),
             }
-          : { transcripts: {}, historyLoaded: {} },
-      )
+          : { transcripts: {}, historyLoaded: {} }
+      })
 
       // The subagent panel needs the same treatment, and for a sharper
       // reason than the session transcript above: `OrbitalSocket.onopen`
@@ -1988,6 +2061,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
   },
 
   async reloadTranscript(id) {
+    reloadsAsked[id] = (reloadsAsked[id] ?? 0) + 1
     if (!get().historyLoaded[id]) return
     const asked = liveNoticeStamp(id)
     const page = await messagesPage(id)
@@ -2095,6 +2169,20 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     if (msg.event === 'message') {
       const existing = state.transcripts[sessionId] ?? []
       const heldIdx = existing.findIndex((m) => m.id === msg.message.id)
+      // The file's copy is already here, under its own id: the CLI wrote the
+      // message, and the history was read, before the socket brought it. Only
+      // a row that streamed meanwhile is left to take out. The user's own
+      // turns are matched further down.
+      const { uuid } = msg.message
+      if (
+        uuid !== undefined && msg.message.role !== 'user' &&
+        existing.some((m) => m.uuid === uuid && m.id !== msg.message.id && holdsMessage([m], msg.message))
+      ) {
+        if (heldIdx < 0 || !existing[heldIdx].partial) return
+        delete streamEnds[msg.message.id]
+        set({ transcripts: { ...state.transcripts, [sessionId]: existing.filter((_, i) => i !== heldIdx) } })
+        return
+      }
       if (heldIdx >= 0) {
         // A row already held under this id is either the streamed twin of
         // this block — replaced in place, same position, same key — or the
@@ -2488,9 +2576,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     // lose: the window never opens.
     const sessionId = body.sessionId ?? crypto.randomUUID()
 
-    // Imperative on purpose. Setting state and letting App's effect subscribe
-    // would put a React commit between here and the request, which is the
-    // same "usually fast enough" this change exists to stop relying on.
+    // Not left to `select`, which subscribes too: it runs once the request
+    // has answered.
     const release = getSocket().subscribe(`session:${sessionId}`, (msg: SessionEvent) =>
       get().applySessionEvent(sessionId, msg),
     )
@@ -2575,6 +2662,9 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       },
     }))
 
+    // Before the history is asked for, so nothing falls between the two.
+    holdSelectionSubscription(id)
+
     // Re-selecting the session already open: its subscription never lapsed,
     // so the transcript held is complete. A session coming back after it was
     // left has no history here — the store subscription at the bottom of
@@ -2586,8 +2676,11 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
 
     // Its subagents and tasks too: the list carries only the running ones.
     void get().loadSessionHistory(id)
+    const read = ++historyRead
+    set({ historyLoading: id })
     try {
       const asked = liveNoticeStamp(id)
+      const reloads = reloadsAsked[id]
       const page = await messagesPage(id)
       set((state) => {
         // Left again while the fetch was in flight: seating the history now
@@ -2596,12 +2689,14 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         if (state.ui.selectedId !== id) return {}
         // The file's history goes in front of whatever the subscription
         // delivered before the fetch resolved, and the turns the CLI holds
-        // queued after it: the file has none of them yet.
-        const existing = state.transcripts[id] ?? []
-        const existingIds = new Set(existing.map((m) => m.id))
-        const toPrepend = page.messages.filter((m) => !existingIds.has(m.id))
+        // queued after it: the file has none of them yet. A second read of
+        // the same open (left and back while the first was out) can find
+        // older pages held: they stay above.
+        const current = state.transcripts[id] ?? []
+        const above = heldAbove(current, page.messages)
+        const after = current.slice(above.length).filter((m) => !inPage(m, page.messages))
         return {
-          transcripts: { ...state.transcripts, [id]: withQueuedTurns([...toPrepend, ...existing], page.queued) },
+          transcripts: { ...state.transcripts, [id]: withQueuedTurns([...above, ...page.messages, ...after], page.queued) },
           historyLoaded: { ...state.historyLoaded, [id]: true },
           ...seatedLiveNotice(state, id, page, asked),
         }
@@ -2612,6 +2707,11 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
         const { [id]: _unavailable, ...historyUnavailable } = state.historyUnavailable ?? {}
         return { historyUnkept, historyUnavailable }
       })
+      if (reloadsAsked[id] !== reloads) {
+        await get().reloadTranscript(id).catch((err) => {
+          console.error('orbital: failed to reload a transcript that changed while it opened', err)
+        })
+      }
     } catch (err) {
       // Leave historyLoaded unset so a future select() can retry. An offline
       // device with no copy kept here locks the composer and says so in the
@@ -2622,6 +2722,8 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
       }
       const why = err instanceof Error ? historyUnavailableIn(err.message) : null
       if (why !== null) set((state) => ({ historyUnavailable: { ...state.historyUnavailable, [id]: why } }))
+    } finally {
+      if (read === historyRead) set({ historyLoading: null })
     }
   },
 
@@ -3882,7 +3984,16 @@ function sameAnswers(a: AnswerMap | undefined, b: AnswerMap): boolean {
  * module's lifetime, not per component mount).
  */
 useOrbital.subscribe((state, prevState) => {
+  if (state.settings !== prevState.settings) {
+    // A lower limit lets go at once, not at the next switch.
+    const kept = trimPreviews(state.transcriptPreviews, transcriptPreviewLimit(state.settings))
+    if (kept !== state.transcriptPreviews) useOrbital.setState({ transcriptPreviews: kept })
+  }
   if (state.ui.selectedId === prevState.ui.selectedId) return
+  if (selectionSubscription && selectionSubscription.id !== state.ui.selectedId) {
+    selectionSubscription.release()
+    selectionSubscription = null
+  }
   const panel = state.subagentPanel
   if (panel && panel.sessionId !== state.ui.selectedId) useOrbital.getState().closeSubagent()
   const output = state.taskOutput
@@ -4101,7 +4212,7 @@ function flushSessionsEvents() {
  * a-reopened-session-shows-the-transcript-it-was-left-with). Its
  * `session:<id>` subscription lapses with the selection, so what is held
  * would only go stale, and `select()` refetches it from the file on the
- * way back anyway. Same seam as the panel guard above, for the same reason:
+ * way back anyway; its last page stays as a preview to draw meanwhile. Same seam as the panel guard above, for the same reason:
  * it sees every writer of `ui.selectedId`.
  *
  * An optimistic `local:` turn goes with it; the file's echo of it, or the
@@ -4118,7 +4229,14 @@ function dropTranscript(id: string) {
   forgetStreamEnds(state.transcripts[id] ?? [])
   const { [id]: _transcript, ...transcripts } = state.transcripts
   const { [id]: _loaded, ...historyLoaded } = state.historyLoaded
-  useOrbital.setState({ transcripts, historyLoaded })
+  // Only a seated history: the live rows of one left mid-read are no page,
+  // and the preview from before stands.
+  const transcriptPreviews = keepsPreviews && _loaded
+    // A turn not echoed yet is left out: its echo, or its refusal, would find
+    // no row here to settle. The page brings it back when it was sent.
+    ? withPreview(state.transcriptPreviews, id, (_transcript ?? []).filter((m) => !isPendingTurn(m)), transcriptPreviewLimit(state.settings))
+    : state.transcriptPreviews
+  useOrbital.setState({ transcripts, historyLoaded, transcriptPreviews })
 }
 
 // ---------------------------------------------------------------------------
@@ -4252,15 +4370,17 @@ function newestFirst(sessions: Record<string, ApiSession>): ApiSession[] {
 }
 
 /**
- * What the sidebar lists: the tag filter and the search, newest first. The
+ * What the sidebar lists: the tag filter and the search, newest first, less
+ * what is hidden until its offline device is back (`isHiddenOffline`). The
  * map does NOT derive from this — it keeps non-matching sessions in place and
  * mutes them (see `mapSessions`, ADR `search-mutes-planets-instead-of-hiding-them`).
  */
 export function visibleSessions(
-  state: Pick<OrbitalState, 'sessions' | 'ui'> & Partial<Pick<OrbitalState, 'remote'>>,
+  state: Pick<OrbitalState, 'sessions' | 'ui'> & Partial<Pick<OrbitalState, 'remote' | 'settings'>>,
 ): ApiSession[] {
   const hidden = hiddenDevices(state)
-  return listableSessions(state).filter((s) => matchesSidebarFilters(s, state.ui, hidden))
+  const hides = offlineHides(state.settings)
+  return listableSessions(state).filter((s) => matchesSidebarFilters(s, state.ui, hidden) && !isHiddenOffline(s, hides))
 }
 
 /**
@@ -4315,6 +4435,9 @@ export function holdsMapPlace(session: ApiSession): boolean {
  *   `MAP_LEAVE_GRACE_MS`; still in the scene, drawn fading out in place.
  * - `gone` — not on the map. Still whole in the sidebar and search.
  *
+ * `hidden`: the user hid it until its offline device is back
+ * (`isHiddenOffline`), so it leaves as an ended one does, from the sidebar too.
+ *
  * No `leavingSince` means this tab never saw the session leave (it was
  * already ended at load): gone outright, since animating ancient history off
  * the map on every load would be noise. A `leavingSince` newer than `nowMs`
@@ -4325,8 +4448,9 @@ export function absorptionFor(
   session: ApiSession,
   nowMs: number,
   leavingSince: number | undefined,
+  hidden = false,
 ): 'none' | 'leaving' | 'gone' {
-  if (holdsMapPlace(session)) return 'none'
+  if (holdsMapPlace(session) && !hidden) return 'none'
   if (leavingSince != null && nowMs - leavingSince < MAP_LEAVE_GRACE_MS) return 'leaving'
   return 'gone'
 }
@@ -4675,6 +4799,11 @@ export function headerPullRequest(settings: Record<string, string>): boolean {
   return settings.header_pull_request === 'true'
 }
 
+/** The pull request beside DONE, default off: only the literal `true` turns it on (spec 2026-12-30-done-says-pull-request-design). */
+export function statePullRequest(settings: Record<string, string>): boolean {
+  return settings[DELIVERY_SETTING] === 'true'
+}
+
 /** `header_line_changes`, default off: an unknown value reads as off. */
 export function headerLineChanges(settings: Record<string, string>): LinesMode {
   const value = settings.header_line_changes
@@ -4746,8 +4875,8 @@ export function mapTheme(settings: Record<string, string>): MapTheme {
 /**
  * What the space map draws: every session minus the ones the origin filter
  * excludes, minus the sessions of every device whose chip is off (`hidden`,
- * `hiddenDevices` by default), minus every session that has left the map
- * (`absorptionFor`). `buildSceneModel` passes no hidden devices: it keeps
+ * `hiddenDevices` by default), minus every session that has left the map,
+ * ended or hidden until its offline device is back (`absorptionFor`). `buildSceneModel` passes no hidden devices: it keeps
  * theirs in the layout and marks them `deviceOff` instead. The
  * sidebar's tag filter and search are deliberately NOT applied: narrowing
  * must not reflow the layout, so a non-matching session stays on the map and
@@ -4779,8 +4908,9 @@ export function mapSessions(
   const list = all.filter((session) =>
     (origin === 'all' || session.source === origin) && !hidden.includes(deviceOf(session)))
 
+  const hides = offlineHides(state.settings)
   return list.filter(
-    (session) => absorptionFor(session, nowMs, state.leavingSince[session.id]) !== 'gone',
+    (session) => absorptionFor(session, nowMs, state.leavingSince[session.id], isHiddenOffline(session, hides)) !== 'gone',
   )
 }
 

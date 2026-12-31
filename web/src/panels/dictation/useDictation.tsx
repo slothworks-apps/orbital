@@ -46,14 +46,14 @@ export type DictationMount = {
   onSend?: () => void
   /** The session works and its Stop shares the row: Record again keeps only its glyph, "listening" goes (83a). */
   crowded?: boolean
-  /** Called before a link takes the user away from the mount (Labs ↗), so the mount can keep what was typed. */
+  /** Called before a link takes the user away from the mount (Settings ↗), so the mount can keep what was typed. */
   onLeave?: () => void
 }
 
-/** Settings → Labs, from the no-model refusal's link; `onLeave` first, since Settings replaces the mount's dialog. */
-function openLabs(onLeave?: () => void) {
+/** Settings → Dictation, from the no-model refusal's link; `onLeave` first, since Settings replaces the mount's dialog. */
+function openDictationSettings(onLeave?: () => void) {
   onLeave?.()
-  openSettingsSection('labs')
+  openSettingsSection('dictation')
 }
 
 const SETTING_KEYS = Object.values(DICTATION_SETTING)
@@ -162,7 +162,7 @@ function dictationHint(
         ? words('microphone not allowed ·', { label: 'System Settings ↗', onClick: openMicrophoneSettings })
         : words('microphone not allowed')
     case 'nomodel':
-      return words('no speech model on this Mac ·', { label: 'Labs ↗', onClick: () => openLabs(onLeave) })
+      return words('no speech model on this Mac ·', { label: 'Settings ↗', onClick: () => openDictationSettings(onLeave) })
     case 'dropped':
       // Not drawn on the canvas: the words of 83c's notes, for a take the switch let go.
       return words('switched away, the dictation was discarded')

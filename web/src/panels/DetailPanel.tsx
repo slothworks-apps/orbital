@@ -1,3 +1,4 @@
+import { deliveryDetail, type SessionDelivery } from '@orbital/shared/delivery'
 import { isCompactCommand } from '@orbital/shared/compaction'
 import { isKnownProvider, sessionHas } from '@orbital/shared/providers'
 import { useSessionHas } from '../store/useSessionHas'
@@ -8,10 +9,11 @@ import { asksToLeaveSandbox } from '../lib/crossing'
 import { reasonPlaceholder, useDenial } from '../store/denial'
 import { swatch } from '../lib/palette'
 import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   useOrbital,
+  openSettingsSection,
   clampDetailPanelWidth,
   parseDetailPanelWidth,
   parseContextThresholds,
@@ -74,7 +76,7 @@ import { primaryTag } from '../lib/primaryTag'
 import {
   askToClear, askToTakeOver, changeTag, regenerateName, renameTaken, useSessionActions,
 } from '../store/sessionActions'
-import { NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE } from '../lib/providerRefusal'
+import { AUTO_COMPACT_COMMAND_LINE, NO_COMPACT_LINE, NO_MCP_LINE, NO_REWIND_LINE, refusesAutoCompact } from '../lib/providerRefusal'
 import { isRewindCommand } from '../lib/rewind'
 import { MCP_COMMAND, isMcpCommand } from '../lib/mcp'
 import { useMcpUi } from '../store/mcp'
@@ -92,6 +94,8 @@ import {
   deviceChips, deviceLock, ideHere, localClaudeDirId, machineOffline, namesShown, stateAsOf,
   type DeviceLock,
 } from '../lib/devices'
+import { isHiddenOffline, offersHide, offlineHides } from '../lib/offlineHides'
+import { askToHide } from '../store/offlineHides'
 import { SubagentChip } from './SubagentChip'
 import { TaskChip } from './TaskChip'
 import { NotesChip } from './NotesPanel'
@@ -275,6 +279,16 @@ export function DetailPanel({
     return x ? machineOffline(x, s.remote?.group?.members) : false
   })
   const deviceNow = useAsOfNow(deviceOffline)
+  // Its device is offline: Hide stands in for Clear and End.
+  const hides = useOrbital((s) => {
+    const x = id ? s.sessions[id] : undefined
+    return x ? offersHide(x, s.remote?.group?.members) : false
+  })
+  // Still open in a detached window after its hide: nothing more to hide.
+  const alreadyHidden = useOrbital((s) => {
+    const x = id ? s.sessions[id] : undefined
+    return x ? isHiddenOffline(x, offlineHides(s.settings)) : false
+  })
   const lock: DeviceLock | null = useOrbital(
     useShallow((s) => {
       const x = id ? s.sessions[id] : undefined
@@ -566,7 +580,7 @@ export function DetailPanel({
     () => {
       if (shown) askToClear(shown.id)
     },
-    driven?.source === 'web' && !pendingSetup(driven)
+    driven?.source === 'web' && !pendingSetup(driven) && !hides
   )
   // ⌘⇧H toggles the harness panel, as the pill and the strip button do;
   // terminal sessions cannot take a harness.
@@ -588,7 +602,7 @@ export function DetailPanel({
   useCommand(
     'session.end',
     () => setDialog('end'),
-    driven?.source === 'web' && driven.status !== 'ended'
+    driven?.source === 'web' && driven.status !== 'ended' && !hides
   )
   useCommand(
     'session.pin',
@@ -702,6 +716,23 @@ export function DetailPanel({
       if (!canMcp) return reportFailure(NO_MCP_LINE)
       setPrompt('')
       useMcpUi.getState().open(sessionId)
+      return
+    }
+    // `/autocompact` would write Claude Code's own settings and change nothing
+    // in this session; Orbital has a setting for it (spec
+    // 2026-12-30-auto-compact-window-design). What is attached stays.
+    if (refusesAutoCompact(text, session)) {
+      setPrompt('')
+      useOrbital.setState({
+        // A session's own window has no Settings to open.
+        toast: standalone
+          ? { kind: 'info', message: `${AUTO_COMPACT_COMMAND_LINE} See Settings › Sessions.` }
+          : {
+              kind: 'info',
+              message: AUTO_COMPACT_COMMAND_LINE,
+              action: { label: 'Open Settings', run: () => openSettingsSection('sessions', { persist: false }) },
+            },
+      })
       return
     }
     if (isCompactCommand(text) && !canCompact) return reportFailure(NO_COMPACT_LINE)
@@ -991,6 +1022,8 @@ export function DetailPanel({
             }}
             onClear={() => askToClear(id)}
             onEnd={() => setDialog('end')}
+            hides={hides}
+            onHide={hides && !alreadyHidden ? () => askToHide(id, { standalone }) : undefined}
             onCollapse={() => useOrbital.setState((s) => ({ ui: { ...s.ui, selectedId: null } }))}
             walkthroughEntry={walkthroughEntry}
             pathBudgetPx={standalone ? standaloneWidth : detailWidth}
@@ -1182,18 +1215,21 @@ export function DetailPanel({
                 // session rests as a limit wait does, on the same quiet line.
                 <Badge variant="limit" label={loginLabels.header} />
               ) : (
-                <Badge
-                  variant="status"
-                  // The panel has the live question in the store as well as on
-                  // the snapshot, and the store's copy is the fresher of the
-                  // two — it hears `decision_pending` directly.
-                  state={stateKey}
-                  gate={gateWaits(session)}
-                  // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
-                  waitsFor={loginLabels?.header}
-                  // Canvas 50f: an offline device's state keeps its last value, dated.
-                  asOf={stateAsOf(session.machine, deviceNow)}
-                />
+                <DeliveryTip delivery={stateKey === 'done' ? session.delivery : undefined}>
+                  <Badge
+                    variant="status"
+                    delivery={session.delivery}
+                    // The panel has the live question in the store as well as on
+                    // the snapshot, and the store's copy is the fresher of the
+                    // two — it hears `decision_pending` directly.
+                    state={stateKey}
+                    gate={gateWaits(session)}
+                    // 62d: NEEDS INPUT · LOG IN TO WORK PROFILE.
+                    waitsFor={loginLabels?.header}
+                    // Canvas 50f: an offline device's state keeps its last value, dated.
+                    asOf={stateAsOf(session.machine, deviceNow)}
+                  />
+                </DeliveryTip>
               )}
               {/* The armed alert (canvas `Feature - Armed alert` 81b): what
                   still waits, in words, beside the state it waits on; only
@@ -1697,6 +1733,11 @@ export function DetailPanel({
       />
     </div>
   )
+}
+
+/** What the state chip's `PR + CHANGES` stands for, on hover; the bare chip without a pull request. */
+function DeliveryTip({ delivery, children }: { delivery: SessionDelivery | undefined; children: ReactElement<{ 'aria-describedby'?: string }> }) {
+  return delivery ? <Tooltip {...deliveryDetail(delivery)} wrapperClassName="inline-flex min-w-0">{children}</Tooltip> : children
 }
 
 /**

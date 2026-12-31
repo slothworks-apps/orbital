@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { detachSession, hasDesktopBridge } from '../lib/desktop'
 import { machineOffline } from '../lib/devices'
+import { offersHide } from '../lib/offlineHides'
 import { copyPathOrReport, copySessionIdOrReport } from '../lib/errors'
 import { primaryTag } from '../lib/primaryTag'
 import { contextMenuGroups, type ContextAction } from '../lib/sessionContextMenu'
@@ -27,13 +28,14 @@ import {
   useSessionActions,
   type SessionMenuSurface,
 } from '../store/sessionActions'
+import { askToHide, hideableWith } from '../store/offlineHides'
 import { useOrbital } from '../store/store'
 import { ContextMenu } from '../ui/ContextMenu'
 import { MENU_SEPARATOR } from '../ui/Menu'
 import type { MenuEntry, MenuItem } from '../ui/Menu'
 import { PinGlyph } from '../ui/PinButton'
 import { TagDot } from '../ui/TagDot'
-import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, IdCardGlyph, RefreshGlyph } from '../ui/UtilityButton'
+import { ClearGlyph, CopyGlyph, DetachGlyph, EndGlyph, HideGlyph, IdCardGlyph, RefreshGlyph } from '../ui/UtilityButton'
 import { MORE_MENU_PX } from './UtilityStrip'
 
 /** The session menu's width when it offers Move to the main checkout (75d). */
@@ -135,6 +137,12 @@ function SessionMenu({
     const it = s.sessions[sessionId]
     return it ? machineOffline(it, s.remote?.group?.members) : false
   })
+  const hides = useOrbital((s) => {
+    const it = s.sessions[sessionId]
+    return it ? offersHide(it, s.remote?.group?.members) : false
+  })
+  // Its device has more to hide: the dialog asks which.
+  const asksBeforeHide = useOrbital((s) => hides && hideableWith(s, sessionId) > 1)
   const retitling = useSessionActions((s) => s.retitling.includes(sessionId))
   const setSessionPinned = useOrbital((s) => s.setSessionPinned)
   /** Change tag swaps the tag list in for the actions, as the phone's sheet does. */
@@ -224,6 +232,14 @@ function SessionMenu({
           disabled,
           onSelect: () => useOrbital.getState().setDialog('end', id),
         }
+      case 'hide':
+        return {
+          key: action,
+          label: `Hide until the device is back${asksBeforeHide ? '…' : ''}`,
+          icon: <HideGlyph />,
+          disabled,
+          onSelect: () => askToHide(id),
+        }
       case 'move-to-repo':
         // 75d: acts at once, the repository named on the right.
         return {
@@ -266,6 +282,7 @@ function SessionMenu({
       detachable: hasDesktopBridge(),
       worktree: session.git?.worktree === true,
       forks,
+      hides,
     })
     entries = []
     moves = groups.some((group) => group.some((row) => row.action === 'move-to-repo'))

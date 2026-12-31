@@ -16,11 +16,13 @@ import { useCommand } from '../lib/commands'
 import { partitionSessions } from '../lib/sidebarOrder'
 import { reportError } from '../lib/errors'
 import { hasDesktopBridge } from '../lib/desktop'
+import { deliveryDetail, type SessionDelivery } from '@orbital/shared/delivery'
+import { FloatingTooltip } from '../ui/Tooltip'
 import { TopGlint } from '../ui/TopGlint'
 import { useWindowBand } from '../lib/windowChrome'
 import { useWindowFocused } from '../lib/useWindowFocused'
 import { useViewportWidth } from '../lib/useViewportWidth'
-import { awaitedCount, awaitedWork, gateWaits, isReadOnly, sessionStateKey, shownStatus, tagColor } from '../lib/types'
+import { awaitedCount, awaitedWork, doneLabel, gateWaits, isReadOnly, sessionStateKey, shownStatus, tagColor } from '../lib/types'
 import { compactingLabelOpacity, compactingOf } from '../lib/compaction'
 import { useAsOfNow } from '../lib/asOfClock'
 import { useNow } from '../lib/useNow'
@@ -50,6 +52,9 @@ import {
   asOfLabel, chipsOfKey, deviceChipsKey, devicesOn, localClaudeDirId, machineOffline, namesShown,
   showDeviceRow, toggleDevice,
 } from '../lib/devices'
+import { hidesByDevice, offlineHides, type DeviceHides } from '../lib/offlineHides'
+import { showDevice } from '../store/offlineHides'
+import { plural } from './harness/templates'
 import type { DeviceChip } from '../lib/devices'
 
 /** How many sessions `loadMore` asks for per infinite-scroll page. */
@@ -280,7 +285,7 @@ function IconButton({
  * word drops to the muted ink and its dot holds still (canvas 50e
  * `live = WORKING && !off`).
  */
-function RowStatus({ session }: { session: ApiSession }) {
+function RowStatus({ session, onSelect }: { session: ApiSession; onSelect: () => void }) {
   const compacting = compactingOf(session)
   const now = useNow(compacting !== null)
   const key = sessionStateKey(session)
@@ -323,14 +328,40 @@ function RowStatus({ session }: { session: ApiSession }) {
       </span>
     )
   }
-  return (
+  const label = (
     <span
       data-state={key}
       className="flex shrink-0 items-center gap-[5px] font-mono fs-9.5 uppercase tracking-[0.08em]"
       style={{ color }}
     >
       <StateDot dot={stillDot(dot, offline)} color={color} solidPx={5} hollowPx={6} />
-      {stateWord(key, awaitedCount(awaitedWork(session)), true)}
+      {key === 'done' ? doneLabel(session.delivery, true) : stateWord(key, awaitedCount(awaitedWork(session)), true)}
+    </span>
+  )
+  if (key !== 'done' || !session.delivery) return label
+  return (
+    <DeliveryHover delivery={session.delivery} onClick={onSelect}>
+      {label}
+    </DeliveryHover>
+  )
+}
+
+/**
+ * What stands behind `PR + CHANGES`, on hover. The row's content takes no
+ * pointer, so this takes it and passes the press on, as the directory's mark
+ * does; the card floats, because the list scrolls and would clip it.
+ */
+function DeliveryHover({ delivery, onClick, children }: { delivery: SessionDelivery; onClick: () => void; children: ReactNode }) {
+  const [rect, setRect] = useState<DOMRect | null>(null)
+  return (
+    <span
+      className="pointer-events-auto flex cursor-pointer"
+      onClick={onClick}
+      onPointerEnter={(e) => setRect(e.currentTarget.getBoundingClientRect())}
+      onPointerLeave={() => setRect(null)}
+    >
+      {children}
+      {rect && <FloatingTooltip rect={rect} {...deliveryDetail(delivery)} />}
     </span>
   )
 }
@@ -472,8 +503,11 @@ function SessionRow({
   )
 }
 
-/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`). */
-function deviceChipTitle(chip: DeviceChip): string {
+/** A device chip's tooltip: name · kind · state (canvas 50e, logic.js `devChips`), or what it hides and how to show it (87e). */
+function deviceChipTitle(chip: DeviceChip, hides: DeviceHides | undefined): string {
+  if (hides) {
+    return `${plural(hides.count, 'session')} hidden until ${chip.name} is back. Click to show ${hides.count === 1 ? 'it' : 'them'}.`
+  }
   const state = chip.update ? 'update' : chip.offline ? 'offline' : 'online'
   return `${chip.name} · ${chip.kind} · ${state}`
 }
@@ -549,6 +583,9 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
   const hiddenDeviceIds = useOrbital((s) => s.ui.hiddenDeviceIds ?? NONE_HIDDEN)
   const setHiddenDeviceIds = useOrbital((s) => s.setHiddenDeviceIds)
   const chips = useMemo(() => chipsOfKey(chipsKey), [chipsKey])
+  // What is hidden until its offline device is back, as the chips say it; one string for the same reason.
+  const hidesKey = useOrbital((s) => JSON.stringify(hidesByDevice(s.sessions, offlineHides(s.settings))))
+  const hides = useMemo(() => JSON.parse(hidesKey) as Record<string, DeviceHides>, [hidesKey])
   const showNames = namesShown(chips, hiddenDeviceIds)
   const deviceNameOf = (session: ApiSession): string | null =>
     showNames ? (session.machine?.name ?? chips[0].name) : null
@@ -571,6 +608,18 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
     const value = String(Math.round(clampSidebarWidth(next, viewportWidth)))
     useOrbital.setState((state) => ({ settings: { ...state.settings, sidebar_width: value } }))
     return value
+  }
+
+  const handleDeviceChip = (id: string) => {
+    if (hides[id]) {
+      // Whatever hid its sessions, the click shows them all.
+      showDevice(id)
+      setHiddenDeviceIds(hiddenDeviceIds.filter((h) => h !== id))
+      return
+    }
+    // A device hidden whole is not one left on: the last chip that is stays on.
+    const shown = chips.filter((c) => !hides[c.id]?.all)
+    setHiddenDeviceIds(toggleDevice(hiddenDeviceIds, id, shown))
   }
 
   const saveWidth = (value: string) => {
@@ -868,10 +917,11 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
               label={chip.label}
               glyph={<KindGlyph kind={chip.kind} untitled />}
               note={chip.update ? 'update' : undefined}
+              hidden={hides[chip.id]?.count}
               dimmed={chip.offline}
-              title={deviceChipTitle(chip)}
-              active={devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
-              onClick={() => setHiddenDeviceIds(toggleDevice(hiddenDeviceIds, chip.id, chips))}
+              title={deviceChipTitle(chip, hides[chip.id])}
+              active={!hides[chip.id]?.all && devicesOn(chips, hiddenDeviceIds).includes(chip.id)}
+              onClick={() => handleDeviceChip(chip.id)}
             />
           ))}
         </div>
@@ -909,7 +959,7 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
                         {timeAgo(s.lastAt ?? Date.now())}
                       </span>
                     ) : (
-                      <RowStatus session={s} />
+                      <RowStatus session={s} onSelect={() => handleSelect(s.id)} />
                     )
                   }
                 />
@@ -944,7 +994,7 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
               onContextMenu={handleContextMenu ?? undefined}
               menuSubject={s.id === menuSubjectId}
               deviceName={deviceNameOf(s)}
-              right={<RowStatus session={s} />}
+              right={<RowStatus session={s} onSelect={() => handleSelect(s.id)} />}
             />
           ))}
         </ul>

@@ -75,6 +75,13 @@ It reports `maxTokens: 1_000_000` for every model, including Haiku, because
 it describes the session's ceiling rather than the specific model's window —
 so it cannot tell a 200k model from a 1M one and is not usable here.
 
+Since 2026-12-30 its `rawMaxTokens`, read at the end of a turn, is used for
+something else: the window the session compacts against, kept on the session as
+`compactWindow`. `contextWindowFor` ranks it above everything in this section,
+because the gauge asks how close the session is to compacting. It says nothing
+about a model, and is never recorded as a model's window
+([[2026-12-30-auto-compact-window-design]]).
+
 **Two rules keep a dynamic list from lying:**
 
 - The `default` row is dropped. It resolves to the same model as a named row,

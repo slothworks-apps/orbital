@@ -30,6 +30,7 @@ import {
 } from '../lib/composerDecorations'
 import { CompletionPopup, sourceLabel, type CompletionHandle } from './CompletionPopup'
 import { SkillViewer } from './SkillViewer'
+import { AUTO_COMPACT_COMMAND_NOTE, refusesAutoCompact } from '../lib/providerRefusal'
 import { FloatingTooltip } from '../ui/Tooltip'
 import { PIN_TOOLTIP_DELAY_MS } from './UtilityStrip'
 import { AttachmentChip } from './AttachmentChip'
@@ -44,6 +45,7 @@ import { useIdeReadout } from '../lib/useIdeReadout'
 import type { CompletionKey, IdeContext, SlashCommand } from '../lib/types'
 import { completionKeyId } from '../lib/completionKey'
 import { takeComposerInsert, useComposerInsert } from '../store/composerInsert'
+import { useOrbital } from '../store/store'
 import { useKnownOrbital, useMentionsServed, useOrbitalAsk } from '../lib/useOrbitalCatalog'
 import { mayHoldOrbitalMention } from '../lib/orbitalMentions'
 import { dictationFieldExtension } from '../lib/dictation/field'
@@ -617,11 +619,14 @@ export function Composer({
     setViewingSkill(name)
   }
   const hoveredCommand = commandHover ? commandsByName.get(commandHover.name) : undefined
+  const holdsAutoCompact = useOrbital((s) => 'session' in sessionKey && refusesAutoCompact(value, s.sessions[sessionKey.session]))
   const note = useMemo(() => {
     if (commands === null) return null
+    // Only a session's send holds it back; a first prompt goes as typed.
+    if (holdsAutoCompact) return AUTO_COMPACT_COMMAND_NOTE
     const slug = unknownCommand(value, knownCommands)
     return slug === null ? null : `no command ${slug} — sends as typed`
-  }, [commands, value, knownCommands])
+  }, [commands, value, knownCommands, holdsAutoCompact])
 
   // The paint reads the catalog, the receipts and the hints; tell it when any
   // of them moved.

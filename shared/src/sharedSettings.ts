@@ -10,7 +10,9 @@ import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } fro
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
 import { CODEX_ENABLED_KEY, CODEX_PATH_KEY } from './providers.js';
 import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from './alerts.js';
+import { DELIVERY_SETTING } from './delivery.js';
 import { DICTATION_SETTING } from './dictation.js';
+import { AUTO_COMPACT_KEY, AUTO_COMPACT_NOTICE_KEY } from './autoCompact.js';
 
 /**
  * The hello capability of a device that takes part: it answers
@@ -29,9 +31,10 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   'context_threshold_warn', 'context_threshold_critical',
   'session_instructions_tips', 'session_instructions_custom', 'session_instructions_custom_text',
   'limits_auto_continue', 'limits_continue_text',
+  AUTO_COMPACT_KEY,
   // What the map and header show.
   'map_show_model', 'map_show_trash', 'map_show_context', 'map_show_compact_badge', 'map_state_pills',
-  'map_scale_labels', 'header_session_stats', 'header_pull_request', 'header_line_changes',
+  'map_scale_labels', 'header_session_stats', 'header_pull_request', 'header_line_changes', DELIVERY_SETTING,
   // The look.
   'map_theme', 'map_limit_sun_style', 'map_limit_sun_colors',
   // The feature switches.
@@ -72,6 +75,8 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'claude_code_check_failed', 'claude_code_skipped',
   // History: a shared value would delete another Mac's sessions without the confirmation the local dialog asks for.
   'delete_sessions_older_than_days',
+  // How many left sessions stay in memory: that memory is this device's.
+  'transcript_previews',
   // The layout.
   'sidebar_collapsed', 'sidebar_width', 'detail_panel_width', 'planet_scale',
   // Text size: a laptop and a desk monitor want different sizes.
@@ -82,10 +87,13 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'notify_only_when_background', 'notify_tip',
   // The armed alert's sound is a sound of this Mac (spec 2026-12-21-armed-alert-design § 8).
   ARMED_ALERT_SOUND_KEY,
+  // Sessions of offline devices hidden here (web `lib/offlineHides`): what this screen shows.
+  'hidden_offline_sessions',
   // Bookkeeping.
   'whats_new_seen', 'models_catalog', 'model_context_windows', 'cli_built_in_commands',
   // The tips this Mac has shown (web `lib/tips` `TIPS_SEEN_KEY`): its dot is about this Mac, as WHAT'S NEW's is.
   'tips_seen',
+  AUTO_COMPACT_NOTICE_KEY,
   // Found after the first list: the terminal's place on this screen, and what this device has shown or unlocked.
   'terminal_placement', 'terminal_dock_height', 'gh_tip', 'experimental_unlocked',
   // The colour theme: a bright room and macOS's appearance belong to this Mac, as text size does.

@@ -69,7 +69,8 @@ function readText(path: string): string | null {
  * (canvas `Feature - Git worktree` 1f) without spawning anything. The walk
  * needs no special case for a worktree living inside its own repository: from
  * `<repo>/.worktrees/tray` the first `.git` found is the worktree's file, not
- * the repository's directory further up.
+ * the repository's directory further up. A submodule has a `.git` file too,
+ * and is a checkout of its own.
  */
 export function resolveGitDirs(cwd: string): GitDirs | null {
   let dir = resolve(cwd);
@@ -88,8 +89,9 @@ export function resolveGitDirs(cwd: string): GitDirs | null {
     if (kind === 'file') {
       const gitDir = parseGitdirFile(readText(dotGit), dir);
       // A `.git` file we cannot follow is not a working tree we can report on.
-      if (gitDir) return { root: dir, gitDir, commonDir: commonDirOf(gitDir), worktree: true };
-      return null;
+      if (!gitDir) return null;
+      const commonDir = commonDirOf(gitDir);
+      return { root: dir, gitDir, commonDir: commonDir ?? gitDir, worktree: commonDir !== null };
     }
 
     const parent = dirname(dir);
@@ -109,12 +111,14 @@ function parseGitdirFile(content: string | null, base: string): string | null {
 /**
  * The shared git dir behind a worktree's own. Git writes a `commondir` file
  * beside `HEAD` holding the relative way back; the layout
- * `<common>/worktrees/<name>` is the fallback when it is missing.
+ * `<common>/worktrees/<name>` is the fallback when it is missing. Null for
+ * a git dir that is nobody's worktree: a submodule's, or one kept elsewhere.
  */
-function commonDirOf(gitDir: string): string {
+function commonDirOf(gitDir: string): string | null {
   const relative = readText(join(gitDir, 'commondir'))?.trim();
   if (relative) return isAbsolute(relative) ? relative : resolve(gitDir, relative);
-  return dirname(dirname(gitDir));
+  const parent = dirname(gitDir);
+  return basename(parent) === 'worktrees' ? dirname(parent) : null;
 }
 
 /**

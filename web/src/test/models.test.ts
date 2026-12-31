@@ -87,6 +87,12 @@ describe('contextWindowFor', () => {
     ).toBe(1_000_000)
   })
 
+  it('ranks the window the session compacts against above every other, and does without it', () => {
+    const own = { model: 'opus[1m]', contextWindow: 1_000_000 }
+    expect(contextWindowFor(session({ ...own, compactWindow: 400_000 }), MODELS)).toBe(400_000)
+    expect(contextWindowFor(session({ ...own, compactWindow: null }), MODELS)).toBe(1_000_000)
+  })
+
   it('falls back to this Mac when the session carries no window (an older Mac)', () => {
     expect(contextWindowFor(session({ model: 'sonnet', contextWindow: null }), MODELS)).toBe(200_000)
   })

@@ -1,3 +1,4 @@
+import { AUTO_COMPACT_COMMAND, AUTO_COMPACT_KEY, isAutoCompactCommand } from '@orbital/shared/autoCompact';
 import { TAGS_TOPIC, type TagsChangedFrame } from '@orbital/shared/tags';
 import type { ContextReportAnswer } from '@orbital/shared/contextReport';
 import { isSharedSetting } from '@orbital/shared/sharedSettings';
@@ -74,6 +75,8 @@ import type { Hub } from './hub.js';
 import { shapingMany, sourceOf, statusOf, toApiSession, type ApiSession } from './shape.js';
 import type { GitStore } from '../git/store.js';
 import { LINES_SETTING, PR_SETTING, type BranchStatusStore } from '../git/branchStatusStore.js';
+import type { DeliveryStore } from '../git/deliveryStore.js';
+import { DELIVERY_SETTING } from '@orbital/shared/delivery';
 import type { IdeStore } from '../ide/store.js';
 import type { SubagentStore, SubagentTranscripts } from '../transcript/subagents.js';
 import type { BackgroundTaskStore } from '../transcript/backgroundTasks.js';
@@ -191,6 +194,8 @@ export interface RouteContext {
    * (spec 2026-09-30-branch-pr-and-line-changes-design). Read through
    * `toApiSession`. */
   branchStatus: BranchStatusStore;
+  /** The pull request beside DONE (spec 2026-12-30-done-says-pull-request-design). Read through `toApiSession`. */
+  delivery?: DeliveryStore;
   /** `update_channel` changed: a headless server writes it for the root updater; absent elsewhere. */
   updateChannelChanged?: () => void;
   /** The providers' settings changed: a switch, a path. */
@@ -368,8 +373,10 @@ export interface RouteClaudeDirContext extends ClaudeDirContext {
 export function settingsChangedEffects(
   keys: Iterable<string>,
   ctx: {
+    db: OrbitalDb;
     limits?: Pick<LimitsService, 'settingsChanged'>;
     branchStatus: Pick<BranchStatusStore, 'settingsChanged'>;
+    delivery?: Pick<DeliveryStore, 'settingsChanged'>;
     updateChannelChanged?: () => void;
     browser?: Pick<BrowserBridge, 'settingsChanged'>;
     alerts?: Pick<AlertsService, 'settingsChanged'>;
@@ -387,11 +394,15 @@ export function settingsChangedEffects(
   // Without a reload: a switch turned off drops the field from the open
   // sessions, one turned on starts reading and fills it.
   if (changed.has(PR_SETTING) || changed.has(LINES_SETTING)) ctx.branchStatus.settingsChanged();
+  if (changed.has(DELIVERY_SETTING)) ctx.delivery?.settingsChanged();
   // Turned off, the browser bridge drops every extension connected.
   if (changed.has(BROWSER_BRIDGE_SETTING)) ctx.browser?.settingsChanged();
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
+  // What sessions compacted against was measured under the old value; each
+  // one's next turn says it again (spec 2026-12-30-auto-compact-window-design § The gauge).
+  if (changed.has(AUTO_COMPACT_KEY)) ctx.db.update(sessions).set({ compactWindow: null }).run();
 }
 
 /** Whether a `views_cdn_hosts` value is a list `readCdnHosts` reads back unchanged; empty is none. */
@@ -503,6 +514,15 @@ function withOrbitalCommands<T extends { name: string }>(commands: T[], capabili
   const own = new Set(ORBITAL_COMMANDS.map((c) => c.name));
   return [...commands.filter((c) => !own.has(c.name)), ...ORBITAL_COMMANDS.filter((c) => capabilities[ORBITAL_COMMAND_NEEDS[c.name]])]
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * A command list without what the CLI has and Orbital answers with a setting
+ * (spec 2026-12-30-auto-compact-window-design § `/autocompact`). Left out of
+ * the answer rather than of what is remembered: older lists hold it already.
+ */
+function offered<T extends { name: string }>(commands: T[]): T[] {
+  return commands.filter((c) => c.name !== AUTO_COMPACT_COMMAND);
 }
 
 /** The only kinds `POST /api/errors` will accept, mirroring `ErrorKind`. */
@@ -828,6 +848,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // A removal End left running finishes before the server goes: `preClose`,
   // since `onClose` hooks run last-registered-first, after the db is closed.
   app.addHook('preClose', () => worktrees.settled());
+  ctx.runner.folderGoing = (path) => worktrees.isDeleting(path);
   /**
    * The worktree launches' setups, run after the launch has answered. The
    * session starts the way any launch does, in the worktree; the queue goes
@@ -1253,11 +1274,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
   // `?views=1`: the client reads view items (spec 2026-11-18-generated-views-design
   // § Phone) — a shipped phone would take one for an image. Listed only while
   // the Labs switch is on, as the transcript draws them only then.
-  app.get('/api/sessions/:id/media', { preHandler: readFirst }, (req, reply) => {
+  app.get('/api/sessions/:id/media', { preHandler: readFirst }, async (req, reply) => {
     const { id } = req.params as { id: string };
     const views = (req.query as { views?: unknown }).views === '1' && ctx.views !== undefined
       && ctx.settings.get(VIEWS_ENABLED_KEY) === 'true';
-    const items = sessionMedia(mediaCtx, id, { views });
+    const items = await sessionMedia(mediaCtx, id, { views });
     if (!items) return reply.code(404).send({ error: 'not found' });
     return { items };
   });
@@ -1614,7 +1635,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       const known = new Set(scanned.map((c) => c.name));
       const merged = [...scanned, ...(claudes ? rememberedBuiltIns(ctx.settings) : []).filter((c) => !known.has(c.name))]
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { commands: sessionId ? withOrbitalCommands(merged, capabilities) : merged };
+      return { commands: offered(sessionId ? withOrbitalCommands(merged, capabilities) : merged) };
     }
     const byName = new Map(scanned.map((c) => [c.name, c]));
     const commands = live
@@ -1635,7 +1656,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     if (claudes) rememberBuiltIns(ctx.settings, commands);
-    return { commands: withOrbitalCommands(commands, capabilities) };
+    return { commands: offered(withOrbitalCommands(commands, capabilities)) };
   });
 
   /**
@@ -2975,7 +2996,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     }
     // The client opens pick mode on `/rewind`; one that sends it anyway must
     // not hand the agent the word (spec 2026-09-29-rewind-design § Behaviour 1).
-    if (typeof text === 'string' && LOCAL_COMMANDS.has(text.trim())) {
+    if (typeof text === 'string' && (LOCAL_COMMANDS.has(text.trim()) || isAutoCompactCommand(text))) {
       return reply.code(400).send({ error: 'local_command' });
     }
     // A session waiting for a limit reset does not take the message now: it
@@ -3361,7 +3382,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       await ctx.runner.setModel(id, model, effort);
     }
     // An ended session keeps the choice too: it is what the revive resumes on.
-    db.update(sessions).set({ model, effort: effort ?? null }).where(eq(sessions.id, id)).run();
+    // Another model's window is not this one's; the next turn says what is.
+    db.update(sessions).set({ model, effort: effort ?? null, ...(model !== row.model ? { compactWindow: null } : {}) }).where(eq(sessions.id, id)).run();
     const updated = db.select(sessionColumns).from(sessions).where(eq(sessions.id, id)).get() as SessionRow;
     ctx.hub.publish('sessions', { event: 'upsert', session: toApiSession(ctx, updated) });
     return { ok: true };
@@ -4459,11 +4481,12 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
 
   /**
    * The app regained focus: look again at the PR and the lines of every
-   * working tree a window has open. Answers at once; the readings arrive as
+   * working tree a window has open, and at the pull requests beside DONE. Answers at once; the readings arrive as
    * session upserts.
    */
   app.post('/api/branch-status/refresh', () => {
     ctx.branchStatus.refreshAll();
+    ctx.delivery?.refreshAll();
     return { ok: true };
   });
 

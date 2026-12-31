@@ -264,6 +264,21 @@ describe('rewind in the detail panel', () => {
     await act(async () => {})
   })
 
+  // spec: 2026-12-30-transcript-previews-design
+  it('offers no row of a preview: the count and the cut need the seated history', async () => {
+    seed(makeSession(), {
+      transcripts: {}, historyLoaded: {}, historyLoading: 'a', transcriptPreviews: { a: TRANSCRIPT },
+    })
+    vi.mocked(api.getMessages).mockReturnValue(new Promise(() => {}))
+    render(<DetailPanel />)
+    await userEvent.setup().click(rewindButton())
+    expect(screen.getByText('Second ask')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-rewind-target]')).toHaveLength(0)
+
+    act(() => useOrbital.setState({ transcripts: { a: TRANSCRIPT }, historyLoaded: { a: true }, historyLoading: null, transcriptPreviews: {} }))
+    expect(document.querySelectorAll('[data-rewind-target]')).toHaveLength(1)
+  })
+
   it('offers only the pickable rows, and Esc leaves pick mode', async () => {
     seed()
     render(<DetailPanel />)

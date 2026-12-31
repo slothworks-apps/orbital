@@ -4,6 +4,31 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.58.0] — 2026-12-30
+### Added
+- Settings → Sessions → Compact automatically at: choose how large a Claude session's context may grow before it is summarised — the model's full window, a size of your own, or Claude Code's default.
+- Hide the sessions of a device that is offline: right-click one, or use the button in its header, where End was. With more of them there you choose this one or all. They leave the map and the sidebar and come back by themselves once the device is online; its chip in the sidebar shows them sooner.
+- Going back to a session shows its conversation at once, while the newest messages load. Settings → General → Sessions kept ready sets how many sessions this covers, 10 unless you change it, or turns it off.
+- A conversation that takes a moment to load shows an orbiting moon instead of an empty panel.
+- A finished session can say that its work is in a pull request: DONE · PR, DRAFT or MERGED, with + CHANGES when something in the folder is not in it yet. On the map (with dots, when you point at the planet), in the sidebar, in the session's header and in notifications. Off by default: Settings → Appearance → Pull request beside DONE. Needs the gh CLI.
+### Changed
+- Settings → Labs holds only the switches. Once a feature is on, its settings are with the rest: Dictation, Views and Browser bridge have their own sections, and the fork and handoff instructions are in Sessions.
+- Settings uses the height of the window, and closes with a click outside it.
+- In Settings' sidebar, a line separates Send feedback from the list of sections that scrolls above it.
+- Claude Code started compacting most 1M-token models at about 400k tokens. Orbital goes back to using the full window, as it did before, unless you set a size in Claude Code yourself; a message on the map says so once and lets you choose otherwise.
+- The context gauge measures against the size at which the session really compacts, so a session about to compact shows as nearly full.
+- `/autocompact` is no longer offered in Orbital, where it would change nothing in the running session. Typed anyway, it is not sent and points you to the new setting.
+### Fixed
+- The buttons in Dictation's settings are the same size as everywhere else in Settings.
+- New session opened from a session in a worktree starts in the repository, not in that session's worktree. Whether it gets a worktree of its own is up to the Worktree switch.
+- Opening a session with many subagents and images no longer freezes Orbital for several seconds each time you come back to it.
+- Removing a worktree with many files no longer stops halfway and leaves a folder with part of its files gone.
+- A session cannot be started or continued in a worktree while it is being deleted, and a worktree another session has just started in is kept.
+- Switching to another session just after Orbital reconnects no longer empties its conversation.
+- Going back to a session while it is being rewound no longer brings the rewound messages back.
+- A session in a git submodule is no longer shown as a worktree of the repository around it.
+- Opening a session that is working no longer misses a message that arrives at that very moment.
+
 ## [0.57.1] — 2026-12-30
 ### Fixed
 - Orbital's server no longer runs out of memory and stops, interrupting your sessions, when one session has hundreds of subagents. Such a session no longer makes Orbital freeze for seconds each time it writes something either.

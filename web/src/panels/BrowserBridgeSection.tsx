@@ -14,27 +14,56 @@ import { homePath } from '../lib/format'
 import { onBrowserStatus } from '../lib/useBrowserBridge'
 import { Button } from '../ui/Button'
 import { Toggle } from '../ui/Checkbox'
-import { Kicker, Row } from './settingsRows'
+import { Kicker, Row, SettingsInLink, type PatchAndSet, type Settings } from './settingsRows'
 
 /**
- * Settings → Labs → Browser bridge (spec 2026-11-05-browser-bridge-design
- * § Pairing, § Installing it; canvas `Feature - Browser bridge` 64e/64f): the
- * switch, and while it is on the paired browsers of this Mac, the pairing
- * code and where the extension is.
+ * The browser bridge in Settings (spec 2026-11-05-browser-bridge-design
+ * § Pairing, § Installing it; canvas `Feature - Browser bridge` 64e/64f): its
+ * switch in Labs, and while it is on its own section with the paired browsers
+ * of this Mac, the pairing code and where the extension is.
  */
-export function BrowserBridgeRows({
+export function BrowserBridgeLabsRow({
   settings,
   patchAndSet,
+  onOpenSettings,
 }: {
-  settings: Record<string, string | undefined>
-  patchAndSet: (patch: Record<string, string>) => Promise<boolean>
+  settings: Settings
+  patchAndSet: PatchAndSet
+  onOpenSettings: () => void
 }) {
   const enabled = browserBridgeEnabled(settings)
+  return (
+    <Row
+      title="Browser bridge"
+      setting={BROWSER_BRIDGE_SETTING}
+      labs
+      desc={
+        // 64f: two lines, 2px apart.
+        <span className="flex flex-col gap-0.5">
+          <span>
+            Chrome, Arc, Dia or Vivaldi sends what you select on a page, and the screenshots you take, to
+            the session open in Orbital.
+          </span>
+          <span>The agent can take a screenshot of the browser’s active tab.</span>
+        </span>
+      }
+    >
+      <Toggle
+        aria-label="Browser bridge"
+        checked={enabled}
+        onChange={(checked) => void patchAndSet({ [BROWSER_BRIDGE_SETTING]: checked ? 'true' : 'false' })}
+      />
+      {enabled && <SettingsInLink section="Browser bridge" onOpen={onOpenSettings} />}
+    </Row>
+  )
+}
+
+/** Settings → Browser bridge, listed only while its Labs switch is on. */
+export function BrowserBridgeSection() {
   const [status, setStatus] = useState<BrowserStatus | null>(null)
 
-  // Read when the switch is on, then followed live on the `browser` topic.
+  // Read once, then followed live on the `browser` topic.
   useEffect(() => {
-    if (!enabled) return
     let live = true
     api
       .browserStatus()
@@ -45,38 +74,16 @@ export function BrowserBridgeRows({
       live = false
       off()
     }
-  }, [enabled])
+  }, [])
 
   return (
     <>
-      <Row
-        title="Browser bridge"
-        setting={BROWSER_BRIDGE_SETTING}
-        labs
-        desc={
-          // 64f: two lines, 2px apart.
-          <span className="flex flex-col gap-0.5">
-            <span>
-              Chrome, Arc, Dia or Vivaldi sends what you select on a page, and the screenshots you take, to
-              the session open in Orbital.
-            </span>
-            <span>The agent can take a screenshot of the browser’s active tab.</span>
-          </span>
-        }
-      >
-        <Toggle
-          aria-label="Browser bridge"
-          checked={enabled}
-          onChange={(checked) => void patchAndSet({ [BROWSER_BRIDGE_SETTING]: checked ? 'true' : 'false' })}
-        />
-        {enabled && status && (
-          // 64f-2: where Orbital listens — the port the extension's Advanced field takes.
-          <span className="font-mono fs-11 leading-[1.5] text-ink-500/82">
-            on · listening on localhost:{status.port}
-          </span>
-        )}
-      </Row>
-      {enabled && <BrowserPairings status={status} onStatus={setStatus} />}
+      <BrowserPairings status={status} onStatus={setStatus} />
+      {status && (
+        // 64f-2's line under the switch, at the section's end since the switch is in Labs:
+        // where Orbital listens — the port the extension's Advanced field takes.
+        <span className="pt-3 font-mono fs-11 leading-[1.5] text-ink-500/82">listening on localhost:{status.port}</span>
+      )}
     </>
   )
 }

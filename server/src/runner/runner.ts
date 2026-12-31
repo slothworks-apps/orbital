@@ -461,6 +461,8 @@ export class Runner {
   readonly availability: ProviderAvailability;
   /** See the `folderExists` dep; the routes ask it before a revive. */
   readonly folderExists: (path: string) => boolean;
+  /** Whether git is deleting the folder now: still on disk, but nothing may start in it. Set by the routes. */
+  folderGoing: (path: string) => boolean = () => false;
   private newSessionId: () => string;
   private sleepAfterMs: number;
   private stopHookCancelResultMs: number;
@@ -468,7 +470,7 @@ export class Runner {
   private onOwnership?: (sessionId: string, status: SessionStatus | null) => void;
   private onTurnUsage?: (modelUsage: unknown) => void;
   private onUsage?: (sessionId: string, responses: ResponseUsage[]) => void;
-  private onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
+  private onContextUsed?: (sessionId: string, usedTokens: number | null, compactWindow?: number) => void;
   private onInit?: (sessionId: string, model: string | null) => void;
   private onEntries?: (sessionId: string, entries: TranscriptEntry[]) => void;
   private onTaskEvent?: (sessionId: string, msg: TaskEvent) => void;
@@ -600,8 +602,11 @@ export class Runner {
      * much survived: a turn whose `result` carries no usage is left silent
      * rather than reported as null, so an unreadable message cannot erase a
      * good reading.
+     *
+     * `compactWindow` is the window the session compacts against; absent
+     * where the provider did not say, which changes nothing known.
      */
-    onContextUsed?: (sessionId: string, usedTokens: number | null) => void;
+    onContextUsed?: (sessionId: string, usedTokens: number | null, compactWindow?: number) => void;
     /** Receives the resolved model a session actually started on (`system/init`). */
     onInit?: (sessionId: string, model: string | null) => void;
     /**
@@ -826,6 +831,11 @@ export class Runner {
      * decide, as in the CLI.
      */
     mcpjsonFingerprints?: McpjsonFingerprints;
+    /**
+     * The `auto_compact_window` setting, read as each session starts (spec
+     * 2026-12-30-auto-compact-window-design). Unwired, the CLI decides.
+     */
+    autoCompactSetting?: () => string | null | undefined;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */
@@ -840,7 +850,8 @@ export class Runner {
     this.hub = deps.hub;
     this.providers = new ProviderRegistry([new ClaudeDriver(deps), ...(deps.drivers ?? [])]);
     this.availability = new ProviderAvailability(this.providers, { contextWindows: deps.contextWindows });
-    this.folderExists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
+    const exists = deps.folderExists ?? (deps.queryFn ? () => true : isExistingDirectory);
+    this.folderExists = (path) => !this.folderGoing(path) && exists(path);
     this.newSessionId = deps.newSessionId ?? randomUUID;
     this.sleepAfterMs = deps.sleepAfterMs ?? SLEEP_AFTER_IDLE_MINUTES * 60_000;
     this.stopHookCancelResultMs = deps.stopHookCancelResultMs ?? STOP_HOOK_CANCEL_RESULT_MS;
@@ -1324,7 +1335,7 @@ export class Runner {
         this.onTaskOutputPath?.(sessionId, event.toolUseId, event.path);
         return;
       case 'contextUsed':
-        this.onContextUsed?.(sessionId, event.tokens);
+        this.onContextUsed?.(sessionId, event.tokens, event.compactWindow);
         return;
       case 'usage':
         this.onUsage?.(sessionId, event.responses);

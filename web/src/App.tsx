@@ -7,8 +7,10 @@ import {
   resolvePanelPairWidths,
   PANEL_GUTTER_PX,
   openSettingsSection,
+  statePullRequest,
 } from './store/store'
-import type { ErrorsEvent, RemoteEvent, SessionEvent, SessionsEvent, SettingsEvent } from './store/store'
+import { useBranchStatusFocusRefresh } from './lib/useBranchStatusFocusRefresh'
+import type { ErrorsEvent, RemoteEvent, SessionsEvent, SettingsEvent } from './store/store'
 import { SETTINGS_TOPIC } from '@orbital/shared/sharedSettings'
 import { reloadSharedTags } from './store/sharedTags'
 import { getSocket } from './lib/socket'
@@ -47,6 +49,7 @@ import { useFeedbackNotice } from './ui/FeedbackNotice'
 import { MapNoticeHost } from './ui/MapNoticeHost'
 import { useNotificationsTip } from './panels/NotificationsTip'
 import { useGhTip } from './panels/GhTip'
+import { useAutoCompactNotice } from './panels/AutoCompactNotice'
 import { useAppUpdateNotice } from './panels/UpdateNotice'
 import { useClaudeCodeUpdateNotice } from './panels/ClaudeCodeNotice'
 import { useWhatsNewNotice } from './panels/WhatsNew'
@@ -92,7 +95,6 @@ const socket = getSocket()
 export default function App() {
   const loadInitial = useOrbital((s) => s.loadInitial)
   const queueSessionsEvent = useOrbital((s) => s.queueSessionsEvent)
-  const applySessionEvent = useOrbital((s) => s.applySessionEvent)
   const applyErrorsEvent = useOrbital((s) => s.applyErrorsEvent)
   const applyRemoteEvent = useOrbital((s) => s.applyRemoteEvent)
   const applySettingsEvent = useOrbital((s) => s.applySettingsEvent)
@@ -115,6 +117,9 @@ export default function App() {
   // The one-time gh tip, on a launch where gh is not installed (spec
   // 2026-10-20-report-to-github-design § Telling people about gh).
   useGhTip()
+  // Said once: Claude Code compacts sooner now, Orbital keeps the full window
+  // (spec 2026-12-30-auto-compact-window-design).
+  useAutoCompactNotice()
   // The desktop app's update prompt, the toast's UPDATE kind (canvas
   // `Feature - App update`). Nothing outside the desktop app.
   useAppUpdateNotice()
@@ -124,6 +129,8 @@ export default function App() {
   // WHAT'S NEW after the version changed, the toast's changelog kind (spec
   // 2026-10-19-whats-new-design).
   useWhatsNewNotice()
+  // The pull requests beside DONE, whether or not a session is open.
+  useBranchStatusFocusRefresh(useOrbital((s) => statePullRequest(s.settings)))
   // The reply to what the user just did, ahead of every notice.
   useFeedbackNotice()
 
@@ -302,16 +309,7 @@ export default function App() {
     })
   }, [applySettingsEvent])
 
-  // `session:<id>` topic follows the current selection: subscribing to the
-  // newly-selected session and unsubscribing the previous one is exactly
-  // what swapping this effect's dependency + cleanup gives for free, via
-  // the refcounted client's own subscribe/unsubscribe pairing.
-  useEffect(() => {
-    if (!selectedId) return
-    return socket.subscribe(`session:${selectedId}`, (msg: SessionEvent) =>
-      applySessionEvent(selectedId, msg)
-    )
-  }, [selectedId, applySessionEvent])
+  // The selected session's `session:<id>` topic is the store's (`select`).
   useTranscriptCheck(selectedId)
   // Browser events reach the session open here when this window was focused last.
   useBrowserBridge({ isMainWindow: true })

@@ -1005,6 +1005,27 @@ describe('NewSessionDialog — opens on the selected planet', () => {
     })
   })
 
+  it('opens on the repository of a planet that lives in a worktree', () => {
+    const at = (overrides: Partial<ApiSession>) => openingLaunch({}, planet(overrides), [workTag])
+    expect(at({ cwd: '/w/orbital/.claude/worktrees/fix-x' })).toMatchObject({
+      cwd: '/w/orbital',
+      tag: { cwd: '/w/orbital', tagId: 1 },
+    })
+    // A worktree elsewhere is known only from git.
+    const git = { ref: 'fix-x', detached: false, worktree: true, defaultBranch: false, main: '/w/orbital' }
+    expect(at({ cwd: '/w/orbital-fix-x', git }).cwd).toBe('/w/orbital')
+    // The reading is of the tree the session works in now, which may be another repository's.
+    expect(at({ cwd: '/w/notes', workingDir: '/w/orbital-fix-x', git }).cwd).toBe('/w/notes')
+  })
+
+  it('opens on the repository when the last launch was in a worktree, with its hand-picked tag', () => {
+    const settings = { new_session_last_cwd: '/w/orbital/.claude/worktrees/fix-x', new_session_last_tag: '2' }
+    expect(openingLaunch(settings, null, [workTag, defaultTag])).toMatchObject({
+      cwd: '/w/orbital',
+      tag: { cwd: '/w/orbital', tagId: 2 },
+    })
+  })
+
   it('is the last launch when nothing is selected', () => {
     const settings = { new_session_last_cwd: '/home/tomin/orbital', new_session_last_tag: '2' }
     expect(openingLaunch(settings, null, [workTag, defaultTag])).toEqual({

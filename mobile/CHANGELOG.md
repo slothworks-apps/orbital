@@ -4,6 +4,20 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-30
+### Added
+- A finished session can say that its work is in a pull request: DONE · PR, DRAFT or MERGED, with + CHANGES when something in the folder is not in it yet. In the session's header, in the list and in notifications. Needs a Mac that has this too, with Pull request beside DONE switched on there.
+### Changed
+- When the speech model is missing on your Mac, the phone points to Dictation in the Mac's Settings, where the download now is.
+- The context readout measures against the size at which the session really compacts, so a session about to compact shows as nearly full. Needs a Mac that has this too.
+- `/autocompact` is not sent from the phone; it points you to the setting on your computer. A Mac without that setting still gets the command.
+### Fixed
+- What's new after an update no longer runs off the bottom of the screen when its lines are long: each is cut to two lines, and See all changes, always in reach, opens the whole text.
+- Opening a session that is working no longer misses a message that arrives at that very moment.
+- With more than one Mac, the open session is read again when its Mac comes back, so nothing said meanwhile is missing.
+- Going back to a session while it is being rewound no longer brings the rewound messages back.
+- Removing a worktree that takes long no longer reports a failure while the Mac is still removing it.
+
 ## [0.33.0] — 2026-12-30
 ### Added
 - Labs → Dictation: a large mic in Send's place on a session's screen and in New session's first prompt. Tap it, speak, tap it again: the Mac that runs the session turns what you said into text and puts it in the field. A recording that can't be sent waits on the phone with Try again and Discard, and leaving the app ends a recording without losing it. Settings → Dictation sets what happens after speaking, how a recording ends and the vibration, just for this phone. Needs the update from TestFlight or Google Play, and a Mac with the speech model downloaded.
