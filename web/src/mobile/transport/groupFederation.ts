@@ -405,7 +405,7 @@ export class GroupFederation implements SwappableClient {
     }
     const channel = source ? this.channelOf(source.id) : null
     if (!channel) throw new TunnelError('offline')
-    return channel.putDictation(wav)
+    return channel.putDictation(wav, to.command)
   }
 
   subscribe(topic: string): void {

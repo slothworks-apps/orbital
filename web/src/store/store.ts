@@ -897,6 +897,11 @@ export interface OrbitalActions {
    * no editor selection, no browser selection. Resolves to whether it went.
    */
   sendViewMessage(sessionId: string, text: string): Promise<boolean>
+  /**
+   * A message that is not from the composer: no selection rides along and it
+   * answers no decision. Rejects when it was not taken, for the caller to say.
+   */
+  sendMessageText(sessionId: string, text: string): Promise<void>
   /** The session's allowed view domains, as the server answered them. */
   setViewDomains(sessionId: string, domains: string[]): void
   /**
@@ -3094,7 +3099,7 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     return true
   },
 
-  async sendViewMessage(sessionId, text) {
+  async sendMessageText(sessionId, text) {
     const session = get().sessions[sessionId]
     // Queued like a typed message where the server queues it (a limit wait, a
     // worktree not started): no optimistic turn, the queue shows it.
@@ -3109,7 +3114,6 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
     }
     try {
       await api.sendMessage(sessionId, text)
-      return true
     } catch (err) {
       set((state) => ({
         transcripts: {
@@ -3117,6 +3121,15 @@ export const useOrbital = create<OrbitalStore>()((set, get) => ({
           [sessionId]: (state.transcripts[sessionId] ?? []).filter((m) => m.id !== optimistic.id),
         },
       }))
+      throw err
+    }
+  },
+
+  async sendViewMessage(sessionId, text) {
+    try {
+      await get().sendMessageText(sessionId, text)
+      return true
+    } catch (err) {
       if (get().refusedOffline(sessionId, err)) return false
       const message = errorMessage(err, 'Failed to send message')
       set({ toast: { kind: 'error', message } })
