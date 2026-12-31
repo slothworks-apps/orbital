@@ -36,7 +36,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     | 'primary-choice'
     | 'outline-choice'
     | 'foot-chip'
-  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch'
+    | 'over-map'
+  size?: 'sm' | 'md' | 'lg' | 'field' | 'pill' | 'strip' | 'icon' | 'row' | 'choice' | 'choice-touch' | 'wide' | 'notice' | 'notice-link' | 'notice-dialog' | 'check' | 'member' | 'member-quiet' | 'member-line' | 'beside-field' | 'over-code' | 'chooser' | 'inline' | 'link-mono' | 'grant-summary' | 'command' | 'login-row' | 'login-card' | 'touch' | 'row-action' | 'labs' | 'labs-row' | 'block-chip' | 'block-half' | 'copy' | 'copy-touch' | 'report-action' | 'view' | 'view-touch' | 'in-list' | 'in-list-touch' | 'strip-choice' | 'answer' | 'answer-touch' | 'ask-touch' | 'sound-play' | 'foot' | 'icon-touch' | 'bar' | 'bar-open' | 'bar-back' | 'bar-more'
   /** Layout-only passthrough (margin, grid-area). Never use to override variant/size styling. */
   className?: string
 }
@@ -142,6 +143,8 @@ const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
   // hairline in rgba(200,220,245,.85) ink, regular weight, lit on hover; `aria-pressed` once copied.
   'foot-chip':
     'bg-transparent text-ink-500/85 border border-line/16 hover:bg-line/8 hover:text-ink-100 aria-pressed:text-ink-100',
+  // `Feature - Galaxy` 85a's ← Map: the outline over a see-through panel fill, as it lies on the map itself.
+  'over-map': 'bg-panel/70 text-ink-100 font-semibold border border-line/20 hover:bg-raised',
 }
 
 // `lg` is the dialog footer button (1d: 9px/18px at 13px); `sm` is 1b's
@@ -243,6 +246,13 @@ const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
   'sound-play': 'h-[30px] gap-[7px] whitespace-nowrap px-3 fs-12.5',
   // `Feature - Claude Code update` 82c: the sidebar foot's chip, 24px tall, 9px sides, mono 10 with its tracking, 6px radius.
   foot: 'h-6 whitespace-nowrap px-[9px] fs-10 tracking-[0.04em]',
+  // `Feature - Galaxy` 85d's Group in the picking bar: 28px tall, 13px sides at 12px, 7px radius;
+  // and 85a's Open on the hover card and the Desk's stack: 26px tall, 11px sides.
+  bar: 'h-7 whitespace-nowrap px-[13px] fs-12',
+  'bar-open': 'h-[26px] whitespace-nowrap px-[11px] fs-12',
+  // 85a's ← Map: 32px tall, 12px sides at 12.5px; and the ⋯ beside it, a 32px square.
+  'bar-back': 'h-8 whitespace-nowrap px-3 fs-12.5',
+  'bar-more': 'h-8 w-8 p-0 fs-14',
 }
 
 export function Button({
@@ -266,7 +276,7 @@ export function Button({
         ? 'rounded-[6px]'
         : size === 'field'
           ? 'rounded-[9px]'
-          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice' || size === 'answer' || size === 'sound-play'
+          : size === 'sm' || size === 'icon' || size === 'row' || size === 'in-list' || size === 'in-list-touch' || size === 'command' || size === 'login-row' || size === 'login-card' || size === 'copy' || size === 'strip-choice' || size === 'answer' || size === 'sound-play' || size === 'bar' || size === 'bar-open'
             ? 'rounded-[7px]'
             : size === 'answer-touch'
               ? 'rounded-[10px]'

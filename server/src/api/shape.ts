@@ -1,5 +1,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { effectiveTagIds } from '../tags/rules.js';
+import { galaxyOf } from '../galaxies/service.js';
+import type { SessionGalaxy } from '@orbital/shared/galaxies';
 import { contextReportAt } from '../contextReport/store.js';
 import { learnedContextWindow } from '../models/catalog.js';
 import { compactionFailures, pendingRewinds, sessionHarnesses } from '../db/schema.js';
@@ -311,6 +313,14 @@ export interface ApiSession {
    */
   purpose: SessionPurpose | null;
   /**
+   * The group the session is in, or null (spec 2026-12-29-galaxy-design). An
+   * ended session still names it, so an Undo puts it back; whoever shows
+   * groups counts only the sessions that have not ended.
+   */
+  galaxy: SessionGalaxy | null;
+  /** The session that started this one, or null: where it appears from inside its group (canvas 85e). */
+  spawnedBy: string | null;
+  /**
    * The session's harness stands at a gate: `waiting` — NEEDS YOUR OK, and the
    * session reads `needs_input` — or `reviewing`, REVIEWER READING. Null
    * without a harness or a gate (spec 2026-10-02-harness-redesign-design § 2).
@@ -555,6 +565,8 @@ export function toApiSession(
     provider: row.provider, effort: row.effort,
     providerName: ctx.runner.providers.nameOf(row.provider),
     capabilities: ctx.runner.providers.capabilitiesOf(row.provider),
+    galaxy: galaxyOf(ctx.db, row),
+    spawnedBy: row.spawned_by,
     ...setupOf(ctx, row.id),
   };
 }

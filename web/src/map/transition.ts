@@ -838,19 +838,19 @@ export function useFadeTween(open: boolean, enterMs: number, exitMs: number, fro
  * React would otherwise yank out of the tree has frames left to fade in which
  * to fade. One state update per change — never per frame.
  */
-export function useLingering(open: boolean, holdMs: number): boolean {
+export function useLingering(open: boolean, holdMs: number, motion = true): boolean {
   const [visible, setVisible] = useState(open)
   useEffect(() => {
     if (open) {
       setVisible(true)
       return
     }
-    if (prefersReducedMotion() || holdMs <= 0) {
+    if ((motion && prefersReducedMotion()) || holdMs <= 0) {
       setVisible(false)
       return
     }
     const timer = setTimeout(() => setVisible(false), holdMs)
     return () => clearTimeout(timer)
-  }, [open, holdMs])
+  }, [open, holdMs, motion])
   return visible || open
 }

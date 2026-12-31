@@ -57,6 +57,26 @@ export const LABEL_GAUGED_REST_Y = -(CONTEXT_GAUGE_OUTER + LABEL_GAP)
 export const LABEL_SELECTED_REST_Y = -(BRACKET_INSET + LABEL_GAP)
 
 /**
+ * A group's body (canvas `Feature - Galaxy` 85b), in local units: a planet of
+ * the same canvas is 45px across, so its px are this many of ours. The disc is
+ * squashed to an ellipse and leaned over; what it reaches is measured after
+ * both, for the simulation and the pointer.
+ */
+export const GROUP_PX = (2 * BODY_RADIUS) / 45
+export const GROUP_RING_RADIUS = 83.6 * GROUP_PX
+export const GROUP_SQUASH = 0.62
+/** `rotate(-17deg)` on the canvas, whose y points down. */
+export const GROUP_LEAN = (17 * Math.PI) / 180
+const groupReach = (along: number, across: number) =>
+  GROUP_RING_RADIUS * Math.hypot(Math.cos(GROUP_LEAN) * along, Math.sin(GROUP_LEAN) * across)
+export const GROUP_HALF_WIDTH = groupReach(1, GROUP_SQUASH)
+export const GROUP_HALF_HEIGHT = groupReach(GROUP_SQUASH, 1)
+/** Top edge of its label, with a planet's gap. */
+export const GROUP_LABEL_Y = -(GROUP_HALF_HEIGHT + LABEL_GAP / 2)
+/** Bottom edge of its pill, over the ellipse. */
+export const GROUP_PILL_Y = GROUP_HALF_HEIGHT + LABEL_GAP / 4
+
+/**
  * Where the label's top edge rests: under the lowest thing the planet draws
  * below its body — the reticle's brackets while selected, the gauge's tick
  * ring while gauged, the body otherwise. `Planet` places the label with it

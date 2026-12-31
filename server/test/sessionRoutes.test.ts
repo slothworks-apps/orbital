@@ -86,6 +86,7 @@ const ASKS_NOTHING: string[] = [
   'POST /api/sessions/:id/view-domains',
   'POST /api/sessions/:id/attachments',
   'POST /api/sessions/:id/reopen',
+  'DELETE /api/sessions/:id/galaxy',
 
   // Stops, removes or takes back something, which must stay possible.
   'POST /api/sessions/:id/end',

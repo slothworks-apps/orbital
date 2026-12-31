@@ -80,6 +80,10 @@ export interface SessionRow {
   provider_session_id: string | null;
   /** How hard the model was asked to think, or null. See db/schema.ts. */
   effort: string | null;
+  /** The group the session is in, or null. See db/schema.ts. */
+  galaxy_id: string | null;
+  /** When the user took it out of a group (epoch ms), or null. See db/schema.ts. */
+  ungrouped_at: number | null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  bodyUnderDrag,
   createSimulation,
   reconcileSimulation,
   stepSimulation,
@@ -238,6 +239,26 @@ describe('stepSimulation', () => {
     dragSimBody(sim, 'a1', null)
     expect(body(sim, 'a1').drag).toBeNull()
     void mateBefore
+  })
+
+  it('leaves the clump where it is when a body is dragged out of a group', () => {
+    const sim = makeSim()
+    sim.clumpStays = true
+    settleSimulation(sim)
+    const before = { x: body(sim, 'a2').x, y: body(sim, 'a2').y }
+    dragSimBody(sim, 'a1', { x: -4, y: 14 })
+    step(sim, 300)
+    expect(Math.hypot(body(sim, 'a2').x - before.x, body(sim, 'a2').y - before.y)).toBeLessThan(0.3)
+  })
+
+  it('finds the nearest body under the one in hand, by the size it is drawn at', () => {
+    const sim = makeSim()
+    settleSimulation(sim)
+    const b1 = body(sim, 'b1')
+    dragSimBody(sim, 'a1', { x: b1.x + 0.5, y: b1.y })
+    expect(bodyUnderDrag(sim, 'a1', () => 1)).toBe('b1')
+    expect(bodyUnderDrag(sim, 'a1', () => 0.4)).toBeNull()
+    expect(bodyUnderDrag(sim, 'b1', () => 1)).toBeNull()
   })
 
   it('repels a bonded body out of the hole halo instead of letting it rest there', () => {

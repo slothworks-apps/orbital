@@ -2256,7 +2256,7 @@ describe('POST /api/sessions with a browser-minted session id', () => {
       images: { put: () => null, putBytes: () => null, read: () => null, entry: () => null, bytes: () => null }, imagesDir: '/nonexistent',
       files: { putBytes: () => null },
       remote: stubRemote(db, hub, { put: () => null, putBytes: () => null, read: () => null, entry: () => null, bytes: () => null }, '/nonexistent', { get: () => '' }),
-      settings: { get: () => '', set: () => {} },
+      settings: { get: (key) => db.select().from(settingsTable).where(eq(settingsTable.key, key)).get()?.value ?? '', set: () => {} },
       mcpFor: () => noMcp,
       retention: retentionFor(db),
       ...(spawnOnMember ? { spawnOnMember } : {}),
@@ -2372,6 +2372,19 @@ describe('POST /api/sessions with a browser-minted session id', () => {
         cwd, source: 'web', permission_mode: 'bypassPermissions', model: 'opus', spawned_by: CLIENT_ID,
       });
       expect(rowOf(db, CLIENT_ID)?.spawned_by).toBeNull();
+      close();
+    });
+
+    it('puts both in one group while groups are on, and leaves them apart otherwise', async () => {
+      const off = await withParent();
+      await off.runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(off.db, SERVER_MINTED)?.galaxy_id).toBeNull();
+      off.close();
+      const { db, runner, close } = await withParent();
+      db.insert(settingsTable).values({ key: 'galaxies_enabled', value: 'true' }).run();
+      await runner.spawner!(CLIENT_ID, { prompt: 'go' });
+      expect(rowOf(db, SERVER_MINTED)?.galaxy_id).toBeTruthy();
+      expect(rowOf(db, CLIENT_ID)?.galaxy_id).toBe(rowOf(db, SERVER_MINTED)?.galaxy_id);
       close();
     });
 

@@ -9,6 +9,7 @@
 
 import { visibleSessions } from '../store/store'
 import type { OrbitalState } from '../store/store'
+import { groupedRows, groupsOf, type GroupedRow, type SessionGroup } from './galaxies'
 import type { ApiSession, SessionSource } from './types'
 
 export interface SidebarSections {
@@ -48,14 +49,31 @@ export function partitionSessions(
 }
 
 /**
+ * ACTIVE as it is drawn: a group is one row, its sessions under it (canvas
+ * `Feature - Galaxy` 85f). A search finds each session by itself, so while
+ * there is one the list stays flat.
+ */
+export function activeRows(
+  active: readonly ApiSession[],
+  groups: ReadonlyMap<string, SessionGroup>,
+  search: string
+): GroupedRow[] {
+  return groupedRows(active, search.trim() === '' ? groups : new Map())
+}
+
+/**
  * PINNED rows then ACTIVE rows, top to bottom, with the tag filter, the
  * search and the origin filter applied exactly as the sidebar applies them.
  * HISTORY is left out: the cycling shortcuts move between sessions you are
- * working with, not through the archive.
+ * working with, not through the archive. A group's sessions come where its
+ * row stands, folded or not: landing on one unfolds it.
  */
-export function sidebarOrder(state: Pick<OrbitalState, 'sessions' | 'ui'>): ApiSession[] {
+export function sidebarOrder(
+  state: Pick<OrbitalState, 'sessions' | 'ui' | 'settings'>
+): ApiSession[] {
   const { pinned, active } = partitionSessions(visibleSessions(state), state.ui.sourceFilter)
-  return [...pinned, ...active]
+  const rows = activeRows(active, groupsOf(state.sessions, state.settings), state.ui.search)
+  return [...pinned, ...rows.flatMap((row) => (row.kind === 'group' ? row.sessions : [row.session]))]
 }
 
 /**

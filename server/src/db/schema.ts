@@ -111,7 +111,9 @@ export const sessions = sqliteTable(
      * The session whose `spawn_session` call started this one, null for every
      * session the user started (spec 2026-09-30-a-session-spawns-sessions-design
      * § Chains). Nothing reads it yet: it is kept so a limit on chains can be
-     * added later without guessing which sessions were spawned. Declared last
+     * added later without guessing which sessions were spawned. The group both
+     * end up in is written at the launch (`GalaxyService.joinParent`), not
+     * read from here. Declared last
      * for the same reason as `runnerStatus`.
      */
     spawnedBy: text('spawned_by'),
@@ -205,6 +207,19 @@ export const sessions = sqliteTable(
      * `runnerStatus`.
      */
     compactWindow: integer('compact_window'),
+    /**
+     * The group the session is in (`galaxies.id`), null for none (spec
+     * 2026-12-29-galaxy-design). Kept when the session ends: a group is what
+     * its sessions that have not ended make of it (`GalaxyService`). Declared
+     * last for the same reason as `runnerStatus`.
+     */
+    galaxyId: text('galaxy_id'),
+    /**
+     * When the user took this session out of a group (epoch ms), null when
+     * they did not: what it starts then makes no group with it. Declared last
+     * for the same reason as `runnerStatus`.
+     */
+    ungroupedAt: integer('ungrouped_at'),
   },
   (table) => [
     index('idx_sessions_last_at').on(sql`${table.lastAt} DESC`),
@@ -212,8 +227,21 @@ export const sessions = sqliteTable(
     index('idx_sessions_claude_dir_last_at').on(table.claudeDirId, table.lastAt),
     // Which session a conversation of a provider is, asked for each one it lists.
     index('idx_sessions_provider_session').on(table.provider, table.providerSessionId),
+    // A group's sessions, asked with every change to one.
+    index('idx_sessions_galaxy').on(table.galaxyId),
   ],
 );
+
+/**
+ * The groups of sessions (spec 2026-12-29-galaxy-design). Which sessions are
+ * in one is `sessions.galaxy_id`; a row no session names is dropped.
+ */
+export const galaxies = sqliteTable('galaxies', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** Epoch ms. */
+  createdAt: integer('created_at').notNull(),
+});
 
 /**
  * The Claude configuration directories Orbital watches and launches under

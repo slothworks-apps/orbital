@@ -45,6 +45,7 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | Fork, Hand off (Labs; here or `to` another member) | `fork_session`, `handoff_session` — on itself, a handoff brings its own `summary` and the session is not ended; listed only while the switch is on |
 | switch model, switch permission mode | `set_model`, `set_permission_mode` |
 | stop a turn | `interrupt_session` |
+| groups of sessions (Experimental) | not reachable: a session joins one by being started from it; the user makes, changes and ends them |
 | retention sweep preview | `retention_preview`; the sweep itself through `update_settings` |
 
 ## Conversation

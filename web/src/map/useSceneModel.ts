@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MAP_LEAVE_GRACE_MS, hiddenDevices, useOrbital } from '../store/store'
-import { buildSceneModel, reuseContextFills, type DeviceNames, type SceneModel } from './sceneModel'
+import { buildSceneModel, reuseContextFills, type DeviceNames, type GroupView, type SceneModel } from './sceneModel'
 import { deviceChips, namesShown, showDeviceRow } from '../lib/devices'
 
 /**
@@ -25,11 +25,15 @@ import { deviceChips, namesShown, showDeviceRow } from '../lib/devices'
  * stable reference across unrelated store updates (e.g. a WS status
  * change, or another session's transcript growing).
  *
+ * `groups` says whether the renderer draws groups as bodies of their own, and
+ * `insideId` narrows the scene to the sessions of one (`GroupView`).
+ *
  * Camera/pan/zoom state intentionally lives in `SpaceMap`'s own local
  * `useState`, not here — panning/zooming never touches the store, so it
  * can never trigger a scene-model recompute.
  */
-export function useSceneModel(): SceneModel {
+export function useSceneModel(groups: 'none' | 'map' = 'none', insideId: string | null = null): SceneModel {
+  const view = useMemo<GroupView>(() => (insideId === null ? groups : { inside: insideId }), [groups, insideId])
   const sessions = useOrbital((s) => s.sessions)
   const order = useOrbital((s) => s.order)
   const tags = useOrbital((s) => s.tags)
@@ -162,6 +166,7 @@ export function useSceneModel(): SceneModel {
         names,
         // Where each moon already rides, so one arriving or leaving moves no other.
         previous.current?.moons,
+        view,
       ), previous.current),
     [
       sessions,
@@ -182,6 +187,7 @@ export function useSceneModel(): SceneModel {
       nowMs,
       hidden,
       names,
+      view,
     ]
   )
   useEffect(() => {

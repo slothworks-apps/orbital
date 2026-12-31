@@ -1436,8 +1436,8 @@ export function DetailPanel({
           data-interrupted-banner
           className="mx-[22px] mb-3.5 rounded-[10px] border border-ink-50/25 bg-ink-50/[0.06] px-3.5 py-3 font-mono fs-10.5 leading-[1.7] text-ink-200/85 [text-wrap:pretty]"
         >
-          Turn interrupted by a server restart. The conversation is intact — ask again for
-          whatever did not come back.
+          The turn was cut off. The conversation is intact — ask again for whatever did not
+          come back.
         </div>
       )}
 

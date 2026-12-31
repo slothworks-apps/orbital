@@ -393,6 +393,13 @@
       "when": 1798653772819,
       "tag": "0055_auto_compact_window",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1798653772820,
+      "tag": "0056_galaxies",
+      "breakpoints": true
     }
   ]
 }

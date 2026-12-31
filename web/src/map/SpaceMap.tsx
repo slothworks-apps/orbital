@@ -19,7 +19,7 @@ import {
   PANEL_GUTTER_PX,
 } from '../store/store'
 import { isReadOnly } from '../lib/types'
-import { readoutSegments } from './readout'
+import { readoutPlanets, readoutSegments } from './readout'
 import { stateColor, stateDot } from '../lib/stateStyle'
 import { StateDot } from '../ui/StateDot'
 import { reportError } from '../lib/errors'
@@ -30,7 +30,7 @@ import { useSessionMenu, useSessionMenuSubject } from '../panels/SessionContextM
 import { useSessionActions } from '../store/sessionActions'
 import { mapTopInset, useWindowChromeEnv } from '../lib/windowChrome'
 import type { Subagent } from '../lib/types'
-import { holeLabelSizePx, labelFontPx } from './visuals'
+import { BODY_RADIUS, GROUP_HALF_WIDTH, GROUP_RING_RADIUS, holeLabelSizePx, labelFontPx } from './visuals'
 import { Button } from '../ui/Button'
 import { shortcutLabel } from '../lib/keymap'
 import { useCommand } from '../lib/commands'
@@ -49,11 +49,19 @@ import { useSceneModel } from './useSceneModel'
 import { FrameBudget, useMapFrame } from './FrameBudget'
 import { FrameScheduler, frameCap, parseMapFps } from './frameSchedule'
 import { useDocumentHidden, useWindowFocused } from '../lib/useWindowFocused'
-import type { SceneLabel } from './sceneModel'
+import { groupBodyId, type SceneLabel, type SceneModel } from './sceneModel'
+import { GalaxyBody, GalaxyHaze, GatherMarks, JoinEdge, groupPill } from './GalaxyBody'
+import { JumpLight, useGroupJump } from './useGroupJump'
+import { canGroup, galaxiesEnabled } from '../lib/galaxies'
+import { ReleaseChip } from '../panels/GroupLayer'
+import { atMapEdge } from './takeOut'
+import { addToGroup, clickPicks, clicksPick, makeGroup, openGroup, takeOutOfGroup, useGalaxyUi } from '../store/galaxies'
 import {
   HOLE_DROP_RADIUS,
+  bodyUnderDrag,
   createSimulation,
   dragSimBody,
+  groupOutline,
   holeDropState,
   planetOutline,
   settledCopy,
@@ -61,6 +69,7 @@ import {
   reconcileSimulation,
   settleSimulation,
   simulationAwake,
+  startFrom,
   bodyTopAt,
   stepSimulation,
   type SimInput,
@@ -73,6 +82,7 @@ import {
   advanceTween,
   createPointTween,
   createTween,
+  easeMotion,
   prefersReducedMotion,
   retargetPointTween,
   retargetTween,
@@ -515,6 +525,48 @@ function useFlyTo(setCamera: (next: CameraState) => void) {
   return { flyTo, cancel }
 }
 
+/** How long a planet is held over another before letting go would group them (canvas `Feature - Galaxy` 85d). */
+const JOIN_HOLD_MS = 500
+/** How long picked planets drift to their middle (85d MAKE 2). */
+const GATHER_MS = 900
+
+/** The body in hand has been held over this one long enough. */
+interface Join {
+  draggedId: string
+  overId: string
+  /** The group under it, or null for a planet. */
+  group: { id: string; name: string } | null
+}
+
+/**
+ * Where bodies that just appeared come from (`startFrom`), read off the
+ * simulation before it is told: a group's body from the middle of the planets
+ * that made it, a session taken out of a group from the group, and inside a
+ * group a session from the one that started it.
+ */
+function birthplaces(sim: SimState, model: SceneModel, before: SceneModel | null, inside: boolean): Map<string, Position> {
+  const starts = new Map<string, Position>()
+  if (sim.bodies.size === 0) return starts
+  for (const { bodyId, members } of model.groups) {
+    if (sim.bodies.has(bodyId)) continue
+    const from = members.flatMap(({ session }) => sim.bodies.get(session.id) ?? [])
+    if (from.length === 0) continue
+    const sum = from.reduce((a, b) => ({ x: a.x + b.x, y: a.y + b.y }), { x: 0, y: 0 })
+    starts.set(bodyId, { x: sum.x / from.length, y: sum.y / from.length })
+  }
+  let nudge = 0
+  for (const { session } of model.planets) {
+    if (sim.bodies.has(session.id)) continue
+    const left = before?.groups.find((g) => g.members.some((m) => m.session.id === session.id))
+    const from = sim.bodies.get(left?.bodyId ?? (inside ? session.spawnedBy : null) ?? '')
+    if (!from) continue
+    // Never on the very spot of another: two bodies there have no way to part.
+    nudge += 1
+    starts.set(session.id, { x: from.x + 0.1 * Math.cos(nudge * 2.4), y: from.y + 0.1 * Math.sin(nudge * 2.4) })
+  }
+  return starts
+}
+
 /**
  * Space backdrop, verbatim from artboard 1a: nebula wash + two star layers
  * as plain DOM behind the transparent WebGL canvas (the design builds them
@@ -539,7 +591,24 @@ export function SpaceMap({
   showTips = true,
   showErrorLog = true,
 }: { showTips?: boolean; showErrorLog?: boolean } = {}) {
-  const model = useSceneModel()
+  const openId = useGalaxyUi((s) => s.openId)
+  /** What the jump moves: the canvas and the suns under it, never the panels' chrome. */
+  const stageRef = useRef<HTMLDivElement>(null)
+  const jumpFrom = useRef<(groupId: string) => Position | null>(() => null)
+  const onSwap = useRef<(shownId: string | null) => void>(() => {})
+  const { shownId, rays } = useGroupJump(
+    openId,
+    stageRef,
+    useCallback((id: string) => jumpFrom.current(id), []),
+    useCallback((id: string | null) => onSwap.current(id), []),
+  )
+  const inside = shownId !== null
+  const model = useSceneModel('map', shownId)
+  const picked = useGalaxyUi((s) => s.picked)
+  const picking = useGalaxyUi((s) => s.picked.length > 0 || clicksPick(s))
+  const namingId = useGalaxyUi((s) => s.namingId)
+  const gathering = useGalaxyUi((s) => s.gathering)
+  const groupMenuId = useGalaxyUi((s) => (s.menu && !(s.menu.at instanceof Element) ? s.menu.id : null))
   const select = useOrbital((s) => s.select)
   const setDialog = useOrbital((s) => s.setDialog)
   const openSubagent = useOrbital((s) => s.openSubagent)
@@ -677,10 +746,12 @@ export function SpaceMap({
   const revealHistory = useOrbital((s) => s.revealHistory)
   // Appearance → Show trash (spec 2026-09-24-sessions-end-only-by-hand-design
   // § 3). Off: no trash drawn, no halo in the physics, no drop-to-end.
-  const trashShown = showTrash(settings)
+  // Nor inside a group: the corner is the map's.
+  const trashShown = showTrash(settings) && !inside
+  const groupsOn = galaxiesEnabled(settings)
   // Appearance → Limit suns (spec 2026-10-20-limit-suns-design § 4). Off: no sun,
   // no `limits` subscription, nothing else changes.
-  const sunsOn = limitSunsEnabled(settings)
+  const sunsOn = limitSunsEnabled(settings) && !inside
   /** The DOM layer under the canvas the suns are drawn into, so the planets draw over them. */
   const sunLayerRef = useRef<HTMLDivElement>(null)
   /** The session a drop on the trash wants to end mid-turn — its End dialog is open. */
@@ -694,7 +765,11 @@ export function SpaceMap({
   // device chip (which keeps them in the simulation, so nothing reflows).
   // Neither anchors a cluster label nor is framed by a fit.
   const leavingIds = useMemo(
-    () => new Set(model.planets.filter((p) => p.leaving || p.deviceOff).map((p) => p.session.id)),
+    () =>
+      new Set([
+        ...model.planets.filter((p) => p.leaving || p.deviceOff).map((p) => p.session.id),
+        ...model.groups.filter((g) => g.leaving || g.deviceOff).map((g) => g.bodyId),
+      ]),
     [model]
   )
 
@@ -711,15 +786,24 @@ export function SpaceMap({
   cameraRef.current = camera
   const simRef = useRef<SimState>(null as unknown as SimState)
   if (simRef.current === null) simRef.current = createSimulation()
+  /** The map's own simulation, kept while the inside of a group has one of its own. */
+  const mapSimRef = useRef(simRef.current)
+  const simFor = useRef(shownId)
+  const lastModel = useRef<SceneModel | null>(null)
   const holeFlashRef = useRef(0)
   const reduced = prefersReducedMotion()
   // The reconciled simulation IS the memo's value — it lives in a ref so the
   // frame loop can mutate it without a render, and returning it here is what
   // keeps this a memo rather than a side effect hiding in one.
   const sim = useMemo(() => {
+    const swapped = simFor.current !== shownId
+    if (swapped) {
+      simRef.current = shownId === null ? mapSimRef.current : createSimulation()
+      simFor.current = shownId
+    }
     const font = labelFontPx(planetScale, scaleLabels)
-    const input: SimInput = {
-      bodies: model.planets.map((p) => ({
+    const planets = model.planets.map(
+      (p): SimInput['bodies'][number] => ({
         id: p.session.id,
         tagId: p.tagId,
         x: p.x,
@@ -737,7 +821,22 @@ export function SpaceMap({
           pillMode,
         ),
         trash: trashDropFor(p.session.source, p.session.status, p.session.provider),
-      })),
+      }),
+    )
+    const groups = model.groups.map(
+      (g): SimInput['bodies'][number] => ({
+        id: g.bodyId,
+        tagId: g.tagId,
+        x: g.x,
+        y: g.y,
+        r: GROUP_HALF_WIDTH * planetScale,
+        outline: groupOutline(g.group.name, groupPill(g), planetScale, font, pillMode),
+        // A group always asks (85j); one held in terminals alone is not Orbital's to end.
+        trash: g.group.sessions.some((s) => s.source !== 'terminal') ? 'confirm' : 'refuse',
+      }),
+    )
+    const input: SimInput = {
+      bodies: [...planets, ...groups],
       anchors: model.anchors.map(({ tagId, x, y }) => ({ tagId, x, y })),
       // The label column too, so resting bodies are kept off it as well as
       // out of the round halo. None at all while the trash is hidden.
@@ -745,10 +844,17 @@ export function SpaceMap({
         ? { x: model.hole.x, y: model.hole.y, label: holeLabelSizePx(model.hole.count) }
         : null,
     }
+    const starts = birthplaces(simRef.current, model, lastModel.current, shownId !== null)
+    lastModel.current = model
     reconcileSimulation(simRef.current, input)
-    if (reduced) settleSimulation(simRef.current)
+    startFrom(simRef.current, starts)
+    // A planet in hand can be held over another only where groups are made.
+    simRef.current.dragPasses = groupsOn && shownId === null
+    simRef.current.clumpStays = shownId !== null
+    // Behind a jump everything already stands where it belongs.
+    if (reduced || swapped) settleSimulation(simRef.current)
     return simRef.current
-  }, [model, reduced, planetScale, scaleLabels, pillMode, trashShown])
+  }, [model, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
 
   const { panTo, cancel: cancelPan } = usePanTo(setCamera)
   const { zoomBy, cancel: cancelZoom } = useZoomTo(setCamera)
@@ -763,6 +869,8 @@ export function SpaceMap({
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number; captured: boolean } | null>(null)
   /** Set true once a drag crosses `DRAG_THRESHOLD_PX`; the click handler below checks this to ignore the trailing click a drag-release produces. Reset on the next pointerdown, not on pointerup — the native `click` event fires AFTER pointerup, so it must still see this drag's `true`. */
   const draggedRef = useRef(false)
+  /** ⇧ was down when the press began: the click that follows picks (canvas `Feature - Galaxy` 85d). */
+  const shiftRef = useRef(false)
 
   /**
    * A pending/engaged BODY drag (canvas 4a): pointer-down landed on a planet,
@@ -814,10 +922,24 @@ export function SpaceMap({
   const handleSelect = useCallback(
     (id: string) => {
       if (draggedRef.current) return
+      if (clickPicks(id, shiftRef.current)) return
       selectPlanet(id)
     },
     [selectPlanet]
   )
+  const handleOpenGroup = useCallback((id: string) => {
+    if (draggedRef.current || shiftRef.current || clicksPick()) return
+    openGroup(id)
+  }, [])
+  const handleOpenGroupNow = useCallback((id: string) => {
+    if (!clicksPick()) openGroup(id)
+  }, [])
+  const handleGroupMenu = useCallback((id: string, e: MouseEvent) => {
+    e.preventDefault()
+    bodyDragRef.current = null
+    dragRef.current = null
+    useGalaxyUi.setState({ menu: { id, at: { x: e.clientX, y: e.clientY } } })
+  }, [])
   // Right-click on a planet: its context menu, whose Open is the click
   // above (spec 2026-10-24-session-context-menu-design). Null without a
   // host — the website's demos — so the planets take no right-click there.
@@ -924,6 +1046,103 @@ export function SpaceMap({
     }
   }, [])
 
+  // --- Making a group by dragging (canvas `Feature - Galaxy` 85d) -----------
+  const [join, setJoin] = useState<Join | null>(null)
+  const joinRef = useRef<Join | null>(null)
+  joinRef.current = join
+  const hold = useRef<{ overId: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const [takingOut, setTakingOut] = useState(false)
+  const modelRef = useRef(model)
+  modelRef.current = model
+  const [dragging, setDragging] = useState(false)
+
+  const letGoOfHold = useCallback(() => {
+    if (hold.current) clearTimeout(hold.current.timer)
+    hold.current = null
+    simRef.current.heldOver = null
+    setJoin(null)
+  }, [])
+  useEffect(() => () => clearTimeout(hold.current?.timer), [])
+
+  /** What the session in hand is over, and for how long: half a second there, and letting go groups. */
+  const trackHold = useCallback(
+    (draggedId: string) => {
+      const sim = simRef.current
+      if (!sim.dragPasses) return
+      const { planets, groups } = modelRef.current
+      const session = (id: string) => planets.find((p) => p.session.id === id)?.session
+      const inHand = session(draggedId)
+      if (!inHand || !canGroup(inHand)) return
+      const scale = planetScale * bodyZoomFactor(cameraRef.current.zoom)
+      const overId = bodyUnderDrag(sim, draggedId, (id) => {
+        const target = session(id)
+        if (target && !canGroup(target)) return 0
+        return (target ? 2 * BODY_RADIUS : GROUP_RING_RADIUS) * scale
+      })
+      if (overId === (hold.current?.overId ?? null)) return
+      letGoOfHold()
+      if (overId === null) return
+      sim.heldOver = overId
+      const group = groups.find((g) => g.bodyId === overId)?.group ?? null
+      const timer = setTimeout(() => setJoin({ draggedId, overId, group }), JOIN_HOLD_MS)
+      hold.current = { overId, timer }
+    },
+    [planetScale, letGoOfHold],
+  )
+
+  /** Inside a group: whether the pointer is at the edge of the open map, where letting go takes the planet out. */
+  const atEdge = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => atMapEdge(e, e.currentTarget, mapInsets),
+    [mapInsets],
+  )
+
+  /**
+   * Picked planets drift to their middle before the group is made (85d MAKE
+   * 2), so it is seen what went into it. They stay there, in hand, until the
+   * answer; a failure lets them go back.
+   */
+  const [gather, setGather] = useState<{ from: Position[]; to: Position; hue: number } | null>(null)
+  useEffect(() => {
+    if (gathering.length === 0 || useGalaxyUi.getState().gathering !== gathering) return
+    const sim = simRef.current
+    const bodies = gathering.flatMap((id) => sim.bodies.get(id) ?? [])
+    const from = bodies.map(({ x, y }) => ({ x, y }))
+    let frame = 0
+    const done = () => {
+      setGather(null)
+      for (const { id } of bodies) dragSimBody(sim, id, null)
+      if (useGalaxyUi.getState().gathering === gathering) useGalaxyUi.setState({ gathering: [] })
+      scheduler.request()
+    }
+    const make = () => void makeGroup(gathering).finally(done)
+    // Not all of them have a planet here (one is in another group): nothing to gather.
+    if (bodies.length < gathering.length || simFor.current !== null || prefersReducedMotion()) {
+      useGalaxyUi.setState({ gathering: [] })
+      void makeGroup(gathering)
+    }
+    else {
+      const to = {
+        x: from.reduce((n, p) => n + p.x, 0) / from.length,
+        y: from.reduce((n, p) => n + p.y, 0) / from.length,
+      }
+      setGather({ from, to, hue: modelRef.current.planets.find((p) => p.session.id === gathering[0])?.hue ?? 0 })
+      let start = 0
+      const step = (now: number) => {
+        start ||= now
+        const k = Math.min(1, (now - start) / GATHER_MS)
+        const eased = easeMotion(k)
+        bodies.forEach((body, i) =>
+          dragSimBody(sim, body.id, { x: from[i].x + (to.x - from[i].x) * eased, y: from[i].y + (to.y - from[i].y) * eased }),
+        )
+        scheduler.request()
+        if (k < 1) frame = requestAnimationFrame(step)
+        else make()
+      }
+      frame = requestAnimationFrame(step)
+    }
+    return () => cancelAnimationFrame(frame)
+  }, [gathering, scheduler])
+
   const handleBodyPointerDown = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
     if (e.nativeEvent.button !== 0) return
     bodyDragRef.current = {
@@ -950,6 +1169,7 @@ export function SpaceMap({
       if (e.button !== 0) return
       cancelCameraMotion()
       draggedRef.current = false
+      shiftRef.current = e.shiftKey
       // The three.js pointer-down on a planet ran first (the canvas is a
       // child of this container): that pointer is dragging a BODY, so the
       // map must not also pan under it.
@@ -993,12 +1213,17 @@ export function SpaceMap({
           }
           bodyDrag.engaged = true
           draggedRef.current = true
+          setDragging(true)
           e.currentTarget.setPointerCapture(e.pointerId)
         }
         dragSimBody(simRef.current, bodyDrag.id, pointerToWorld(e))
+        trackHold(bodyDrag.id)
+        if (simFor.current !== null) setTakingOut(atEdge(e))
         // Reduced motion renders the sim statically, so a drag converges the
-        // field synchronously instead of animating toward it.
-        if (reduced) settleSimulation(simRef.current)
+        // field synchronously instead of animating toward it. Where it can be
+        // held over another, only the release does: the clump would jump away
+        // from under it.
+        if (reduced && !simRef.current.dragPasses) settleSimulation(simRef.current)
         // The sim moves under the pointer without a render to ask for it.
         scheduler.request()
         return
@@ -1025,7 +1250,7 @@ export function SpaceMap({
       drag.lastY = e.clientY
       setCamera((cam) => applyPan(cam, dx, dy))
     },
-    [pointerToWorld, reduced, scheduler]
+    [pointerToWorld, reduced, scheduler, trackHold, atEdge]
   )
 
   const handlePointerUp = useCallback(
@@ -1050,7 +1275,30 @@ export function SpaceMap({
         bodyDragRef.current = null
         if (bodyDrag.engaged) {
           e.currentTarget.releasePointerCapture(e.pointerId)
+          setDragging(false)
           const sim = simRef.current
+          const joined = joinRef.current
+          letGoOfHold()
+          setTakingOut(false)
+          if (joined && e.type === 'pointerup') {
+            // Both stay where they are until the server has answered, or the
+            // planet would start back and be fetched again.
+            sim.heldOver = joined.overId
+            void (joined.group ? addToGroup(joined.group.id, [joined.draggedId]) : makeGroup([joined.overId, joined.draggedId])).finally(() => {
+              dragSimBody(sim, joined.draggedId, null)
+              sim.heldOver = null
+              scheduler.request()
+            })
+            return
+          }
+          if (simFor.current !== null) {
+            // Inside a group nothing is stored of where its planets stand.
+            if (e.type === 'pointerup' && atEdge(e)) void takeOutOfGroup(bodyDrag.id)
+            dragSimBody(sim, bodyDrag.id, null)
+            if (reduced) settleSimulation(sim)
+            scheduler.request()
+            return
+          }
           // Letting go inside the trash's halo (`armed`) does what
           // `trashDropFor` says: an Orbital session with nothing in flight
           // ends at once, with the undo toast; one mid-turn opens the End
@@ -1074,7 +1322,11 @@ export function SpaceMap({
               // An offline device's session stays put, and says nothing more.
               if (!isMemberOffline(err)) reportError(err, 'Failed to end the session')
             })
-          } else if (drop === 'armed' && trash === 'confirm') setConfirmEndId(bodyDrag.id)
+          } else if (drop === 'armed' && trash === 'confirm') {
+            const group = modelRef.current.groups.find((g) => g.bodyId === bodyDrag.id)?.group
+            if (group) useGalaxyUi.setState({ endingId: group.id })
+            else setConfirmEndId(bodyDrag.id)
+          }
           else if (rehome) void setTagAnchor(rehome.tagId, { x: rehome.x, y: rehome.y })
           if (reduced) settleSimulation(simRef.current)
           scheduler.request()
@@ -1087,14 +1339,14 @@ export function SpaceMap({
       if (drag.captured) e.currentTarget.releasePointerCapture(e.pointerId)
       dragRef.current = null
     },
-    [reduced, trashSession, setTagAnchor, scheduler, placeSun]
+    [reduced, trashSession, setTagAnchor, scheduler, placeSun, letGoOfHold, atEdge]
   )
 
   const handleWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
       // The map holds still under an open context menu: the menu is about
       // a planet, and zooming would carry it away from under the menu.
-      if (useSessionActions.getState().menu) return
+      if (useSessionActions.getState().menu || useGalaxyUi.getState().menu) return
       cancelCameraMotion()
       // Read the geometry out here, not inside the updater: React may run the
       // updater after the event has been handed back, when `currentTarget` is
@@ -1195,10 +1447,30 @@ export function SpaceMap({
   const urlRestored = useOrbital((s) => s.ui.urlRestored ?? false)
   const fittedOnLoad = useRef(false)
   useEffect(() => {
-    if (fittedOnLoad.current || !urlRestored || model.planets.length === 0) return
+    if (fittedOnLoad.current || !urlRestored || model.planets.length + model.groups.length === 0) return
     fittedOnLoad.current = true
     setCamera(fitCamera())
-  }, [urlRestored, model.planets.length, fitCamera])
+  }, [urlRestored, model.planets.length, model.groups.length, fitCamera])
+
+  // The jump: where it starts from, and the camera on the other side of it.
+  // Inside, everything is framed; the map comes back as it was left.
+  const mapCamera = useRef<CameraState | null>(null)
+  jumpFrom.current = (id) => {
+    const body = mapSimRef.current.bodies.get(groupBodyId(id))
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (!body || !rect) return null
+    const cam = cameraRef.current
+    return { x: rect.width / 2 + (body.x - cam.x) * cam.zoom, y: rect.height / 2 - (body.y - cam.y) * cam.zoom }
+  }
+  onSwap.current = (id) => {
+    cancelCameraMotion()
+    if (id !== null) mapCamera.current ??= cameraRef.current
+    // None is held where the map was opened on the inside.
+    const next = (id === null ? mapCamera.current : null) ?? fitCamera()
+    if (id === null) mapCamera.current = null
+    cameraRef.current = next
+    setCamera(next)
+  }
 
   useCommand('map.fit', handleFit)
 
@@ -1259,7 +1531,7 @@ export function SpaceMap({
    * (canvas 24b); NEEDS INPUT carries its breathing dot here too. The words
    * and their order are `readoutSegments`'.
    */
-  const aggregateSegments = useMemo(() => readoutSegments(model.counts, model.planets), [model.counts, model.planets])
+  const aggregateSegments = useMemo(() => readoutSegments(model.counts, readoutPlanets(model)), [model])
 
   return (
     <div
@@ -1276,6 +1548,7 @@ export function SpaceMap({
       {/* The limit suns' layer: under the canvas, so the planets draw over
           the suns (canvas 60f SIZE & LAYER). Its own stacking context keeps
           the suns' `Html` under the canvas whatever z-index drei gives it. */}
+      <div ref={stageRef} className="absolute inset-0">
       <div ref={sunLayerRef} aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden" />
       {/* `flat` is R3F's name for `NoToneMapping`. Without it R3F defaults the
           renderer to ACES Filmic, whose signature — saturated bright colours
@@ -1336,8 +1609,38 @@ export function SpaceMap({
               detached={detachedIds.includes(planet.session.id)}
               simBody={sim.bodies.get(planet.session.id)}
               onBodyPointerDown={handleBodyPointerDown}
+              picked={picked.includes(planet.session.id)}
             />
           ))}
+
+          {model.groups.map((group) => (
+            <GalaxyBody
+              key={group.bodyId}
+              group={group}
+              scaleMultiplier={planetScale}
+              simBody={sim.bodies.get(group.bodyId)}
+              labelTitlePx={labelFont.title}
+              statePills={pillMode}
+              naming={namingId === group.group.id}
+              menuSubject={groupMenuId === group.group.id}
+              quiet={dragging || picking}
+              onOpen={handleOpenGroup}
+              onOpenNow={handleOpenGroupNow}
+              onContextMenu={handleGroupMenu}
+              onBodyPointerDown={handleBodyPointerDown}
+            />
+          ))}
+          {inside && model.planets.length > 0 && <GalaxyHaze hue={model.planets[0].hue} />}
+          {gather && <GatherMarks {...gather} />}
+          {join && (
+            <JoinEdge
+              simRef={simRef}
+              draggedId={join.draggedId}
+              overId={join.overId}
+              overGroup={join.group !== null}
+              scaleMultiplier={planetScale}
+            />
+          )}
 
           {model.moons.map((moon) => (
             <Moon
@@ -1386,6 +1689,8 @@ export function SpaceMap({
           )}
         </FrameBudget>
       </Canvas>
+      </div>
+      <JumpLight rays={rays} />
 
       {/* A drop on the trash of a session mid-turn asks first (spec
           2026-09-24-sessions-end-only-by-hand-design § 3): the header's own
@@ -1407,10 +1712,18 @@ export function SpaceMap({
       <div className="pointer-events-none absolute inset-0 z-[6]">
         {sunsOn && <LimitSunCard camera={camera} planetScale={planetScale} containerRef={containerRef} />}
 
+        {/* What letting go would do (canvas `Feature - Galaxy` 85d). */}
+        {(join || takingOut) && (
+          <ReleaseChip>
+            {takingOut ? 'Release to take it out' : join?.group ? `Release to add to ${join.group.name}` : 'Release to group'}
+          </ReleaseChip>
+        )}
+
         {/* Aggregate readout (1a, right:24px/top:24px), plain text end to end.
             It tracks the detail panel on the same 420ms curve as the zoom
-            stack below — otherwise the panel slides in over the top of it. */}
-        <div
+            stack below — otherwise the panel slides in over the top of it.
+            Inside a group its bar says what the sessions do. */}
+        {!inside && <div
           data-overlay="aggregate"
           className={[
             'pointer-events-none absolute top-6 flex flex-col items-end gap-2',
@@ -1435,7 +1748,7 @@ export function SpaceMap({
               )
             })}
           </div>
-        </div>
+        </div>}
 
         {/* The camera readout tracks the sidebar rather than the viewport
             edge: the export animates `left` between the expanded width and

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anchorForMatMove, cardOrder, matDropSlot, matOrder } from '../map/desk/order'
+import { anchorForMatMove, deskOrder, matDropSlot, matOrder } from '../map/desk/order'
 
 const a = { tagId: 1, x: -10, y: 0 }
 const b = { tagId: 2, x: 0, y: 5 }
@@ -57,6 +57,6 @@ describe('desk order', () => {
 
   it('keeps cards in id order whatever order they come in', () => {
     const items = ['s3', 's1', 's2'].map((id) => ({ session: { id } }))
-    expect(cardOrder(items).map((i) => i.session.id)).toEqual(['s1', 's2', 's3'])
+    expect(deskOrder(items, (i) => i.session.id).map((i) => i.session.id)).toEqual(['s1', 's2', 's3'])
   })
 })

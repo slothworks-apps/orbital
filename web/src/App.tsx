@@ -24,6 +24,8 @@ import { useTranscriptCheck } from './lib/useTranscriptCheck'
 import { useBrowserBridge } from './lib/useBrowserBridge'
 import { STATS_PATH } from './stats/route'
 import type { ApiSession } from './lib/types'
+import { GroupLayer } from './panels/GroupLayer'
+import { escapeGroup } from './store/galaxies'
 import { MapView } from './map/MapView'
 import { Sidebar } from './panels/Sidebar'
 import { SessionMenuHost } from './panels/SessionContextMenu'
@@ -325,6 +327,7 @@ export default function App() {
   // open dialog or panel registers later and therefore outranks it, which is
   // why this no longer needs to check `ui.dialog` itself.
   useEscapeLayer(true, () => {
+    if (escapeGroup(selectedId !== null)) return
     useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
   })
 
@@ -367,6 +370,10 @@ export default function App() {
           style={{ height: WINDOW_DRAG_BAND_PX }}
         />
       )}
+      {/* After the band, which its bar's controls are cut out of. */}
+      <ErrorBoundary label="Groups">
+        <GroupLayer />
+      </ErrorBoundary>
       {/* Docked panels inset 16px from the viewport edge, per the export's
           `left:16px;top:16px;bottom:16px` on both 1a's sidebar and 1b's
           detail panel. */}
