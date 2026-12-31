@@ -2,7 +2,7 @@
 id: 2026-12-30-command-orbital-in-words-design
 title: Houston — say or type what you want, and Orbital does it
 type: spec
-status: draft
+status: active
 domain: control
 related:
   - 2026-12-29-voice-dictation-design
@@ -252,8 +252,8 @@ Typing works on every system. The mic is there only where dictation is.
 
 `Feature - Houston`, 88a–88j. The canvas wins on look, motion and wording, except:
 
-- ⌘J is taken (*Next session needing input*), so the canvas's shortcut is not used.
-  The one to use is open.
+- ⌘J is taken (*Next session needing input*), so Houston opens on **⌘⇧K**, beside ⌘K
+  for search. No ⌥ with a letter: on many layouts it types a character.
 - Ending a session is not marked "can't be undone" and has Undo.
 - A message is not rewritten beyond who it speaks to.
 - *Radio chatter* is not drawn: a plain switch row in Settings → Houston.
