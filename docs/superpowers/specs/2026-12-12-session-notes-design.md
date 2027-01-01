@@ -36,13 +36,16 @@ a different thing: one-off instructions for the new session.
 - **Who it is for:** anyone who works through long sessions and gets
   instructions, procedures or decisions from the agent that they want to come
   back to without scrolling. It serves following several sessions at once:
-  coming back to one of them, the procedure or decision it produced is one
-  click away instead of somewhere up the transcript.
+  coming back to one of them, the procedure or decision it produced is in a
+  short list of titles, two clicks away, instead of somewhere up the
+  transcript.
 - **Where it lives:** Labs, off by default (`session_notes_enabled`). We do
   not know yet how it will be received, and the agent adds notes on its own.
 - **What someone already using Orbital notices after updating:** nothing,
   until they turn the Labs switch on. After that, Orbital sessions get the
   note tools, and a session with notes shows a notes chip in its header.
+  Someone who already had the switch on finds the notes folded since
+  2027-01-01; before, they opened unfolded.
 - **What can be set:** only the Labs switch.
 
 ## Behaviour
@@ -90,7 +93,8 @@ a different thing: one-off instructions for the new session.
 
 - Notes open folded, each showing its title and when it was saved, so a long
   list can be scanned. A click on the title (or the caret beside it) unfolds
-  the note, and another folds it. What is unfolded is forgotten when the
+  the note, and another folds it. A session's only note opens folded too;
+  only one opened from the transcript is unfolded already. What is unfolded is forgotten when the
   panel closes.
 - Read the notes, copy one (title and body as markdown), delete
   one. Deleting takes one click, with no confirmation, because the agent may

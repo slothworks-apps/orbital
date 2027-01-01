@@ -7,6 +7,7 @@ import { useCopied } from '../lib/useCopied'
 import { useSessionNotes } from '../lib/useSessionNotes'
 import { useOrbital } from '../store/store'
 import { headerChipClass } from '../ui/Chip'
+import { Collapse, type CollapseTiming } from '../ui/Collapse'
 import { Panel } from '../ui/Panel'
 import { useEscapeLayer } from '../ui/escapeLayer'
 import { CloseGlyph, CopyGlyph, NoteGlyph } from '../ui/UtilityButton'
@@ -71,8 +72,11 @@ function shownNotes(notes: readonly SessionNote[], seen: Set<string>): SessionNo
 
 /** How long a note takes to fold or unfold (77c/77e). */
 const FOLD_MS = 240
-/** The unfolding starts a frame or two after the state changes; measured sooner, the note is not at its full height yet. */
-const SETTLE_MS = 50
+const FOLD_TIMING: CollapseTiming = { heightMs: FOLD_MS, fadeMs: 200, ease: 'ease' }
+/** The gap between a note's rows, which a folding body takes with it. */
+const CARD_GAP_PX = 9
+/** `Collapse` starts unfolding a few frames after the state changes; measured sooner, the note is not at its full height yet. */
+const SETTLE_MS = 80
 
 /**
  * What the panel and the phone's sheet keep about their list: the notes
@@ -85,18 +89,20 @@ const SETTLE_MS = 50
 export function useNotesList(notes: readonly SessionNote[], view: { focus: string | null } | null, scroll: ScrollIntoViewOptions) {
   const focus = view?.focus ?? null
   const seen = useRef(new Set<string>()).current
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(focus ? [focus] : []))
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set())
   const cards = useRef(new Map<string, HTMLLIElement>())
   const listed = shownNotes(notes, seen)
   const focusShown = focus !== null && listed.some((n) => n.id === focus && n.deletedAt === null)
 
+  // The Open › already followed: a deleted note coming back by Undo is not another one.
+  const followed = useRef<typeof view>(null)
   useEffect(() => {
-    if (!focus || !focusShown) return
+    if (!focus || !focusShown || followed.current === view) return
+    followed.current = view
     const scrollToNote = () => cards.current.get(focus)?.scrollIntoView?.(scroll)
     scrollToNote()
-    if (unfolded.has(focus)) return
     setUnfolded((prev) => new Set(prev).add(focus))
-    // Once more at its full height: folded, only its title was there to bring into view.
+    // Once more at its full height: while folded, only its title was there to bring into view.
     const settled = setTimeout(scrollToNote, FOLD_MS + SETTLE_MS)
     return () => clearTimeout(settled)
     // Only an Open › moves the list: not the user folding a note, nor the caller's options.
@@ -218,18 +224,12 @@ export function NoteCard({
         </button>
       </div>
       <div className={['-mt-[5px] font-mono text-ink-900/55', phone ? 'pl-7 fs-11' : 'pl-4 fs-10'].join(' ')}>{noteMeta(note)}</div>
-      <div
-        className="grid transition-[grid-template-rows,opacity,margin-top] ease-[ease]"
-        // 77c/77e: grid-template-rows .24s, opacity .2s, margin-top .24s.
-        style={{
-          gridTemplateRows: folded ? '0fr' : '1fr', opacity: folded ? 0 : 1, marginTop: folded ? -9 : 0,
-          transitionDuration: `${FOLD_MS}ms, 200ms, ${FOLD_MS}ms`,
-        }}
-      >
-        <div data-selectable className={['min-h-0 overflow-hidden', phone ? 'pl-7' : 'pl-4'].join(' ')} inert={folded || undefined}>
+      {/* 77c/77e: grid-template-rows .24s, opacity .2s, margin-top .24s. A folded body is not rendered at all. */}
+      <Collapse open={!folded} pull={-CARD_GAP_PX} timing={FOLD_TIMING}>
+        <div data-selectable className={phone ? 'pl-7' : 'pl-4'}>
           <MessageView message={{ id: `note-${note.id}`, role: 'assistant', text: note.body }} />
         </div>
-      </div>
+      </Collapse>
     </li>
   )
 }
