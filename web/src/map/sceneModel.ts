@@ -74,6 +74,13 @@ export function moonOrbitRadius(
 }
 /** How far a moon reaches from its centre at planet size 1: its working tick ring. */
 export const MOON_EXTENT_RADIUS = MOON_TICK_RADIUS + MOON_TICK_LENGTH / 2
+/**
+ * The radius a planet keeps free for its first orbit of moons, whatever it is
+ * doing now, so that starting agents pushes nobody away. None round an ended one.
+ */
+export function agentRoom(status: SessionStatus, planetScale: number): number {
+  return status === 'ended' ? 0 : moonOrbitRadius(ACTIVE_SCALE, 0, true, planetScale) + MOON_EXTENT_RADIUS * planetScale
+}
 /** Empty space left between two moons on neighbouring orbits when they pass. */
 const MOON_ORBIT_CLEARANCE = 0.08
 /**

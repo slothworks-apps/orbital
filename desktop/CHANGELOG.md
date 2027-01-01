@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Planets keep their places (experimental): on the Planets map, drag a planet and it alone moves, stays there and is there after a restart; the others make room for it. Drag a tag's name to move the whole tag. Planets also stand closer together. Turn it on in Settings → Experimental → Planets keep their places.
 ### Fixed
 - Planets hold still on the map: when a session changes state, starts an agent or joins a tag, the others stay where they are instead of flying across the tag and back. Neighbours move aside only as far as they have to, and a planet you let go of stays where you put it.
 

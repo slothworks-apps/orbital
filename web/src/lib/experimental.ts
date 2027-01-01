@@ -46,6 +46,12 @@ export const HARNESS_ENABLED_KEY = 'harness_enabled'
  */
 export const ARCHIPELAGO_ENABLED_KEY = 'archipelago_enabled'
 /**
+ * Planets keep places of their own on the map, dragged one by one, their tag
+ * by its name (spec 2027-01-01-places-on-the-map-design). Off, a drag moves
+ * the whole tag.
+ */
+export const OWN_PLACES_KEY = 'map_own_places'
+/**
  * The user's own shells beside a session (spec
  * 2026-10-05-embedded-terminal-design § Behind an experimental switch; now
  * Settings → Terminal). Off, nothing of the terminal shows; shells already
@@ -129,6 +135,10 @@ export function harnessEnabled(settings: Settings): boolean {
 
 export function archipelagoEnabled(settings: Settings): boolean {
   return settings[ARCHIPELAGO_ENABLED_KEY] === 'true'
+}
+
+export function ownPlacesEnabled(settings: Settings): boolean {
+  return settings[OWN_PLACES_KEY] === 'true'
 }
 
 export function terminalEnabled(settings: Settings): boolean {

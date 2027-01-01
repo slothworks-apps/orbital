@@ -842,7 +842,7 @@ export function groupOutline(
   }
 }
 
-function sameOutline(a: PlanetOutline | null, b: PlanetOutline | null): boolean {
+export function sameOutline(a: PlanetOutline | null, b: PlanetOutline | null): boolean {
   if (a === b) return true
   if (!a || !b) return false
   return (

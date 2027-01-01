@@ -92,7 +92,7 @@ what the map shows, planet scale, context thresholds, transcript diffs, the
 permission gesture, header strip, notifications, session instructions,
 usage-limit auto-continue, updates, retention, fork and handoff (switch and
 instructions), and the experimental switches (harness, walkthrough, terminal,
-archipelago). Not writable by a session: the
+archipelago, planets with places of their own). Not writable by a session: the
 phone relay (`remote_*`) and the paths to `claude` and `codex`.
 
 ## MCP servers

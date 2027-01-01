@@ -106,11 +106,12 @@ const sandbox = window.location.pathname === '/sandbox'
 /**
  * `/sandbox/cluster` — the real space map over a fixed set of sessions, for
  * looking at how a settled cluster spaces its labels and pills;
- * `/sandbox/cluster/hole` adds a clump resting beside the hole's label.
+ * `/sandbox/cluster/hole` adds a clump resting beside the hole's label;
+ * `/sandbox/cluster/play` has buttons that make things happen, and grouping.
  * Same kind of branch as `/sandbox`, for the same reasons.
  */
 const clusterSandbox =
-  window.location.pathname === '/sandbox/cluster' || window.location.pathname === '/sandbox/cluster/hole'
+  ['/sandbox/cluster', '/sandbox/cluster/hole', '/sandbox/cluster/play'].includes(window.location.pathname)
 
 /**
  * `/session/<id>` — a detached session window, one more branch of the same
