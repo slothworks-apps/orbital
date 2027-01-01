@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Changed
+- Session notes open folded, as a list of titles; tap a title to unfold the note, and again to fold it. A note opened from the transcript is unfolded already.
 
 ## [0.35.0] — 2026-12-31
 ### Added

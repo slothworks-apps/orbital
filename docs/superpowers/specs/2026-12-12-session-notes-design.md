@@ -88,7 +88,11 @@ a different thing: one-off instructions for the new session.
 
 ### What the user does
 
-- Read the notes, fold one, copy one (title and body as markdown), delete
+- Notes open folded, each showing its title and when it was saved, so a long
+  list can be scanned. A click on the title (or the caret beside it) unfolds
+  the note, and another folds it. What is unfolded is forgotten when the
+  panel closes.
+- Read the notes, copy one (title and body as markdown), delete
   one. Deleting takes one click, with no confirmation, because the agent may
   add notes nobody asked for.
 - **Undo has no limit.** Deleting hides the note; it can be restored from the
@@ -110,7 +114,7 @@ a different thing: one-off instructions for the new session.
   instead of generic tool rows: "Saved to notes", "Updated note", "Removed
   note" (struck through, no actions), and "Deleted from notes" with Undo once
   the user deleted it. A save row also says "you asked" or "on its own".
-  Open › opens the panel at that note and outlines it; ✕ deletes it.
+  Open › opens the panel at that note, unfolded and outlined; ✕ deletes it.
   `notes_list` and refused calls stay ordinary tool rows.
 - No notification, no sound, nothing on the map, the sidebar or the card.
   Saving a note does not change the session's state.
@@ -175,8 +179,9 @@ Built for the phone too:
 
 - An icon and the number of notes, the last counter in the session's header
   ([[2026-12-31-phone-session-details-design]]), only while the
-  session has notes, opens a sheet (77e) with fold, copy, delete and Undo.
-  Tapping a save row in the transcript opens the sheet at that note. No
+  session has notes, opens a sheet (77e) with fold, copy, delete and Undo;
+  its notes open folded too, and a tap on the title unfolds one.
+  Tapping a save row in the transcript opens the sheet at that note, unfolded. No
   swipe to delete.
 - The transcript rows come with the shared `TranscriptView`.
 - The routes go on `server/src/remote/allowlist.ts` in the `sessions` grant
