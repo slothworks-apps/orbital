@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+
+## [0.60.0] — 2027-01-01
 ### Added
 - Planets keep their places (experimental): on the Planets map, drag a planet and it alone moves, stays there and is there after a restart; the others make room for it. Drag a tag's name to move the whole tag. Planets also stand closer together. Turn it on in Settings → Experimental → Planets keep their places.
 ### Changed
