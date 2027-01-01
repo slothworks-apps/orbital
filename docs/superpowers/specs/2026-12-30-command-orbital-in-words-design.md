@@ -141,8 +141,11 @@ it"). Later steps can refer to the session an earlier one started.
 
 ### Opening and closing
 
-- On the desktop it listens only when the mic is pressed. On the phone it listens as
-  soon as it is opened, unless something waits there; closing it throws the recording away.
+- It listens as soon as it is opened, unless something waits there, a draft included;
+  closing it throws the recording away. On the desktop *Listen as it opens* turns that
+  off, and then it listens when the mic is pressed.
+- On the desktop, typing while it listens throws the recording away and goes into the
+  field. It does not start by itself while a composer is recording.
 - Closed, it keeps an unfinished command and what waits for a click. A finished
   answer goes.
 
@@ -164,6 +167,7 @@ A section of its own, shown once the Labs switch is on.
 | setting | values | default |
 |---|---|---|
 | Starting work | ask first / run when it is clear | ask first *(proposed)* |
+| Listen as it opens (desktop) | on / off | on |
 | Shortcut from anywhere | off / a key combination | off |
 | Radio chatter | off / on | off |
 
@@ -275,7 +279,7 @@ Typing works on every system. The mic is there only where dictation is.
   Send; in a list the step fails with that reason. A text would otherwise answer the card.
 - **A started session is not opened by itself.** Done has Open.
 - **The main window only.** A session's own window has no Houston.
-- **On the phone** the three settings follow the Mac and are changed there. Stats and the
+- **On the phone** *Starting work* and *Radio chatter* follow the Mac and are changed there. Stats and the
   error log are not opened: they are the Mac's screens. The button is left out while no
   device is awake. A take cut by leaving the app waits in the field for Run.
 - **Run when it is clear** also needs the message or the first prompt to be in the user's own

@@ -430,7 +430,7 @@ const SECTION_KEYS = {
   // The switches alone; each feature's other keys go with the section that shows them.
   labs: [PROGRESS_LIST_ENABLED_KEY, SESSION_NOTES_ENABLED_KEY, ARMED_ALERTS_ENABLED_KEY, VIEWS_ENABLED_KEY, FORK_ENABLED_KEY, BROWSER_BRIDGE_SETTING, DICTATION_SETTING.enabled, HOUSTON_SETTING.enabled] as string[],
   dictation: Object.values(DICTATION_SETTING).filter((key) => key !== DICTATION_SETTING.enabled),
-  houston: [HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio],
+  houston: [HOUSTON_SETTING.startingWork, HOUSTON_SETTING.listensOnOpen, HOUSTON_SETTING.radio],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
     GALAXIES_ENABLED_KEY,

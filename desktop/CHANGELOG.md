@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Houston listens as soon as you open it, as on the phone; start typing and it stops listening. Settings → Houston → Listen as it opens turns this off. Speaking needs Dictation.
 
 ## [0.59.0] — 2026-12-31
 ### Added

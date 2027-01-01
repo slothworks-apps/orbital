@@ -82,6 +82,21 @@ describe('what waits for a click', () => {
   })
 })
 
+describe('listening as it opens', () => {
+  const fresh = () => h.opensFresh(h.useHouston.getState())
+
+  it('happens over an empty field, never over a draft, a result or what waits for a click', async () => {
+    expect(fresh()).toBe(true)
+    h.setHoustonText('a draft')
+    expect(fresh()).toBe(false)
+    await say('rename it', steps(rename))
+    expect(fresh()).toBe(false)
+    await say('end it', steps(end))
+    h.setHoustonText('')
+    expect(fresh()).toBe(false)
+  })
+})
+
 describe('an answer nobody waits for', () => {
   it('is dropped after Stop', async () => {
     let answer!: (a: HoustonAnswer) => void

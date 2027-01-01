@@ -104,6 +104,9 @@ export type DictationCore = {
  */
 let micOwner: (() => void) | null = null
 
+/** Whether a take is being recorded anywhere: what listens by itself must not end it. */
+export const micInUse = (): boolean => micOwner !== null
+
 export function useDictationCore(mount: DictationCoreMount): DictationCore {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [state, setState] = useState<DictationState>(IDLE)
