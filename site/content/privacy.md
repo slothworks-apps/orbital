@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 31 December 2026
+Last updated: 1 January 2027
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with

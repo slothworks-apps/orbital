@@ -104,7 +104,7 @@ export type DictationCore = {
  */
 let micOwner: (() => void) | null = null
 
-/** Whether a take is being recorded anywhere: what listens by itself must not end it. */
+/** Whether a take is being recorded in this window: what listens by itself must not end it. */
 export const micInUse = (): boolean => micOwner !== null
 
 export function useDictationCore(mount: DictationCoreMount): DictationCore {
@@ -231,6 +231,7 @@ export function useDictationCore(mount: DictationCoreMount): DictationCore {
           () => {
             if (opening.current !== pending) return
             opening.current = null
+            if (micOwner === resetMine) micOwner = null
             dispatch({ type: 'refused' })
           },
         )

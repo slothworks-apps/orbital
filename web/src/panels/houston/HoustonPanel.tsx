@@ -12,6 +12,7 @@ import {
 } from '../../houston/store'
 import { useHoustonMic } from '../../houston/useHoustonMic'
 import { useCommand } from '../../lib/commands'
+import { isTypingTarget } from '../../lib/keymap'
 import { canOpenMicrophoneSettings, openMicrophoneSettings } from '../../lib/desktop'
 import { dictationApi } from '../../lib/dictation/api'
 import type { DictationPhase } from '../../lib/dictation/control'
@@ -77,10 +78,13 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
   const status = useDictationStatus(dictation.enabled)
   // 88c: without a transcriber there is no mic at all, grey or otherwise.
   const speaks = dictation.enabled && status !== null && status.available && status.enabled && status.ready
+  /** Orbital was left during this take: its words wait in the field for Run, as on the phone. */
+  const wentAway = useRef(false)
   const mic = useHoustonMic({
     shown: speaks && open,
     endOnPauseMs: dictation.endsWith === 'pause' ? dictation.pauseMs : null,
     backend: BACKEND,
+    startsItself: () => !wentAway.current,
   })
   const { phase } = mic.state
   const waving = phase === 'listening' || phase === 'transcribing'
@@ -102,15 +106,26 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
     if (listensOnOpen && opensFresh(useHouston.getState()) && !micInUse()) dispatch({ type: 'press', ready: true })
   }, [open, speaks, listensOnOpen, dispatch])
 
-  // The text is hidden while it listens. Typing means it after all: the take goes, and the key lands in the text.
+  // The text is hidden while it listens. Typing or pasting means it after all: the take goes, and the key lands in the text.
   const field = useRef<HTMLTextAreaElement>(null)
   const listening = phase === 'listening'
+  const { seconds } = mic
+  useEffect(() => {
+    if (listening) wentAway.current = false
+  }, [listening])
+  // Looked at each second it records, not on blur: the system's own question about the microphone takes the focus too.
+  useEffect(() => {
+    if (!listening || seconds === 0 || document.hasFocus()) return
+    wentAway.current = true
+    dispatch({ type: 'left' })
+  }, [listening, seconds, dispatch])
   useEffect(() => {
     if (!open || !listening) return
     const onKey = (e: KeyboardEvent) => {
       const types = (e.key.length === 1 && e.key !== ' ') || e.key === 'Dead'
-      if (!types || e.metaKey || e.ctrlKey || e.defaultPrevented) return
-      if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable=true]')) return
+      const modified = e.metaKey || e.ctrlKey
+      const pastes = modified && e.key.toLowerCase() === 'v'
+      if (!(modified ? pastes : types) || e.defaultPrevented || isTypingTarget(e.target)) return
       // Before the key's own default, so it is typed into the field.
       flushSync(() => dispatch({ type: 'reset' }))
       field.current?.focus({ preventScroll: true })
@@ -191,7 +206,10 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
           <CommandField field={field} hidden={waving} view={view} speaks={speaks} />
           <Controls mic={mic} phase={phase} speaks={speaks} view={view} text={text} />
         </div>
-        <Foot view={view} text={text} phase={phase} retry={() => mic.dispatch({ type: 'retry' })} />
+        <Foot view={view} text={text} phase={phase} retry={() => {
+          wentAway.current = false
+          mic.dispatch({ type: 'retry' })
+        }} />
         {view.kind !== 'empty' && view.kind !== 'thinking' && (
           <div aria-live="polite" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line/12 px-[18px] pb-4 pt-3.5">
             <Answer />

@@ -12,6 +12,7 @@ related:
   - why-orbital
   - the-window-runs-houstons-steps
   - take-back-a-message-sent-by-houston
+  - houston-listening-as-it-opens-leftovers
 tags:
   - labs
   - server
@@ -144,8 +145,9 @@ it"). Later steps can refer to the session an earlier one started.
 - It listens as soon as it is opened, unless something waits there, a draft included;
   closing it throws the recording away. On the desktop *Listen as it opens* turns that
   off, and then it listens when the mic is pressed.
-- On the desktop, typing while it listens throws the recording away and goes into the
-  field. It does not start by itself while a composer is recording.
+- On the desktop, typing or pasting while it listens throws the recording away and goes
+  into the field. Going to another window ends the recording, and its words wait in the
+  field for Run. It does not start by itself while a composer is recording.
 - Closed, it keeps an unfinished command and what waits for a click. A finished
   answer goes.
 
@@ -252,7 +254,10 @@ Typing works on every system. The mic is there only where dictation is.
   or steer one without going through the screens.
 - **Where it lives:** Labs, off.
 - **What an existing user notices after updating:** a new row in Labs, and Houston
-  marked as off in Settings → Shortcuts.
+  marked as off in Settings → Shortcuts. Who already had Houston and Dictation on also
+  notices that on the desktop the microphone starts when Houston is opened. That is on by
+  default because speaking is what Houston is opened for and the phone does the same;
+  typing ends it, and *Listen as it opens* turns it off.
 - **What can be set:** § Settings.
 - **What it adds to the screen:** once on, a button beside Search. Search finds and opens; Houston does. One field for both would have to guess
   whether a text is searched for or carried out.
