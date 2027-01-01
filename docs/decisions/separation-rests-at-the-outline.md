@@ -288,3 +288,9 @@ is laid out as before and only the bodies draw smaller — the counter-zoom
 shrinks them by the square root, about 18 %. It does not fit more planets
 side by side; that is set by the label's width. Shorter resting labels
 were offered for that and not taken.
+
+## Amendment 2027-01-01: slots and homes are kept
+
+`packSlots` is now `placeSlots`. Slots and homes are no longer worked out anew
+on every reconcile; they are kept, and only what a change touches moves. See
+[[a-planet-keeps-its-place]].

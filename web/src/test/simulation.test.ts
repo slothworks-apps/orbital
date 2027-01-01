@@ -356,14 +356,21 @@ describe('rehomeTarget', () => {
     return sim
   }
 
-  it('returns the drop position and the tag for an ordinary release, live bodies included', () => {
-    expect(rehomeTarget(simWithDrag('a2', -10, 5), 'a2', 1)).toEqual({ tagId: 1, x: -10, y: 5 })
-    expect(rehomeTarget(simWithDrag('a1', 8, 8), 'a1', 1)).toEqual({ tagId: 1, x: 8, y: 8 })
+  /** The home that puts the body's own slot at (`x`, `y`). */
+  function homeFor(sim: SimState, id: string, x: number, y: number) {
+    return { tagId: 1, x: x - body(sim, id).slotX, y: y - body(sim, id).slotY }
+  }
+
+  it('homes the clump so that the body let go of stays where it was put, live bodies included', () => {
+    const a2 = simWithDrag('a2', -10, 5)
+    expect(rehomeTarget(a2, 'a2', 1)).toEqual(homeFor(a2, 'a2', -10, 5))
+    const a1 = simWithDrag('a1', 8, 8)
+    expect(rehomeTarget(a1, 'a1', 1)).toEqual(homeFor(a1, 'a1', 8, 8))
   })
 
   it('re-homes anywhere, the corner included, while the trash is hidden', () => {
     const sim = simWithDrag('a2', 30, -30, makeInput({ hole: null }))
-    expect(rehomeTarget(sim, 'a2', 1)).toEqual({ tagId: 1, x: 30, y: -30 })
+    expect(rehomeTarget(sim, 'a2', 1)).toEqual(homeFor(sim, 'a2', 30, -30))
   })
 
   it('returns null when the release lands on the trash — the survivors keep their old home', () => {

@@ -59,8 +59,8 @@ const PX = 1 / 34
 /** Velocity damping per tick (canvas: `* 0.92`). */
 const DAMPING = 0.92
 /**
- * Spring from each body to its slot in the clump (`packSlots`), which rides
- * on the tag's radius-weighted barycentre, per tick.
+ * Spring from each body to its slot in the clump (`placeSlots`), which rides
+ * on the clump's middle (`Centre`), per tick.
  *
  * NOT the canvas 4a script's `0.0011`, which pulled every body at the
  * barycentre itself and left the clump's shape to separation. With boxes a
@@ -78,7 +78,7 @@ const DAMPING = 0.92
  */
 const COHESION_K = (1 - DAMPING) ** 2 / 2
 /**
- * Spring from the tag's barycentre to its home anchor, per tick, applied to
+ * Spring from the clump's middle to its home, per tick, applied to
  * every body alike so the whole clump moves home without being squeezed.
  * NOT the canvas's `0.0004` per body: at that strength a clump took most of
  * ten seconds to creep the last few units home, awake the whole time.
@@ -190,7 +190,7 @@ export interface SimBody {
   /**
    * How much room the body takes up, in world units — its tier radius, or
    * its outermost moon shell when the moon system reaches further
-   * (`ScenePlanet.footprint`). Separation, the barycentre weighting and the
+   * (`ScenePlanet.footprint`). Separation, the weighting of the clump's middle and the
    * cluster label's anchor all measure from this.
    */
   r: number
@@ -201,10 +201,12 @@ export interface SimBody {
    * reads it instead of re-deriving it for every pair.
    */
   extent: Extent
-  /** The body's place in its clump (`packSlots`), as an offset from the tag's barycentre. */
+  /** The body's place in its clump (`placeSlots`), as an offset from the clump's home. */
   slotX: number
   slotY: number
-  /** The body's place on the layout's spiral (`SimInputBody.x`/`y` of the latest reconcile), where `packSlots` starts it from. */
+  /** Whether the slot above is its own yet: false until `placeSlots` has placed it in its current tag. */
+  slotted: boolean
+  /** The body's place on the layout's spiral (`SimInputBody.x`/`y` of the latest reconcile), where a new body's slot is looked for from. */
   seedX: number
   seedY: number
   /** What letting go of this body on the trash does (`trashDropFor`). */
@@ -268,7 +270,17 @@ export interface Extent {
 
 export interface SimInput {
   bodies: SimInputBody[]
-  anchors: Array<{ tagId: number; x: number; y: number }>
+  /**
+   * Where each tag would stand. `stored`: somebody chose the spot, so the
+   * clump goes wherever it moves; otherwise it is only where a new clump
+   * starts, and one already on the map stays put (`placeHomes`).
+   */
+  anchors: Array<{ tagId: number; x: number; y: number; stored?: boolean }>
+  /**
+   * What every outline is sized by (the Appearance settings). A change of it
+   * packs the clumps afresh: they would stay as loose as the largest size left them.
+   */
+  sizing?: string
   /**
    * The trash's centre, and the size of its label column in CSS px
    * (`holeLabelSizePx`); without `label`, only the round repulsion halo
@@ -290,13 +302,16 @@ export interface SimHole {
 export interface SimState {
   bodies: Map<string, SimBody>
   /** Each tag's home as the scene model gives it (the layout's, or the one a drop stored). */
-  anchors: Map<number, { x: number; y: number }>
+  anchors: Map<number, { x: number; y: number; stored: boolean }>
   /**
-   * Where each tag's clump actually rests (`placeHomes`): its anchor, moved
-   * out just far enough that its packed boxes clear the clumps placed
-   * before it. What the home spring pulls to.
+   * Where each tag's clump actually rests (`placeHomes`): beside its anchor
+   * when it first appears, and from then on where it stands, unless another
+   * clump needs the room or its stored anchor moves. What the home spring
+   * pulls to.
    */
   homes: Map<number, { x: number; y: number }>
+  /** `SimInput.sizing` of the latest reconcile. */
+  sizing: string | undefined
   /** Null while the trash is hidden — see `SimInput.hole`. */
   hole: SimHole | null
   /**
@@ -326,6 +341,7 @@ export function createSimulation(): SimState {
     bodies: new Map(),
     anchors: new Map(),
     homes: new Map(),
+    sizing: undefined,
     hole: null,
     accumulator: 0,
     dragPasses: false,
@@ -340,12 +356,16 @@ export function createSimulation(): SimState {
  * radius in place (the springs then walk them — a retag is a walk, never a
  * cut, per the `retag-migration-motion` ADR).
  *
- * Any structural change wakes every body: a membership change moves
- * barycentres for everyone.
+ * A body keeps its slot and a clump its home from one reconcile to the next
+ * (ADR `a-planet-keeps-its-place`): a change moves what it touches and
+ * nothing else. Any structural change wakes every body; one with nowhere to
+ * go is asleep again a tick later.
  */
 export function reconcileSimulation(sim: SimState, input: SimInput): void {
   let structuralChange = false
   const arrived: SimBody[] = []
+  const grown = new Set<SimBody>()
+  const left = new Set<number>()
 
   const seen = new Set<string>()
   for (const spec of input.bodies) {
@@ -360,6 +380,7 @@ export function reconcileSimulation(sim: SimState, input: SimInput): void {
         extent: { left: -spec.r, right: spec.r, bottom: -spec.r, top: spec.r },
         slotX: 0,
         slotY: 0,
+        slotted: false,
         seedX: spec.x,
         seedY: spec.y,
         trash: spec.trash,
@@ -378,20 +399,23 @@ export function reconcileSimulation(sim: SimState, input: SimInput): void {
       continue
     }
     if (existing.tagId !== spec.tagId) {
+      left.add(existing.tagId)
       existing.tagId = spec.tagId
+      existing.slotted = false
       structuralChange = true
     }
     if (existing.r !== spec.r) {
-      // A moon appearing widens the body: everyone has to be awake for the
-      // springs to walk the neighbours out, or a sleeping clump would simply
-      // keep sitting inside the new footprint.
+      // A moon appearing widens the body: the neighbours it reaches have to
+      // be awake for the springs to walk them out.
       existing.r = spec.r
+      grown.add(existing)
       structuralChange = true
     }
     if (!sameOutline(existing.outline, spec.outline ?? null)) {
       // Same reason: a pill appearing or a title growing widens what the
       // neighbours have to keep clear of.
       existing.outline = spec.outline ?? null
+      grown.add(existing)
       structuralChange = true
     }
     existing.trash = spec.trash
@@ -399,15 +423,27 @@ export function reconcileSimulation(sim: SimState, input: SimInput): void {
     existing.seedY = spec.y
   }
 
-  for (const id of [...sim.bodies.keys()]) {
+  for (const [id, body] of [...sim.bodies]) {
     if (!seen.has(id)) {
       sim.bodies.delete(id)
+      left.add(body.tagId)
       structuralChange = true
     }
   }
 
-  sim.anchors.clear()
-  for (const anchor of input.anchors) sim.anchors.set(anchor.tagId, { x: anchor.x, y: anchor.y })
+  const before = sim.anchors
+  sim.anchors = new Map(input.anchors.map(({ tagId, x, y, stored = false }) => [tagId, { x, y, stored }]))
+  for (const tagId of [...sim.homes.keys()]) {
+    const was = before.get(tagId)
+    const now = sim.anchors.get(tagId)
+    const moved = !was || !now || was.stored !== now.stored || (now.stored && (was.x !== now.x || was.y !== now.y))
+    if (moved) sim.homes.delete(tagId)
+  }
+  if (sim.sizing !== input.sizing) {
+    sim.sizing = input.sizing
+    for (const body of sim.bodies.values()) body.slotted = false
+    structuralChange = true
+  }
   // The trash appearing or going pushes bodies out of the corner or frees
   // it — either way everyone has to be awake to notice.
   if ((sim.hole === null) !== (input.hole === null)) structuralChange = true
@@ -423,44 +459,20 @@ export function reconcileSimulation(sim: SimState, input: SimInput): void {
       bodyExtent(body.r, body.outline, body.extent)
       body.asleep = false
     }
-    packSlots(sim)
+    placeSlots(sim, grown, left)
   }
   // Every reconcile: a drop moves an anchor without changing anything else.
   placeHomes(sim)
-  placeArrivals(sim, arrived)
-}
-
-/**
- * Puts bodies that just appeared straight into their slots, beside the
- * clump they joined (its barycentre over the bodies already there), or
- * round the tag's anchor when the whole clump is new — on a page load,
- * every clump. Seeded at the layout's spiral instead, a clump started with
- * its boxes piled on one another and spent seconds shoving itself apart.
- */
-function placeArrivals(sim: SimState, arrived: SimBody[]): void {
-  if (arrived.length === 0) return
-  const isNew = new Set(arrived)
   for (const body of arrived) {
-    let x = 0
-    let y = 0
-    let w = 0
-    for (const other of sim.bodies.values()) {
-      if (other.tagId !== body.tagId || isNew.has(other)) continue
-      x += (other.x - other.slotX) * other.r
-      y += (other.y - other.slotY) * other.r
-      w += other.r
-    }
     const home = sim.homes.get(body.tagId)
-    const cx = w > 0 ? x / w : (home?.x ?? body.seedX)
-    const cy = w > 0 ? y / w : (home?.y ?? body.seedY)
-    body.x = cx + body.slotX
-    body.y = cy + body.slotY
+    body.x = (home?.x ?? body.seedX) + body.slotX
+    body.y = (home?.y ?? body.seedY) + body.slotY
   }
 }
 
 /**
  * How far from `anchor` along (`ux`, `uy`) a clump whose boxes (relative to
- * its barycentre) are `boxes` first clears every box in `placed`, by
+ * its home) are `boxes` first clears every box in `placed`, by
  * CROSS_GAP: the stretches of the ray where one of its boxes would overlap
  * one placed, and the nearest free point past them.
  */
@@ -487,21 +499,32 @@ function clumpClearAlong(
   return t
 }
 
+/** The boxes of a tag's bodies round the clump's home. */
+function clumpBoxes(sim: SimState, tagId: number): Extent[] {
+  const boxes: Extent[] = []
+  for (const body of sim.bodies.values()) if (body.tagId === tagId) boxes.push(boxAt(body, body.slotX, body.slotY))
+  return boxes
+}
+
+function boxAt({ extent: e }: SimBody, x: number, y: number): Extent {
+  return { left: x + e.left, right: x + e.right, bottom: y + e.bottom, top: y + e.top }
+}
+
 /**
- * Where each tag's clump rests (`sim.homes`): its anchor, or — when its
- * packed boxes there would reach into a clump placed before it, with
- * CROSS_GAP between them — as little further out from the middle of all
- * the anchors as clears them.
+ * Where each tag's clump rests (`sim.homes`). A clump on the map stays where
+ * it is; one that is new, or whose stored anchor moved, goes to its anchor.
+ * Either gives way only when its packed boxes reach into a clump placed
+ * before it, with CROSS_GAP between them, and then by as little as clears it.
  *
- * The layout spaces anchors for bare planets (`clusterAnchors`), and a
- * clump a label wide is several times that. Left at their anchors, two
- * neighbouring clumps pressed into each other: every body's slot spring
- * held it inside the other clump against the contact, and their labels
- * overlapped. Clumps are placed in the scene model's order, so the first
- * keeps its anchor and a new tag never moves the ones already there.
+ * The layout works every anchor out anew from all the tags (`clusterAnchors`),
+ * so following them sent the whole map round its circle whenever a tag
+ * appeared or one clump grew. It also spaces them for bare planets, and a
+ * clump a label wide is several times that.
+ *
+ * Clumps already standing are placed first, so a newcomer finds its place
+ * among them; within each half in the scene model's order.
  */
 function placeHomes(sim: SimState): void {
-  sim.homes.clear()
   let midX = 0
   let midY = 0
   for (const anchor of sim.anchors.values()) {
@@ -509,30 +532,23 @@ function placeHomes(sim: SimState): void {
     midY += anchor.y / sim.anchors.size
   }
   const placed: Extent[] = []
-  for (const [tagId, anchor] of sim.anchors) {
-    const boxes: Extent[] = []
-    for (const body of sim.bodies.values()) {
-      if (body.tagId !== tagId) continue
-      const e = body.extent
-      boxes.push({
-        left: body.slotX + e.left,
-        right: body.slotX + e.right,
-        bottom: body.slotY + e.bottom,
-        top: body.slotY + e.top,
-      })
-    }
+  const standing = [...sim.anchors].filter(([tagId]) => sim.homes.has(tagId))
+  const fresh = [...sim.anchors].filter(([tagId]) => !sim.homes.has(tagId))
+  for (const [tagId, anchor] of [...standing, ...fresh]) {
+    const boxes = clumpBoxes(sim, tagId)
+    const from = sim.homes.get(tagId) ?? anchor
     // Out from the middle first; of SLOT_DIRECTIONS directions, the one
-    // that clears in the shortest move keeps the clump nearest its anchor.
-    const out = Math.atan2(anchor.y - midY, anchor.x - midX)
+    // that clears in the shortest move keeps the clump nearest its place.
+    const out = Math.atan2(from.y - midY, from.x - midX)
     let best = Infinity
-    const home = { x: anchor.x, y: anchor.y }
+    const home = { x: from.x, y: from.y }
     for (let k = 0; k < SLOT_DIRECTIONS && best > 0; k++) {
       const angle = out + (k * 2 * Math.PI) / SLOT_DIRECTIONS
-      const t = clumpClearAlong(boxes, placed, anchor, Math.cos(angle), Math.sin(angle))
+      const t = clumpClearAlong(boxes, placed, from, Math.cos(angle), Math.sin(angle))
       if (t < best - 1e-9) {
         best = t
-        home.x = anchor.x + t * Math.cos(angle)
-        home.y = anchor.y + t * Math.sin(angle)
+        home.x = from.x + t * Math.cos(angle)
+        home.y = from.y + t * Math.sin(angle)
       }
     }
     sim.homes.set(tagId, home)
@@ -541,6 +557,56 @@ function placeHomes(sim: SimState): void {
     }
   }
 }
+
+/**
+ * Where the trash sits (and the suns' row, which is placed against it): where
+ * it already is, for as long as nothing comes to rest within its reach.
+ * `wanted`, the layout's corner, follows the size of the whole field, so the
+ * trash used to jump with every session that came or changed size.
+ *
+ * It moves to `wanted` — further out along its diagonal where a clump rests
+ * there — when it is in the way, or when the field has shrunk so much that
+ * it is left CORNER_SLACK times too far out. Written into `sim.hole` while
+ * the trash is shown. Call after `reconcileSimulation`.
+ */
+export function placeCorner(
+  sim: SimState,
+  wanted: { x: number; y: number },
+  previous: { x: number; y: number } | null
+): { x: number; y: number } {
+  const label: Extent = { left: 0, right: 0, bottom: 0, top: 0 }
+  const clear = (at: { x: number; y: number }) => {
+    const column = sim.hole && holeLabelBox({ ...sim.hole, x: at.x, y: at.y }, label)
+    for (const body of sim.bodies.values()) {
+      const home = sim.homes.get(body.tagId)
+      if (!home) continue
+      const box = boxAt(body, home.x + body.slotX, home.y + body.slotY)
+      if (Math.hypot(home.x + body.slotX - at.x, home.y + body.slotY - at.y) < HOLE_REPEL_RADIUS) return false
+      if (column && overlaps(box, column, SAME_GAP)) return false
+    }
+    return true
+  }
+  const distance = Math.hypot(wanted.x, wanted.y) || 1
+  let out = distance
+  let corner = { x: wanted.x, y: wanted.y }
+  while (!clear(corner) && out < distance + CORNER_MAX_PUSH) {
+    out += 1
+    corner = { x: (wanted.x / distance) * out, y: (wanted.y / distance) * out }
+  }
+  if (previous && clear(previous) && Math.hypot(previous.x, previous.y) <= CORNER_SLACK * out) {
+    corner = { x: previous.x, y: previous.y }
+  }
+  if (sim.hole) {
+    sim.hole.x = corner.x
+    sim.hole.y = corner.y
+  }
+  return corner
+}
+
+/** How many times further out than needed the trash may be left by a field that shrank, before it comes in. */
+const CORNER_SLACK = 1.5
+/** `placeCorner`'s runaway guard, world units: far past any field. */
+const CORNER_MAX_PUSH = 1000
 
 /** Where the trash stands toward the current drag — its drop-target signal. */
 export type HoleDropState = 'none' | 'eligible' | 'armed' | 'refused'
@@ -588,6 +654,9 @@ export function holeDropState(
  *   physics fights forever is no home, so the clump drifts back instead;
  * - nothing is actually dragging.
  *
+ * The home is where the clump's middle goes, so it is the release point less
+ * the body's own slot: the body let go of stays where it was put.
+ *
  * With the trash hidden there is no halo, and every drop re-homes. Read
  * BEFORE `dragSimBody(..., null)`, like `holeDropState`.
  */
@@ -605,7 +674,7 @@ export function rehomeTarget(
     const d = Math.hypot(body.x - sim.hole.x, body.y - sim.hole.y)
     if (d < HOLE_REPEL_RADIUS) return null
   }
-  return { tagId: body.tagId, x: body.x, y: body.y }
+  return { tagId: body.tagId, x: body.x - body.slotX, y: body.y - body.slotY }
 }
 
 /**
@@ -684,7 +753,7 @@ export function settledCopy(sim: SimState): SimState {
     // Undragged, since the copy has no pointer to follow.
     copy.bodies.set(id, { ...body, extent: { ...body.extent }, drag: null, asleep: false })
   }
-  for (const [tagId, anchor] of sim.anchors) copy.anchors.set(tagId, { x: anchor.x, y: anchor.y })
+  for (const [tagId, anchor] of sim.anchors) copy.anchors.set(tagId, { ...anchor })
   for (const [tagId, home] of sim.homes) copy.homes.set(tagId, { x: home.x, y: home.y })
   copy.hole = sim.hole && { ...sim.hole }
   settleSimulation(copy)
@@ -920,7 +989,7 @@ const CONTACT_NORMAL = { x: 0, y: 0 }
  * the line between the centres instead, a body resting on a neighbour's
  * face was also shoved along it and slid for seconds before it slept
  * (ADR `separation-rests-at-the-outline`). The face normal on its own let
- * clusters settle as columns; the slots (`packSlots`) now decide where a
+ * clusters settle as columns; the slots (`placeSlots`) now decide where a
  * body sits, and separation only keeps boxes apart.
  */
 function contact(
@@ -946,8 +1015,159 @@ function contact(
 }
 
 /**
- * Where each body of each tag sits in its clump, as an offset from the
- * tag's radius-weighted barycentre, written into `slotX`/`slotY`.
+ * Gives every body its slot (`slotX`/`slotY`), an offset from its clump's home.
+ *
+ * A body keeps the slot it has. Packing every clump from nothing on each
+ * change, as this used to, sent planets across the clump and back whenever
+ * one of them asked something: the packing picks the best of many spots, and
+ * a pill a few px wider tips the choice for everyone after it (ADR
+ * `a-planet-keeps-its-place`). So only these move:
+ *
+ * - bodies that now overlap, by as little as parts them (`makeRoom`);
+ * - a body new to the clump, into a free place (`findSlots`);
+ * - when one leaves, a body left standing far out on its own (`closeIn`).
+ *
+ * Getting smaller moves nothing, so a session going back and forth between
+ * two states makes room once and then the map holds still.
+ *
+ * Runs on reconcile, never in the frame loop. Deterministic: the same
+ * changes in the same order always end in the same slots.
+ */
+function placeSlots(sim: SimState, grown: ReadonlySet<SimBody>, left: ReadonlySet<number>): void {
+  const byTag = new Map<number, SimBody[]>()
+  for (const body of sim.bodies.values()) {
+    let members = byTag.get(body.tagId)
+    if (!members) {
+      members = []
+      byTag.set(body.tagId, members)
+    }
+    members.push(body)
+  }
+  for (const [tagId, members] of byTag) {
+    const anchor = sim.anchors.get(tagId) ?? { x: members[0].seedX, y: members[0].seedY }
+    const kept = members.filter((b) => b.slotted)
+    const fresh = members.filter((b) => !b.slotted)
+    if (kept.length > 0) {
+      makeRoom(kept, grown)
+      if (left.has(tagId)) closeIn(kept)
+    }
+    findSlots(kept, fresh, anchor, kept.length > 0 ? neighbourBoxes(sim, tagId) : [])
+    for (const body of fresh) body.slotted = true
+  }
+}
+
+/** The boxes of the other clumps, as seen from `tagId`'s home: a newcomer looks for a place outside them. */
+function neighbourBoxes(sim: SimState, tagId: number): Extent[] {
+  const home = sim.homes.get(tagId)
+  if (!home) return []
+  const boxes: Extent[] = []
+  for (const body of sim.bodies.values()) {
+    const at = sim.homes.get(body.tagId)
+    if (body.tagId === tagId || !body.slotted || !at) continue
+    boxes.push(boxAt(body, at.x - home.x + body.slotX, at.y - home.y + body.slotY))
+  }
+  return boxes
+}
+
+/** Whether two boxes come closer than `gap`; touching at exactly `gap` is clear. */
+function overlaps(a: Extent, b: Extent, gap: number): boolean {
+  const g = gap - 1e-9
+  return a.left - b.right < g && b.left - a.right < g && a.bottom - b.top < g && b.bottom - a.top < g
+}
+
+/** The middle of the bodies' slots. */
+function middle(bodies: SimBody[]): { x: number; y: number } {
+  let x = 0
+  let y = 0
+  for (const body of bodies) {
+    x += body.slotX / bodies.length
+    y += body.slotY / bodies.length
+  }
+  return { x, y }
+}
+
+/**
+ * Parts the bodies whose boxes have come to overlap, each by the shortest way
+ * out from where it stands. Bodies are settled one after another, and the
+ * later one gives way, so the order decides who moves: the ones that changed
+ * last (they step aside), the ones that changed first (the rest makes room),
+ * or middle out. Whichever moves the clump least in all is taken.
+ */
+function makeRoom(bodies: SimBody[], grown: ReadonlySet<SimBody>): void {
+  const mid = middle(bodies)
+  const fromMiddle = (b: SimBody) => Math.hypot(b.slotX - mid.x, b.slotY - mid.y)
+  const middleOut = [...bodies].sort((a, b) => fromMiddle(a) - fromMiddle(b) || (a.id < b.id ? -1 : 1))
+  const changed = middleOut.filter((b) => grown.has(b))
+  const same = middleOut.filter((b) => !grown.has(b))
+  let least = Infinity
+  let best: Array<{ body: SimBody; x: number; y: number }> = []
+  for (const order of [[...same, ...changed], [...changed, ...same], middleOut]) {
+    const spots: typeof best = []
+    const placed: Array<{ box: Extent; gap: number }> = []
+    let moved = 0
+    for (const body of order) {
+      let t = Infinity
+      let x = body.slotX
+      let y = body.slotY
+      for (let k = 0; k < SLOT_DIRECTIONS && t > 0; k++) {
+        const angle = (k * 2 * Math.PI) / SLOT_DIRECTIONS
+        const ux = Math.cos(angle)
+        const uy = Math.sin(angle)
+        const reach = clearAlong(body.extent, placed, body.slotX, body.slotY, ux, uy)
+        if (reach < t - 1e-9) {
+          t = reach
+          x = body.slotX + reach * ux
+          y = body.slotY + reach * uy
+        }
+      }
+      moved += t
+      spots.push({ body, x, y })
+      placed.push({ box: boxAt(body, x, y), gap: SAME_GAP })
+    }
+    if (moved < least - 1e-9) {
+      least = moved
+      best = spots
+    }
+    if (least === 0) return
+  }
+  for (const { body, x, y } of best) {
+    body.slotX = x
+    body.slotY = y
+  }
+}
+
+/**
+ * Brings in the bodies that somebody's leaving left far out on their own:
+ * straight towards the middle, as far as the way is free, so nothing passes
+ * through anything. Only a slide longer than a whole box is worth the motion;
+ * a smaller gap is left for the next newcomer.
+ */
+function closeIn(bodies: SimBody[]): void {
+  const mid = middle(bodies)
+  const fromMiddle = (b: SimBody) => Math.hypot(b.slotX - mid.x, b.slotY - mid.y)
+  for (const body of [...bodies].sort((a, b) => fromMiddle(a) - fromMiddle(b) || (a.id < b.id ? -1 : 1))) {
+    const distance = fromMiddle(body)
+    if (distance === 0) continue
+    const ux = (mid.x - body.slotX) / distance
+    const uy = (mid.y - body.slotY) / distance
+    const e = body.extent
+    let free = distance
+    for (const other of bodies) {
+      if (other === body) continue
+      const [enter, leave] = throughBox(e, boxAt(other, other.slotX, other.slotY), SAME_GAP, body.slotX, body.slotY, ux, uy)
+      if (enter < leave && leave > 1e-9) free = Math.min(free, Math.max(0, enter))
+    }
+    // The box's own length along the way.
+    const length = Math.min((e.right - e.left) / Math.abs(ux || 1e-9), (e.top - e.bottom) / Math.abs(uy || 1e-9))
+    if (free <= length) continue
+    body.slotX += free * ux
+    body.slotY += free * uy
+  }
+}
+
+/**
+ * Finds a slot for each of `fresh`, round the bodies already `kept`; a clump
+ * with none is packed whole, and then centred on its home.
  *
  * Each body starts from its place on the layout's golden-angle spiral
  * (`seedX`/`seedY`, `layoutClusters`), which is spaced for bare planets
@@ -959,9 +1179,7 @@ function contact(
  * far — measured in box widths and box heights, so a place beside the
  * clump counts the same as one above it. So each box fills in round the
  * middle, against its neighbours: the clump is as tight as its labels
- * allow, and it does not stack up into a column. Starting each search from
- * the spiral place keeps a body on the side of the clump it was seeded on,
- * so no two bodies have to pass through each other to reach their slots.
+ * allow, and it does not stack up into a column.
  *
  * Packed only that tightly, the boxes met face to face and the clump read as
  * a grid — rows and columns of planets, too orderly for a sky. Two things
@@ -969,91 +1187,93 @@ function contact(
  * fixed by the two ids (`organicAir`), and a spot where the new box lines
  * up with a neighbour across the face they share costs more
  * (`alignmentCost`), so neighbours settle offset like bricks rather than
- * square on. Both come from the ids, so the same clump always packs the
- * same way.
+ * square on.
  *
- * Runs on reconcile, when a body arrives, leaves, changes tag or changes
- * size — never in the frame loop. Deterministic: the same model always
- * packs the same way.
+ * `others` are the neighbouring clumps' boxes, kept CROSS_GAP away from, so
+ * a clump grows into open map before it pushes a neighbour off.
  */
-function packSlots(sim: SimState): void {
-  const byTag = new Map<number, SimBody[]>()
-  for (const body of sim.bodies.values()) {
-    let members = byTag.get(body.tagId)
-    if (!members) {
-      members = []
-      byTag.set(body.tagId, members)
-    }
-    members.push(body)
+function findSlots(
+  kept: SimBody[],
+  fresh: SimBody[],
+  anchor: { x: number; y: number },
+  others: Extent[]
+): void {
+  if (fresh.length === 0) return
+  // Middle out, as the spiral numbers them: the spiral's centre is the
+  // tag's anchor (`layoutClusters`), and a body's distance from it is
+  // its place in the spiral. Ties (never in practice) by id.
+  const fromAnchor = (b: SimBody) => Math.hypot(b.seedX - anchor.x, b.seedY - anchor.y)
+  fresh.sort((a, b) => fromAnchor(a) - fromAnchor(b) || (a.id < b.id ? -1 : 1))
+
+  // The clump's typical box, to measure a move in box units: a box is
+  // much wider than tall, and measured in world units the shortest way
+  // out of an overlap is nearly always straight up or down.
+  let boxW = 0
+  let boxH = 0
+  for (const body of [...kept, ...fresh]) {
+    boxW += body.extent.right - body.extent.left + SAME_GAP
+    boxH += body.extent.top - body.extent.bottom + SAME_GAP
   }
-  for (const [tagId, members] of byTag) {
-    // Middle out, as the spiral numbers them: the spiral's centre is the
-    // tag's anchor (`layoutClusters`), and a body's distance from it is
-    // its place in the spiral. Ties (never in practice) by id.
-    const anchor = sim.anchors.get(tagId) ?? { x: members[0].seedX, y: members[0].seedY }
-    const fromAnchor = (b: SimBody) => Math.hypot(b.seedX - anchor.x, b.seedY - anchor.y)
-    members.sort((a, b) => fromAnchor(a) - fromAnchor(b) || (a.id < b.id ? -1 : 1))
+  boxW /= kept.length + fresh.length
+  boxH /= kept.length + fresh.length
 
-    // The clump's typical box, to measure a move in box units: a box is
-    // much wider than tall, and measured in world units the shortest way
-    // out of an overlap is nearly always straight up or down.
-    let boxW = 0
-    let boxH = 0
-    for (const body of members) {
-      boxW += body.extent.right - body.extent.left + SAME_GAP
-      boxH += body.extent.top - body.extent.bottom + SAME_GAP
-    }
-    boxW /= members.length
-    boxH /= members.length
-
-    const air = members.map((b) => organicAir(b.id))
-
-    let sumX = 0
-    let sumY = 0
-    let weight = 0
-    for (let i = 0; i < members.length; i++) {
-      const body = members[i]
-      body.slotX = body.seedX
-      body.slotY = body.seedY
-      if (i > 0) {
-        const cx = sumX / weight
-        const cy = sumY / weight
-        // Out from the middle first: a tie keeps the outward direction.
-        const out = Math.atan2(body.seedY - anchor.y, body.seedX - anchor.x)
-        let best = Infinity
-        for (let k = 0; k < SLOT_DIRECTIONS; k++) {
-          const angle = out + (k * 2 * Math.PI) / SLOT_DIRECTIONS
-          const ux = Math.cos(angle)
-          const uy = Math.sin(angle)
-          const t = clearAlong(members, air, i, body.seedX, body.seedY, ux, uy)
-          const x = body.seedX + t * ux
-          const y = body.seedY + t * uy
-          const spread =
-            ((x - cx) / boxW) ** 2 + ((y - cy) / boxH) ** 2 + alignmentCost(members, i, x, y, boxW, boxH)
-          if (spread < best - 1e-12) {
-            best = spread
-            body.slotX = x
-            body.slotY = y
-          }
+  const placed = [...kept]
+  let sumX = 0
+  let sumY = 0
+  let weight = 0
+  for (const body of kept) {
+    sumX += body.slotX * body.r
+    sumY += body.slotY * body.r
+    weight += body.r
+  }
+  for (const body of fresh) {
+    const ox = body.seedX - anchor.x
+    const oy = body.seedY - anchor.y
+    body.slotX = ox
+    body.slotY = oy
+    if (placed.length > 0) {
+      const cx = sumX / weight
+      const cy = sumY / weight
+      const air = organicAir(body.id)
+      const walls = [
+        ...placed.map((o) => ({ box: boxAt(o, o.slotX, o.slotY), gap: SAME_GAP + (air + organicAir(o.id)) / 2 })),
+        ...others.map((box) => ({ box, gap: CROSS_GAP })),
+      ]
+      // Out from the middle first: a tie keeps the outward direction.
+      const out = Math.atan2(oy, ox)
+      let best = Infinity
+      for (let k = 0; k < SLOT_DIRECTIONS; k++) {
+        const angle = out + (k * 2 * Math.PI) / SLOT_DIRECTIONS
+        const ux = Math.cos(angle)
+        const uy = Math.sin(angle)
+        const t = clearAlong(body.extent, walls, ox, oy, ux, uy)
+        const x = ox + t * ux
+        const y = oy + t * uy
+        const spread = ((x - cx) / boxW) ** 2 + ((y - cy) / boxH) ** 2 + alignmentCost(placed, body, x, y, boxW, boxH)
+        if (spread < best - 1e-12) {
+          best = spread
+          body.slotX = x
+          body.slotY = y
         }
       }
-      sumX += body.slotX * body.r
-      sumY += body.slotY * body.r
-      weight += body.r
     }
-    // Relative to the barycentre, which is what the tick measures from.
-    for (const body of members) {
-      body.slotX -= sumX / weight
-      body.slotY -= sumY / weight
-    }
+    sumX += body.slotX * body.r
+    sumY += body.slotY * body.r
+    weight += body.r
+    placed.push(body)
+  }
+  if (kept.length > 0) return
+  for (const body of fresh) {
+    body.slotX -= sumX / weight
+    body.slotY -= sumY / weight
   }
 }
 
-/** How many directions `packSlots` tries for each body: enough that one of them lands close to any gap. */
+/** How many directions `findSlots` and `makeRoom` try for each body: enough that one of them lands close to any gap. */
 const SLOT_DIRECTIONS = 24
 
 /**
- * Extra air a body keeps from its tag-mates in `packSlots`, on top of
+ * Extra air a body keeps from its tag-mates in `findSlots`, on top of
  * SAME_GAP: up to ORGANIC_AIR_PX at OUTLINE_ZOOM, fixed by its id (FNV-1a),
  * so a clump's spacing varies from pair to pair yet never between two
  * packings of it. A pair keeps the mean of its two.
@@ -1072,21 +1292,20 @@ const ORGANIC_AIR_PX = 20
  */
 const ALIGNED_SHARE = 0.5
 
-/** How much a fully lined-up neighbour costs `packSlots`, against a spot one box further out. */
+/** How much a fully lined-up neighbour costs `placeSlots`, against a spot one box further out. */
 const ALIGNMENT_WEIGHT = 8
 
 /**
- * What `packSlots` charges for placing `members[i]`'s box at (`x`, `y`)
+ * What `findSlots` charges for placing `body`'s box at (`x`, `y`)
  * square on to a neighbour already placed: for every placed box it sits
  * beside or above, within a box of it, the share of their facing sides
  * that overlap past ALIGNED_SHARE, squared. Zero for a box offset by half
  * a box or more, so the cheapest spots are the staggered ones.
  */
-function alignmentCost(members: SimBody[], i: number, x: number, y: number, boxW: number, boxH: number): number {
-  const e = members[i].extent
+function alignmentCost(placed: SimBody[], body: SimBody, x: number, y: number, boxW: number, boxH: number): number {
+  const e = body.extent
   let cost = 0
-  for (let j = 0; j < i; j++) {
-    const o = members[j]
+  for (const o of placed) {
     const overX = Math.min(x + e.right, o.slotX + o.extent.right) - Math.max(x + e.left, o.slotX + o.extent.left)
     const overY = Math.min(y + e.top, o.slotY + o.extent.top) - Math.max(y + e.bottom, o.slotY + o.extent.bottom)
     let share = 0
@@ -1101,43 +1320,27 @@ function alignmentCost(members: SimBody[], i: number, x: number, y: number, boxW
 }
 
 /**
- * How far from (`ox`, `oy`) along (`ux`, `uy`) `members[i]`'s box first
- * clears the boxes of `members[0..i-1]`, already placed at their slots.
- * Each placed box rules out one stretch of the ray (where it runs through
- * that box grown by the newcomer's, SAME_GAP and the pair's `organicAir`);
- * the answer is the nearest point outside all of them.
+ * How far from (`ox`, `oy`) along (`ux`, `uy`) a box first clears all of
+ * `walls`, each by its own gap. Each wall rules out one stretch of the ray
+ * (`throughBox`); the answer is the nearest point outside all of them.
  */
 function clearAlong(
-  members: SimBody[],
-  air: number[],
-  i: number,
+  e: Extent,
+  walls: Array<{ box: Extent; gap: number }>,
   ox: number,
   oy: number,
   ux: number,
   uy: number
 ): number {
-  const e = members[i].extent
   let t = 0
   // Each pass moves t past every stretch it sits in; t only grows, so a
-  // stretch passed is never re-entered and i + 1 passes always end free.
-  for (let pass = 0; pass <= i; pass++) {
+  // stretch passed is never re-entered and one pass per wall always ends free.
+  for (let pass = 0; pass <= walls.length; pass++) {
     let moved = false
-    for (let j = 0; j < i; j++) {
-      const o = members[j]
-      const gap = SAME_GAP + (air[i] + air[j]) / 2
-      const [inX, outX] = slab(
-        o.slotX + o.extent.left - e.right - gap - ox,
-        o.slotX + o.extent.right - e.left + gap - ox,
-        ux
-      )
-      const [inY, outY] = slab(
-        o.slotY + o.extent.bottom - e.top - gap - oy,
-        o.slotY + o.extent.top - e.bottom + gap - oy,
-        uy
-      )
-      const enter = Math.max(inX, inY)
-      const leave = Math.min(outX, outY)
-      if (enter < leave && t >= enter && t < leave) {
+    for (const { box, gap } of walls) {
+      const [enter, leave] = throughBox(e, box, gap, ox, oy, ux, uy)
+      // Resting against the wall, to within rounding, is clear of it.
+      if (enter < leave && t >= enter && t < leave - 1e-9) {
         t = leave
         moved = true
       }
@@ -1145,6 +1348,21 @@ function clearAlong(
     if (!moved) break
   }
   return t
+}
+
+/** The stretch of the ray from (`ox`, `oy`) where a body's box `e` comes within `gap` of `wall`; empty when it ends before it starts. */
+function throughBox(
+  e: Extent,
+  wall: Extent,
+  gap: number,
+  ox: number,
+  oy: number,
+  ux: number,
+  uy: number
+): [number, number] {
+  const [inX, outX] = slab(wall.left - e.right - gap - ox, wall.right - e.left + gap - ox, ux)
+  const [inY, outY] = slab(wall.bottom - e.top - gap - oy, wall.top - e.bottom + gap - oy, uy)
+  return [Math.max(inX, inY), Math.min(outX, outY)]
 }
 
 /** The stretch of the ray `t · u` (one axis of it) that lies between `lo` and `hi`. */
@@ -1214,7 +1432,10 @@ export function separation(min: number, d: number, sameTag: boolean): number {
 
 // --- The tick ----------------------------------------------------------------
 
-/** Scratch barycentre accumulators, keyed by tag — reused across ticks so the loop allocates per tag, not per body. */
+/**
+ * Where each clump's middle is now: the point its slots are measured from,
+ * read back off its bodies, weighted by radius. At rest it is the clump's home.
+ */
 interface Centre {
   x: number
   y: number
@@ -1225,21 +1446,21 @@ interface Centre {
 
 /**
  * How far from its slot a body is still on its way there, as a fraction of
- * its box's height. Two tag-mates either of which is further than this
- * from its slot do not push each other: the slots never overlap, so they
- * only meet in passing, and pushing each other aside there sent a clump
- * that had to rearrange itself (a planet joining, a moon widening one) the
- * long way round its neighbours. Measured on the six-planet fixture shaken
- * back onto its spiral: up to 512 ticks to sleep with every pair pushing,
- * under 160 with this.
+ * its box's height. Two bodies either of which is further than this from its
+ * slot do not push each other: slots never overlap, so they only meet in
+ * passing, and pushing each other aside there sent a clump that had to
+ * rearrange itself the long way round its neighbours, and let a planet on
+ * its way to another tag scatter every clump it crossed.
  */
 const TRAVELLING = 0.5
 
-/** Whether `body` is still on its way to its slot. A body in hand never is: its tag-mates keep off it. */
-function travelling(body: SimBody, centre: Centre): boolean {
-  if (body.drag) return false
-  const dx = centre.x + body.slotX - body.x
-  const dy = centre.y + body.slotY - body.y
+/** Whether `body` is still on its way to its slot. A body in hand never is: the others keep off it. */
+function travelling(sim: SimState, body: SimBody, centre: Centre | undefined): boolean {
+  if (body.drag || !centre) return false
+  // While one of the clump is in hand, the slots ride along with it.
+  const at = (centre.held ? undefined : sim.homes.get(body.tagId)) ?? centre
+  const dx = at.x + body.slotX - body.x
+  const dy = at.y + body.slotY - body.y
   return Math.hypot(dx, dy) > TRAVELLING * (body.extent.top - body.extent.bottom)
 }
 
@@ -1247,7 +1468,6 @@ function tick(sim: SimState): void {
   const hole = sim.hole
   const holeLabel = hole && holeLabelBox(hole, HOLE_LABEL_SCRATCH)
 
-  // Radius-weighted barycentre per tag.
   const centres = new Map<number, Centre>()
   for (const body of sim.bodies.values()) {
     let centre = centres.get(body.tagId)
@@ -1256,14 +1476,11 @@ function tick(sim: SimState): void {
       centres.set(body.tagId, centre)
     }
     if (body.drag && sim.clumpStays) {
-      // Counted as if it stood in its slot: `c = Σ r·x / W` with its own
-      // `x = c + slot`, solved for `c`.
-      centre.x += body.slotX * body.r
-      centre.y += body.slotY * body.r
+      // The rest say where the clump is.
       continue
     }
-    centre.x += body.x * body.r
-    centre.y += body.y * body.r
+    centre.x += (body.x - body.slotX) * body.r
+    centre.y += (body.y - body.slotY) * body.r
     centre.w += body.r
     if (body.drag) centre.held = true
   }
@@ -1294,12 +1511,13 @@ function tick(sim: SimState): void {
     body.ay = 0
     if (body.drag) continue
     const centre = centres.get(body.tagId)
+    const passing = travelling(sim, body, centre)
     const anchor = sim.homes.get(body.tagId)
     let ax = 0
     let ay = 0
     if (centre) {
-      // To its slot, which rides on the barycentre — so dragging one body
-      // moves the barycentre and the rest of the clump trails after it.
+      // To its slot, which rides on the clump's middle — so dragging one body
+      // moves the middle and the rest of the clump trails after it.
       ax += (centre.x + body.slotX - body.x) * COHESION_K
       ay += (centre.y + body.slotY - body.y) * COHESION_K
       // The whole clump home, every body alike — except while one of it is
@@ -1320,8 +1538,8 @@ function tick(sim: SimState): void {
       const ux = d > 0 ? dx / d : body.id < other.id ? 1 : -1
       const uy = d > 0 ? dy / d : 0
       const same = other.tagId === body.tagId
-      // Two tag-mates on their way to their slots pass through each other.
-      if (same && centre && (travelling(body, centre) || travelling(other, centre))) continue
+      // A body on its way to its slot passes through the others.
+      if (passing || travelling(sim, other, same ? centre : centres.get(other.tagId))) continue
       const min = contact(other.extent, body.extent, ux, uy, same ? SAME_GAP : CROSS_GAP, CONTACT_NORMAL)
       if (d < min) {
         const nx = CONTACT_NORMAL.x

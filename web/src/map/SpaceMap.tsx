@@ -69,6 +69,7 @@ import {
   planetOutline,
   settledCopy,
   rehomeTarget,
+  placeCorner,
   reconcileSimulation,
   settleSimulation,
   simulationAwake,
@@ -800,6 +801,8 @@ export function SpaceMap({
   const simFor = useRef(shownId)
   const lastModel = useRef<SceneModel | null>(null)
   const holeFlashRef = useRef(0)
+  /** Where the trash sits on the map (`placeCorner`); the scene model only says where it would. */
+  const cornerRef = useRef<Position | null>(null)
   const reduced = prefersReducedMotion()
   // The reconciled simulation IS the memo's value — it lives in a ref so the
   // frame loop can mutate it without a render, and returning it here is what
@@ -849,7 +852,8 @@ export function SpaceMap({
     )
     const input: SimInput = {
       bodies: [...planets, ...groups],
-      anchors: model.anchors.map(({ tagId, x, y }) => ({ tagId, x, y })),
+      anchors: model.anchors,
+      sizing: JSON.stringify([planetScale, font, pillMode]),
       // The label column too, so resting bodies are kept off it as well as
       // out of the round halo. None at all while the trash is hidden.
       hole: trashShown
@@ -860,6 +864,7 @@ export function SpaceMap({
     lastModel.current = model
     reconcileSimulation(simRef.current, input)
     startFrom(simRef.current, starts)
+    if (shownId === null) cornerRef.current = placeCorner(simRef.current, model.hole, cornerRef.current)
     // A planet in hand can be held over another only where groups are made.
     simRef.current.dragPasses = groupsOn && shownId === null
     simRef.current.clumpStays = shownId !== null
@@ -867,6 +872,9 @@ export function SpaceMap({
     if (reduced || swapped) settleSimulation(simRef.current)
     return simRef.current
   }, [model, crewId, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
+
+  const { x: cornerX, y: cornerY } = cornerRef.current ?? model.hole
+  const hole = useMemo(() => ({ x: cornerX, y: cornerY, count: model.hole.count }), [cornerX, cornerY, model.hole.count])
 
   const { panTo, cancel: cancelPan } = usePanTo(setCamera)
   const { zoomBy, cancel: cancelZoom } = useZoomTo(setCamera)
@@ -1422,7 +1430,7 @@ export function SpaceMap({
     const whole = tagId === undefined
     const suns = sunsOn && whole ? useSunState.getState().suns : []
     const bodiesAt = (zoom: number): FitBody[] => [
-      ...(trashShown && whole ? [{ x: model.hole.x, y: model.hole.y, r: HOLE_DROP_RADIUS * bodyZoomFactor(zoom) }] : []),
+      ...(trashShown && whole ? [{ x: hole.x, y: hole.y, r: HOLE_DROP_RADIUS * bodyZoomFactor(zoom) }] : []),
       ...suns.map((sun) => ({ ...sun.position, r: SUN_REACH * bodyZoomFactor(zoom) * planetScale })),
       ...planets,
     ]
@@ -1435,7 +1443,7 @@ export function SpaceMap({
     // everything" that parks half the sessions under the sidebar or the
     // detail panel has not shown them.
     return fitViewTo(bodiesAt, viewport, mapInsets)
-  }, [sim, model.hole.x, model.hole.y, mapInsets, leavingIds, trashShown, sunsOn, planetScale])
+  }, [sim, hole.x, hole.y, mapInsets, leavingIds, trashShown, sunsOn, planetScale])
 
   const handleFitTag = useCallback(
     (tagId?: number) => {
@@ -1702,7 +1710,7 @@ export function SpaceMap({
 
           {sunsOn && (
             <LimitSuns
-              hole={model.hole}
+              hole={hole}
               planetScale={planetScale}
               layerRef={sunLayerRef}
               pressRef={sunPressRef}
@@ -1712,7 +1720,7 @@ export function SpaceMap({
 
           {trashShown && (
             <Hole
-              hole={model.hole}
+              hole={hole}
               flashRef={holeFlashRef}
               simRef={simRef}
               dragRef={bodyDragRef}
