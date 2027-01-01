@@ -20,7 +20,7 @@ import { Hooks } from './hooks.js';
 import { LOGIN_LOST, PLAN_CALL, callRow, callsOf, failedAs, failureRow, failureText, noticeRow, resultRow } from './items.js';
 import { Loop } from './loop.js';
 import { McpServers } from './mcp.js';
-import { fenceConfig, fencedSettings, isPlanMode, modeName, threadSettings } from './modes.js';
+import { fenceConfig, fenceOfProcess, fencedSettings, holdsFence, isPlanMode, modeName, threadSettings, type Fence } from './modes.js';
 import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
 import { CodexUnavailableError, connect, greet, letGo, whileStarting, type Connection, type StartAppServer } from './process.js';
@@ -150,6 +150,8 @@ export class CodexSession implements DriverSession {
   private readonly steered = new Map<string, Outgoing>();
   private readonly listeners = new Set<() => void>();
 
+  /** What it may write to, where that is some paths only. */
+  private readonly fence: Fence | null;
   private readonly main: Loop;
   private readonly agents: Agents;
   private readonly terminals: Terminals;
@@ -173,6 +175,8 @@ export class CodexSession implements DriverSession {
   private readonly toldTaken = new Set<string>();
 
   constructor(private readonly start: DriverStart, private readonly host: DriverHost, private readonly deps: CodexSessionDeps) {
+    const { writesOnly } = start.tools.extra ?? {};
+    this.fence = writesOnly ? fenceOfProcess(writesOnly) : null;
     this.model = start.model ?? null;
     this.effort = start.effort ?? null;
     // The model goes with the thread; the effort only with a turn.
@@ -455,8 +459,8 @@ export class CodexSession implements DriverSession {
   }
 
   private async openThread() {
-    const { cwd, model, appendix, fork, rewind, tools } = this.start;
-    const fence = tools.extra?.writesOnly;
+    const { cwd, model, appendix, fork, rewind } = this.start;
+    const { fence } = this;
     this.threadMode = this.mode;
     const options = {
       cwd, ...this.settingsOf(this.mode),
@@ -471,14 +475,14 @@ export class CodexSession implements DriverSession {
     const thread = openThread(answer);
     if (!thread) throw new Error('Codex answered with no conversation');
     // Started in any other sandbox it could write to the paths of others.
-    if (fence && thread.permissions !== options.permissions) throw new Error('This Codex did not take the paths the session may write to. Update Codex, and start it again.');
+    if (fence && (thread.permissions !== options.permissions || !holdsFence(fence, thread))) throw new Error('This Codex did not keep to the paths the session may write to. Update Codex, and start it again.');
     if (rewind && !fork) await this.revert(thread.id, rewind);
     return thread;
   }
 
   /** What a mode is to Codex's thread, for a session that may write to some paths only as well. */
   private settingsOf(mode: string) {
-    return this.start.tools.extra?.writesOnly ? fencedSettings(mode) : threadSettings(mode);
+    return this.fence ? fencedSettings(mode, this.fence) : threadSettings(mode);
   }
 
   /** The conversation the session starts with, taken on or copied; null when there is none. */

@@ -4,6 +4,7 @@ import {
   CREW_LIMIT_DEFAULT, CREW_NAME_MAX,
   type CrewAgentFile, type CrewRole, type CrewScope, type CrewTemplate, type CrewTemplateBody,
 } from '@orbital/shared/crew'
+import { setupProblem } from '../../lib/crew'
 import { shortenPath } from '../../lib/format'
 import { newRole } from '../../store/crew'
 
@@ -50,11 +51,8 @@ export function freeName(name: string, taken: readonly string[]): string {
 /** Why the draft cannot be saved yet, in the editor's words; null when it can. */
 export function draftProblem(draft: CrewDraft): string | null {
   if (!draft.name.trim()) return 'not saved · needs a name'
-  const names = draft.roles.map((r) => r.name.trim().toLowerCase())
-  if (names.length === 0) return 'not saved · needs a role'
-  if (names.includes('')) return 'not saved · a role needs a name'
-  if (new Set(names).size < names.length) return 'not saved · two roles have the same name'
-  return null
+  const problem = setupProblem(draft)
+  return problem && `not saved · ${problem}`
 }
 
 /** A copy of an agent file: nothing ties the two together afterwards. */

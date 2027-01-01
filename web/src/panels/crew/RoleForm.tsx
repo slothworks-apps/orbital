@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { CrewRole } from '@orbital/shared/crew'
-import { memberProviders, takesMode, WHOLE_PATHS, withProvider } from '../../lib/crew'
-import { BUILT_IN_MODES, providerCatalog, providerModes } from '../../lib/providers'
+import { ITS_OWN_MEMBERS, roleAgent, WHOLE_PATHS, withProvider } from '../../lib/crew'
+import { BUILT_IN_MODES, providerModes } from '../../lib/providers'
 import { permissionMode } from '../../lib/permissionModes'
 import { useOrbital } from '../../store/store'
 import { useProviders } from '../../store/useProviders'
@@ -45,11 +45,8 @@ export function RoleForm({ role, onChange, machine }: {
   machine?: string
 }) {
   const claudeModels = useOrbital((s) => s.models)
-  const providers = useProviders(machine)
-  const agents = memberProviders(providers, role)
-  const chosen = agents.find((p) => p.id === role.provider)
-  const models = providerCatalog(chosen) ?? claudeModels
-  const modes = providerModes(role.provider ?? undefined, chosen) ?? BUILT_IN_MODES
+  const { agents, agent, models, takesMode } = roleAgent(role, useProviders(machine), claudeModels)
+  const modes = providerModes(role.provider ?? undefined, agent) ?? BUILT_IN_MODES
   const set = (change: Partial<CrewRole>) => onChange({ ...role, ...change })
   // Typed as text: a comma being written must not lose its place.
   const [paths, setPaths] = useState(role.territory.join(', '))
@@ -129,7 +126,7 @@ export function RoleForm({ role, onChange, machine }: {
             onChange={(model) => set({ model: model === LEADS ? null : model })}
           />
         </Field>
-        {writes && takesMode(chosen) && (
+        {writes && takesMode && (
           <Field label="PERMISSION MODE">
             <Select
               aria-label="Permission mode"
@@ -163,13 +160,13 @@ export function RoleForm({ role, onChange, machine }: {
           ) : (
             territory
           )}
-          {shared && !takesMode(chosen) && <p className="fs-12 leading-[1.5] text-ink-600/88">{WHOLE_PATHS}</p>}
+          {shared && !takesMode && <p className="fs-12 leading-[1.5] text-ink-600/88">{WHOLE_PATHS}</p>}
         </Field>
       )}
       <div className="flex items-center gap-3.5 border-t border-line/10 pt-[11px]">
         <div className="flex-1">
           <div className="fs-13 font-semibold text-ink-100">May start its own members</div>
-          <div className="mt-[3px] fs-12 leading-[1.45] text-ink-900/85">They work under it and count towards the limit.</div>
+          <div className="mt-[3px] fs-12 leading-[1.45] text-ink-900/85">They work under it and count towards the limit.{takesMode ? '' : ` ${ITS_OWN_MEMBERS}`}</div>
         </div>
         <SwitchButton size="md" label="May start its own members" on={role.startsMembers} onChange={(startsMembers) => set({ startsMembers })} />
       </div>

@@ -15,12 +15,13 @@ import {
   type CrewRole,
   type CrewView,
 } from '@orbital/shared/crew'
-import { isKnownProvider, providerNameOf, sessionHas, type ApiProvider } from '@orbital/shared/providers'
+import { DEFAULT_PROVIDER, isKnownProvider, providerNameOf, type ApiProvider } from '@orbital/shared/providers'
 import { actionOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
 import { inputSummary, planText } from './decisionCard'
+import { providerCatalog } from './providers'
 import { laidIn } from './harnessSession'
 import { capital, groupState, numberWord, type GroupState } from './galaxies'
-import { type ApiSession, type ChatMessage, type CrewLine, type PendingDecision, type SessionStateKey, type SessionStatus } from './types'
+import { type ApiSession, type ChatMessage, type CrewLine, type OrbitalModel, type PendingDecision, type SessionStateKey, type SessionStatus } from './types'
 
 export { CREW_ENABLED_KEY }
 
@@ -233,23 +234,48 @@ export function roleLine(role: CrewRole, leadMode: string): string {
 export const withProvider = (role: CrewRole, provider: string | null): CrewRole =>
   ((role.provider ?? null) === provider ? role : { ...role, provider, model: null, mode: null })
 
-/** The agents a role can be given: those that are ready and can be a member, and the one it has, whatever became of it. */
-export const memberProviders = (providers: readonly ApiProvider[], role: Pick<CrewRole, 'provider'>): ApiProvider[] =>
-  providers.filter((p) => p.id === role.provider || (p.status === 'ready' && p.capabilities.crewMember === true))
+/** The agents a role can be given: those that are ready and can be a member. */
+export const memberProviders = (providers: readonly ApiProvider[]): ApiProvider[] =>
+  providers.filter((p) => p.status === 'ready' && p.capabilities.crewMember === true)
 
-/** An agent that cannot lead follows the mode of a lead on another: a mode of the role's own would change nothing. */
-export const takesMode = (agent: ApiProvider | undefined): boolean => agent === undefined || sessionHas(agent, 'crew')
+/** What a role's form offers: its agents, the one it has among them whatever became of it, and that one's own models. */
+export function roleAgent(role: Pick<CrewRole, 'provider'>, providers: readonly ApiProvider[], claudeModels: OrbitalModel[]): {
+  agents: { id: string; name: string }[]
+  agent: ApiProvider | undefined
+  models: OrbitalModel[]
+  /** A mode of its own changes nothing for an agent that cannot lead: it follows the lead's. */
+  takesMode: boolean
+} {
+  const id = role.provider ?? null
+  const ready = memberProviders(providers)
+  const agent = id === null ? undefined : providers.find((p) => p.id === id)
+  const claudes = id === null || id === DEFAULT_PROVIDER
+  return {
+    agents: id === null || ready.some((p) => p.id === id) ? ready : [...ready, { id, name: providerNameOf(id, agent?.name) }],
+    agent,
+    models: providerCatalog(agent) ?? (claudes ? claudeModels : []),
+    takesMode: claudes || agent?.capabilities.crew === true,
+  }
+}
 
-/** What such an agent can be kept to, said where its paths are written. */
+/** The mode a role's row marks with a dot, or null where it has none of its own to say. */
+export const markedMode = (role: CrewRole, leadMode: string): string | null =>
+  (role.access === 'read' ? null : role.mode ?? (role.provider ? null : leadMode))
+
+/** What an agent that is held by its sandbox can be kept to, and what it cannot hand on. */
 export const WHOLE_PATHS = 'Whole folders and files only: src/api, not src/*.ts.'
+export const ITS_OWN_MEMBERS = 'Its members only read, or have a tree of their own.'
+
+/** Whether the crew can be changed from here. An Orbital from before that names no `crewMember`. */
+export const canEditCrew = (session: Pick<ApiSession, 'capabilities' | 'crewLeadId' | 'crew' | 'provider' | 'status'>): boolean =>
+  canPauseCrew(session) && session.capabilities?.crewMember === true
 
 /** What keeps a crew as the user left it from being saved, or null. */
 export function setupProblem({ roles }: Pick<CrewSetup, 'roles'>): string | null {
-  if (roles.length === 0) return 'A crew needs at least one role.'
   const names = roles.map((r) => r.name.trim().toLowerCase())
-  if (names.includes('')) return 'Every role needs a name.'
-  const twice = roles.find((_, i) => names.indexOf(names[i]) !== i)
-  return twice ? `Two roles are called ${twice.name.trim()}.` : null
+  if (names.length === 0) return 'needs a role'
+  if (names.includes('')) return 'a role needs a name'
+  return new Set(names).size < names.length ? 'two roles have the same name' : null
 }
 
 /** What removing a member does, before it is done. */

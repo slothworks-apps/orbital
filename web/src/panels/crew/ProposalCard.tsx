@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { CREW_LIMIT_MAX, CREW_ROLES_MAX, type CrewProposal, type CrewRole } from '@orbital/shared/crew'
-import { roleLine, type Crew } from '../../lib/crew'
+import { markedMode, roleLine, type Crew } from '../../lib/crew'
 import { isPhone } from '../../lib/platform'
 import { answerProposal, newRole } from '../../store/crew'
 import { useOrbital } from '../../store/store'
@@ -16,9 +16,10 @@ import { RoleForm, withAccess } from './RoleForm'
 
 /** One role of a proposal or a template (86d, 86e ROLES). `end` is what stands at its right. */
 export function RoleRow({ role, leadMode, name, foot, end }: { role: CrewRole; leadMode: string; name?: ReactNode; foot?: ReactNode; end?: ReactNode }) {
+  const dot = markedMode(role, leadMode)
   return (
     <div className="flex items-start gap-2.5 border-t border-line/8 py-[9px]">
-      <span className="w-2 flex-none pt-1.5">{role.access === 'write' && <ModeDot mode={role.mode ?? leadMode} size={8} />}</span>
+      <span className="w-2 flex-none pt-1.5">{dot && <ModeDot mode={dot} size={8} />}</span>
       <div className="min-w-0 flex-1">
         {name ?? <div className="fs-13 leading-[1.35] font-semibold text-ink-100">{role.name}</div>}
         <div className="mt-1 font-mono fs-10.5 leading-[1.5] text-ink-900/80 [overflow-wrap:anywhere]">{roleLine(role, leadMode)}</div>
@@ -63,6 +64,7 @@ export function ProposalCard({ leadId, crew, proposal, readOnly = false }: { lea
   const [opened, setOpened] = useState<string | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const machine = useOrbital((s) => s.sessions[leadId]?.machine?.id)
   const more = proposal.kind === 'more'
   const inUse = crew.members.filter((m) => m.state !== 'ended').length
   const limitNow = crew.crew?.limit ?? 0
@@ -130,7 +132,7 @@ export function ProposalCard({ leadId, crew, proposal, readOnly = false }: { lea
                 </span>
               }
             />
-            {opened === role.id && <div className="pb-3.5 pl-[18px]"><RoleForm role={role} onChange={change} /></div>}
+            {opened === role.id && <div className="pb-3.5 pl-[18px]"><RoleForm role={role} machine={machine} onChange={change} /></div>}
           </div>
         ))}
         <div className="flex items-center gap-1.5 border-t border-line/8 pt-[9px] fs-12.5">

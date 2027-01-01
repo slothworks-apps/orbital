@@ -82,6 +82,10 @@ describe('a territory', () => {
     symlinkSync(base, join(base, 'tree', 'link'));
     try {
       expect(fenceOf(join(base, 'tree'), ['link/x']).ok).toBe(false);
+      // A member can make a link where its paths are to be, to the rest of the tree.
+      mkdirSync(join(base, 'tree', 'src'));
+      symlinkSync('..', join(base, 'tree', 'src', 'new'));
+      expect(fenceOf(join(base, 'tree'), ['src/new']).ok).toBe(false);
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
@@ -328,6 +332,30 @@ describe('a member on another agent than its lead', () => {
     expect(stopped).toEqual([id]);
     expect(delivered.filter((d) => d.to === id)).toHaveLength(1);
     expect(service.writesOnly(id)).toEqual(['/srv/app/docs']);
+  });
+
+  it('keeps its paths from others until its process is gone, whatever it reported or became', async () => {
+    const { start, service, status } = setup([coder(), role({ name: 'Developer' })]);
+    const id = await start(['src'], 'lead', 'Coder');
+    service.report(id, 'done', 'ok');
+    await expect(start(['src/api'])).rejects.toThrow(/Coder is working in/);
+    expect(service.refuseEdit('lead', '/srv/app/src/a.ts')).toMatch(/Coder is working there/);
+    await service.assign('lead', { member: 'Coder', title: 'Next', text: 'x', territory: ['docs'] });
+    const [role1, role2] = service.crew('lead')!.roles;
+    await service.change('lead', { roles: [{ ...role1, access: 'read' }, role2] });
+    await expect(start(['docs'])).rejects.toThrow(/Coder is working in/);
+    status.set(id, 'needs_input');
+    service.settled(id, true);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(start(['src', 'docs'])).resolves.toBeDefined();
+  });
+
+  it('gives a role without an agent the lead\'s, whoever starts it', async () => {
+    const { db, start, launched } = setup([coder(), role({ name: 'Reviewer', access: 'read', model: 'opus' })]);
+    db.update(sessions).set({ claudeDirId: 7 }).where(eq(sessions.id, 'lead')).run();
+    const id = await start(['src'], 'lead', 'Coder');
+    await start([], id, 'Reviewer');
+    expect(launched[1]).toMatchObject({ provider: 'claude', model: 'opus', claudeDirId: 7, permissionMode: 'default' });
   });
 
   it('is narrowed with the lead, in its own agent\'s words', async () => {
@@ -637,6 +665,42 @@ describe('the user\'s hand on it', () => {
     await expect(service.assign('lead', { member: 'Developer', title: 'T', text: 'x', territory: ['src'] })).rejects.toThrow(/let Developer go/);
     await expect(start(['src'])).resolves.toBeDefined();
     await expect(service.removeMember('lead', 'nobody')).rejects.toThrow(/no such member/);
+  });
+
+  it('hears of a member that ended its turn with a changed role still to be read', async () => {
+    const { start, service, rest, delivered } = setup();
+    const dev = await start(['src']);
+    const [developer, reviewer] = service.crew('lead')!.roles;
+    await service.change('lead', { roles: [{ ...developer, instructions: 'New.' }, reviewer] });
+    await rest(dev);
+    expect(service.assignments('lead')[0].state).toBe('done');
+    await rest('lead');
+    expect(delivered.some((d) => d.to === 'lead' && /sent no report/.test(d.text))).toBe(true);
+  });
+
+  it('wakes the member that waited for one the user removed, and ends one being started', async () => {
+    const { start, service, rest, delivered, row, launched } = setup();
+    const dev = await start(['src']);
+    const child = await start(['src/api'], dev);
+    await rest(dev);
+    await service.removeMember('lead', child);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(delivered.at(-1)).toMatchObject({ to: dev });
+    const late = start(['src/web'], dev);
+    const [, refused] = await Promise.all([service.removeMember('lead', dev), late.then(() => null, (e: Error) => e.message)]);
+    expect(refused).toMatch(/let you go/);
+    expect(row(launched.at(-1)!.id).ended_at).not.toBeNull();
+  });
+
+  it('takes no change of a crew that is another by now, and doubles nothing a proposal brings', async () => {
+    const { service } = setup();
+    const read = service.setup('lead')!;
+    const asked = service.propose('lead', { said: 'x', limit: 6, roles: [{ name: 'Tester', access: 'write' }] });
+    await service.change('lead', { ...read, limit: 9, roles: [...read.roles, role({ name: 'Tester' })] });
+    await expect(service.change('lead', { ...read, limit: 1 })).rejects.toThrow(/changed meanwhile/);
+    service.answer('lead', asked.id, { approve: true });
+    expect(service.crew('lead')).toMatchObject({ limit: 9 });
+    expect(service.crew('lead')!.roles.map((r) => r.name)).toEqual(['Developer', 'Reviewer', 'Tester']);
   });
 
   it('shows members as ordinary sessions once it is switched off', async () => {

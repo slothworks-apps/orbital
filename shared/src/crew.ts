@@ -23,7 +23,7 @@ export interface CrewRole {
   id: string;
   name: string;
   instructions: string;
-  /** The agent its members run on; absent or null, the one of whoever starts them. */
+  /** The agent its members run on; absent or null, the lead's. */
   provider?: string | null;
   /** The provider's own word for a model; null for the lead's. */
   model: string | null;
@@ -49,7 +49,10 @@ export interface CrewTemplateBody {
 }
 
 /** What the user may change of a crew that runs. */
-export type CrewSetup = Pick<CrewTemplateBody, 'roles' | 'limit' | 'leadInstructions'>;
+export type CrewSetup = Pick<CrewTemplateBody, 'roles' | 'limit' | 'leadInstructions'> & {
+  /** What was read, sent back with a change of it: refused (`crew_changed`) when the crew is another by now. */
+  version?: string;
+};
 
 export type CrewScope = { kind: 'global' } | { kind: 'project'; root: string; name: string };
 

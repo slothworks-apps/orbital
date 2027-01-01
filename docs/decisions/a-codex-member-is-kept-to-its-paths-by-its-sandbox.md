@@ -31,7 +31,13 @@ edit its sandbox allows, so Codex could not be a member.
 - **The profile holds for one process.** When an assignment is over the
   process ends, and the next one starts with the new paths in the same
   conversation.
-- A member whose Codex answers with another profile is not started.
+- **Until the process is gone the paths stay taken**, whatever the member
+  reported: nobody else is given them, and the lead does not write there.
+- The profile's name is new for each process, and the folders Codex says it
+  left open are compared with the ones asked for: Codex adds a project's own
+  configuration to a profile it can name. Otherwise the member is not started.
+- A path that goes through a link is refused. A member could make one where its
+  paths are to be, and would be let in wherever it leads.
 - A request to write outside the paths is declined without asking the user.
 - **Codex does not lead yet.** A lead has to stay out of the paths its
   members hold at the moment, and those change while its process runs.

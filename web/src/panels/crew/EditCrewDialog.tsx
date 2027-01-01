@@ -59,7 +59,7 @@ export function EditCrewDialog() {
       eyebrow="CREW"
       title={`Edit the crew of ${session?.title || 'this session'}`}
       onClose={saving ? () => {} : close}
-      footerCaption={problem ?? 'A new agent, model or place holds for new members only.'}
+      footerCaption={problem ? `not saved · ${problem}` : 'The lead is told at once. A new agent, model or place holds for new members only.'}
       footer={
         <>
           <Button variant="ghost" size="lg" onClick={close} disabled={saving}>Cancel</Button>
@@ -77,7 +77,7 @@ export function EditCrewDialog() {
               <TextArea size="sm" rows={9} aria-label="Instructions for the lead" value={draft.leadInstructions} onChange={(e) => setDraft({ ...draft, leadInstructions: e.target.value })} />
             </Field>
           </div>
-          <RolesEditor roles={draft.roles} machine={session?.machine?.id} cwd={session?.machine ? undefined : session?.cwd} onChange={(roles) => setDraft({ ...draft, roles })} />
+          <RolesEditor roles={draft.roles} leadMode={session?.permissionMode ?? undefined} machine={session?.machine?.id} cwd={session?.machine ? undefined : session?.cwd} onChange={(roles) => setDraft({ ...draft, roles })} />
         </div>
       )}
     </Dialog>

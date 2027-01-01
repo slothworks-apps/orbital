@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
-import type { CrewAgentFile, CrewRole, CrewTemplateBody, CrewView } from '@orbital/shared/crew';
+import type { CrewAgentFile, CrewProposal, CrewRole, CrewTemplateBody, CrewView } from '@orbital/shared/crew';
+import { providerNameOf } from '@orbital/shared/providers';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { EXAMPLE_TEMPLATES, type Checked, type CrewTemplates } from '../crew/templates.js';
 import { cut } from '../harness/drafter.js';
@@ -190,8 +191,14 @@ export function briefView<S>(view: CrewView<S>): CrewView<S> {
     members: view.members.map((m) => ({ ...m, role: quiet(m.role) })),
     assignments: view.assignments.filter((a) => newest.has(a.id) || current.has(a.id))
       .map((a) => ({ ...a, text: '', report: a.report && cut(a.report, BRIEF_REPORT_CHARS) })),
-    proposals: view.proposals.map((p) => (p.state === 'pending' ? p : { ...p, roles: p.roles.map(quiet) })),
+    proposals: view.proposals.map((p) => (p.state === 'pending' ? { ...p, said: withAgents(p) } : { ...p, roles: p.roles.map(quiet) })),
   };
+}
+
+/** What the lead said of its proposal, and who would run on another agent: a phone from before that is asked to approve it shows nothing of it. */
+function withAgents({ said, roles }: Pick<CrewProposal, 'said' | 'roles'>): string {
+  const others = roles.flatMap((r) => (r.provider ? [`${r.name} runs on ${providerNameOf(r.provider)}.`] : []));
+  return [said, ...others].filter(Boolean).join(' ');
 }
 
 /** `{ templateId }`, or `{ propose: true }`: null, the lead proposes one. */

@@ -94,7 +94,8 @@ the SDK. "Without it" is what Orbital would do for a provider that lacks it.
 | Append to the system prompt | ✅ | ✅ | 🟡 undocumented | ✅ | first message |
 | **Agents and context** | | | | | |
 | Subagents, with activity | ✅ | ✅ threads of their own; the task given to one is encrypted | 🟡 text only from files on disk | ✅ | no moons |
-| Lead a crew: refuse an edit before it runs, in every mode and for its subagents, and take away its own ways to ask the user | ✅ | ❌ asks only at the edge of the sandbox, so an edit outside a territory would pass | ❓ | ❓ | no crews (`crew` capability) |
+| Lead a crew: refuse an edit before it runs, in every mode and for its subagents | ✅ | ❌ asks only at the edge of the sandbox, so an edit outside a territory would pass | ❓ | ❓ | leads no crew (`crew` capability) |
+| Member of a crew: hold its writes to given paths, and take away its own ways to ask the user | ✅ | 🟡 by a sandbox profile of its own: whole folders and files, fixed for one process | ❓ | ❓ | not offered for a role (`crewMember` capability) |
 | Background tasks, list and stop | ✅ | ✅ 🧪 their end starts no turn, and they die with the process | 🟡 stop all only | ✅ | may read as done early |
 | Context usage | ✅ | 🟡 the total, not what fills it | ✅ | 🟡 | hide |
 | Compaction, with events | ✅ | ✅ sizes only from the context readings around it | 🟡 event ❓ | ✅ | hide |

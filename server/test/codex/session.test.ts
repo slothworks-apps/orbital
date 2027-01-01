@@ -32,8 +32,11 @@ async function waitedInVain() {
 const tool = (name: string, asks: boolean) => ({ name, asks, description: '', inputSchema: {}, handler: () => Promise.resolve({ content: [] }) });
 const TOOLS = { tools: [tool('look', false), tool('break', true)] } as unknown as SessionTools;
 
-async function started({ tools = false, mode = ':workspace', breaksOn = '', fence, profile }: {
-  tools?: boolean; mode?: string; breaksOn?: string; fence?: Partial<SessionTools>; profile?: string;
+/** Codex takes the profile it is given. */
+const TAKEN = 'taken';
+
+async function started({ tools = false, mode = ':workspace', breaksOn = '', fence, profile, roots = ['/p/src'] }: {
+  tools?: boolean; mode?: string; breaksOn?: string; fence?: Partial<SessionTools>; profile?: string; roots?: string[];
 } = {}) {
   const written: any[] = [];
   const events: DriverEvent[] = [];
@@ -51,7 +54,7 @@ async function started({ tools = false, mode = ':workspace', breaksOn = '', fenc
         write: (line) => {
           const message = JSON.parse(line);
           written.push(message);
-          const answers: Record<string, object> = { initialize: { userAgent: 'x/0.180.0' }, 'thread/start': { thread: { id: THREAD }, model: 'm', ...(profile ? { activePermissionProfile: { id: profile } } : {}) } };
+          const answers: Record<string, object> = { initialize: { userAgent: 'x/0.180.0' }, 'thread/start': { thread: { id: THREAD }, model: 'm', ...(profile ? { activePermissionProfile: { id: profile === TAKEN ? message.params?.permissions : profile }, sandbox: { type: 'workspaceWrite', writableRoots: roots } } : {}) } };
           if (answers[message.method]) queueMicrotask(() => say({ id: message.id, result: answers[message.method] }));
         },
       };
@@ -327,28 +330,31 @@ describe('a session that may write to some paths only', () => {
   const change = (id: string, path: string) => ({ id, type: 'fileChange', status: 'inProgress', changes: [{ path, kind: { type: 'update' }, diff: '+a' }] });
 
   it('runs in a sandbox of its own in every mode, and has nobody to ask', async () => {
-    const s = await started({ fence, profile: 'orbital-fenced', mode: ':danger-full-access' });
+    const s = await started({ fence, profile: TAKEN, mode: ':danger-full-access' });
     const { params } = s.calls('thread/start')[0];
-    expect(params).toMatchObject({ permissions: 'orbital-fenced', approvalPolicy: 'never', approvalsReviewer: 'user' });
-    expect(params.config['permissions.orbital-fenced']).toEqual({
+    expect(params).toMatchObject({ permissions: expect.stringMatching(/^orbital-writes-/), approvalPolicy: 'never', approvalsReviewer: 'user' });
+    expect(params.config[`permissions.${params.permissions}`]).toEqual({
       extends: ':read-only', filesystem: { ':tmpdir': 'write', ':slash_tmp': 'write', '/p/src': 'write' },
     });
     expect(s.served.tools?.tools.map(({ name }) => name)).toEqual(['look', 'break']);
     await s.session.setMode?.(':read-only');
     await s.turn('one');
-    expect(s.calls('turn/start')[0].params).toMatchObject({ permissions: 'orbital-fenced-reads' });
+    expect(s.calls('turn/start')[0].params).toMatchObject({ permissions: expect.stringMatching(/^orbital-reads-/) });
   });
 
   it('does not go on with a Codex that took another sandbox', async () => {
-    const s = await started({ fence, profile: ':workspace' });
-    s.session.send({ text: 'go', images: [] });
-    await settled();
-    expect(s.calls('turn/start')).toEqual([]);
-    expect(s.notices().join()).toMatch(/did not take the paths/);
+    // Another profile, or ours with a folder that the project's own configuration added.
+    for (const taken of [{ profile: ':workspace' }, { profile: TAKEN, roots: ['/p/src', '/p/docs'] }]) {
+      const s = await started({ fence, ...taken });
+      s.session.send({ text: 'go', images: [] });
+      await settled();
+      expect(s.calls('turn/start')).toEqual([]);
+      expect(s.notices().join()).toMatch(/did not keep to the paths/);
+    }
   });
 
   it('is told no outside them without a card, and asks for the rest as any other', async () => {
-    const s = await started({ fence, profile: 'orbital-fenced' });
+    const s = await started({ fence, profile: TAKEN });
     await s.turn('one');
     await s.begins(change('out', '/p/docs/a.md'));
     await s.ask(1, 'item/fileChange/requestApproval', { itemId: 'out' });

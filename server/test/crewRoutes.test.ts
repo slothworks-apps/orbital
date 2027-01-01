@@ -69,7 +69,7 @@ describe('the crew routes', () => {
 
   it('let the user, and no agent, change what a crew is made of', async () => {
     const url = '/api/sessions/lead/crew/setup';
-    expect((await app.inject(url)).json()).toEqual({ roles: [role], limit: 3, leadInstructions: '' });
+    expect((await app.inject(url)).json()).toMatchObject({ roles: [role], limit: 3, leadInstructions: '' });
     expect((await app.inject({ method: 'PUT', url, payload: { roles: [] } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url, payload: { limit: 4 } })).statusCode).toBe(200);
     expect((await app.inject(url)).json()).toMatchObject({ limit: 4 });

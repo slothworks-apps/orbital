@@ -9,7 +9,7 @@
  * restart loses nothing and several reports become one turn.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
@@ -161,6 +161,12 @@ export class CrewService {
   private readonly turned = new Set<string>();
   /** Members whose process ended with their assignment open. */
   private readonly died = new Set<string>();
+  /** Members whose process can still write where their last assignment let it, and where: nobody else gets those paths before it is gone. */
+  private readonly closing = new Map<string, string[]>();
+  /** Those whose process Orbital ends by itself now. */
+  private readonly stopping = new Set<string>();
+  /** Members the user let go, and with them whoever they were just starting. */
+  private readonly leaving = new Set<string>();
   /** Sessions whose agent was started with other tools than it should have now, and works. */
   private readonly outfitted = new Set<string>();
   private readonly settling = new Map<string, ReturnType<typeof setTimeout>>();
@@ -415,10 +421,14 @@ export class CrewService {
   /** Ends the process of a session that was started with the wrong tools, unless that would cut a turn off. */
   private async stopOutfitted(id: string): Promise<void> {
     if (this.deps.runner.status(id) === 'working' || this.deps.runner.pendingDecision(id)) return;
+    this.stopping.add(id);
     try {
       if (this.deps.runner.status(id) !== undefined) await this.deps.runner.stop(id);
-    } finally {
+      // Not where it failed: the process may live, and what it was started with.
       this.outfitted.delete(id);
+      this.closing.delete(id);
+    } finally {
+      this.stopping.delete(id);
     }
   }
 
@@ -506,7 +516,8 @@ export class CrewService {
     db.transaction((tx) => {
       tx.update(crewProposals).set({ state: answer.approve ? 'approved' : 'refused', roles, limit, savedAs, answeredAt: this.now() }).where(eq(crewProposals.id, proposalId)).run();
       if (!answer.approve) return;
-      if (crew) tx.update(crews).set({ roles: [...crew.roles, ...roles], limit }).where(eq(crews.leadId, leadId)).run();
+      // The user may have changed the crew since it was proposed: what they have by now is neither doubled nor taken back.
+      if (crew) tx.update(crews).set({ roles: [...crew.roles, ...roles.filter((r) => !crew.roles.some((had) => sameName(had.name, r.name)))], limit: answer.limit === undefined ? Math.max(limit, crew.limit) : limit }).where(eq(crews.leadId, leadId)).run();
       else tx.insert(crews).values({ leadId, templateName: savedAs, roles, limit, createdAt: this.now() }).run();
     });
     this.userActed(leadId);
@@ -526,7 +537,9 @@ export class CrewService {
   setup(leadId: string): CrewSetup | null {
     this.requireOn();
     const crew = this.crew(leadId);
-    return crew && { roles: crew.roles, limit: crew.limit, leadInstructions: crew.leadInstructions };
+    if (!crew) return null;
+    const { roles, limit, leadInstructions } = crew;
+    return { roles, limit, leadInstructions, version: createHash('sha256').update(JSON.stringify([roles, limit, leadInstructions])).digest('hex').slice(0, 16) };
   }
 
   /**
@@ -535,11 +548,13 @@ export class CrewService {
    * message. Where they work and on which model stays as they were started.
    * A role taken out starts nobody any more; its members keep it.
    */
-  async change(leadId: string, raw: { roles?: unknown; limit?: unknown; leadInstructions?: unknown }): Promise<void> {
+  async change(leadId: string, raw: { roles?: unknown; limit?: unknown; leadInstructions?: unknown; version?: unknown }): Promise<void> {
     this.requireOn();
     this.requireAble(leadId);
     const crew = this.crew(leadId);
     if (!crew) throw new CrewRefusal('This session leads no crew.', 'not_found');
+    const was = this.setup(leadId)!;
+    if (raw.version !== undefined && raw.version !== was.version) throw new CrewRefusal('The crew was changed meanwhile. Open it again to see how it is now.', 'crew_changed');
     const roles = checkRoles(raw.roles ?? crew.roles);
     if (!roles.ok) throw new CrewRefusal(roles.error, 'invalid_roles');
     if (new Set(roles.value.map((r) => r.id)).size < roles.value.length) throw new CrewRefusal('two roles have the same id', 'invalid_roles');
@@ -548,7 +563,7 @@ export class CrewService {
     const leadInstructions = raw.leadInstructions ?? crew.leadInstructions;
     if (typeof leadInstructions !== 'string' || leadInstructions.length > CREW_TEXT_MAX) throw new CrewRefusal('the lead\'s instructions are not valid', 'invalid_roles');
     const next = { roles: roles.value, limit: limit.value, leadInstructions: leadInstructions.trim() };
-    if (isDeepStrictEqual(next, this.setup(leadId))) return;
+    if (isDeepStrictEqual(next, { roles: was.roles, limit: was.limit, leadInstructions: was.leadInstructions })) return;
 
     const { db } = this.deps;
     const changed = this.members(leadId).flatMap((member) => {
@@ -558,16 +573,24 @@ export class CrewService {
       const role = moved ? { ...given, provider: member.role.provider ?? null, model: member.role.model, mode: member.role.mode } : given;
       return role && !isDeepStrictEqual(role, member.role) ? [{ member, role }] : [];
     });
+    for (const { member, role } of changed) {
+      const held = role.access === 'write' && member.role.access === 'read' ? this.held(member.sessionId) : null;
+      if (held) this.requireFree(leadId, { memberId: member.sessionId, ...member }, role, held.territory);
+    }
     db.transaction((tx) => {
       tx.update(crews).set(next).where(eq(crews.leadId, leadId)).run();
       for (const { member, role } of changed) tx.update(crewMembers).set({ role }).where(eq(crewMembers.sessionId, member.sessionId)).run();
     });
-    for (const parentId of new Set(changed.map(({ member }) => member.parentId))) await this.modeChanged(parentId);
+    // The crew is changed from here on: what fails for one member is said, and keeps nobody else from it.
+    const attempt = (id: string, run: () => Promise<void>) => run().catch((err: unknown) => this.deps.failed(id, 'changing a crew', err));
+    for (const parentId of new Set(changed.map(({ member }) => member.parentId))) await attempt(parentId, () => this.modeChanged(parentId));
     for (const { member, role } of changed) {
       // Its agent has the tools its old role gave it, and maybe its rights.
       if (role.startsMembers !== member.role.startsMembers || (role.access !== member.role.access && this.isFenced(member.sessionId))) {
+        // Its role said "writes" until now, and its process goes by that until it ends.
+        if (role.access === 'read') this.takeFence(member);
         this.outfitted.add(member.sessionId);
-        await this.stopOutfitted(member.sessionId);
+        await attempt(member.sessionId, () => this.stopOutfitted(member.sessionId));
       }
       const told = [
         role.instructions === member.role.instructions ? '' : `Your role now:\n${role.instructions || 'No instructions of its own.'}`,
@@ -587,15 +610,17 @@ export class CrewService {
   /** The user lets a member go, and those under it: they stop and end, and their places are free. */
   async removeMember(leadId: string, memberId: string): Promise<void> {
     const member = this.memberIn(leadId, memberId);
-    const all = this.members(leadId).map((m) => ({ ...m, session: { id: m.sessionId } }));
-    const gone = [member, ...membersUnder(all, memberId)];
-    for (const m of gone) {
+    // Whoever gave it work may have ended its turn to wait for the result, and has to be woken.
+    const awaited = this.held(memberId) !== null;
+    // One being started meanwhile is ended by `assign`, once it is there.
+    for (const m of [member, ...this.under(memberId)]) {
+      this.leaving.add(m.sessionId);
       await this.stopMember(m, 'never');
       const row = this.row(m.sessionId);
       if (this.member(m.sessionId) && row && this.deps.statusOf(row) !== 'ended') await this.host?.end(m.sessionId);
     }
     this.write({
-      leadId, from: leadId, to: member.parentId, quiet: true,
+      leadId, from: leadId, to: member.parentId, quiet: !awaited,
       part: { sessionId: memberId, role: ORBITAL, kind: 'note', title: `${member.label} left the crew`, text: `The user let ${member.label} go, with what it was working on. Its place is free; do not hand the same work out again unless they ask for it.` },
     });
   }
@@ -653,6 +678,7 @@ export class CrewService {
     const leadId = member?.leadId ?? caller;
     const crew = this.crew(leadId);
     if (!crew) throw new CrewRefusal('There is no crew yet. Propose one with crew_propose.', 'no_crew');
+    if (this.leaving.has(caller)) throw new CrewRefusal('The user let you go. End your turn.');
     if (member && !member.role.startsMembers) throw new CrewRefusal('Your role does not start members.');
     if (crew.paused) throw new CrewRefusal('The crew is paused; the user lets it continue. End your turn.', 'crew_paused');
     return { leadId, crew, member };
@@ -698,8 +724,6 @@ export class CrewService {
     }
 
     const parentRow = this.row(caller)!;
-    const modes = this.deps.modesOf(parentRow.provider);
-    const parentMode = parentRow.permission_mode ?? modes?.default ?? '';
     const leadRow = this.row(leadId);
     const leadModes = leadRow && this.deps.modesOf(leadRow.provider);
     if (leadModes && !mayStartMembers(leadModes, leadRow.permission_mode ?? '')) {
@@ -711,7 +735,7 @@ export class CrewService {
       const busy = this.held(existing.sessionId);
       if (busy) throw new CrewRefusal(`${existing.label} still has #${busy.id} (${busy.title}). Wait for its report, or stop it first.`);
     }
-    const provider = (existing ? this.row(existing.sessionId)?.provider : role.provider) ?? parentRow.provider;
+    const provider = (existing ? this.row(existing.sessionId)?.provider : role.provider) ?? leadRow?.provider ?? parentRow.provider;
     this.requireAgent(parentRow, provider, existing === null, role, place, territory);
     const memberId = existing?.sessionId ?? randomUUID();
     this.requireFree(leadId, { memberId, parentId: caller, place }, role, territory);
@@ -738,13 +762,13 @@ export class CrewService {
       const cwd = this.deps.workingDirOf(parentRow);
       const from = this.deps.describe(caller);
       if (!from || !this.host) throw new Error('Orbital is not ready to start sessions');
-      const same = provider === parentRow.provider;
-      const model = role.model ?? (same ? parentRow.model : null) ?? undefined;
-      const own = this.deps.modesOf(provider);
+      // Its account and its model are those of the nearest one above it on the same agent.
+      const kin = [caller, ...this.above(caller)].map((id) => this.row(id)).find((row) => row?.provider === provider);
+      const model = role.model ?? kin?.model ?? undefined;
       await this.host.launch({
-        id: memberId, leadId, cwd, title: label, provider, claudeDirId: parentRow.claude_dir_id,
+        id: memberId, leadId, cwd, title: label, provider, claudeDirId: (kin ?? parentRow).claude_dir_id,
         prompt: this.assignmentText(saved, true),
-        permissionMode: !own ? parentMode : same ? memberMode(own, role, parentMode) : memberModeAcross(modes, parentMode, own, role),
+        permissionMode: this.modeUnder(parentRow, provider, role),
         ...(model ? { model } : {}),
         from: { ...from, crew: [part] },
         ...(place === 'own' ? { worktree: { base: this.branchOf(cwd), branch: `crew/${slug(label)}-${memberId.slice(0, 6)}` } } : {}),
@@ -766,7 +790,22 @@ export class CrewService {
       await this.host.end(memberId);
       throw new CrewRefusal('The user ended the crew.');
     }
+    if ([memberId, ...this.above(memberId)].some((id) => this.leaving.has(id))) {
+      const row = this.row(memberId);
+      const started = this.member(memberId);
+      if (started) await this.stopMember(started, 'never');
+      if (row && this.deps.statusOf(row) !== 'ended') await this.host.end(memberId);
+      throw new CrewRefusal('The user let you go, and whom you were starting with you.');
+    }
     return { assignment: toAssignment(saved), member: label };
+  }
+
+  /** The mode a member on `provider` gets from its role and from the one that started it. */
+  private modeUnder(parent: SessionRow, provider: string, role: CrewRole): string {
+    const [from, own] = [this.deps.modesOf(parent.provider), this.deps.modesOf(provider)];
+    const parentMode = parent.permission_mode ?? from?.default ?? '';
+    if (!own) return parentMode;
+    return provider === parent.provider ? memberMode(own, role, parentMode) : memberModeAcross(from, parentMode, own, role);
   }
 
   /** Refuses an agent that cannot be a member, or cannot be kept to what the assignment gives it. */
@@ -793,6 +832,8 @@ export class CrewService {
   private takeFence(member: MemberRow): void {
     if (member.place === 'own' || member.role.access === 'read' || !this.isFenced(member.sessionId)) return;
     this.outfitted.add(member.sessionId);
+    const open = this.latest(member.sessionId)?.territory;
+    if (open && this.deps.runner.status(member.sessionId) !== undefined) this.closing.set(member.sessionId, open);
     this.settle(member.sessionId);
   }
 
@@ -807,7 +848,7 @@ export class CrewService {
     if (!member || !parent) return undefined;
     // One that shares a tree has no row yet when its agent first starts.
     const row = this.row(memberId);
-    if (!this.deps.fencesAtStart(row?.provider ?? member.role.provider ?? parent.provider)) return undefined;
+    if (!this.deps.fencesAtStart(row?.provider ?? member.role.provider ?? this.row(member.leadId)?.provider ?? parent.provider)) return undefined;
     if (member.role.access === 'read') return [];
     const root = this.treeRoot(row?.cwd ?? this.deps.workingDirOf(parent));
     const fence = fenceOf(root, member.place === 'own' ? ['.'] : this.held(memberId)?.territory ?? []);
@@ -864,10 +905,12 @@ export class CrewService {
   /** The members that hold paths in a tree, or in any but their own, with what gives them those. */
   private writers(leadId: string, tree?: string): { member: MemberRow; assignment: AssignmentRow }[] {
     return this.members(leadId).flatMap((member) => {
-      if (member.place === 'own' || member.role.access === 'read') return [];
+      const closing = this.closing.get(member.sessionId);
+      if (member.place === 'own' || (member.role.access === 'read' && !closing)) return [];
       if (tree !== undefined && this.treeOf(leadId, { memberId: member.sessionId, ...member }) !== tree) return [];
-      const assignment = this.held(member.sessionId);
-      return assignment ? [{ member, assignment }] : [];
+      const assignment = this.held(member.sessionId) ?? (closing ? this.latest(member.sessionId) : null);
+      // What it may still write beside its next assignment, until it starts anew.
+      return assignment ? [{ member, assignment: closing ? { ...assignment, territory: [...new Set([...assignment.territory, ...closing])] } : assignment }] : [];
     });
   }
 
@@ -993,6 +1036,11 @@ export class CrewService {
     return this.deps.db.select().from(crewMessages).where(and(eq(crewMessages.toId, id), isNull(crewMessages.deliveredAt))).orderBy(asc(crewMessages.id)).all();
   }
 
+  /** Whether something waits for a session that starts a turn of it. A quiet message goes with another and starts none. */
+  private hasWord(id: string): boolean {
+    return this.waitingFor(id).some((m) => m.quiet === 0);
+  }
+
   // ---- Turns ------------------------------------------------------------
 
   /** What a session said last: a member's stands in for a report it did not make, a lead's is shown with its crew. */
@@ -1018,7 +1066,8 @@ export class CrewService {
 
   /** The session's process is gone. A member that had not reported by then will not. */
   exited(sessionId: string): void {
-    const cut = this.isEnabled() && !this.outfitted.has(sessionId) && this.held(sessionId)?.state === 'open'
+    this.closing.delete(sessionId);
+    const cut = this.isEnabled() && !this.stopping.has(sessionId) && this.held(sessionId)?.state === 'open'
       && this.crew(this.rootLead(sessionId))?.paused === null && this.openUnder(sessionId).length === 0;
     if (cut) this.died.add(sessionId);
     this.settled(sessionId);
@@ -1102,7 +1151,7 @@ export class CrewService {
   private reportFor(member: MemberRow): void {
     const assignment = this.held(member.sessionId);
     if (assignment?.state !== 'open' || member.held === 1) return;
-    if (this.waitingFor(member.sessionId).length > 0 || this.openUnder(member.sessionId).length > 0) return;
+    if (this.hasWord(member.sessionId) || this.openUnder(member.sessionId).length > 0) return;
     if (this.deps.hasBackgroundWork(member.sessionId)) return;
     if (this.turned.has(member.sessionId)) this.closeReport(member, assignment, 'done', this.lastText.get(member.sessionId) ?? 'It said nothing.', true);
     else if (this.died.has(member.sessionId)) {
@@ -1151,10 +1200,13 @@ export class CrewService {
     if (turns) await this.deps.runner.interrupt(id);
   }
 
+  private under(id: string): MemberRow[] {
+    return membersUnder(this.members(this.rootLead(id)).map((m) => ({ ...m, session: { id: m.sessionId } })), id);
+  }
+
   /** The members under a session that are at work: whom its Stop asks about. */
   workingUnder(id: string): MemberRow[] {
-    const all = this.members(this.rootLead(id)).map((m) => ({ ...m, session: { id: m.sessionId } }));
-    return membersUnder(all, id).filter((m) => this.isBusy(m.sessionId));
+    return this.under(id).filter((m) => this.isBusy(m.sessionId));
   }
 
   /** Stops every member at work under a session, by the user. */
@@ -1281,8 +1333,7 @@ export class CrewService {
       const row = this.row(child.sessionId);
       const own = row && this.deps.modesOf(row.provider);
       if (!own) continue;
-      const parentMode = parent.permission_mode ?? modes.default;
-      const mode = row.provider === parent.provider ? memberMode(own, child.role, parentMode) : memberModeAcross(modes, parentMode, own, child.role);
+      const mode = this.modeUnder(parent, row.provider, child.role);
       if (row.permission_mode === mode) continue;
       this.deps.db.update(sessions).set({ permissionMode: mode }).where(eq(sessions.id, child.sessionId)).run();
       if (this.deps.runner.status(child.sessionId)) await this.deps.runner.setPermissionMode(child.sessionId, mode);
@@ -1339,7 +1390,7 @@ export class CrewService {
         const assignment = this.held(sessionId);
         if (!row || this.deps.statusOf(row) === 'ended' || member.held === 1 || assignment?.state !== 'open') continue;
         if (this.isBusy(sessionId) || this.deps.setupOf(sessionId) !== null) continue;
-        if (this.openUnder(sessionId).length > 0 || this.waitingFor(sessionId).length > 0) continue;
+        if (this.openUnder(sessionId).length > 0 || this.hasWord(sessionId)) continue;
         if (this.waitingFor(parentId).some((m) => m.fromId === sessionId)) continue;
         this.keep({
           leadId: id, from: sessionId, to: parentId, assignmentId: assignment.id,

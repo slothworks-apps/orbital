@@ -285,7 +285,8 @@ Galaxies come first, with their own spec. Then:
   for: following several pieces of work at once, with less to track.
 - **Where it lives:** Settings → Experimental → Crew, off by default.
 - **What someone updating notices:** nothing until they turn it on.
-- **What can be set:** the switch and the crew templates.
+- **What can be set:** the switch, the crew templates, and of a crew that runs
+  its roles with the agent of each, its limit and the lead's instructions.
 - **Turning it off:** members at work are stopped, because their limits end
   with the switch, and nothing more is handed out. Members are then listed
   as ordinary sessions, so nothing is hidden with no way to reach it.
@@ -370,7 +371,9 @@ What the sections above leave open, or say differently.
   Codex offers no moment to refuse one. Being a member needs `crewMember`,
   which Claude and Codex have
   ([[a-codex-member-is-kept-to-its-paths-by-its-sandbox]]).
-- A role names its agent, or none for the one of whoever starts it.
+- A role names its agent, or none for the lead's, whoever starts it. A
+  member's account and model are those of the nearest one above it on the
+  same agent.
 
 ### Changing a crew that runs (2027-01-01)
 
@@ -387,9 +390,10 @@ is being rewritten, gated on this version.
   then on.
 - A role that is taken out starts nobody. Its members keep it.
 - The lead is told at once what the crew is now, and not to start anyone
-  because of it.
+  because of it. An idle lead takes a turn for that.
+- A change is refused when the crew was changed since it was read.
 - *Remove…* ends one member and those under it, and frees its place and its
-  paths. Its conversation stays readable. `crew_assign` and `crew_send`
+  paths. The member that waited for its result is told at once. Its conversation stays readable. `crew_assign` and `crew_send`
   refuse it by name.
 
 ### Left out

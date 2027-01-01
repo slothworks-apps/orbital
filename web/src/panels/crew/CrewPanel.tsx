@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { crewTree } from '@orbital/shared/crew'
 import {
-  afterLine, assignmentOf, assignmentPlace, canPauseCrew, crewBoard, memberFoot, memberWord, removeQuestion,
+  afterLine, assignmentOf, assignmentPlace, canEditCrew, canPauseCrew, crewBoard, memberFoot, memberWord, removeQuestion,
   type BoardRow, type Crew, type Member,
 } from '../../lib/crew'
 import { formatTokens } from '../../lib/format'
@@ -100,6 +100,7 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
   const foot = memberFoot(member, assignment)
   const model = session.resolvedModel ?? session.model
   const [removing, setRemoving] = useState(false)
+  const removable = useOrbital((s) => member.state !== 'ended' && s.sessions[crew.leadId] !== undefined && canEditCrew(s.sessions[crew.leadId]))
   return (
     <CrewTalkProvider value={{ leadId: crew.leadId, parent: above ?? 'Lead', openMember: (memberId) => useOrbital.getState().openCrew(crew.leadId, { memberId }) }}>
       <div className="orbital-band-controls relative flex-none border-b border-line/10 px-5 pt-3 pb-3.5">
@@ -108,6 +109,14 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
           <>
             <button type="button" onClick={onBack} className="-ml-[7px] rounded-md px-[7px] py-1 font-mono fs-11 text-sky hover:bg-line/10">‹ Crew</button>
             <span className="flex-1" />
+            {removable && (
+              <MenuButton
+                aria-label={member.label}
+                align="right"
+                entries={[{ key: 'remove', label: 'Remove…', onSelect: () => setRemoving(true) }]}
+                renderTrigger={(props) => <HeadButton label="Member actions" {...props}>⋯</HeadButton>}
+              />
+            )}
             {chrome.close}
           </>,
         )}
@@ -156,7 +165,6 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
             <span aria-hidden className="mr-1.5 inline-block size-2 rounded-[1px] bg-current" />Stop
           </Button>
         )}
-        {member.state !== 'ended' && <Button variant="outline" size="answer" onClick={() => setRemoving(true)}>Remove…</Button>}
         {foot.continues && <Button variant="outline" size="answer" onClick={() => void continueMember(crew.leadId, session.id)}>Let it continue</Button>}
       </div>
       <Dialog
@@ -215,7 +223,7 @@ function CrewSlot({ leadId, widthPx, inWindow, swap }: { leadId: string; widthPx
                   align="right"
                   entries={[
                     { key: 'rename', label: 'Rename', onSelect: () => askToRename(leadId, (id) => void useOrbital.getState().select(id)) },
-                    ...(live && crew?.crew ? [{ key: 'edit', label: 'Edit crew…', onSelect: () => useCrewStore.setState({ editingId: leadId }) }] : []),
+                    ...(session && crew?.crew && canEditCrew(session) ? [{ key: 'edit', label: 'Edit crew…', onSelect: () => useCrewStore.setState({ editingId: leadId }) }] : []),
                     ...(session && canPauseCrew(session)
                       ? [{ key: 'pause', label: paused ? 'Continue crew' : 'Pause crew', onSelect: () => void pauseCrew(leadId, !paused) }]
                       : []),

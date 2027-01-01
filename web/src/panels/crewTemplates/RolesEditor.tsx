@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CREW_ROLES_MAX, type CrewRole } from '@orbital/shared/crew'
+import { markedMode } from '../../lib/crew'
 import { newRole } from '../../store/crew'
 import { ModeDot } from '../../ui/ModeDot'
 import { RoleForm } from '../crew/RoleForm'
@@ -10,13 +11,15 @@ import { roleFromAgent } from './logic'
 const ADD = 'px-[11px] text-left fs-12.5 text-sky hover:brightness-110'
 
 /** The roles of a template or of a crew that runs, and the picked one's form beside them (86f). */
-export function RolesEditor({ roles, onChange, cwd, machine }: {
+export function RolesEditor({ roles, onChange, cwd, machine, leadMode = 'acceptEdits' }: {
   roles: readonly CrewRole[]
   onChange: (roles: CrewRole[]) => void
   /** The project whose agent files are offered beside the user's own. */
   cwd?: string
   /** The device the crew runs on; this one when left out. Its agent files cannot be read from here. */
   machine?: string
+  /** The mode of the lead, which a template has none of. */
+  leadMode?: string
 }) {
   const [openId, setOpenId] = useState(roles[0]?.id)
   const [fromFile, setFromFile] = useState(false)
@@ -45,7 +48,7 @@ export function RolesEditor({ roles, onChange, cwd, machine }: {
               onClick={() => setOpenId(r.id)}
               className={`flex items-center gap-[9px] rounded-[9px] border px-[11px] py-[9px] text-left ${r.id === role?.id ? 'border-accent/70 bg-accent/8' : 'border-line/14 bg-space/40 hover:border-line/26'}`}
             >
-              <span className="w-2 flex-none">{r.access === 'write' && <ModeDot mode={r.mode ?? 'acceptEdits'} size={8} />}</span>
+              <span className="w-2 flex-none">{markedMode(r, leadMode) && <ModeDot mode={markedMode(r, leadMode)!} size={8} />}</span>
               <span className="min-w-0 flex-1 truncate fs-13 font-semibold text-ink-100">{r.name || 'New role'}</span>
               <span className="flex-none font-mono fs-10 text-ink-900/60">{r.access === 'write' ? 'writes' : 'reads'}</span>
             </button>
