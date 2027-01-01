@@ -3,6 +3,8 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Session notes open folded, as a list of titles; click a title to unfold the note, and again to fold it. A note opened from the transcript is unfolded already.
 
 ## [0.59.0] — 2026-12-31
 ### Added
