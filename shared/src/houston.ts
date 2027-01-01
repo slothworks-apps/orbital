@@ -15,17 +15,20 @@ export const HOUSTON_SETTING = {
   enabled: 'houston_enabled',
   startingWork: 'houston_starting_work',
   radio: 'houston_radio_chatter',
+  /** On the desktop; the phone always listens as it opens. */
+  listensOnOpen: 'houston_listens_on_open',
 } as const;
 
 export type StartingWork = 'ask' | 'run';
 
-export type HoustonSettings = { enabled: boolean; startingWork: StartingWork; radio: boolean };
+export type HoustonSettings = { enabled: boolean; startingWork: StartingWork; radio: boolean; listensOnOpen: boolean };
 
 export function parseHoustonSettings(raw: Record<string, string | undefined>): HoustonSettings {
   return {
     enabled: raw[HOUSTON_SETTING.enabled] === 'true',
     startingWork: raw[HOUSTON_SETTING.startingWork] === 'run' ? 'run' : 'ask',
     radio: raw[HOUSTON_SETTING.radio] === 'true',
+    listensOnOpen: raw[HOUSTON_SETTING.listensOnOpen] !== 'false',
   };
 }
 

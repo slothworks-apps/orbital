@@ -61,7 +61,7 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   // Labs (spec 2026-12-29-voice-dictation-design).
   DICTATION_SETTING.enabled, DICTATION_SETTING.language, DICTATION_SETTING.vocabulary,
   // Labs (spec 2026-12-30-command-orbital-in-words-design).
-  HOUSTON_SETTING.enabled, HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio,
+  HOUSTON_SETTING.enabled, HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio, HOUSTON_SETTING.listensOnOpen,
   // Experimental (spec 2026-12-29-codex-a-working-session-design).
   CODEX_ENABLED_KEY,
   // Experimental (spec 2026-12-29-galaxy-design).

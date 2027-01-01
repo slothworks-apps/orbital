@@ -115,6 +115,11 @@ export function houstonWaits(view: HoustonView): boolean {
   return view.kind === 'review' || view.kind === 'question' || view.kind === 'running' || view.kind === 'failed'
 }
 
+/** Whether it may listen by itself as it opens: not over what waits, a result not read yet, nor a draft. */
+export function opensFresh({ view, text }: Pick<HoustonState, 'view' | 'text'>): boolean {
+  return !houstonWaits(view) && view.kind !== 'done' && text.trim() === ''
+}
+
 export function setHoustonText(text: string): void {
   if (get().view.kind === 'thinking') stopThinking()
   set({ text })

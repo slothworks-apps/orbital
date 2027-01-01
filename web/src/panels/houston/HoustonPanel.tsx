@@ -1,15 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { DICTATION_SETTING, parseDictationSettings } from '@orbital/shared/dictation'
+import { parseHoustonSettings } from '@orbital/shared/houston'
 import { Answer } from '../../houston/Answer'
 import { HoustonGlyph } from '../../houston/glyphs'
 import { TextLink } from '../../houston/parts'
 import { useHoustonSpace } from '../../houston/space'
 import {
-  closeHouston, editAsked, forgetHouston, setHoustonText, stopThinking, submitHouston, toggleHouston, useHouston, type HoustonView,
+  closeHouston, editAsked, forgetHouston, opensFresh, setHoustonText, stopThinking, submitHouston, toggleHouston, useHouston, type HoustonView,
 } from '../../houston/store'
 import { useHoustonMic } from '../../houston/useHoustonMic'
 import { useCommand } from '../../lib/commands'
+import { isTypingTarget } from '../../lib/keymap'
 import { canOpenMicrophoneSettings, openMicrophoneSettings } from '../../lib/desktop'
 import { dictationApi } from '../../lib/dictation/api'
 import type { DictationPhase } from '../../lib/dictation/control'
@@ -23,7 +26,7 @@ import { useEscapeLayer } from '../../ui/escapeLayer'
 import { usePresence } from '../../ui/usePresence'
 import { AgainGlyph, MicGlyph } from '../dictation/DictationControl'
 import { LevelWave } from '../dictation/LevelWave'
-import type { DictationBackend } from '../dictation/useDictationCore'
+import { micInUse, type DictationBackend } from '../dictation/useDictationCore'
 import { installDesktopHouston } from './desktopPlatform'
 
 /**
@@ -75,13 +78,61 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
   const status = useDictationStatus(dictation.enabled)
   // 88c: without a transcriber there is no mic at all, grey or otherwise.
   const speaks = dictation.enabled && status !== null && status.available && status.enabled && status.ready
+  /** Orbital was left during this take: its words wait in the field for Run, as on the phone. */
+  const wentAway = useRef(false)
   const mic = useHoustonMic({
     shown: speaks && open,
     endOnPauseMs: dictation.endsWith === 'pause' ? dictation.pauseMs : null,
     backend: BACKEND,
+    startsItself: () => !wentAway.current,
   })
   const { phase } = mic.state
   const waving = phase === 'listening' || phase === 'transcribing'
+
+  const { dispatch } = mic
+
+  // Once per opening. The mic's status may come a moment later, and by then something may be typed.
+  const listensOnOpen = useOrbital((s) => parseHoustonSettings(s.settings).listensOnOpen)
+  const begun = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      begun.current = false
+    }
+  }, [open])
+  useEffect(() => {
+    if (!open || !speaks || begun.current) return
+    begun.current = true
+    if (listensOnOpen && opensFresh(useHouston.getState()) && !micInUse()) dispatch({ type: 'press', ready: true })
+  }, [open, speaks, listensOnOpen, dispatch])
+
+  // The text is hidden while it listens. Typing or pasting means it after all: the take goes, and the key lands in the text.
+  const field = useRef<HTMLTextAreaElement>(null)
+  const listening = phase === 'listening'
+  const { seconds } = mic
+  useEffect(() => {
+    if (listening) wentAway.current = false
+  }, [listening])
+  // Looked at each second it records, not on blur: the system's own question about the microphone takes the focus too.
+  useEffect(() => {
+    if (!listening || seconds === 0 || document.hasFocus()) return
+    wentAway.current = true
+    dispatch({ type: 'left' })
+  }, [listening, seconds, dispatch])
+  useEffect(() => {
+    if (!open || !listening) return
+    const onKey = (e: KeyboardEvent) => {
+      const types = (e.key.length === 1 && e.key !== ' ') || e.key === 'Dead'
+      const modified = e.metaKey || e.ctrlKey
+      const pastes = modified && e.key.toLowerCase() === 'v'
+      if (!(modified ? pastes : types) || e.defaultPrevented || isTypingTarget(e.target)) return
+      // Before the key's own default, so it is typed into the field.
+      flushSync(() => dispatch({ type: 'reset' }))
+      field.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, listening, dispatch])
 
   // While it listens too: closing throws the recording away.
   useEscapeLayer(open, closeHouston)
@@ -152,10 +203,13 @@ function Card({ shown, open }: { shown: boolean; open: boolean }) {
             <HoustonGlyph />
           </span>
           {waving && <LevelWave phase={phase} level={mic.level} className="h-8 min-w-0 flex-1" />}
-          <CommandField hidden={waving} view={view} speaks={speaks} />
+          <CommandField field={field} hidden={waving} view={view} speaks={speaks} />
           <Controls mic={mic} phase={phase} speaks={speaks} view={view} text={text} />
         </div>
-        <Foot view={view} text={text} phase={phase} retry={() => mic.dispatch({ type: 'retry' })} />
+        <Foot view={view} text={text} phase={phase} retry={() => {
+          wentAway.current = false
+          mic.dispatch({ type: 'retry' })
+        }} />
         {view.kind !== 'empty' && view.kind !== 'thinking' && (
           <div aria-live="polite" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line/12 px-[18px] pb-4 pt-3.5">
             <Answer />
@@ -175,9 +229,8 @@ function placeholder(view: HoustonView, speaks: boolean): string {
 }
 
 /** The text: up to four lines, then it scrolls. A finished command stays selected, so typing replaces it (88d). */
-function CommandField({ hidden, view, speaks }: { hidden: boolean; view: HoustonView; speaks: boolean }) {
+function CommandField({ field: ref, hidden, view, speaks }: { field: RefObject<HTMLTextAreaElement | null>; hidden: boolean; view: HoustonView; speaks: boolean }) {
   const text = useHouston((s) => s.text)
-  const ref = useRef<HTMLTextAreaElement>(null)
   const { kind } = view
   useEffect(() => {
     const field = ref.current
@@ -186,7 +239,7 @@ function CommandField({ hidden, view, speaks }: { hidden: boolean; view: Houston
     if (field.closest('[role=dialog]')?.contains(document.activeElement) && document.activeElement !== field && kind !== 'done') return
     field.focus({ preventScroll: true })
     if (kind === 'done' || kind === 'none' || kind === 'problem') field.select()
-  }, [kind, hidden])
+  }, [ref, kind, hidden])
   return (
     <textarea
       ref={ref}

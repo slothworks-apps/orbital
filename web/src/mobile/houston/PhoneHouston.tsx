@@ -5,7 +5,7 @@ import { Answer } from '../../houston/Answer'
 import { HoustonGlyph } from '../../houston/glyphs'
 import { TextLink, TouchContext } from '../../houston/parts'
 import {
-  closeHouston, editAsked, forgetHouston, houstonWaits, setHoustonText, stopThinking, submitHouston, useHouston, type HoustonView,
+  closeHouston, editAsked, forgetHouston, opensFresh, setHoustonText, stopThinking, submitHouston, useHouston, type HoustonView,
 } from '../../houston/store'
 import { useHoustonMic } from '../../houston/useHoustonMic'
 import { dictationApi } from '../../lib/dictation/api'
@@ -126,9 +126,7 @@ function Sheet({ speaks: known }: { speaks: boolean | null }) {
   useEffect(() => {
     if (begun.current || known === null) return
     begun.current = true
-    const now = useHouston.getState()
-    // A result that came while it was closed is read first.
-    if (houstonWaits(now.view) || now.view.kind === 'done' || now.text.trim() || document.activeElement === field.current) return
+    if (!opensFresh(useHouston.getState()) || document.activeElement === field.current) return
     if (known) {
       left.current = false
       dispatch({ type: 'press', ready: true })
