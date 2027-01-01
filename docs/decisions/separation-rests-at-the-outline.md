@@ -292,5 +292,7 @@ were offered for that and not taken.
 ## Amendment 2027-01-01: slots and homes are kept
 
 `packSlots` is now `placeSlots`. Slots and homes are no longer worked out anew
-on every reconcile; they are kept, and only what a change touches moves. See
+on every reconcile; they are kept, and only what a change touches moves. The
+contact between bodies is gone with it: the outlines and the air between them
+are kept by the layout alone. See
 [[a-planet-keeps-its-place]].

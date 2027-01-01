@@ -8,9 +8,7 @@ import {
   simulationAwake,
   dragSimBody,
   holeDropState,
-  minDistance,
   rehomeTarget,
-  separation,
   HOLE_DROP_RADIUS,
   HOLE_REPEL_RADIUS,
   CROSS_TAG_EXTRA,
@@ -32,6 +30,7 @@ import {
   MIN_GAP,
   SPIRAL_SAFETY_MARGIN,
 } from '../map/layout'
+import { minDistance } from './minDistance'
 import { REFERENCE_ZOOM, bodyZoomFactor } from '../map/camera'
 import {
   BADGE_OFFSET_X,
@@ -395,7 +394,7 @@ describe('rehomeTarget', () => {
 // A planet's `r` is its FOOTPRINT — its own radius, or its outermost moon
 // shell when the moon system reaches further — so spawning subagents has to
 // make room rather than grow moons through the neighbours.
-describe('footprints and separation', () => {
+describe('footprints', () => {
   /** Two same-tag bodies either side of a shared anchor, nothing else on the map. */
   function pair(r: number): SimState {
     const sim = createSimulation()
@@ -414,31 +413,6 @@ describe('footprints and separation', () => {
     settleSimulation(sim)
     return Math.hypot(body(sim, 'p1').x - body(sim, 'p2').x, body(sim, 'p1').y - body(sim, 'p2').y)
   }
-
-  it('keeps the two boxes plus the air apart, and a different tag further still', () => {
-    const air = NEIGHBOUR_AIR_PX / OUTLINE_ZOOM
-    expect(minDistance(square(3), square(3), 1, 0, true)).toBeCloseTo(6 + air, 10)
-    expect(minDistance(square(3), square(3), -1, 0, false)).toBeCloseTo(6 + air + CROSS_TAG_EXTRA, 10)
-  })
-
-  it('measures along the line between the two, so a corner neighbour sits further off than a side one', () => {
-    const air = NEIGHBOUR_AIR_PX / OUTLINE_ZOOM
-    const diagonal = minDistance(square(3), square(3), Math.SQRT1_2, Math.SQRT1_2, true)
-    expect(diagonal).toBeCloseTo((6 + air) * Math.SQRT2, 10)
-  })
-
-  it('reads a lopsided box from the side the neighbour is on, the same from either end', () => {
-    // A label hanging below `a`: a neighbour straight under it has to clear
-    // the label, one straight above only the body.
-    const a: Extent = { left: -1, right: 1, bottom: -3, top: 1 }
-    const b = square(1)
-    const air = NEIGHBOUR_AIR_PX / OUTLINE_ZOOM
-    expect(minDistance(a, b, 0, -1, true)).toBeCloseTo(4 + air, 10)
-    expect(minDistance(a, b, 0, 1, true)).toBeCloseTo(2 + air, 10)
-    // Seen from the neighbour, the direction flips and the distance holds.
-    expect(minDistance(b, a, 0, 1, true)).toBeCloseTo(minDistance(a, b, 0, -1, true), 10)
-    expect(minDistance(b, a, -0.6, 0.8, true)).toBeCloseTo(minDistance(a, b, 0.6, -0.8, true), 10)
-  })
 
   it('settles bigger footprints further apart, never inside one another', () => {
     const small = spread(pair(1))
@@ -486,76 +460,6 @@ describe('footprints and separation', () => {
     const settled = apart()
     expect(settled).toBeGreaterThan(afterOneTick)
     expect(settled).toBeGreaterThan(2.04 + 1)
-  })
-})
-
-// The contact: a pair rests where `minDistance` says, not somewhere inside
-// it. The canvas script's soft ramp let cohesion press a settled clump to
-// 64–81 % of its minimum, which is how labels spaced to clear each other
-// still met (ADR separation-rests-at-the-outline).
-describe('separation', () => {
-  const REFERENCE_MIN = minDistance(bodyExtent(1, null, square(0)), bodyExtent(1, null, square(0)), 1, 0, true)
-
-  it('rests a settled clump within a few percent of every touching pair’s minimum', () => {
-    const sim = mixedCluster()
-    const bodies = [...sim.bodies.values()]
-    let tightest = Infinity
-    for (let i = 0; i < bodies.length; i++) {
-      for (let j = i + 1; j < bodies.length; j++) {
-        const a = bodies[i]
-        const b = bodies[j]
-        const d = Math.hypot(b.x - a.x, b.y - a.y)
-        const min = minDistance(a.extent, b.extent, (b.x - a.x) / d, (b.y - a.y) / d, true)
-        tightest = Math.min(tightest, d / min)
-      }
-    }
-    expect(tightest).toBeGreaterThan(0.95)
-  })
-
-  it('stops a collision in one approach, without bouncing back out', () => {
-    // Two bodies seeded deep inside each other's minimum: the contact
-    // throws them apart, and they must come to rest at it rather than
-    // overshoot past it and fall back in.
-    const sim = createSimulation()
-    reconcileSimulation(sim, {
-      bodies: [
-        { id: 'p1', tagId: 1, x: -0.5, y: 0, r: 1, trash: 'confirm' },
-        { id: 'p2', tagId: 1, x: 0.5, y: 0, r: 1, trash: 'confirm' },
-      ],
-      anchors: [{ tagId: 1, x: 0, y: 0 }],
-      hole: { x: 100, y: -100 },
-    })
-    let widest = 0
-    let ticks = 0
-    while (ticks < 3600 && [...sim.bodies.values()].some((b) => !b.asleep)) {
-      step(sim, 1)
-      ticks++
-      widest = Math.max(widest, Math.hypot(body(sim, 'p1').x - body(sim, 'p2').x, 0))
-    }
-    expect(ticks).toBeLessThan(3600)
-    // The slots keep a pair's organic air on top of the minimum, so the
-    // pair rests a little past it; overshooting is going past where it rests.
-    const rest = Math.hypot(body(sim, 'p1').x - body(sim, 'p2').x, body(sim, 'p1').y - body(sim, 'p2').y)
-    expect(rest).toBeGreaterThan(REFERENCE_MIN * 0.98)
-    expect(widest).toBeLessThan(rest * 1.02)
-  })
-
-  it('pushes the same overlap equally hard whatever the pair’s size, and harder at full contact the bigger it is', () => {
-    const push = (r: number, depth: number) => {
-      const min = minDistance(square(r), square(r), 1, 0, true)
-      return separation(min, min - depth, true)
-    }
-    expect(push(2.04, 0.01)).toBeCloseTo(push(1, 0.01), 12)
-    expect(push(3, 0.01)).toBeCloseTo(push(1, 0.01), 12)
-    expect(push(2.04, 3)).toBeGreaterThan(push(1, 3))
-    expect(push(3, 3)).toBeGreaterThan(push(2.04, 3))
-  })
-
-  it('never pushes at or beyond the minimum distance, and stays bounded inside it', () => {
-    const min = minDistance(square(3), square(3), 1, 0, true)
-    expect(separation(min, min, true)).toBe(0)
-    expect(separation(min, 0, true)).toBe(separation(min, min / 2, true))
-    expect(separation(min, 0, true)).toBeGreaterThan(0)
   })
 })
 
@@ -1103,10 +1007,6 @@ function clusterInput(specs: ClusterSpec[], mode: MapStatePills = 'label'): SimI
     anchors: [{ tagId: 1, x: 0, y: 0 }],
     hole: { x: 100, y: -100 },
   }
-}
-
-function mixedCluster(): SimState {
-  return settledCluster(CLUSTERS['six mixed tiers with moons'])
 }
 
 /** A bare body's box: `r` every way. */

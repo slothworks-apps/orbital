@@ -759,6 +759,8 @@ export function SpaceMap({
   // Nor inside a group: the corner is the map's.
   const trashShown = showTrash(settings) && !inside
   const groupsOn = galaxiesEnabled(settings)
+  /** A planet in hand can be held over another only where groups are made. */
+  const canJoin = groupsOn && shownId === null
   // Appearance → Limit suns (spec 2026-10-20-limit-suns-design § 4). Off: no sun,
   // no `limits` subscription, nothing else changes.
   const sunsOn = limitSunsEnabled(settings) && !inside
@@ -865,13 +867,11 @@ export function SpaceMap({
     reconcileSimulation(simRef.current, input)
     startFrom(simRef.current, starts)
     if (shownId === null) cornerRef.current = placeCorner(simRef.current, model.hole, cornerRef.current)
-    // A planet in hand can be held over another only where groups are made.
-    simRef.current.dragPasses = groupsOn && shownId === null
     simRef.current.clumpStays = shownId !== null
     // Behind a jump everything already stands where it belongs.
     if (reduced || swapped) settleSimulation(simRef.current)
     return simRef.current
-  }, [model, crewId, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
+  }, [model, crewId, shownId, reduced, planetScale, scaleLabels, pillMode, trashShown])
 
   const { x: cornerX, y: cornerY } = cornerRef.current ?? model.hole
   const hole = useMemo(() => ({ x: cornerX, y: cornerY, count: model.hole.count }), [cornerX, cornerY, model.hole.count])
@@ -1099,7 +1099,7 @@ export function SpaceMap({
   const trackHold = useCallback(
     (draggedId: string) => {
       const sim = simRef.current
-      if (!sim.dragPasses) return
+      if (!canJoin) return
       const { planets, groups } = modelRef.current
       const session = (id: string) =>
         planets.find((p) => p.session.id === id)?.session ?? groups.find((g) => g.bodyId === id)?.crew ?? undefined
@@ -1119,7 +1119,7 @@ export function SpaceMap({
       const timer = setTimeout(() => setJoin({ draggedId, overId, group }), JOIN_HOLD_MS)
       hold.current = { overId, timer }
     },
-    [planetScale, letGoOfHold],
+    [planetScale, letGoOfHold, canJoin],
   )
 
   /** Inside a group: whether the pointer is at the edge of the open map, where letting go takes the planet out. */
@@ -1255,7 +1255,7 @@ export function SpaceMap({
         // field synchronously instead of animating toward it. Where it can be
         // held over another, only the release does: the clump would jump away
         // from under it.
-        if (reduced && !simRef.current.dragPasses) settleSimulation(simRef.current)
+        if (reduced && !canJoin) settleSimulation(simRef.current)
         // The sim moves under the pointer without a render to ask for it.
         scheduler.request()
         return
@@ -1282,7 +1282,7 @@ export function SpaceMap({
       drag.lastY = e.clientY
       setCamera((cam) => applyPan(cam, dx, dy))
     },
-    [pointerToWorld, reduced, scheduler, trackHold, atEdge]
+    [pointerToWorld, reduced, scheduler, trackHold, atEdge, canJoin]
   )
 
   const handlePointerUp = useCallback(

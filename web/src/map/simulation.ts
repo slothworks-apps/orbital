@@ -7,7 +7,7 @@
  *
  * It started as a direct port of the canvas 4a demo script, the tuned
  * reference implementation; where it departs from the script (the box
- * outlines, the stiff contact, the packed slots) the constant says so and
+ * outlines, the packed slots) the constant says so and
  * why. d3-force was considered and rejected: its
  * `forceCollide` cannot express the pair-dependent minimum distances below
  * (same-tag vs cross-tag), so every force would have been custom anyway,
@@ -31,7 +31,6 @@ import { MAX_FRAME_DELTA_SEC } from './frameSchedule'
 import type { TrashDrop } from '../store/store'
 import { bodyZoomFactor } from './camera'
 import { fnv1a } from '../lib/hash'
-import { PLANET_BASE_RADIUS } from './layout'
 import {
   BADGE_OFFSET_X,
   BADGE_OFFSET_Y,
@@ -63,18 +62,11 @@ const DAMPING = 0.92
  * on the clump's middle (`Centre`), per tick.
  *
  * NOT the canvas 4a script's `0.0011`, which pulled every body at the
- * barycentre itself and left the clump's shape to separation. With boxes a
- * label wide and not circles, separation alone has no good resting shape:
- * pushed square off the faces, clumps settled as columns; pushed along the
- * line between centres, a body on a face never found a place where the
- * forces balanced and slid for many seconds (ADR
- * `separation-rests-at-the-outline`). The shape now comes from the slots,
- * and this is the spring that holds a body in one. Twice the critical
- * stiffness for DAMPING ((1 − DAMPING)² / 4 per tick²), so a damping ratio
- * of about 0.7: the fastest a spring settles to within a few percent, with
- * an overshoot the contact's dashpot absorbs. A clump of the 3-, 4- or
- * 6-planet fixtures shaken back onto its layout spiral sleeps in 99–159
- * ticks.
+ * barycentre itself and left the clump's shape to the bodies pushing each
+ * other apart (ADR `separation-rests-at-the-outline`). The shape now comes
+ * from the slots, and this is the spring that holds a body in one. Twice the
+ * critical stiffness for DAMPING ((1 − DAMPING)² / 4 per tick²), so a damping
+ * ratio of about 0.7: the fastest a spring settles to within a few percent.
  */
 const COHESION_K = (1 - DAMPING) ** 2 / 2
 /**
@@ -92,17 +84,10 @@ const HOME_K = COHESION_K
  * The canvas 4a footer's clearances between two bare bodies: "96 px same
  * tag, 190 px across tags".
  *
- * The map no longer keeps the same-tag one as empty space. The canvas demo
- * planets carry no labels; the map's do, and they are fixed screen px that
- * reach far past the body, so what two neighbours keep clear of is their
- * whole drawn outline (`bodyExtent`) plus NEIGHBOUR_AIR_PX — not the body
- * plus 96 px of nothing (ADR `separation-rests-at-the-outline`). Both
- * values stay for what they still mean:
- *
- * - their DIFFERENCE is how much further off a different tag sits than a
- *   tag-mate (CROSS_TAG_EXTRA), which is what tells two clusters apart;
- * - the same-tag pair of working planets is the pair the canvas tuned its
- *   separation strength against (`REFERENCE_PAIR`).
+ * Only their DIFFERENCE is used: how much further off a different tag sits
+ * than a tag-mate, which is what tells two clusters apart. The canvas planets
+ * carry no labels; the map's do, so what two neighbours keep clear of is
+ * their whole drawn outline (`bodyExtent`) plus NEIGHBOUR_AIR_PX.
  */
 const CANVAS_SAME_TAG_GAP = 96 * PX
 const CANVAS_CROSS_TAG_GAP = 190 * PX
@@ -112,38 +97,17 @@ export const CROSS_TAG_EXTRA = CANVAS_CROSS_TAG_GAP - CANVAS_SAME_TAG_GAP
  * Empty room between two neighbours' drawn outlines, in CSS px — so the
  * closest two things on neighbouring planets (a label and a pill, say) are
  * never nearer than this on screen. NOT a canvas value: the canvas has no
- * labels to keep apart. It includes the sliver of contact a settled pair
- * still sits inside `minDistance` (CONTACT_RAMP), so what is left on screen
- * is a little less than this, never nothing.
+ * labels to keep apart.
  */
 export const NEIGHBOUR_AIR_PX = 20
 
-/** Separation acceleration at full contact, same tag (canvas: `0.34` px). */
-export const SEPARATION_SAME = 0.34 * PX
-/** Separation acceleration at full contact, different tags (canvas: `0.32` px). */
-const SEPARATION_CROSS = 0.32 * PX
 /**
- * How deep into `minDistance` the separation push reaches full strength,
- * as a fraction of that distance.
- *
- * NOT the canvas 4a script's ramp, which spread the push over the whole of
- * `min` (`(min - d) / min`). That ramp is a soft spring: the tag's cohesion
- * leans on it until the two balance, and a settled clump sat at 64–81 % of
- * its `minDistance` — so a distance chosen to clear two labels was where the
- * push began, not where the bodies stopped, and the labels still met
- * (ADR `separation-rests-at-the-outline`). Ramping over a short stretch
- * makes the contact stiff enough that cohesion can only press a pair a
- * percent or two inside it.
+ * How deep into the trash's label a body is pushed back at full strength, as
+ * a fraction of the overlap the two can have (`holeLabelPush`).
  */
-const CONTACT_RAMP = 0.03
-/**
- * Dashpot on two touching bodies' closing (and parting) speed, per tick.
- * A contact this stiff would ring under DAMPING alone — two bodies meeting
- * would bounce off each other a few times before resting. This damps the
- * pair's relative motion along the contact normal to about critical, so
- * a collision settles in one approach, the way the canvas's soft ramp did.
- */
-const CONTACT_DAMPING = 0.3
+const LABEL_RAMP = 0.03
+/** Dashpot on a body's speed into the trash's label, per tick, so it comes to rest there instead of ringing. */
+const LABEL_DAMPING = 0.3
 
 /** The trash's repulsion halo (canvas: `hd < 300`): resting bodies inside get pushed out. */
 export const HOLE_REPEL_RADIUS = 300 * PX
@@ -310,6 +274,11 @@ export interface SimState {
    * pulls to.
    */
   homes: Map<number, { x: number; y: number }>
+  /**
+   * Where a clump stood before somebody chose it a spot: a drop that could
+   * not be saved takes the stored anchor back, and the clump returns here.
+   */
+  homesBefore: Map<number, { x: number; y: number }>
   /** `SimInput.sizing` of the latest reconcile. */
   sizing: string | undefined
   /** Null while the trash is hidden — see `SimInput.hole`. */
@@ -320,11 +289,6 @@ export interface SimState {
    * zero by TICK_SLACK of a tick.
    */
   accumulator: number
-  /**
-   * A body in hand passes over the others instead of pushing them away, so
-   * it can be held over one to group the two (canvas `Feature - Galaxy` 85d).
-   */
-  dragPasses: boolean
   /**
    * The clump keeps its place while one of it is in hand: inside a group,
    * where a planet is dragged out of it and the rest do not come along.
@@ -341,10 +305,10 @@ export function createSimulation(): SimState {
     bodies: new Map(),
     anchors: new Map(),
     homes: new Map(),
+    homesBefore: new Map(),
     sizing: undefined,
     hole: null,
     accumulator: 0,
-    dragPasses: false,
     clumpStays: false,
     heldOver: null,
   }
@@ -436,8 +400,12 @@ export function reconcileSimulation(sim: SimState, input: SimInput): void {
   for (const tagId of [...sim.homes.keys()]) {
     const was = before.get(tagId)
     const now = sim.anchors.get(tagId)
-    const moved = !was || !now || was.stored !== now.stored || (now.stored && (was.x !== now.x || was.y !== now.y))
-    if (moved) sim.homes.delete(tagId)
+    if (was && now && was.stored === now.stored && (!now.stored || (was.x === now.x && was.y === now.y))) continue
+    const back = now?.stored ? undefined : sim.homesBefore.get(tagId)
+    if (now?.stored && !was?.stored) sim.homesBefore.set(tagId, sim.homes.get(tagId)!)
+    else if (!now?.stored) sim.homesBefore.delete(tagId)
+    if (now && back) sim.homes.set(tagId, back)
+    else sim.homes.delete(tagId)
   }
   if (sim.sizing !== input.sizing) {
     sim.sizing = input.sizing
@@ -486,10 +454,7 @@ function clumpClearAlong(
   const blocked: Array<[number, number]> = []
   for (const b of boxes) {
     for (const p of placed) {
-      const [inX, outX] = slab(p.left - b.right - CROSS_GAP - anchor.x, p.right - b.left + CROSS_GAP - anchor.x, ux)
-      const [inY, outY] = slab(p.bottom - b.top - CROSS_GAP - anchor.y, p.top - b.bottom + CROSS_GAP - anchor.y, uy)
-      const enter = Math.max(inX, inY)
-      const leave = Math.min(outX, outY)
+      const [enter, leave] = throughBox(b, p, CROSS_GAP, anchor.x, anchor.y, ux, uy)
       if (enter < leave && leave > 0) blocked.push([enter, leave])
     }
   }
@@ -952,67 +917,9 @@ export function bodyTopAt(body: SimBody, zoom: number): number {
   return (body.extent.top / OUTLINE_BODY_FACTOR) * bodyZoomFactor(zoom)
 }
 
-/**
- * How close two bodies' centres may get when `b` lies in direction
- * (`ux`, `uy`) — a unit vector — from `a`: the distance along that line at
- * which their boxes (`bodyExtent`, at OUTLINE_ZOOM) stop overlapping with
- * NEIGHBOUR_AIR_PX between them, and CROSS_TAG_EXTRA more between
- * different tags.
- *
- * The boxes overlap exactly while `b`'s offset from `a` lies inside one
- * box — `a`'s box grown by `b`'s on every side, plus the gap — so this is
- * where a ray from the centre in that direction leaves it. Side by side
- * that is the two labels' half-widths; one above the other, the label's
- * drop and the body. Symmetric: seen from `b`, the box and the ray are
- * both reversed and the ray leaves at the same distance.
- *
- * Pure and exported for unit tests.
- */
-export function minDistance(a: Extent, b: Extent, ux: number, uy: number, sameTag: boolean): number {
-  return contact(a, b, ux, uy, sameTag ? SAME_GAP : CROSS_GAP, CONTACT_NORMAL)
-}
-
-/** The empty room `minDistance` keeps between two boxes: NEIGHBOUR_AIR_PX at OUTLINE_ZOOM, plus CROSS_TAG_EXTRA across tags. */
+/** The empty room the layout keeps between two boxes: NEIGHBOUR_AIR_PX at OUTLINE_ZOOM, plus CROSS_TAG_EXTRA across tags. */
 const SAME_GAP = NEIGHBOUR_AIR_PX * OUTLINE_PER_PX
 const CROSS_GAP = SAME_GAP + CROSS_TAG_EXTRA
-
-/** `contact`'s normal, written in place so the tick never allocates. */
-const CONTACT_NORMAL = { x: 0, y: 0 }
-
-/**
- * `minDistance`, plus the side of the grown box the ray leaves through,
- * written into `normal` as a unit axis pointing from `a` towards `b`.
- *
- * Separation pushes along that normal, square off the face the two boxes
- * meet at. That is the direction the overlap shrinks fastest, so a pair
- * pressed together by the slot springs has a place to rest. Pushed along
- * the line between the centres instead, a body resting on a neighbour's
- * face was also shoved along it and slid for seconds before it slept
- * (ADR `separation-rests-at-the-outline`). The face normal on its own let
- * clusters settle as columns; the slots (`placeSlots`) now decide where a
- * body sits, and separation only keeps boxes apart.
- */
-function contact(
-  a: Extent,
-  b: Extent,
-  ux: number,
-  uy: number,
-  gap: number,
-  normal: { x: number; y: number }
-): number {
-  const alongX =
-    ux > 0 ? (a.right - b.left + gap) / ux : ux < 0 ? (a.left - b.right - gap) / ux : Infinity
-  const alongY =
-    uy > 0 ? (a.top - b.bottom + gap) / uy : uy < 0 ? (a.bottom - b.top - gap) / uy : Infinity
-  if (alongX <= alongY) {
-    normal.x = Math.sign(ux)
-    normal.y = 0
-    return alongX
-  }
-  normal.x = 0
-  normal.y = Math.sign(uy)
-  return alongY
-}
 
 /**
  * Gives every body its slot (`slotX`/`slotY`), an offset from its clump's home.
@@ -1053,7 +960,32 @@ function placeSlots(sim: SimState, grown: ReadonlySet<SimBody>, left: ReadonlySe
     }
     findSlots(kept, fresh, anchor, kept.length > 0 ? neighbourBoxes(sim, tagId) : [])
     for (const body of fresh) body.slotted = true
+    centreSlots(members, sim.homes.get(tagId))
   }
+}
+
+/**
+ * Measures the slots from the clump's own middle again and moves its home
+ * there, so no planet moves. Comings and goings leave the middle off the
+ * home, and a home stored on a drop (`rehomeTarget`) has to be the middle:
+ * that is where the next launch centres the clump.
+ */
+function centreSlots(members: SimBody[], home: { x: number; y: number } | undefined): void {
+  let x = 0
+  let y = 0
+  let weight = 0
+  for (const body of members) {
+    x += body.slotX * body.r
+    y += body.slotY * body.r
+    weight += body.r
+  }
+  for (const body of members) {
+    body.slotX -= x / weight
+    body.slotY -= y / weight
+  }
+  if (!home) return
+  home.x += x / weight
+  home.y += y / weight
 }
 
 /** The boxes of the other clumps, as seen from `tagId`'s home: a newcomer looks for a place outside them. */
@@ -1401,35 +1333,6 @@ export function holeLabelBox(hole: SimHole, out: Extent): Extent | null {
 /** The hole label's box for the tick in progress, reused so the tick never allocates. */
 const HOLE_LABEL_SCRATCH: Extent = { left: 0, right: 0, bottom: 0, top: 0 }
 
-/**
- * The pair the canvas script was tuned against: two bare working planets,
- * each PLANET_BASE_RADIUS, at the canvas's same-tag gap. Separation's
- * strength is scaled by how big a pair is next to this one.
- */
-const REFERENCE_PAIR = 2 * PLANET_BASE_RADIUS + CANVAS_SAME_TAG_GAP
-
-/**
- * Separation acceleration for a pair already inside `min`, at distance `d`.
- *
- * The strength is the canvas 4a script's (SEPARATION_SAME /
- * SEPARATION_CROSS), scaled by how big this pair is next to REFERENCE_PAIR,
- * because the cohesion spring pulling a clump together grows with it: a
- * force that topped out at the canvas's value however large the bodies
- * were let a clump close over a planet's moons.
- *
- * It reaches that strength CONTACT_RAMP of the way into `min` — see there
- * for why this is no longer the canvas's whole-of-`min` ramp. Both the
- * strength and the ramp are proportional to `min`, so the contact is
- * equally stiff for every pair: the same overlap pushes the same.
- *
- * Pure and exported for unit tests.
- */
-export function separation(min: number, d: number, sameTag: boolean): number {
-  const strength = (sameTag ? SEPARATION_SAME : SEPARATION_CROSS) * (min / REFERENCE_PAIR)
-  return Math.min(1, (min - d) / (CONTACT_RAMP * min)) * strength
-}
-
-
 // --- The tick ----------------------------------------------------------------
 
 /**
@@ -1445,25 +1348,14 @@ interface Centre {
 }
 
 /**
- * How far from its slot a body is still on its way there, as a fraction of
- * its box's height. Two bodies either of which is further than this from its
- * slot do not push each other: slots never overlap, so they only meet in
- * passing, and pushing each other aside there sent a clump that had to
- * rearrange itself the long way round its neighbours, and let a planet on
- * its way to another tag scatter every clump it crossed.
+ * One 60Hz step: every body to its slot, its clump to its home, and nothing
+ * into the trash.
+ *
+ * Bodies do not push each other. The layout already gives every one a place
+ * clear of the rest, so they only meet on the way there or under a clump in
+ * hand, and pushing there is what made planets scatter and jostle (ADR
+ * `a-planet-keeps-its-place`). They pass over one another instead.
  */
-const TRAVELLING = 0.5
-
-/** Whether `body` is still on its way to its slot. A body in hand never is: the others keep off it. */
-function travelling(sim: SimState, body: SimBody, centre: Centre | undefined): boolean {
-  if (body.drag || !centre) return false
-  // While one of the clump is in hand, the slots ride along with it.
-  const at = (centre.held ? undefined : sim.homes.get(body.tagId)) ?? centre
-  const dx = at.x + body.slotX - body.x
-  const dy = at.y + body.slotY - body.y
-  return Math.hypot(dx, dy) > TRAVELLING * (body.extent.top - body.extent.bottom)
-}
-
 function tick(sim: SimState): void {
   const hole = sim.hole
   const holeLabel = hole && holeLabelBox(hole, HOLE_LABEL_SCRATCH)
@@ -1511,7 +1403,6 @@ function tick(sim: SimState): void {
     body.ay = 0
     if (body.drag) continue
     const centre = centres.get(body.tagId)
-    const passing = travelling(sim, body, centre)
     const anchor = sim.homes.get(body.tagId)
     let ax = 0
     let ay = 0
@@ -1525,30 +1416,6 @@ function tick(sim: SimState): void {
       if (anchor && !centre.held) {
         ax += (anchor.x - centre.x) * HOME_K
         ay += (anchor.y - centre.y) * HOME_K
-      }
-    }
-
-    for (const other of sim.bodies.values()) {
-      if (other === body) continue
-      if (sim.dragPasses && other.drag) continue
-      const dx = body.x - other.x
-      const dy = body.y - other.y
-      const d = Math.hypot(dx, dy)
-      // Two bodies on the very same spot part along x, each its own way.
-      const ux = d > 0 ? dx / d : body.id < other.id ? 1 : -1
-      const uy = d > 0 ? dy / d : 0
-      const same = other.tagId === body.tagId
-      // A body on its way to its slot passes through the others.
-      if (passing || travelling(sim, other, same ? centre : centres.get(other.tagId))) continue
-      const min = contact(other.extent, body.extent, ux, uy, same ? SAME_GAP : CROSS_GAP, CONTACT_NORMAL)
-      if (d < min) {
-        const nx = CONTACT_NORMAL.x
-        const ny = CONTACT_NORMAL.y
-        // Positive while the two are parting, negative while closing.
-        const vn = (body.vx - other.vx) * nx + (body.vy - other.vy) * ny
-        const f = separation(min, d, same) - vn * CONTACT_DAMPING
-        ax += nx * f
-        ay += ny * f
       }
     }
 
@@ -1573,11 +1440,7 @@ function tick(sim: SimState): void {
     body.ay = ay
   }
 
-  // Integrate only once every force is in, all read from the same
-  // positions. Moving each body as soon as its own force was known (the
-  // canvas script's order) let the one moved first see its neighbours
-  // where they were and the one moved last see them where they had gone,
-  // so a touching pair's two pushes did not quite cancel.
+  // Integrate only once every force is in, all read from the same positions.
   for (const body of sim.bodies.values()) {
     if (body.drag || body.id === sim.heldOver) continue
     const accel = Math.hypot(body.ax, body.ay)
@@ -1607,12 +1470,9 @@ const HOLE_LABEL_PUSH = { x: 0, y: 0 }
  * stays clear of it.
  *
  * The column does not move, so it pushes square off whichever of its sides
- * the body is least far past — the shortest way out. (The face normal that
- * stacked planets into columns did so between two bodies that both move;
- * against a fixed wall it is simply the way out.) The push has the stiff
- * contact's shape: full HOLE_REPEL_STRENGTH CONTACT_RAMP of the way into
+ * the body is least far past — the shortest way out. The push is stiff: full HOLE_REPEL_STRENGTH LABEL_RAMP of the way into
  * the overlap the two boxes can have along that axis, with the
- * CONTACT_DAMPING dashpot on the body's speed along it.
+ * LABEL_DAMPING dashpot on the body's speed along it.
  */
 function holeLabelPush(body: SimBody, label: Extent, air: number): number {
   const e = body.extent
@@ -1636,7 +1496,7 @@ function holeLabelPush(body: SimBody, label: Extent, air: number): number {
     depth = Math.min(pastBottom, pastTop)
   }
   const vn = body.vx * HOLE_LABEL_PUSH.x + body.vy * HOLE_LABEL_PUSH.y
-  return Math.min(1, depth / (CONTACT_RAMP * span)) * HOLE_REPEL_STRENGTH - vn * CONTACT_DAMPING
+  return Math.min(1, depth / (LABEL_RAMP * span)) * HOLE_REPEL_STRENGTH - vn * LABEL_DAMPING
 }
 
 /**

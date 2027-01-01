@@ -65,10 +65,15 @@ The layout remembers. A change moves what it touches and nothing else.
   clump starts.
 - **The trash and the suns' default row stay** until a clump rests within the
   trash's reach, or the field has shrunk well inside it (`placeCorner`).
-- **A body on its way passes through the others**, of any tag. Before, only
-  tag-mates did, and a planet changing tag scattered the clumps it crossed.
+- **Bodies do not push each other.** Every one has a place clear of the rest,
+  so they meet only on the way there or under a clump in hand, and pass over
+  one another. Keeping the push for bodies at rest was tried: a clump held over
+  another shook for as long as it was held, pushed off and sprung back by
+  turns. The contact of [[separation-rests-at-the-outline]] is gone; its
+  distances are what the layout packs by.
 - **Letting go of a planet leaves it where it was put.** The stored home is
-  the release point less the planet's own slot.
+  the release point less the planet's own slot. Slots are measured
+  from the clump's middle, which is where the next launch centres it.
 
 The sizes set in Appearance are the exception: changing one packs every clump
 afresh, or they would stay as loose as the largest size left them.

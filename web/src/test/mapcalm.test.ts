@@ -5,15 +5,18 @@ import {
   createSimulation,
   dragSimBody,
   placeCorner,
-  minDistance,
   planetOutline,
   reconcileSimulation,
   rehomeTarget,
+  HOLE_REPEL_RADIUS,
   settleSimulation,
+  simulationAwake,
+  stepSimulation,
   type SimState,
 } from '../map/simulation'
 import { labelFontPx } from '../map/visuals'
 import { useOrbital } from '../store/store'
+import { minDistance } from './minDistance'
 
 /**
  * The map holds still: what happens to one session must not rearrange the
@@ -163,6 +166,56 @@ describe('the map holds still', () => {
     const moved = w.apply(w.list)
     expect(moved.get(IDS[2])).toBeLessThan(STILL)
     expect(moved.get('x1')).toBeLessThan(STILL)
+  })
+
+  it('a planet held over another tag rests there with its clump, and moves nobody under it', () => {
+    const w = new World([...clump(4), ...others])
+    const x1 = w.sim.bodies.get('x1')!
+    const at = { x: x1.x, y: x1.y }
+    dragSimBody(w.sim, IDS[2], at)
+    for (let i = 0; i < 600; i++) stepSimulation(w.sim, 1 / 60)
+    expect([...w.sim.bodies.values()].filter((b) => !b.asleep).map((b) => b.id)).toEqual([IDS[2]])
+    expect(Math.hypot(x1.x - at.x, x1.y - at.y)).toBeLessThan(STILL)
+    dragSimBody(w.sim, IDS[2], null)
+    settleSimulation(w.sim)
+    expect(simulationAwake(w.sim)).toBe(false)
+  })
+
+  it('a planet whose tag-mates have left stands where it was let go after a reload too', () => {
+    const w = new World([...clump(8), ...others])
+    w.apply(w.list.filter((s) => s.id === IDS[7] || s.tagIds[0] === 2))
+    dragSimBody(w.sim, IDS[7], { x: -40, y: 30 })
+    const home = rehomeTarget(w.sim, IDS[7], 1)!
+    expect(Math.hypot(home.x + 40, home.y - 30)).toBeLessThan(1e-6)
+  })
+
+  it('a clump whose drop could not be saved goes back to where it stood', () => {
+    const w = new World([...clump(4), ...others])
+    // The automatic circle has moved on since: a new tag spaces it anew.
+    w.apply([...w.list, session('y', { tagIds: [3] })])
+    w.tags = tags.map((t) => (t.id === 1 ? { ...t, anchor_x: -40, anchor_y: 30 } : t))
+    const there = new Map([...w.sim.bodies.values()].map((b) => [b.id, { x: b.x, y: b.y }]))
+    w.apply(w.list)
+    w.tags = tags
+    w.apply(w.list)
+    for (const [id, was] of there) {
+      const b = w.sim.bodies.get(id)!
+      expect(Math.hypot(b.x - was.x, b.y - was.y)).toBeLessThan(STILL)
+    }
+  })
+
+  it('the trash gives way to a clump put beside it, and comes in when the field shrinks', () => {
+    const w = new World([...clump(4), ...others])
+    const corner = w.corner!
+    w.tags = tags.map((t) => (t.id === 1 ? { ...t, anchor_x: corner.x, anchor_y: corner.y } : t))
+    w.apply(w.list)
+    for (const b of w.sim.bodies.values()) {
+      expect(Math.hypot(b.x - w.corner!.x, b.y - w.corner!.y)).toBeGreaterThan(HOLE_REPEL_RADIUS - STILL)
+    }
+    const pushed = Math.hypot(w.corner!.x, w.corner!.y)
+    w.tags = tags.map((t) => (t.id === 1 ? { ...t, anchor_x: 0, anchor_y: 0 } : t))
+    w.apply([w.list[0]])
+    expect(Math.hypot(w.corner!.x, w.corner!.y)).toBeLessThan(pushed)
   })
 
   // Places are kept rather than worked out anew, so errors could pile up.
