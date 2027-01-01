@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import type { CrewRole } from '@orbital/shared/crew'
+import type { CrewRole, CrewSetup } from '@orbital/shared/crew'
 import { api, type CrewProposalAnswer } from '../lib/api'
 import {
   crewEnabled, forgetMembers, keepUnchanged, readsCrew, rememberMembers, workingLine, type Crew, type CrewAnswer,
@@ -36,10 +36,12 @@ interface CrewState {
   stopAsk: StopAsk | null
   /** *Make it a crew…* is open for this session. */
   makingId: string | null
+  /** *Edit crew…* is open for this lead. */
+  editingId: string | null
 }
 
 export const useCrewStore = create<CrewState>(() => ({
-  views: {}, messages: {}, answers: {}, openRequest: {}, stopAsk: null, makingId: null,
+  views: {}, messages: {}, answers: {}, openRequest: {}, stopAsk: null, makingId: null, editingId: null,
 }))
 
 const set = useCrewStore.setState
@@ -312,6 +314,12 @@ export const pauseCrew = (leadId: string, paused: boolean): Promise<boolean> =>
 
 export const continueMember = (leadId: string, memberId: string): Promise<boolean> =>
   act(leadId, 'Could not let the member go on', () => api.continueCrewMember(leadId, memberId))
+
+export const changeCrew = (leadId: string, setup: CrewSetup): Promise<boolean> =>
+  act(leadId, 'Could not change the crew', () => api.changeCrew(leadId, setup))
+
+export const removeMember = (leadId: string, memberId: string): Promise<boolean> =>
+  act(leadId, 'Could not remove the member', () => api.removeCrewMember(leadId, memberId))
 
 /** Stops a member at once, and asks about those working under it (86h). */
 export async function stopMember(leadId: string, memberId: string): Promise<void> {

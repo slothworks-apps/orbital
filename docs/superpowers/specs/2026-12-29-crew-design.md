@@ -9,6 +9,7 @@ related:
   - a-crew-is-a-tree-of-sessions-with-one-contact
   - crew-members-share-a-worktree-by-territory
   - a-crew-proposal-is-a-row-and-members-answer-only-to-their-lead
+  - a-codex-member-is-kept-to-its-paths-by-its-sandbox
   - 2026-09-30-a-session-spawns-sessions-design
   - 2026-09-30-session-harness-design
   - a-session-ends-only-when-the-user-ends-it
@@ -294,7 +295,8 @@ Galaxies come first, with their own spec. Then:
 Built for the phone in part. A crew is one row in the list, and so is an
 ordinary group, which unfolds to its sessions. The user
 writes to the lead, answers members' permission requests and reads the
-list of members with their state. The template editor, editing
+list of members with their state. Editing a crew that runs
+and removing a member come to it with the rewritten app. The template editor, editing
 a proposal and starting a crew stay on the computer: setting one up is desk work, and the feature is an
 experiment.
 
@@ -363,13 +365,38 @@ What the sections above leave open, or say differently.
   assignments and with the newest assignments only, to fit one frame.
 - A role that only reads runs in `auto` at the widest, otherwise in
   `default`; Orbital refuses its edits.
-- A crew needs the provider's `crew` capability, which only Claude has.
+- Leading needs the provider's `crew` capability, which only Claude has: a
+  lead's own edits are refused while a member works in the same paths, and
+  Codex offers no moment to refuse one. Being a member needs `crewMember`,
+  which Claude and Codex have
+  ([[a-codex-member-is-kept-to-its-paths-by-its-sandbox]]).
+- A role names its agent, or none for the one of whoever starts it.
+
+### Changing a crew that runs (2027-01-01)
+
+Before, a crew could only be added to through a proposal. Now the user
+changes it: *Edit crew…* in the crew's menu on the computer. The phone's
+routes are there (`allowlist.ts`); its screen comes with the phone app that
+is being rewritten, gated on this version.
+
+- What can change: the roles, the most members, and what the lead is told.
+  `GET` and `PUT /api/sessions/:id/crew/setup`, by the user only.
+- A role keeps its id, and by it the change reaches its members: rights and
+  mode at once, instructions with the next message they get, so nobody is
+  woken for it. An agent, a model and a place hold for members started from
+  then on.
+- A role that is taken out starts nobody. Its members keep it.
+- The lead is told at once what the crew is now, and not to start anyone
+  because of it.
+- *Remove…* ends one member and those under it, and frees its place and its
+  paths. Its conversation stays readable. `crew_assign` and `crew_send`
+  refuse it by name.
 
 ### Left out
 
 - Search does not find members' conversations. They are read from the crew.
-- There is no way to release one member; switching Crew off lists all of
-  them as ordinary sessions.
+- A member can be removed, which ends it, but not released to go on as an
+  ordinary session; switching Crew off lists all of them as such.
 - A member's own worktree stays after End, because its branch may not be
   merged.
 - The line saying a request was answered lasts until the page is reloaded.

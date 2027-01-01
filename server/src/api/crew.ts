@@ -119,6 +119,18 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
   app.post('/api/sessions/:id/crew/members/:memberId/continue', (req, reply) =>
     asUser(req, reply, () => crew.continueMember(lead(req), memberOf(req))));
 
+  app.post('/api/sessions/:id/crew/members/:memberId/remove', (req, reply) =>
+    asUser(req, reply, () => crew.removeMember(lead(req), memberOf(req))));
+
+  // What the crew is made of, whole, and the user's change of it. The view the phone reads leaves the long texts out.
+  app.get('/api/sessions/:id/crew/setup', (req, reply) => asUser(req, reply, () => {
+    const setup = crew.setup(lead(req));
+    if (!setup) throw new CrewRefusal('This session leads no crew.', 'not_found');
+    return setup;
+  }));
+  app.put('/api/sessions/:id/crew/setup', (req, reply) =>
+    asUser(req, reply, () => crew.change(lead(req), (req.body ?? {}))));
+
   app.post('/api/sessions/:id/crew/stop-members', (req, reply) => asUser(req, reply, () => crew.stopUnder(lead(req))));
   app.post('/api/sessions/:id/crew/pause', (req, reply) => asUser(req, reply, () => crew.pause(lead(req), 'user')));
   app.post('/api/sessions/:id/crew/continue', (req, reply) => asUser(req, reply, () => crew.resume(lead(req))));

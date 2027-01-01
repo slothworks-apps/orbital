@@ -57,6 +57,7 @@ const ASKS_NOTHING: string[] = [
   'GET /api/sessions/:id/alert',
   'GET /api/sessions/:id/crew',
   'GET /api/sessions/:id/crew/members/:memberId/messages',
+  'GET /api/sessions/:id/crew/setup',
   'GET /api/sessions/:id/fork-check',
   'GET /api/sessions/:id/harness',
   'GET /api/sessions/:id/harness/steps/:index/diff',
@@ -98,6 +99,8 @@ const ASKS_NOTHING: string[] = [
   'POST /api/sessions/:id/crew/members/:memberId/continue',
   'POST /api/sessions/:id/crew/members/:memberId/decision/:decisionId',
   'POST /api/sessions/:id/crew/members/:memberId/stop',
+  'POST /api/sessions/:id/crew/members/:memberId/remove',
+  'PUT /api/sessions/:id/crew/setup',
 
   // Stops, removes or takes back something, which must stay possible.
   'POST /api/sessions/:id/end',

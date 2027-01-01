@@ -2,6 +2,7 @@ import { endClosesPanel, useOrbital } from '../store/store'
 import { ClearDialog } from './ClearDialog'
 import { ForkDialog } from './ForkDialog'
 import { MakeCrewDialog } from './crew/MakeCrewDialog'
+import { EditCrewDialog } from './crew/EditCrewDialog'
 import { EndDialog } from './EndDialog'
 import { HideDialog } from './HideDialog'
 import { TakeOverDialog } from './TakeOverDialog'
@@ -34,6 +35,7 @@ export function SessionDialogs({ standalone = false }: { standalone?: boolean })
         onClose={close}
       />
       <MakeCrewDialog />
+      <EditCrewDialog />
       <RemoveWorktreeDialog open={dialog === 'remove-worktree'} sessionId={sessionId} onClose={close} />
       <HideDialog open={dialog === 'hide'} sessionId={sessionId} onClose={close} standalone={standalone} />
       <EndDialog

@@ -17,17 +17,22 @@ async function answered(run: () => string | Promise<string>): Promise<ToolResult
   }
 }
 
-const roleShape = z.object({
+const roleShape = (agents: { id: string; name: string }[]) => z.object({
   name: z.string().describe('Short, as the user will see it: Developer, Reviewer.'),
   instructions: z.string().describe('What every member of this role is told, whatever its assignment.'),
   access: z.enum(['write', 'read']).describe('read: Orbital refuses its edits. Use it for reviewers and thinkers.'),
-  model: z.string().optional().describe('Leave out for your own.'),
+  ...(agents.length > 1 ? {
+    provider: z.string().optional().describe(
+      `The agent the members of this role run on: ${agents.map(({ id, name }) => `\`${id}\` (${name})`).join(', ')}. Leave out for your own. Name another only when the user asked for it.`,
+    ),
+  } : {}),
+  model: z.string().optional().describe('Leave out for your own, or on another agent for that one\'s default.'),
   place: z.enum(['shared', 'own']).optional().describe('shared (default): your worktree, writing only in its territory. own: a worktree and branch of its own, made from your last commit.'),
   territory: z.array(z.string()).optional().describe('For a shared place: the paths it always writes to, relative to the worktree\'s root. Leave out to name them with each assignment.'),
   starts_members: z.boolean().optional().describe('Whether it may split its work among members of its own. Default true.'),
 });
 
-type RoleInput = z.output<typeof roleShape>;
+type RoleInput = Omit<z.output<ReturnType<typeof roleShape>>, 'provider'> & { provider?: string };
 const roleOf = ({ starts_members, ...role }: RoleInput): Partial<CrewRole> => ({ ...role, startsMembers: starts_members ?? true });
 
 function proposeTool(crew: CrewService, id: string): OrbitalTool {
@@ -35,12 +40,12 @@ function proposeTool(crew: CrewService, id: string): OrbitalTool {
     'Ask the user to approve a crew: other sessions that work for you, each with a role, while the user talks to you only. Propose one when the user asks for a crew, or for more roles or members than they approved. Do not propose one unasked: every member is a whole session with its own context and cost. The user sees a card, may change it, and nobody starts before they approve. Returns at once: end your turn, the answer comes as a message.',
     {
       said: z.string().describe('One or two sentences to the user: why this crew, or why more.'),
-      roles: z.array(roleShape).optional().describe('The roles; when the crew exists, only the new ones.'),
+      roles: z.array(roleShape(crew.agents())).optional().describe('The roles; when the crew exists, only the new ones.'),
       limit: z.number().int().min(1).max(CREW_LIMIT_MAX).optional().describe('The most members at all, on every level together. As few as the work needs.'),
       for_role: z.string().optional().describe('When you are out of members: the role you need the next one for.'),
     },
     (args) => answered(() => {
-      crew.propose(id, { said: args.said, roles: args.roles?.map(roleOf), limit: args.limit, forRole: args.for_role });
+      crew.propose(id, { said: args.said, roles: args.roles?.map((role) => roleOf(role as RoleInput)), limit: args.limit, forRole: args.for_role });
       return 'The user sees the proposal. End your turn; the answer comes as a message.';
     }),
     { asks: false });
@@ -104,10 +109,11 @@ const editGuard = (crew: CrewService, id: string) => (file: string) => crew.refu
 export function memberTools(crew: CrewService, id: string): SessionTools | undefined {
   if (!crew.hides(id)) return undefined;
   const { role } = crew.member(id)!;
+  const writesOnly = crew.writesOnly(id);
   return {
     tools: [statusTool(crew, id), reportTool(crew, id), ...(role.startsMembers ? handingTools(crew, id) : [])],
     instructions: 'You are a member of a crew. Nobody reads what you write here but the one who started you, and only what you report with crew_report. The user does not answer you: ask with crew_report.',
-    isolated: true, asksNobody: true, guardEdit: editGuard(crew, id),
+    isolated: true, asksNobody: true, guardEdit: editGuard(crew, id), ...(writesOnly ? { writesOnly } : {}),
   };
 }
 

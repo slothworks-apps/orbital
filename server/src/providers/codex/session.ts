@@ -17,10 +17,10 @@ import { Compactions } from './compaction.js';
 import { historyPage, type PageRequest } from './history.js';
 import { limitWindows, usageOf, usedUp, windowsOf } from './limits.js';
 import { Hooks } from './hooks.js';
-import { LOGIN_LOST, PLAN_CALL, callRow, failedAs, failureRow, failureText, noticeRow, resultRow } from './items.js';
+import { LOGIN_LOST, PLAN_CALL, callRow, callsOf, failedAs, failureRow, failureText, noticeRow, resultRow } from './items.js';
 import { Loop } from './loop.js';
 import { McpServers } from './mcp.js';
-import { isPlanMode, modeName, threadSettings } from './modes.js';
+import { fenceConfig, fencedSettings, isPlanMode, modeName, threadSettings } from './modes.js';
 import { Parking } from './parking.js';
 import { IMPLEMENT_PLAN, planResultRow, type PlanFate } from './plan.js';
 import { CodexUnavailableError, connect, greet, letGo, whileStarting, type Connection, type StartAppServer } from './process.js';
@@ -437,7 +437,7 @@ export class CodexSession implements DriverSession {
   private async open(): Promise<void> {
     const { rpc } = this.connection!;
     await greet(rpc);
-    this.toolServer = serveTools(this.start, () => this.threadId, [
+    this.toolServer = serveTools(this.start, () => this.threadId, this.start.tools.extra?.asksNobody ? [] : [
       askUserTool((callId, input, signal) => this.askUser(callId, input, signal)),
     ]);
     if (this.deps.free) await this.inTime(this.deps.free, HANDOVER_MS);
@@ -455,13 +455,14 @@ export class CodexSession implements DriverSession {
   }
 
   private async openThread() {
-    const { cwd, model, appendix, fork, rewind } = this.start;
+    const { cwd, model, appendix, fork, rewind, tools } = this.start;
+    const fence = tools.extra?.writesOnly;
     this.threadMode = this.mode;
     const options = {
-      cwd, ...threadSettings(this.mode),
+      cwd, ...this.settingsOf(this.mode),
       ...(model !== undefined ? { model } : {}),
       ...(appendix !== null ? { developerInstructions: namedForCodex(appendix) } : {}),
-      ...(this.toolServer ? { config: toolServerConfig(this.toolServer) } : {}),
+      ...(this.toolServer || fence ? { config: { ...(this.toolServer ? toolServerConfig(this.toolServer) : {}), ...(fence ? fenceConfig(fence) : {}) } } : {}),
     };
     // Codex leaves out the turn that is named and everything after it, in the copy as in the original.
     const answer = await this.goOnFrom(fork ? 'thread/fork' : 'thread/resume', {
@@ -469,8 +470,15 @@ export class CodexSession implements DriverSession {
     }) ?? await this.connection!.rpc.call('thread/start', options);
     const thread = openThread(answer);
     if (!thread) throw new Error('Codex answered with no conversation');
+    // Started in any other sandbox it could write to the paths of others.
+    if (fence && thread.permissions !== options.permissions) throw new Error('This Codex did not take the paths the session may write to. Update Codex, and start it again.');
     if (rewind && !fork) await this.revert(thread.id, rewind);
     return thread;
+  }
+
+  /** What a mode is to Codex's thread, for a session that may write to some paths only as well. */
+  private settingsOf(mode: string) {
+    return this.start.tools.extra?.writesOnly ? fencedSettings(mode) : threadSettings(mode);
   }
 
   /** The conversation the session starts with, taken on or copied; null when there is none. */
@@ -575,7 +583,7 @@ export class CodexSession implements DriverSession {
     const settings = {
       ...(changed && this.model !== null ? { model: this.model } : {}),
       ...(changed && this.effort !== null ? { effort: this.effort } : {}),
-      ...(mode !== this.threadMode ? threadSettings(mode) : {}),
+      ...(mode !== this.threadMode ? this.settingsOf(mode) : {}),
       ...(planning !== this.planning ? { collaborationMode: this.collaborationMode(planning) } : {}),
     };
     this.settingsChanged = false;
@@ -974,6 +982,16 @@ export class CodexSession implements DriverSession {
       !this.askedItems.has(item.id) && isDeepStrictEqual(item.arguments, about.params));
   }
 
+  /** Why the user is not asked for a change outside the paths the session may write to, or null. It is not theirs to allow from a card. */
+  private outOfFence(about: Approval, item: ThreadItem | undefined): string | null {
+    const { writesOnly, guardEdit } = this.start.tools.extra ?? {};
+    if (!writesOnly) return null;
+    if (about.kind === 'permissions' && record(about.permissions.fileSystem)) return 'Orbital does not widen where you may write. Keep to your paths.';
+    if (about.kind !== 'fileChange' || !item || !guardEdit) return null;
+    const files = callsOf(item).flatMap(({ toolInput: { path, from } }) => [path, from].filter((file) => typeof file === 'string'));
+    return files.map((file) => guardEdit(file)).find((no) => no !== null) ?? null;
+  }
+
   private async putApproval({ ask: about, settle, answered, withdrawn }: Asking<Approval>): Promise<void> {
     const ofAgent = about.threadId !== this.threadId;
     if (ofAgent) await this.until(() => this.loopOf(about.threadId) !== undefined || withdrawn.signal.aborted, SOON_MS);
@@ -986,6 +1004,13 @@ export class CodexSession implements DriverSession {
     // One of a thread nothing ever named has nowhere else to be shown.
     const loop = this.loopOf(about.threadId) ?? this.main;
     const item = this.itemOf(about);
+    const fenced = this.outOfFence(about, item);
+    if (fenced !== null) {
+      settle(answerTo(about, { allowed: false, message: '', byUser: true }));
+      this.queue.unshift(ownMessage(fenced));
+      void answered.then(() => this.flush());
+      return;
+    }
     const question = questionOf(about, item, this.start.cwd);
     if (!question) {
       settle(answerTo(about, { allowed: false, message: '', byUser: true }));
@@ -1025,6 +1050,10 @@ export class CodexSession implements DriverSession {
     const questions = askable(about.questions);
     if (questions.length < about.questions.length) {
       this.notice('warning', 'Codex asked for a password or a key. Orbital does not pass those on, so it was left unanswered.');
+    }
+    if (this.start.tools.extra?.asksNobody) {
+      settle(answerToQuestions(about.questions, { allowed: false, message: 'The user does not answer this session. Put the question into your report instead.' }));
+      return;
     }
     if (about.threadId !== this.threadId || questions.length === 0) {
       settle(answerToQuestions(about.questions, { allowed: false, message: '' }));

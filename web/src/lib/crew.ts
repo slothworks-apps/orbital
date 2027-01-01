@@ -7,13 +7,15 @@
 import {
   CREW_ENABLED_KEY,
   crewTree,
+  membersUnder,
+  type CrewSetup,
   type CrewAssignment,
   type CrewMember,
   type CrewProposal,
   type CrewRole,
   type CrewView,
 } from '@orbital/shared/crew'
-import { isKnownProvider } from '@orbital/shared/providers'
+import { isKnownProvider, providerNameOf, sessionHas, type ApiProvider } from '@orbital/shared/providers'
 import { actionOf, shellCommandOf, type ToolAction } from '@orbital/shared/toolActions'
 import { inputSummary, planText } from './decisionCard'
 import { laidIn } from './harnessSession'
@@ -221,9 +223,40 @@ export function assignmentPlace(assignment: CrewAssignment, reads: boolean): str
 /** `acceptEdits · own worktree · apps/**` on a role's row (86d). A role that only reads has no mode to say. */
 export function roleLine(role: CrewRole, leadMode: string): string {
   const place = role.place === 'own' ? 'own worktree' : 'shared'
-  if (role.access === 'read') return place
-  return [role.mode ?? leadMode, place, role.territory.length > 0 ? role.territory.join(', ') : role.place === 'own' ? 'anywhere' : 'path from the lead']
+  const agent = role.provider ? providerNameOf(role.provider) : null
+  if (role.access === 'read') return [agent, place].filter(Boolean).join(' · ')
+  return [agent, role.mode ?? (agent ? null : leadMode), place, role.territory.length > 0 ? role.territory.join(', ') : role.place === 'own' ? 'anywhere' : 'path from the lead']
     .filter(Boolean).join(' · ')
+}
+
+/** A role moved to another agent. What it said in the words of the one before, a model and a mode, goes back to the lead's. */
+export const withProvider = (role: CrewRole, provider: string | null): CrewRole =>
+  ((role.provider ?? null) === provider ? role : { ...role, provider, model: null, mode: null })
+
+/** The agents a role can be given: those that are ready and can be a member, and the one it has, whatever became of it. */
+export const memberProviders = (providers: readonly ApiProvider[], role: Pick<CrewRole, 'provider'>): ApiProvider[] =>
+  providers.filter((p) => p.id === role.provider || (p.status === 'ready' && p.capabilities.crewMember === true))
+
+/** An agent that cannot lead follows the mode of a lead on another: a mode of the role's own would change nothing. */
+export const takesMode = (agent: ApiProvider | undefined): boolean => agent === undefined || sessionHas(agent, 'crew')
+
+/** What such an agent can be kept to, said where its paths are written. */
+export const WHOLE_PATHS = 'Whole folders and files only: src/api, not src/*.ts.'
+
+/** What keeps a crew as the user left it from being saved, or null. */
+export function setupProblem({ roles }: Pick<CrewSetup, 'roles'>): string | null {
+  if (roles.length === 0) return 'A crew needs at least one role.'
+  const names = roles.map((r) => r.name.trim().toLowerCase())
+  if (names.includes('')) return 'Every role needs a name.'
+  const twice = roles.find((_, i) => names.indexOf(names[i]) !== i)
+  return twice ? `Two roles are called ${twice.name.trim()}.` : null
+}
+
+/** What removing a member does, before it is done. */
+export function removeQuestion(crew: Pick<Crew, 'members'>, member: Member): string {
+  const under = membersUnder(crew.members, member.session.id).filter((m) => m.state !== 'ended')
+  const who = under.length === 0 ? member.label : `${member.label} and ${count(under.length, 'member')} under it`
+  return `${who} ${under.length === 0 ? 'stops' : 'stop'} and ${under.length === 0 ? 'ends' : 'end'}. What ${under.length === 0 ? 'it' : 'they'} wrote stays in the files and can still be read here. The place in the crew is free again.`
 }
 
 /** `10 members · needs your OK`: the lead's chip, and what the body on the map says on hover. */

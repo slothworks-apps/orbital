@@ -60,10 +60,23 @@ describe('the crew routes', () => {
   it('take no answer for the user from an agent', async () => {
     const agents = Fastify();
     registerCrewRoutes(agents, { crew: {}, templates: {}, isAgents: () => true } as unknown as CrewRouteDeps);
-    for (const path of ['proposals/1', 'members/m/decision/x', 'members/m/stop', 'members/m/continue', 'stop-members', 'pause', 'continue']) {
+    for (const path of ['proposals/1', 'members/m/decision/x', 'members/m/stop', 'members/m/continue', 'members/m/remove', 'stop-members', 'pause', 'continue']) {
       const res = await agents.inject({ method: 'POST', url: `/api/sessions/lead/crew/${path}`, payload: { approve: true, approved: true } });
       expect(res.statusCode, path).toBe(403);
     }
+    await agents.close();
+  });
+
+  it('let the user, and no agent, change what a crew is made of', async () => {
+    const url = '/api/sessions/lead/crew/setup';
+    expect((await app.inject(url)).json()).toEqual({ roles: [role], limit: 3, leadInstructions: '' });
+    expect((await app.inject({ method: 'PUT', url, payload: { roles: [] } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url, payload: { limit: 4 } })).statusCode).toBe(200);
+    expect((await app.inject(url)).json()).toMatchObject({ limit: 4 });
+    expect((await app.inject('/api/sessions/other/crew/setup')).statusCode).toBe(404);
+    const agents = Fastify();
+    registerCrewRoutes(agents, { crew: {}, templates: {}, isAgents: () => true } as unknown as CrewRouteDeps);
+    expect((await agents.inject({ method: 'PUT', url, payload: { limit: 9 } })).statusCode).toBe(403);
     await agents.close();
   });
 

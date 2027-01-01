@@ -67,6 +67,12 @@ export interface ProviderDriver {
   readonly capabilities: Capabilities;
   /** The permission modes its sessions run in. */
   readonly modes: DriverModes;
+  /**
+   * `SessionTools.writesOnly` holds from the start of the session's process to
+   * its end, and for whole folders and files alone. Absent: each edit is asked
+   * of `guardEdit` as it comes.
+   */
+  readonly fencesAtStart?: true;
   /** The conversations of its sessions, where the provider keeps them itself. Absent: Orbital reads the transcript file. */
   readonly history?: DriverHistory;
   /**

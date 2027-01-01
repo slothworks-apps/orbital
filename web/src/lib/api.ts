@@ -1,4 +1,4 @@
-import type { CrewAgentFile, CrewRole, CrewTemplate, CrewTemplateBody, CrewView } from '@orbital/shared/crew'
+import type { CrewAgentFile, CrewRole, CrewSetup, CrewTemplate, CrewTemplateBody, CrewView } from '@orbital/shared/crew'
 import type { EndGalaxyResult, SessionGalaxy } from '@orbital/shared/galaxies'
 import { leadOfMember } from './crew'
 import { providerRefusalIn } from './providerRefusal'
@@ -946,6 +946,17 @@ export const api = {
   },
   async continueCrewMember(leadId: string, memberId: string): Promise<void> {
     await request('POST', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/continue`)
+  },
+  /** Ends a member and those under it: their places in the crew are free. */
+  async removeCrewMember(leadId: string, memberId: string): Promise<void> {
+    await request('POST', apiPath`/api/sessions/${leadId}/crew/members/${memberId}/remove`)
+  },
+  /** What the user may change of a crew that runs, with its long texts. */
+  async crewSetup(leadId: string): Promise<CrewSetup> {
+    return request('GET', apiPath`/api/sessions/${leadId}/crew/setup`)
+  },
+  async changeCrew(leadId: string, setup: CrewSetup): Promise<void> {
+    await request('PUT', apiPath`/api/sessions/${leadId}/crew/setup`, setup)
   },
   async stopCrewMembers(leadId: string): Promise<void> {
     await request('POST', apiPath`/api/sessions/${leadId}/crew/stop-members`)

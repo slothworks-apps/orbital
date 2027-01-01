@@ -208,6 +208,8 @@ export interface OpenThread {
   effort: string | null;
   /** The thread was left in plan mode. */
   planning: boolean;
+  /** The permission profile it runs in, where Codex said. */
+  permissions: string | null;
 }
 
 /** Codex's word for its plan mode, one of its ways of working beside the sandbox. */
@@ -221,6 +223,7 @@ export function openThread(value: unknown): OpenThread | null {
     ? {
         id, model: text(answer?.model), effort: text(answer?.reasoningEffort),
         planning: record(answer?.collaborationMode)?.mode === PLAN_COLLABORATION,
+        permissions: text(record(answer?.activePermissionProfile)?.id),
       }
     : null;
 }

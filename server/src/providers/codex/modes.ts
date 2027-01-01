@@ -145,3 +145,31 @@ async function unlessRefused<T>(answer: Promise<T>): Promise<T | null> {
 export function approvalPolicyFor(profile: string): 'never' | 'on-request' {
   return profile === FULL_ACCESS ? 'never' : 'on-request';
 }
+
+/** Permission profiles of Orbital's own, for a session that may write to some paths only, and to none in a mode that changes nothing. */
+const FENCED = 'orbital-fenced';
+const FENCED_READS = 'orbital-fenced-reads';
+
+/**
+ * Those two as configuration of one thread. Codex's sandbox holds them for
+ * every command too. Scratch files may go where they go for everybody; git's
+ * own directory stays closed inside a folder that is open.
+ */
+export function fenceConfig(paths: readonly string[]): Record<string, unknown> {
+  const profile = (open: readonly string[]) => ({
+    extends: READ_ONLY,
+    filesystem: Object.fromEntries([':tmpdir', ':slash_tmp', ...open].map((path) => [path, 'write'])),
+  });
+  return { [`permissions.${FENCED}`]: profile(paths), [`permissions.${FENCED_READS}`]: profile([]) };
+}
+
+/**
+ * `threadSettings` of such a session. Full access keeps its promise not to ask
+ * and gets no further than its paths, and nobody but the user lets it out.
+ */
+export function fencedSettings(mode: string): { permissions: string; approvalPolicy: string; approvalsReviewer: Reviewer } {
+  return {
+    permissions: isPlanMode(mode) || mode === READ_ONLY ? FENCED_READS : FENCED,
+    approvalPolicy: approvalPolicyFor(mode), approvalsReviewer: 'user',
+  };
+}

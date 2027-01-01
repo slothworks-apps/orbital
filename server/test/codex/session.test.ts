@@ -32,11 +32,13 @@ async function waitedInVain() {
 const tool = (name: string, asks: boolean) => ({ name, asks, description: '', inputSchema: {}, handler: () => Promise.resolve({ content: [] }) });
 const TOOLS = { tools: [tool('look', false), tool('break', true)] } as unknown as SessionTools;
 
-async function started({ tools = false, mode = ':workspace', breaksOn = '' } = {}) {
+async function started({ tools = false, mode = ':workspace', breaksOn = '', fence, profile }: {
+  tools?: boolean; mode?: string; breaksOn?: string; fence?: Partial<SessionTools>; profile?: string;
+} = {}) {
   const written: any[] = [];
   const events: DriverEvent[] = [];
   const asked: { request: DecisionRequest; answer: (result: DecisionResult) => void }[] = [];
-  const served: { opts?: ToolServerOptions; revoked: boolean } = { revoked: false };
+  const served: { opts?: ToolServerOptions; tools?: SessionTools; revoked: boolean } = { revoked: false };
   let say: (message: object) => void = () => {};
   let die: (why: string) => void = () => {};
   const driver = new CodexDriver({
@@ -49,7 +51,7 @@ async function started({ tools = false, mode = ':workspace', breaksOn = '' } = {
         write: (line) => {
           const message = JSON.parse(line);
           written.push(message);
-          const answers: Record<string, object> = { initialize: { userAgent: 'x/0.180.0' }, 'thread/start': { thread: { id: THREAD }, model: 'm' } };
+          const answers: Record<string, object> = { initialize: { userAgent: 'x/0.180.0' }, 'thread/start': { thread: { id: THREAD }, model: 'm', ...(profile ? { activePermissionProfile: { id: profile } } : {}) } };
           if (answers[message.method]) queueMicrotask(() => say({ id: message.id, result: answers[message.method] }));
         },
       };
@@ -57,9 +59,10 @@ async function started({ tools = false, mode = ':workspace', breaksOn = '' } = {
   });
   let seq = 0;
   const start: DriverStart = {
-    sessionId: 's', cwd: '/p', permissionMode: mode, fork: false, appendix: null, tools: tools ? { extra: TOOLS } : {},
-    ...(tools ? {
-      issueToolServer: (_tools, opts): IssuedToolServer => {
+    sessionId: 's', cwd: '/p', permissionMode: mode, fork: false, appendix: null, tools: tools || fence ? { extra: { ...TOOLS, ...fence } } : {},
+    ...(tools || fence ? {
+      issueToolServer: (given, opts): IssuedToolServer => {
+        served.tools = given;
         served.opts = opts;
         return { url: 'http://127.0.0.1:1/mcp', token: 'token', revoke: () => { served.revoked = true; } };
       },
@@ -314,6 +317,49 @@ describe('an approval', () => {
     await settled();
     expect(s.answersTo(1)).toEqual([{ decision: 'decline' }]);
     expect(s.calls('turn/steer')).toMatchObject([{ params: { expectedTurnId: 'one', input: [{ text: 'Look first.' }] } }]);
+  });
+});
+
+describe('a session that may write to some paths only', () => {
+  const fence = {
+    writesOnly: ['/p/src'], asksNobody: true, guardEdit: (file: string) => (file.startsWith('/p/src/') ? null : `${file} is not yours`),
+  };
+  const change = (id: string, path: string) => ({ id, type: 'fileChange', status: 'inProgress', changes: [{ path, kind: { type: 'update' }, diff: '+a' }] });
+
+  it('runs in a sandbox of its own in every mode, and has nobody to ask', async () => {
+    const s = await started({ fence, profile: 'orbital-fenced', mode: ':danger-full-access' });
+    const { params } = s.calls('thread/start')[0];
+    expect(params).toMatchObject({ permissions: 'orbital-fenced', approvalPolicy: 'never', approvalsReviewer: 'user' });
+    expect(params.config['permissions.orbital-fenced']).toEqual({
+      extends: ':read-only', filesystem: { ':tmpdir': 'write', ':slash_tmp': 'write', '/p/src': 'write' },
+    });
+    expect(s.served.tools?.tools.map(({ name }) => name)).toEqual(['look', 'break']);
+    await s.session.setMode?.(':read-only');
+    await s.turn('one');
+    expect(s.calls('turn/start')[0].params).toMatchObject({ permissions: 'orbital-fenced-reads' });
+  });
+
+  it('does not go on with a Codex that took another sandbox', async () => {
+    const s = await started({ fence, profile: ':workspace' });
+    s.session.send({ text: 'go', images: [] });
+    await settled();
+    expect(s.calls('turn/start')).toEqual([]);
+    expect(s.notices().join()).toMatch(/did not take the paths/);
+  });
+
+  it('is told no outside them without a card, and asks for the rest as any other', async () => {
+    const s = await started({ fence, profile: 'orbital-fenced' });
+    await s.turn('one');
+    await s.begins(change('out', '/p/docs/a.md'));
+    await s.ask(1, 'item/fileChange/requestApproval', { itemId: 'out' });
+    await s.ask(2, 'item/permissions/requestApproval', { itemId: 'more', cwd: '/p', permissions: { network: null, fileSystem: { write: ['/p'] } } });
+    expect(s.asked).toHaveLength(0);
+    expect(s.answersTo(1)).toEqual([{ decision: 'decline' }]);
+    expect(s.answersTo(2)).toEqual([{ permissions: {}, scope: 'turn' }]);
+    expect(JSON.stringify(s.calls('turn/steer'))).toContain('/p/docs/a.md is not yours');
+    await s.begins(change('in', '/p/src/a.ts'));
+    await s.ask(3, 'item/fileChange/requestApproval', { itemId: 'in' });
+    expect(s.asked).toHaveLength(1);
   });
 });
 
