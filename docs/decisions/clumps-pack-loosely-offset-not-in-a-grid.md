@@ -61,3 +61,10 @@ air lives in the slots alone and the contact never fights it.
 A clump is a little looser than before; the clump-shape tests allow for it
 within their existing bounds. A planet's place depends on its id as well as
 its size, so two clumps of the same sizes no longer look identical.
+
+## Amendment 2027-01-01: packed when it is new, kept afterwards
+
+These rules still choose a planet's place (`findSlots`, before `packSlots`),
+but only when it is new to its clump or the map is freshly opened. After that
+it keeps the place, so the same clump can look different depending on who came
+and went ([[a-planet-keeps-its-place]]).

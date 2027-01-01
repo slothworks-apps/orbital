@@ -3,6 +3,7 @@ import type { ApiSession, OrbitalModel, SessionStatus, Subagent, Tag } from '../
 import { useOrbital } from '../store/store'
 import { SpaceMap } from '../map/SpaceMap'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
+import { PlayPanel, PLAY_SETTINGS, installPlayServer } from './ClusterPlay'
 
 /**
  * `/sandbox/cluster` — the real space map over a fixed, server-free set of
@@ -116,7 +117,10 @@ const HOLE_SESSIONS: ApiSession[] = [
 ]
 const HOLE_HISTORY = 499
 
+const PLAYING = window.location.pathname.endsWith('/play')
+
 function seedStore() {
+  if (PLAYING) installPlayServer()
   const hole = window.location.pathname.endsWith('/hole')
   const fixture = hole ? HOLE_SESSIONS : SESSIONS
   const sessions: Record<string, ApiSession> = {}
@@ -127,7 +131,8 @@ function seedStore() {
     tags: hole ? HOLE_TAGS : TAGS,
     models: MODELS,
     sessionsTotal: fixture.length + (hole ? HOLE_HISTORY : 0),
-    ui: { ...state.ui, selectedId: 'infra-1', sidebarCollapsed: true, urlRestored: true },
+    settings: PLAYING ? { ...state.settings, ...PLAY_SETTINGS } : state.settings,
+    ui: { ...state.ui, selectedId: PLAYING ? null : 'infra-1', sidebarCollapsed: true, urlRestored: true },
   }))
 }
 
@@ -141,6 +146,7 @@ export function ClusterSandboxPage() {
           <SpaceMap />
         </ErrorBoundary>
       </div>
+      {PLAYING && <PlayPanel make={fixtureSession} />}
     </div>
   )
 }

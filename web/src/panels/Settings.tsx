@@ -87,6 +87,8 @@ import {
   terminalCursor,
   terminalCursorBlink,
   MOON_ORBITS_DEFAULT,
+  OWN_PLACES_KEY,
+  ownPlacesEnabled,
   MOON_ORBITS_KEY,
   MOON_ORBITS_MAX,
   MOON_ORBITS_MIN,
@@ -126,6 +128,7 @@ import { TagsRulesSection } from './TagsRules'
 import { ShortcutsSection } from './ShortcutsSection'
 import { HarnessTemplatesSection } from './HarnessTemplates'
 import { CrewTemplatesSection } from './crewTemplates/CrewTemplatesSection'
+import { forgetPlaces } from '../map/placesStore'
 import { CREW_ENABLED_KEY, crewEnabled } from '../lib/crew'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
@@ -433,6 +436,7 @@ const SECTION_KEYS = {
   houston: [HOUSTON_SETTING.startingWork, HOUSTON_SETTING.radio],
   experimental: [
     ARCHIPELAGO_ENABLED_KEY,
+    OWN_PLACES_KEY,
     GALAXIES_ENABLED_KEY,
     CREW_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
@@ -1781,6 +1785,20 @@ export function Settings({ open, onClose }: SettingsProps) {
                               [ARCHIPELAGO_ENABLED_KEY]: checked ? 'true' : 'false',
                             })
                           }
+                        />
+                      </Row>
+                      <Row
+                        title="Planets keep their places"
+                        setting={OWN_PLACES_KEY}
+                        desc="On the Planets map, drag a planet and it alone moves and stays there; the others make room. Drag a tag's name to move the whole tag. Planets stand closer together, and where they stand is kept on this computer. Switching it off and on again arranges them afresh."
+                      >
+                        <Toggle
+                          aria-label="Planets keep their places"
+                          checked={ownPlacesEnabled(settings)}
+                          onChange={(checked) => {
+                            if (checked) forgetPlaces()
+                            void patchAndSet({ [OWN_PLACES_KEY]: checked ? 'true' : 'false' })
+                          }}
                         />
                       </Row>
                       <Row

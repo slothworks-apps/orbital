@@ -68,6 +68,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY,
   // Experimental (spec 2026-12-29-crew-design).
   CREW_ENABLED_KEY,
+  // Experimental (spec 2027-01-01-places-on-the-map-design): the switch only, the places stay with each window's browser.
+  'map_own_places',
 ];
 
 /**

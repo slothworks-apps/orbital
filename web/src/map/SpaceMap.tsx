@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
@@ -41,7 +41,7 @@ import { Sloth } from './Sloth'
 import { Hole } from './Hole'
 import { LimitSunCard, LimitSuns, SUN_REACH, endSunDrag, startSunDrag, useSunState, type SunPress } from './LimitSun'
 import { DRAG_THRESHOLD_PX, sunPressMoved, type MapSun } from './sunModel'
-import { limitSunsEnabled, LIMIT_SUN_POSITIONS_KEY } from '../lib/experimental'
+import { limitSunsEnabled, ownPlacesEnabled, LIMIT_SUN_POSITIONS_KEY } from '../lib/experimental'
 import { sunPositions, withSunMoveUndone, withSunPosition } from '../lib/limitSuns'
 import { limitsPathFor } from '../limits/route'
 import { api } from '../lib/api'
@@ -49,7 +49,7 @@ import { useSceneModel } from './useSceneModel'
 import { FrameBudget, useMapFrame } from './FrameBudget'
 import { FrameScheduler, frameCap, parseMapFps } from './frameSchedule'
 import { useDocumentHidden, useWindowFocused } from '../lib/useWindowFocused'
-import { groupBodyId, type SceneLabel, type SceneModel } from './sceneModel'
+import { agentRoom, groupBodyId, type SceneLabel, type SceneModel } from './sceneModel'
 import { CrewLines } from './CrewLines'
 import { CREW_LINE, GalaxyBody, GalaxyHaze, GatherMarks, JoinEdge, groupPill } from './GalaxyBody'
 import { JumpLight, crewOfPlace, crewPlace, useGroupJump } from './useGroupJump'
@@ -62,22 +62,16 @@ import { addToGroup, clickPicks, clicksPick, makeGroup, openCrewInside, openGrou
 import {
   HOLE_DROP_RADIUS,
   bodyUnderDrag,
-  createSimulation,
-  dragSimBody,
-  groupOutline,
   holeDropState,
   planetOutline,
-  settledCopy,
   rehomeTarget,
-  reconcileSimulation,
-  settleSimulation,
-  simulationAwake,
   startFrom,
-  bodyTopAt,
-  stepSimulation,
-  type SimInput,
   type SimState,
 } from './simulation'
+import * as simulation from './simulation'
+import * as ownPlaces from './ownPlaces'
+import type { PlacedInput, PlacedState } from './ownPlaces'
+import { loadPlaces, savePlaces } from './placesStore'
 import {
   BODY_MOVE_MS,
   DEVICE_FADE_MS,
@@ -180,6 +174,20 @@ function CameraRig({ camera: camState }: { camera: CameraState }) {
 /** Air between a cluster label's bottom edge and the top of its clump, CSS px. */
 const CLUSTER_LABEL_GAP_PX = 14
 
+/** The middle of a tag's outlines, and the top of its highest, where they are now; null without a body of it. */
+function overBodies(sim: SimState, tagId: number, leaving: ReadonlySet<string>, zoom: number): Position | null {
+  let top = -Infinity
+  let left = Infinity
+  let right = -Infinity
+  for (const body of sim.bodies.values()) {
+    if (body.tagId !== tagId || leaving.has(body.id)) continue
+    top = Math.max(top, body.y + simulation.bodyTopAt(body, zoom))
+    left = Math.min(left, body.x + body.extent.left)
+    right = Math.max(right, body.x + body.extent.right)
+  }
+  return top > -Infinity ? { x: (left + right) / 2, y: top } : null
+}
+
 /**
  * A cluster's label, tracking the clump per frame: centred over the span of
  * the bodies of its tag that stay (not ones fading off the map, `leaving`)
@@ -198,7 +206,8 @@ const CLUSTER_LABEL_GAP_PX = 14
  * the wrapping group's position is all it takes.
  *
  * A click on the name frames the tag's planets the way fit frames the
- * whole map; hovered, the name brightens to say it can be clicked. A map pan
+ * whole map, and dragging it takes the tag along where planets have places of
+ * their own; hovered, the name brightens to say it can be clicked. A map pan
  * cannot start on the name, which costs nothing at its size.
  */
 function ClusterLabel({
@@ -206,36 +215,76 @@ function ClusterLabel({
   simRef,
   leaving,
   onFit,
+  onMove,
 }: {
   label: SceneLabel
   simRef: RefObject<SimState>
   leaving: ReadonlySet<string>
   /** Frames this tag's planets — what a click on the name does. */
   onFit: (tagId: number) => void
+  /**
+   * Takes the tag along by this much, in screen px since the press; `done` lets
+   * go of it, or puts it back. Null unless planets have places of their own.
+   */
+  onMove: ((tagId: number, by: { x: number; y: number }, done: 'drop' | 'cancel' | null) => void) | null
 }) {
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  /** The click that ends a drag frames nothing. */
+  const dragged = useRef(false)
+  const [held, setHeld] = useState(false)
+  const release = (event: ReactPointerEvent, done: 'drop' | 'cancel') => {
+    event.stopPropagation()
+    const from = press.current
+    press.current = null
+    if (!from?.moved) return
+    setHeld(false)
+    onMove?.(label.tagId, { x: event.clientX - from.x, y: event.clientY - from.y }, done)
+  }
   const groupRef = useRef<Group>(null)
   // Presses on the label stay with it: bubbling on, they would reach the
   // canvas's raycaster with offsets measured against the label (`StatePill`).
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation()
 
-  // Moves only with the bodies, whose motion `SimStepper` already reports.
-  useMapFrame((state) => {
+  /** Where the name is now; null until the simulation has the tag's bodies. */
+  const shown = useRef<Position | null>(null)
+
+  // Centred over all of the tag's planets, where they belong rather than where
+  // they are on their way, so a planet in hand does not drag the name about.
+  // It slides to a new spot, and keeps up with the tag while that is in hand.
+  useMapFrame((state, delta) => {
     if (!groupRef.current) return false
     const zoom = state.camera.zoom
+    if (!onMove) {
+      // Moves only with the bodies, whose motion `SimStepper` already reports.
+      const at = overBodies(simRef.current, label.tagId, leaving, zoom)
+      groupRef.current.position.set(at?.x ?? label.x, at ? at.y + CLUSTER_LABEL_GAP_PX / zoom : label.y, 0)
+      return false
+    }
+    const sim = simRef.current as PlacedState
+    const home = sim.homes.get(label.tagId)
     let top = -Infinity
     let left = Infinity
     let right = -Infinity
-    for (const body of simRef.current.bodies.values()) {
-      if (body.tagId !== label.tagId || leaving.has(body.id)) continue
-      top = Math.max(top, body.y + bodyTopAt(body, zoom))
-      left = Math.min(left, body.x + body.extent.left)
-      right = Math.max(right, body.x + body.extent.right)
+    for (const body of sim.bodies.values()) {
+      if (!home || body.tagId !== label.tagId || leaving.has(body.id)) continue
+      top = Math.max(top, home.y + body.slotY + ownPlaces.bodyTopAt(body, zoom))
+      // Centres, not outlines: a pill coming and going must not shift the name.
+      left = Math.min(left, home.x + body.slotX)
+      right = Math.max(right, home.x + body.slotX)
     }
-    if (top > -Infinity) {
-      groupRef.current.position.set((left + right) / 2, top + CLUSTER_LABEL_GAP_PX / zoom, 0)
+    if (top === -Infinity) {
+      groupRef.current.position.set(label.x, label.y, 0)
+      return false
     }
-    else groupRef.current.position.set(label.x, label.y, 0)
-    return false
+    const to = { x: (left + right) / 2, y: top }
+    const from = shown.current
+    const snap = !from || sim.heldTag === label.tagId || prefersReducedMotion()
+    const k = snap ? 1 : 1 - Math.exp(-delta / LABEL_SLIDE_SEC)
+    const at = snap ? to : { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }
+    const moving = Math.hypot(to.x - at.x, to.y - at.y) * zoom > 0.5
+    shown.current = moving ? at : to
+    groupRef.current.position.set(shown.current.x, shown.current.y + CLUSTER_LABEL_GAP_PX / zoom, 0)
+    return moving
   })
 
   return (
@@ -247,11 +296,28 @@ function ClusterLabel({
           title={`Fit ${label.name}`}
           onClick={(event) => {
             event.stopPropagation()
-            onFit(label.tagId)
+            if (!dragged.current) onFit(label.tagId)
           }}
-          onPointerDown={stop}
-          onPointerMove={stop}
-          onPointerUp={stop}
+          onPointerDown={(event) => {
+            stop(event)
+            if (event.button !== 0 || !onMove) return
+            event.currentTarget.setPointerCapture(event.pointerId)
+            press.current = { x: event.clientX, y: event.clientY, moved: false }
+            dragged.current = false
+          }}
+          onPointerMove={(event) => {
+            stop(event)
+            const from = press.current
+            if (!from || !onMove) return
+            const by = { x: event.clientX - from.x, y: event.clientY - from.y }
+            if (!from.moved && Math.abs(by.x) < DRAG_THRESHOLD_PX && Math.abs(by.y) < DRAG_THRESHOLD_PX) return
+            from.moved = true
+            dragged.current = true
+            setHeld(true)
+            onMove(label.tagId, by, null)
+          }}
+          onPointerUp={(event) => release(event, 'drop')}
+          onPointerCancel={(event) => release(event, 'cancel')}
           // Brightens while hovered: the one hint that the name is a control.
           className="[--label-alpha:.8] hover:[--label-alpha:1]"
           style={{
@@ -260,7 +326,7 @@ function ClusterLabel({
             border: 0,
             padding: 0,
             background: 'none',
-            cursor: 'pointer',
+            cursor: held ? 'grabbing' : 'pointer',
             // Bottom edge on the anchor rather than centred on it, so the gap
             // is measured from the text, whatever its line height.
             display: 'inline-block',
@@ -285,8 +351,24 @@ function ClusterLabel({
   )
 }
 
+/** Time constant of a tag's name sliding to a new spot: about the pace its planets walk at. */
+const LABEL_SLIDE_SEC = 0.15
+
 /** The trash's ring flash when a drop ends a session (canvas 4a script: `this.flash = 0.45`). */
 const TRASH_FLASH_SEC = 0.45
+
+/**
+ * The layout and its springs: `simulation.ts`, or `ownPlaces.ts` while that
+ * experiment is on. The two have the same functions; the second's take its own
+ * state, which is the only one it is ever given (`SpaceMap` starts afresh when
+ * the switch changes).
+ */
+type Physics = Pick<
+  typeof simulation,
+  | 'bodyTopAt' | 'createSimulation' | 'dragSimBody' | 'groupOutline' | 'placeCorner'
+  | 'reconcileSimulation' | 'settledCopy' | 'settleSimulation' | 'stepSimulation'
+>
+const placedPhysics = ownPlaces as unknown as Physics
 
 /**
  * Steps the spring simulation once per frame, ahead of every planet's own
@@ -298,13 +380,13 @@ const TRASH_FLASH_SEC = 0.45
  * without waking anyone still wakes the bodies it pulls on; reports motion
  * only while something is awake.
  */
-function SimStepper({ simRef, reduced }: { simRef: RefObject<SimState>; reduced: boolean }) {
+function SimStepper({ simRef, reduced, physics }: { simRef: RefObject<SimState>; reduced: boolean; physics: Physics }) {
   useMapFrame((_, delta) => {
     if (reduced) return false
     // No camera zoom: the springs measure every outline at OUTLINE_ZOOM,
     // so zooming never moves anything.
-    stepSimulation(simRef.current, delta)
-    return simulationAwake(simRef.current)
+    physics.stepSimulation(simRef.current, delta)
+    return simulation.simulationAwake(simRef.current)
   }, -1)
   return null
 }
@@ -590,10 +672,18 @@ function SpaceBackdrop() {
  * of the zoom column: the website's demo draws this map without the server,
  * All tips or the error log behind it.
  */
-export function SpaceMap({
+export function SpaceMap(props: { showTips?: boolean; showErrorLog?: boolean } = {}) {
+  const own = useOrbital((s) => ownPlacesEnabled(s.settings))
+  // Keyed: the two layouts keep different states, so a switch starts the map anew.
+  return <PhysicsMap key={String(own)} own={own} physics={own ? placedPhysics : simulation} {...props} />
+}
+
+function PhysicsMap({
+  own,
+  physics,
   showTips = true,
   showErrorLog = true,
-}: { showTips?: boolean; showErrorLog?: boolean } = {}) {
+}: { own: boolean; physics: Physics; showTips?: boolean; showErrorLog?: boolean }) {
   // A crew's inside is one level under the map or under the group it is in.
   const openId = useGalaxyUi((s) => (s.crewId === null ? s.openId : crewPlace(s.crewId)))
   /** What the jump moves: the canvas and the suns under it, never the panels' chrome. */
@@ -758,6 +848,8 @@ export function SpaceMap({
   // Nor inside a group: the corner is the map's.
   const trashShown = showTrash(settings) && !inside
   const groupsOn = galaxiesEnabled(settings)
+  /** A planet in hand can be held over another only where groups are made. */
+  const canJoin = groupsOn && shownId === null
   // Appearance → Limit suns (spec 2026-10-20-limit-suns-design § 4). Off: no sun,
   // no `limits` subscription, nothing else changes.
   const sunsOn = limitSunsEnabled(settings) && !inside
@@ -794,12 +886,16 @@ export function SpaceMap({
   const cameraRef = useRef(camera)
   cameraRef.current = camera
   const simRef = useRef<SimState>(null as unknown as SimState)
-  if (simRef.current === null) simRef.current = createSimulation()
+  if (simRef.current === null) simRef.current = own ? ownPlaces.createSimulation(loadPlaces()) : physics.createSimulation()
   /** The map's own simulation, kept while the inside of a group has one of its own. */
   const mapSimRef = useRef(simRef.current)
   const simFor = useRef(shownId)
   const lastModel = useRef<SceneModel | null>(null)
   const holeFlashRef = useRef(0)
+  /** Where the trash sits on the map (`placeCorner`); the scene model only says where it would. */
+  const cornerRef = useRef<Position | null>(null)
+  /** Renders the trash where a drop has just sent it. */
+  const [, cornerMoved] = useReducer((n: number) => n + 1, 0)
   const reduced = prefersReducedMotion()
   // The reconciled simulation IS the memo's value — it lives in a ref so the
   // frame loop can mutate it without a render, and returning it here is what
@@ -807,17 +903,19 @@ export function SpaceMap({
   const sim = useMemo(() => {
     const swapped = simFor.current !== shownId
     if (swapped) {
-      simRef.current = shownId === null ? mapSimRef.current : createSimulation()
+      simRef.current = shownId === null ? mapSimRef.current : physics.createSimulation()
       simFor.current = shownId
     }
     const font = labelFontPx(planetScale, scaleLabels)
     const planets = model.planets.map(
-      (p): SimInput['bodies'][number] => ({
+      (p): PlacedInput['bodies'][number] => ({
         id: p.session.id,
         tagId: p.tagId,
         x: p.x,
         y: p.y,
         r: p.footprint,
+        // A crew's inside has its own ring, spaced for what it draws.
+        room: crewId === null ? Math.max(p.footprint, agentRoom(p.session.status, planetScale)) : p.footprint,
         // What the planet draws around itself, sized by the same Appearance
         // settings `Planet` is drawn with below, so the springs keep
         // neighbours clear of the actual label and pill.
@@ -836,20 +934,21 @@ export function SpaceMap({
       }),
     )
     const groups = model.groups.map(
-      (g): SimInput['bodies'][number] => ({
+      (g): PlacedInput['bodies'][number] => ({
         id: g.bodyId,
         tagId: g.tagId,
         x: g.x,
         y: g.y,
         r: GROUP_HALF_WIDTH * planetScale,
-        outline: groupOutline(g.group.name, groupPill(g), planetScale, font, pillMode, g.crew && CREW_LINE),
+        outline: physics.groupOutline(g.group.name, groupPill(g), planetScale, font, pillMode, g.crew && CREW_LINE),
         // A group always asks (85j); one held in terminals alone is not Orbital's to end.
         trash: g.group.sessions.some((s) => s.source !== 'terminal') ? 'confirm' : 'refuse',
       }),
     )
-    const input: SimInput = {
+    const input: PlacedInput = {
       bodies: [...planets, ...groups],
-      anchors: model.anchors.map(({ tagId, x, y }) => ({ tagId, x, y })),
+      anchors: model.anchors,
+      sizing: JSON.stringify([planetScale, font, pillMode]),
       // The label column too, so resting bodies are kept off it as well as
       // out of the round halo. None at all while the trash is hidden.
       hole: trashShown
@@ -858,15 +957,33 @@ export function SpaceMap({
     }
     const starts = birthplaces(simRef.current, model, lastModel.current, shownId !== null)
     lastModel.current = model
-    reconcileSimulation(simRef.current, input)
+    physics.reconcileSimulation(simRef.current, input)
     startFrom(simRef.current, starts)
-    // A planet in hand can be held over another only where groups are made.
-    simRef.current.dragPasses = groupsOn && shownId === null
+    if (shownId === null) cornerRef.current = physics.placeCorner(simRef.current, model.hole, cornerRef.current)
     simRef.current.clumpStays = shownId !== null
+    if (own && shownId === null) {
+      const placed = simRef.current as PlacedState
+      // A group stands where it was made, not wherever its tag has room.
+      for (const { bodyId } of model.groups) {
+        const at = starts.get(bodyId)
+        if (at) ownPlaces.placeSimBody(placed, bodyId, at)
+      }
+      savePlaces(placed.saved)
+    }
     // Behind a jump everything already stands where it belongs.
-    if (reduced || swapped) settleSimulation(simRef.current)
+    if (reduced || swapped) physics.settleSimulation(simRef.current)
     return simRef.current
-  }, [model, crewId, shownId, groupsOn, reduced, planetScale, scaleLabels, pillMode, trashShown])
+  }, [model, crewId, shownId, own, physics, reduced, planetScale, scaleLabels, pillMode, trashShown])
+
+  const { x: cornerX, y: cornerY } = cornerRef.current ?? model.hole
+  const hole = useMemo(() => ({ x: cornerX, y: cornerY, count: model.hole.count }), [cornerX, cornerY, model.hole.count])
+
+  // The suns read the size of the field off the layout's corner, which the trash sits nearer than.
+  const sunCorner = useMemo(() => {
+    const d = Math.hypot(cornerX, cornerY)
+    const k = own && d > 0 ? (d + ownPlaces.CORNER_NEARER) / d : 1
+    return { x: cornerX * k, y: cornerY * k }
+  }, [cornerX, cornerY, own])
 
   const { panTo, cancel: cancelPan } = usePanTo(setCamera)
   const { zoomBy, cancel: cancelZoom } = useZoomTo(setCamera)
@@ -888,7 +1005,7 @@ export function SpaceMap({
    * A pending/engaged BODY drag (canvas 4a): pointer-down landed on a planet,
    * so the pointer belongs to that body, not to the pan. Below the movement
    * threshold the gesture stays a click (select); past it the body pins to
-   * the pointer and its clump trails after it through the barycentre spring.
+   * the pointer, over the others. Its tag is moved by its name (`ClusterLabel`).
    */
   const bodyDragRef = useRef<{
     id: string
@@ -1091,7 +1208,7 @@ export function SpaceMap({
   const trackHold = useCallback(
     (draggedId: string) => {
       const sim = simRef.current
-      if (!sim.dragPasses) return
+      if (!canJoin) return
       const { planets, groups } = modelRef.current
       const session = (id: string) =>
         planets.find((p) => p.session.id === id)?.session ?? groups.find((g) => g.bodyId === id)?.crew ?? undefined
@@ -1111,7 +1228,7 @@ export function SpaceMap({
       const timer = setTimeout(() => setJoin({ draggedId, overId, group }), JOIN_HOLD_MS)
       hold.current = { overId, timer }
     },
-    [planetScale, letGoOfHold],
+    [planetScale, letGoOfHold, canJoin],
   )
 
   /** Inside a group: whether the pointer is at the edge of the open map, where letting go takes the planet out. */
@@ -1134,7 +1251,7 @@ export function SpaceMap({
     let frame = 0
     const done = () => {
       setGather(null)
-      for (const { id } of bodies) dragSimBody(sim, id, null)
+      for (const { id } of bodies) physics.dragSimBody(sim, id, null)
       if (useGalaxyUi.getState().gathering === gathering) useGalaxyUi.setState({ gathering: [] })
       scheduler.request()
     }
@@ -1156,7 +1273,7 @@ export function SpaceMap({
         const k = Math.min(1, (now - start) / GATHER_MS)
         const eased = easeMotion(k)
         bodies.forEach((body, i) =>
-          dragSimBody(sim, body.id, { x: from[i].x + (to.x - from[i].x) * eased, y: from[i].y + (to.y - from[i].y) * eased }),
+          physics.dragSimBody(sim, body.id, { x: from[i].x + (to.x - from[i].x) * eased, y: from[i].y + (to.y - from[i].y) * eased }),
         )
         scheduler.request()
         if (k < 1) frame = requestAnimationFrame(step)
@@ -1165,7 +1282,7 @@ export function SpaceMap({
       frame = requestAnimationFrame(step)
     }
     return () => cancelAnimationFrame(frame)
-  }, [gathering, scheduler])
+  }, [gathering, scheduler, physics])
 
   const handleBodyPointerDown = useCallback((id: string, e: ThreeEvent<PointerEvent>) => {
     if (e.nativeEvent.button !== 0) return
@@ -1240,14 +1357,14 @@ export function SpaceMap({
           setDragging(true)
           e.currentTarget.setPointerCapture(e.pointerId)
         }
-        dragSimBody(simRef.current, bodyDrag.id, pointerToWorld(e))
+        physics.dragSimBody(simRef.current, bodyDrag.id, pointerToWorld(e))
         trackHold(bodyDrag.id)
         if (simFor.current !== null && crewOfPlace(simFor.current) === null) setTakingOut(atEdge(e))
         // Reduced motion renders the sim statically, so a drag converges the
         // field synchronously instead of animating toward it. Where it can be
         // held over another, only the release does: the clump would jump away
         // from under it.
-        if (reduced && !simRef.current.dragPasses) settleSimulation(simRef.current)
+        if (reduced && !canJoin) physics.settleSimulation(simRef.current)
         // The sim moves under the pointer without a render to ask for it.
         scheduler.request()
         return
@@ -1274,7 +1391,36 @@ export function SpaceMap({
       drag.lastY = e.clientY
       setCamera((cam) => applyPan(cam, dx, dy))
     },
-    [pointerToWorld, reduced, scheduler, trackHold, atEdge]
+    [pointerToWorld, reduced, scheduler, trackHold, atEdge, canJoin, physics]
+  )
+
+  /** The tag in hand by its name, and where its home was when it was taken. */
+  const tagDragRef = useRef<{ tagId: number; home: Position } | null>(null)
+  const handleMoveTag = useCallback(
+    (tagId: number, by: { x: number; y: number }, done: 'drop' | 'cancel' | null) => {
+      const sim = simRef.current as PlacedState
+      const at = sim.homes.get(tagId)
+      if (!tagDragRef.current) {
+        if (!at) return
+        cancelCameraMotion()
+        tagDragRef.current = { tagId, home: { x: at.x, y: at.y } }
+      }
+      const { home } = tagDragRef.current
+      const { zoom } = cameraRef.current
+      const to = { x: home.x + by.x / zoom, y: home.y - by.y / zoom }
+      // A tag ends nothing: let go over the trash, it goes back.
+      const { hole } = sim
+      const onTrash = hole !== null && Math.hypot(to.x - hole.x, to.y - hole.y) < HOLE_DROP_RADIUS * bodyZoomFactor(zoom)
+      const back = done === 'cancel' || (done === 'drop' && onTrash)
+      ownPlaces.moveClump(sim, tagId, back ? home : to)
+      if (done) {
+        tagDragRef.current = null
+        ownPlaces.moveClump(sim, tagId, null)
+        if (!back) void setTagAnchor(tagId, to)
+      }
+      scheduler.request()
+    },
+    [cancelCameraMotion, scheduler, setTagAnchor],
   )
 
   const handlePointerUp = useCallback(
@@ -1309,7 +1455,7 @@ export function SpaceMap({
             // planet would start back and be fetched again.
             sim.heldOver = joined.overId
             void (joined.group ? addToGroup(joined.group.id, [joined.draggedId]) : makeGroup([joined.overId, joined.draggedId])).finally(() => {
-              dragSimBody(sim, joined.draggedId, null)
+              physics.dragSimBody(sim, joined.draggedId, null)
               sim.heldOver = null
               scheduler.request()
             })
@@ -1318,8 +1464,8 @@ export function SpaceMap({
           if (simFor.current !== null) {
             // Inside a group nothing is stored of where its planets stand.
             if (e.type === 'pointerup' && crewOfPlace(simFor.current) === null && atEdge(e)) void takeOutOfGroup(bodyDrag.id)
-            dragSimBody(sim, bodyDrag.id, null)
-            if (reduced) settleSimulation(sim)
+            physics.dragSimBody(sim, bodyDrag.id, null)
+            if (reduced) physics.settleSimulation(sim)
             scheduler.request()
             return
           }
@@ -1333,13 +1479,19 @@ export function SpaceMap({
           // tag's anchor moves to the release point (persisted), so the
           // dragged body stays put and its mates fly to it — except near the
           // trash, where `rehomeTarget` declines and the clump drifts back to
-          // its old home. Both read BEFORE dragSimBody(null): they require an
-          // active drag.
+          // its old home. With places of their own, the planet alone stays
+          // where it was let go (`dropSimBody`). All read BEFORE the drag
+          // ends: they require an active one.
           const factor = bodyZoomFactor(cameraRef.current.zoom)
           const drop = holeDropState(sim, bodyDrag.id, factor)
-          const rehome = rehomeTarget(sim, bodyDrag.id, factor)
           const trash = sim.bodies.get(bodyDrag.id)?.trash
-          dragSimBody(sim, bodyDrag.id, null)
+          const rehome = own ? null : rehomeTarget(sim, bodyDrag.id, factor)
+          if (!own) physics.dragSimBody(sim, bodyDrag.id, null)
+          else if (ownPlaces.dropSimBody(sim as PlacedState, bodyDrag.id, factor)) {
+            savePlaces((sim as PlacedState).saved)
+            cornerRef.current = physics.placeCorner(sim, modelRef.current.hole, cornerRef.current)
+            cornerMoved()
+          }
           if (drop === 'armed' && trash === 'end') {
             holeFlashRef.current = TRASH_FLASH_SEC
             trashSession(bodyDrag.id, { undo: true }).catch((err: unknown) => {
@@ -1352,7 +1504,7 @@ export function SpaceMap({
             else setConfirmEndId(bodyDrag.id)
           }
           else if (rehome) void setTagAnchor(rehome.tagId, { x: rehome.x, y: rehome.y })
-          if (reduced) settleSimulation(simRef.current)
+          if (reduced) physics.settleSimulation(simRef.current)
           scheduler.request()
         }
         return
@@ -1363,7 +1515,7 @@ export function SpaceMap({
       if (drag.captured) e.currentTarget.releasePointerCapture(e.pointerId)
       dragRef.current = null
     },
-    [reduced, trashSession, setTagAnchor, scheduler, placeSun, letGoOfHold, atEdge]
+    [reduced, trashSession, setTagAnchor, scheduler, placeSun, letGoOfHold, atEdge, own, physics]
   )
 
   const handleWheel = useCallback(
@@ -1410,7 +1562,7 @@ export function SpaceMap({
     // The trash is part of the map when it is shown — fit frames it with the
     // planets, so the history landmark is never fitted out of view.
     const planets: FitBody[] = []
-    for (const body of settledCopy(sim).bodies.values()) {
+    for (const body of physics.settledCopy(sim).bodies.values()) {
       if (leavingIds.has(body.id)) continue
       if (tagId !== undefined && body.tagId !== tagId) continue
       // A planet's box enters as its two opposite corners.
@@ -1422,7 +1574,7 @@ export function SpaceMap({
     const whole = tagId === undefined
     const suns = sunsOn && whole ? useSunState.getState().suns : []
     const bodiesAt = (zoom: number): FitBody[] => [
-      ...(trashShown && whole ? [{ x: model.hole.x, y: model.hole.y, r: HOLE_DROP_RADIUS * bodyZoomFactor(zoom) }] : []),
+      ...(trashShown && whole ? [{ x: hole.x, y: hole.y, r: HOLE_DROP_RADIUS * bodyZoomFactor(zoom) }] : []),
       ...suns.map((sun) => ({ ...sun.position, r: SUN_REACH * bodyZoomFactor(zoom) * planetScale })),
       ...planets,
     ]
@@ -1435,7 +1587,7 @@ export function SpaceMap({
     // everything" that parks half the sessions under the sidebar or the
     // detail panel has not shown them.
     return fitViewTo(bodiesAt, viewport, mapInsets)
-  }, [sim, model.hole.x, model.hole.y, mapInsets, leavingIds, trashShown, sunsOn, planetScale])
+  }, [sim, hole.x, hole.y, mapInsets, leavingIds, trashShown, sunsOn, planetScale, physics])
 
   const handleFitTag = useCallback(
     (tagId?: number) => {
@@ -1593,7 +1745,7 @@ export function SpaceMap({
       >
         <FrameBudget scheduler={scheduler}>
           <CameraRig camera={camera} />
-          <SimStepper simRef={simRef} reduced={reduced} />
+          <SimStepper simRef={simRef} reduced={reduced} physics={physics} />
           <ambientLight intensity={0.6} />
 
           {model.planets.map((planet) => (
@@ -1697,12 +1849,12 @@ export function SpaceMap({
           ))}
 
           {model.labels.map((label) => (
-            <ClusterLabel key={label.tagId} label={label} simRef={simRef} leaving={leavingIds} onFit={handleFitTag} />
+            <ClusterLabel key={label.tagId} label={label} simRef={simRef} leaving={leavingIds} onFit={handleFitTag} onMove={own ? handleMoveTag : null} />
           ))}
 
           {sunsOn && (
             <LimitSuns
-              hole={model.hole}
+              hole={sunCorner}
               planetScale={planetScale}
               layerRef={sunLayerRef}
               pressRef={sunPressRef}
@@ -1712,7 +1864,7 @@ export function SpaceMap({
 
           {trashShown && (
             <Hole
-              hole={model.hole}
+              hole={hole}
               flashRef={holeFlashRef}
               simRef={simRef}
               dragRef={bodyDragRef}

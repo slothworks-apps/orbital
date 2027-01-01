@@ -74,6 +74,13 @@ export function moonOrbitRadius(
 }
 /** How far a moon reaches from its centre at planet size 1: its working tick ring. */
 export const MOON_EXTENT_RADIUS = MOON_TICK_RADIUS + MOON_TICK_LENGTH / 2
+/**
+ * The radius a planet keeps free for its first orbit of moons, whatever it is
+ * doing now, so that starting agents pushes nobody away. None round an ended one.
+ */
+export function agentRoom(status: SessionStatus, planetScale: number): number {
+  return status === 'ended' ? 0 : moonOrbitRadius(ACTIVE_SCALE, 0, true, planetScale) + MOON_EXTENT_RADIUS * planetScale
+}
 /** Empty space left between two moons on neighbouring orbits when they pass. */
 const MOON_ORBIT_CLEARANCE = 0.08
 /**
@@ -337,6 +344,8 @@ export interface SceneAnchor {
   hue: number
   x: number
   y: number
+  /** The spot was chosen — the user dropped the clump there, or it is a place in a crew — and not worked out from the other tags. */
+  stored: boolean
 }
 
 /** The corner trash: world-space position plus its label's session count. */
@@ -536,6 +545,9 @@ function foldGroups(
   return { sessions: placed, folded }
 }
 
+/** The one clump inside a group: no tag's id, or the clump would be another one whenever its commonest tag changed. */
+const INSIDE_TAG_ID = 0
+
 /** Who the inside of a crew shows: the lead as it is itself, then its members that have not ended. */
 function crewSessions(state: OrbitalState, { leadId, crew }: CrewScene): ApiSession[] {
   const lead = state.sessions[leadId]
@@ -573,7 +585,7 @@ export function buildSceneModel(
       : inCrew
         // Each in a clump of its own, so the springs hold every one to its place round the lead.
         ? onMap.map((s, i) => ({ ...tagged[0], tagId: i, anchor: null, sessions: [s] }))
-      : [{ ...tagged.reduce((a, b) => (b.sessions.length > a.sessions.length ? b : a)), anchor: null, sessions: tagged.flatMap((c) => c.sessions) }]
+      : [{ ...tagged.reduce((a, b) => (b.sessions.length > a.sessions.length ? b : a)), tagId: INSIDE_TAG_ID, anchor: null, sessions: tagged.flatMap((c) => c.sessions) }]
   const stable = withStableSessionOrder(clusters)
   const spots = inCrew ? crewLayout(inCrew.crew ?? { leadId: inCrew.leadId, members: [] }) : null
   const positions = spots ?? layoutClusters(stable)
@@ -764,7 +776,7 @@ export function buildSceneModel(
   const anchors: SceneAnchor[] = []
   for (const cluster of clusters) {
     const anchor = anchorByTag.get(cluster.tagId)
-    if (anchor) anchors.push({ tagId: cluster.tagId, hue: cluster.hue, ...anchor })
+    if (anchor) anchors.push({ tagId: cluster.tagId, hue: cluster.hue, ...anchor, stored: spots !== null || cluster.anchor !== null })
   }
 
   // The trash's label subtracts the bodies that stay from the index total: a
