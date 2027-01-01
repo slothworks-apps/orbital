@@ -4,6 +4,15 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.60.0] — 2027-01-01
+### Added
+- Planets keep their places (experimental): on the Planets map, drag a planet and it alone moves, stays there and is there after a restart; the others make room for it. Drag a tag's name to move the whole tag. Planets also stand closer together. Turn it on in Settings → Experimental → Planets keep their places.
+### Changed
+- Session notes open folded, as a list of titles; click a title to unfold the note, and again to fold it. A note opened from the transcript is unfolded already.
+- Houston listens as soon as you open it, as on the phone; start typing or paste and it stops listening. Go to another window and what you said so far waits in the field. Settings → Houston → Listen as it opens turns this off. Speaking needs Dictation.
+### Fixed
+- Planets hold still on the map: when a session changes state, starts an agent or joins a tag, the others stay where they are instead of flying across the tag and back. Neighbours move aside only as far as they have to, and a planet you let go of stays where you put it.
+
 ## [0.59.0] — 2026-12-31
 ### Added
 - Groups (experimental): put the sessions of one task together, and they take one place on the map: a small galaxy on Planets, a stack of cards on the Desk, one row that unfolds in the sidebar. It says whether something in it works, waits for you or is done. ⇧-click sessions and press Group, or hold one over another; open the group to see its sessions alone, and drag one to the edge to take it out. Ungroup lets them go on side by side; End group asks first and can be undone. Turn it on in Settings → Experimental → Groups.

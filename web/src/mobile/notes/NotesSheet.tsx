@@ -65,9 +65,9 @@ export function NotesSheetHost({ session }: { session: ApiSession }) {
 const SHEET_SCROLL: ScrollIntoViewOptions = { block: 'start' }
 
 function NotesSheet({ session }: { session: ApiSession }) {
-  const focus = useNotesSheet((s) => s.focus)
+  const view = useNotesSheet()
   const { notes, remove, restore } = useSessionNotes(session.id)
-  const { listed, folded, toggleFold, cardRef } = useNotesList(notes, focus, SHEET_SCROLL)
+  const { listed, unfolded, toggleFold, cardRef } = useNotesList(notes, view, SHEET_SCROLL)
 
   return (
     <BottomSheet label="Session notes" onDismiss={closeNotesSheet} swipeToDismiss height="92%">
@@ -103,8 +103,8 @@ function NotesSheet({ session }: { session: ApiSession }) {
                 key={note.id}
                 note={note}
                 phone
-                focused={note.id === focus}
-                folded={folded.has(note.id)}
+                focused={note.id === view.focus}
+                folded={!unfolded.has(note.id)}
                 onFold={() => toggleFold(note.id)}
                 onDelete={() => remove(note.id)}
                 cardRef={cardRef(note.id)}

@@ -4,6 +4,10 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.35.1] — 2027-01-01
+### Changed
+- Session notes open folded, as a list of titles; tap a title to unfold the note, and again to fold it. A note opened from the transcript is unfolded already.
+
 ## [0.35.0] — 2026-12-31
 ### Added
 - Crews: a session that leads a crew is one row in the list, with how many members it has and whether one needs your OK. On its screen you answer what its members ask one after another, approve or refuse the crew it proposes, stop its members or let a paused crew go on, and open any member to read what it does. Needs a Mac that has crews too, with Crew switched on there.

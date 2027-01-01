@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 31 December 2026
+Last updated: 1 January 2027
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -267,7 +267,8 @@ for the camera or your photos only when you choose to scan a code, take a
 photo or pick one; a large photo is downscaled on the phone, and photos are
 sent, encrypted, only to the device the session runs on. The phone and the
 Mac ask for the microphone only when you turn Dictation on in Labs and tap
-the mic, or open Houston on the phone, which listens as it opens. A recording is turned into text on the Mac, by a speech model
+the mic, or open Houston, which listens as it opens (on a computer you can
+turn that off in Settings → Houston). A recording is turned into text on the Mac, by a speech model
 downloaded once to the Mac; it is not sent to any speech service, and the
 Mac keeps no copy. On the phone, a recording that could not be sent stays
 on the phone until you send it again or discard it.

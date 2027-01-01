@@ -8,7 +8,8 @@ import { Row, SectionLabel, SettingsInLink, type PatchAndSet, type Settings } fr
 /**
  * Houston in Settings (`Feature - Houston` 88i): its switch in Labs with what
  * leaves the devices and what does not, and while it is on its own section.
- * All three keys are the group's, so the phone follows them.
+ * Its keys are the group's. The phone follows them, except that it always
+ * listens as it opens.
  */
 
 /** The line under the name, wherever it is introduced. */
@@ -53,7 +54,7 @@ export function HoustonLabsRow({ settings, patchAndSet, onOpenSettings }: {
 
 /** Settings → Houston, listed only while its Labs switch is on. */
 export function HoustonSection({ settings, patchAndSet }: { settings: Settings; patchAndSet: PatchAndSet }) {
-  const { startingWork, radio } = parseHoustonSettings(settings)
+  const { startingWork, radio, listensOnOpen } = parseHoustonSettings(settings)
   return (
     <>
       <SectionLabel first aside={LINE}>HOUSTON</SectionLabel>
@@ -77,6 +78,17 @@ export function HoustonSection({ settings, patchAndSet }: { settings: Settings; 
             ? 'a new session and a message wait for your click'
             : 'done at once when nothing had to be guessed; otherwise it asks'}
         </span>
+      </Row>
+      <Row
+        title="Listen as it opens"
+        setting={HOUSTON_SETTING.listensOnOpen}
+        desc="Open Houston and speak; start typing and it stops listening. Off, it listens when you press the mic. Needs Dictation. The phone always listens as it opens."
+      >
+        <Toggle
+          aria-label="Listen as it opens"
+          checked={listensOnOpen}
+          onChange={(checked) => void patchAndSet({ [HOUSTON_SETTING.listensOnOpen]: checked ? 'true' : 'false' })}
+        />
       </Row>
       <Row
         title="Radio chatter"
