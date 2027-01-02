@@ -16,8 +16,8 @@ export const emptyDraft = (): CrewDraft => ({
   name: '', description: '', leadInstructions: '', limit: CREW_LIMIT_DEFAULT, memberWindow: MEMBER_WINDOW_DEFAULT, roles: [newRole('')], scope: { kind: 'global' },
 })
 
-export const toDraft = ({ name, description, leadInstructions, limit, roles, scope }: CrewTemplate): CrewDraft =>
-  ({ name, description, leadInstructions, limit, roles, scope })
+export const toDraft = ({ name, description, leadInstructions, limit, roles, memberWindow, scope }: CrewTemplate): CrewDraft =>
+  ({ name, description, leadInstructions, limit, roles, memberWindow, scope })
 
 export interface TemplateGroup {
   key: string

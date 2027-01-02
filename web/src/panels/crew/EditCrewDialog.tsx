@@ -60,7 +60,7 @@ export function EditCrewDialog() {
       eyebrow="CREW"
       title={`Edit the crew of ${session?.title || 'this session'}`}
       onClose={saving ? () => {} : close}
-      footerCaption={problem ? `not saved · ${problem}` : 'The lead is told at once. A new agent, model or place holds for new members only.'}
+      footerCaption={problem ? `not saved · ${problem}` : 'The lead is told of what concerns it. A new agent, model or place holds for new members only; when they sum up, from a member’s next start.'}
       footer={
         <>
           <Button variant="ghost" size="lg" onClick={close} disabled={saving}>Cancel</Button>

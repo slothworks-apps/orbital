@@ -1109,10 +1109,8 @@ export async function buildServer(overrides: {
     // directory standing in as `envForDir` has.
     claudeDirPath: (claudeDirId) => claudeDirs.claudesFor(claudeDirId)?.path,
     mcpjsonFingerprints: dbFingerprints(db),
-    autoCompactSetting: (sessionId): string | null => {
-      const users = settingsStore.get(AUTO_COMPACT_KEY);
-      return crew.memberWindow(sessionId, users) ?? users;
-    },
+    autoCompactSetting: () => settingsStore.get(AUTO_COMPACT_KEY),
+    compactAtMost: (sessionId): number | null => crew.compactAtMost(sessionId),
     // Read per start, never captured: every switch and the text hold for a
     // session from its next spawn or revive (spec
     // 2026-09-30-session-instructions-design § 1). Default-on rows read

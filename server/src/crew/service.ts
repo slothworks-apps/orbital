@@ -9,7 +9,7 @@
  * restart loses nothing and several reports become one turn.
  */
 
-import { memberWindowOf } from '@orbital/shared/autoCompact';
+import { memberCap } from '@orbital/shared/autoCompact';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -521,7 +521,7 @@ export class CrewService {
       }
       if (answer.saveAs !== undefined && answer.saveAs !== null) {
         const all = [...(crew?.roles ?? []), ...roles];
-        const saved = this.deps.templates.create({ ...(answer.saveAs), leadInstructions: crew?.leadInstructions ?? '', limit, roles: all });
+        const saved = this.deps.templates.create({ ...(answer.saveAs), leadInstructions: crew?.leadInstructions ?? '', limit, roles: all, ...(crew ? { memberWindow: crew.memberWindow } : {}) });
         if (!saved.ok) throw new CrewRefusal(saved.error, 'invalid_template');
         savedAs = saved.value.name;
       }
@@ -583,6 +583,9 @@ export class CrewService {
     const { version: _version, ...before } = was;
     if (isDeepStrictEqual(next, before)) return;
     // Only when they sum up: nothing the lead has to know, and no turn of its is worth it.
+    // What each compacts against is told anew at its next start; until then the gauge has no old value to go by.
+    const ids = this.members(leadId).map((m) => m.sessionId);
+    if (memberWindow !== crew.memberWindow && ids.length > 0) this.deps.db.update(sessions).set({ compactWindow: null }).where(inArray(sessions.id, ids)).run();
     if (isDeepStrictEqual({ ...next, memberWindow: '' }, { ...before, memberWindow: '' })) {
       this.deps.db.update(crews).set({ memberWindow }).where(eq(crews.leadId, leadId)).run();
       this.touch(leadId);
@@ -667,10 +670,10 @@ export class CrewService {
     });
   }
 
-  /** When a member compacts, as the setting says it; null for a session that is none, or while crews are off. */
-  memberWindow(sessionId: string, users: string | null | undefined): string | null {
+  /** The most a member's conversation may grow to before it compacts; null for a session that is none, or while crews are off. */
+  compactAtMost(sessionId: string): number | null {
     const leadId = this.isEnabled() ? this.leadOf(sessionId) : null;
-    return leadId === null ? null : memberWindowOf(this.crew(leadId)?.memberWindow, users);
+    return leadId === null ? null : memberCap(this.crew(leadId)?.memberWindow);
   }
 
   /** What the agent of a lead is told with every start, or null. */

@@ -29,6 +29,16 @@ describe('the auto-compact window a session starts with', () => {
     expect(autoCompactWindowFor('claude', claudeDir, cwd)).toBeNull();
   });
 
+  it('is never more than a crew allows its member, and sooner where the user wants it sooner', () => {
+    const { claudeDir, cwd } = dirs();
+    for (const setting of ['full', 'claude', '600000']) expect(autoCompactWindowFor(setting, claudeDir, cwd, 200_000)).toBe(200_000);
+    expect(autoCompactWindowFor('150000', claudeDir, cwd, 200_000)).toBe(150_000);
+    writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ autoCompactWindow: 120_000 }));
+    expect(autoCompactWindowFor('full', claudeDir, cwd, 200_000)).toBe(120_000);
+    writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ autoCompactWindow: 700_000 }));
+    expect(autoCompactWindowFor('full', claudeDir, cwd, 200_000)).toBe(200_000);
+  });
+
   it.each([
     ['the user\'s settings', 'user', { autoCompactWindow: 300_000 }],
     ['one model\'s settings', 'user', { modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 'auto' } } }],

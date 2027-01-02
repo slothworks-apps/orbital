@@ -49,7 +49,7 @@ export interface CrewTemplateBody {
   /**
    * When its members sum up their conversations, as the `auto_compact_window`
    * setting says it; absent from an Orbital older than it. Read through
-   * `memberWindowOf`. The lead's conversation goes by the user's own setting.
+   * `memberCap`. The lead's conversation goes by the user's own setting.
    */
   memberWindow?: string;
 }

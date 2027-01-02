@@ -648,17 +648,15 @@ describe('the user\'s hand on it', () => {
     expect(service.crew('lead')?.roles[0]).toMatchObject({ provider: 'codex', mode: ':workspace' });
   });
 
-  it('has its members sum up sooner than the user\'s own sessions, unless the crew or the user says otherwise', async () => {
+  it('bounds its members\' conversations, and not the lead\'s, as the crew says', async () => {
     const { start, service, rest, delivered } = setup();
     const dev = await start(['src']);
-    expect(service.memberWindow('lead', 'full')).toBeNull();
-    expect(service.memberWindow(dev, 'full')).toBe('200000');
-    expect(service.memberWindow(dev, 'claude')).toBe('200000');
-    expect(service.memberWindow(dev, '150000')).toBe('150000');
+    expect(service.compactAtMost('lead')).toBeNull();
+    expect(service.compactAtMost(dev)).toBe(200_000);
     await service.change('lead', { memberWindow: '400000' });
-    expect(service.memberWindow(dev, 'full')).toBe('400000');
+    expect(service.compactAtMost(dev)).toBe(400_000);
     await service.change('lead', { memberWindow: 'full' });
-    expect(service.memberWindow(dev, 'claude')).toBe('claude');
+    expect(service.compactAtMost(dev)).toBeNull();
     // The lead has nothing to do about it, so it takes no turn.
     await rest('lead');
     expect(delivered).toEqual([]);
@@ -747,8 +745,8 @@ describe('the user\'s hand on it', () => {
 it('takes the examples as they are, and a template of one\'s own per project', () => {
   const templates = new CrewTemplates(openDb(':memory:'));
   for (const example of EXAMPLE_TEMPLATES) expect(templates.create(example).ok).toBe(true);
-  const own = templates.create({ ...EXAMPLE_TEMPLATES[0], name: 'Ours', scope: { kind: 'project', root: '/srv/app' } });
-  expect(own.ok && own.value.scope).toMatchObject({ kind: 'project', name: 'app' });
+  const own = templates.create({ ...EXAMPLE_TEMPLATES[0], memberWindow: '400000', name: 'Ours', scope: { kind: 'project', root: '/srv/app' } });
+  expect(own.ok && own.value).toMatchObject({ scope: { kind: 'project', name: 'app' }, memberWindow: '400000' });
   expect(templates.list('/srv/app').map((t) => t.name)).toEqual(['Ours', 'Brainstorming', 'Large feature']);
   expect(templates.list('/srv/other').map((t) => t.name)).toEqual(['Brainstorming', 'Large feature']);
   expect(templates.create({ ...EXAMPLE_TEMPLATES[0], limit: 0 }).ok).toBe(false);

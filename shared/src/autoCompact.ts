@@ -37,12 +37,10 @@ export function isMemberWindow(raw: unknown): raw is string {
   return raw === AUTO_COMPACT_FULL || (typeof raw === 'string' && typeof parseAutoCompact(raw) === 'number');
 }
 
-/** The setting a member starts with: its crew's, or the user's own where that is sooner. */
-export function memberWindowOf(crews: string | null | undefined, users: string | null | undefined): string {
-  const own = isMemberWindow(crews) ? crews : MEMBER_WINDOW_DEFAULT;
-  if (own === AUTO_COMPACT_FULL) return users ?? AUTO_COMPACT_FULL;
-  const general = parseAutoCompact(users);
-  return String(typeof general === 'number' ? Math.min(general, Number(own)) : own);
+/** The most a member's conversation may grow to; null when its crew lets it fill the window. */
+export function memberCap(crews: string | null | undefined): number | null {
+  const cap = parseAutoCompact(isMemberWindow(crews) ? crews : MEMBER_WINDOW_DEFAULT);
+  return typeof cap === 'number' ? cap : null;
 }
 
 /** The CLI's own command for it, by name. Orbital neither lists nor sends it: the setting takes its place. */

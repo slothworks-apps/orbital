@@ -31,6 +31,8 @@ export interface OptionsContext {
   executablePath?: string | null;
   /** The `auto_compact_window` setting, read as each session starts. Absent, the window is the CLI's to decide. */
   autoCompactSetting?: () => string | null | undefined;
+  /** The most the conversation may grow to, whatever the setting allows; null for no such bound. */
+  compactAtMost?: number | null;
   canUseTool: CanUseTool;
 }
 
@@ -117,7 +119,7 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
   const undecided = undecidedServers(start.cwd, ctx.claudeDir, { fingerprints: ctx.mcpjsonFingerprints }).map((s) => s.name);
   // The window is Orbital's to hold still: the CLI's own default has moved
   // under running installs (spec 2026-12-30-auto-compact-window-design).
-  const compactWindow = ctx.autoCompactSetting ? autoCompactWindowFor(ctx.autoCompactSetting(), ctx.claudeDir, start.cwd) : null;
+  const compactWindow = ctx.autoCompactSetting ? autoCompactWindowFor(ctx.autoCompactSetting(), ctx.claudeDir, start.cwd, ctx.compactAtMost) : null;
   const settings = {
     ...(undecided.length > 0 ? { disabledMcpjsonServers: undecided } : {}),
     ...(compactWindow !== null ? { autoCompactWindow: compactWindow } : {}),

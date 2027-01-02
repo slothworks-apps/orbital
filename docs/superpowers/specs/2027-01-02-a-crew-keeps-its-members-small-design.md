@@ -41,11 +41,11 @@ loses and a member looks up again is not in it.
 ## What changes
 
 - **Members compact at 200k tokens** (`memberWindow` of a crew and of a
-  template; 200k, 400k or the full window). Where the user's own setting is
-  sooner, theirs holds. It is read as a member's process starts.
+  template; 200k, 400k or the full window). Where the user's own is sooner,
+  in Orbital or in Claude Code's settings, theirs holds. It is read as a member's process starts.
 - **The lead's conversation is the user's** and goes by their setting.
 - **A new member for unrelated work**, while there is room: the lead is told
-  so. A member goes on only with what follows from its own work.
+  so, and a member that hands out work too. A member goes on only with what follows from its own work.
 - Changing only the window tells the lead nothing and costs no turn.
 - A member on Codex compacts as Codex decides.
 
