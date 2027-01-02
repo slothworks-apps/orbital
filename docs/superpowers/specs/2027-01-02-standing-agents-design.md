@@ -1,7 +1,7 @@
 ---
 id: 2027-01-02-standing-agents-design
 title: Standing agents — what works for you without being started
-status: draft
+status: active
 type: spec
 domain: sessions
 related:
@@ -179,9 +179,10 @@ prompt. What holds it is a check before every call: a `PreToolUse` hook for
 all tools, the mechanism that keeps crew members to their paths today
 (`guardEdit`), which the CLI asks in every permission mode. It sees MCP tools
 and the agent's own tools by name, so "after a yes" and "never" hold for
-them. That a refusal by the hook stands in `bypassPermissions` for an MCP
-tool is tried first, before anything is built on it; if it does not, a round
-runs in a mode that asks and Orbital answers the asks. Each MCP server the agent has is
+them. Tried on 2027-01-02 with
+the Agent SDK: in `bypassPermissions` a refusal by the hook stands for an MCP
+tool that is on the allowed list and for a shell command, and the rest runs.
+Each MCP server the agent has is
 listed in its settings with its tools and a group; one that appears later
 starts in "after a yes". A shell command can do anything the machine's
 sign-ins allow. Orbital refuses the ones it recognises (merging, pushing

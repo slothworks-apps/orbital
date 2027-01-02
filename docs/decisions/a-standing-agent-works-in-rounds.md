@@ -1,7 +1,7 @@
 ---
 id: a-standing-agent-works-in-rounds
 title: A standing agent works in rounds, each a fresh session that Orbital ends
-status: draft
+status: in-force
 type: adr
 domain: sessions
 related:
