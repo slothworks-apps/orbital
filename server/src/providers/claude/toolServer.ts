@@ -1,4 +1,5 @@
 import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { HARNESS_START_TOOL } from '@orbital/shared/harness';
 import { VIEW_TOOL_NAME } from '@orbital/shared/views';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
 import type { ClaudeSessionTools } from './sessionTools.js';
@@ -10,11 +11,11 @@ export function orbitalMcpServer({ tools, instructions }: ClaudeSessionTools) {
     ...(instructions ? { instructions } : {}),
     tools,
   });
-  // A generated view that waits on the user may wait for hours, and the
-  // user's `MCP_TOOL_TIMEOUT` is for their own servers, so it must not cut
-  // it short. Only a session given `show_view` lifts it; every other keeps
-  // the CLI's timeout as before.
-  const waitsOnUser = tools.some((t) => t.name === VIEW_TOOL_NAME);
+  // A call that waits on the user, a generated view or the offer of a
+  // harness, may wait for hours, and the user's `MCP_TOOL_TIMEOUT` is for
+  // their own servers, so it must not cut it short. Only a session given
+  // such a tool lifts it; every other keeps the CLI's timeout as before.
+  const waitsOnUser = tools.some((t) => t.name === VIEW_TOOL_NAME || t.name === HARNESS_START_TOOL);
   return waitsOnUser ? { ...server, timeout: ORBITAL_TOOL_TIMEOUT_MS } : server;
 }
 

@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 1 January 2027
+Last updated: 2 January 2027
 
 Orbital is built to keep your work on your own machines. This page says
 exactly what the desktop app, the phone app, the relay and this website do with
@@ -69,7 +69,9 @@ says of the Mac app holds for them too, except for updates (below).
 
 **Your conversations with Claude** are carried out by Claude Code, through
 Anthropic's Claude Agent SDK, signed in with your own Claude account. Orbital
-itself does not send your prompts or code to anyone else. By default Orbital removes
+itself does not send your prompts or code to anyone else. With Settings →
+Harness on, each session is also told the names, descriptions and inputs of the
+harness templates it may start, so it can offer one. By default Orbital removes
 `ANTHROPIC_API_KEY` from its own environment, so sessions use your Claude
 subscription rather than an API key; it keeps the key only if you start it
 with `ORBITAL_USE_API_KEY=1`. What Anthropic does with that traffic, and any

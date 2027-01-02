@@ -3367,6 +3367,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   app.post('/api/sessions/:id/decision/:decisionId', (req, reply) => {
     const { id, decisionId } = req.params as { id: string; decisionId: string };
+    // The session's own turn waits on the card, but a helper of its may still
+    // run (adr an-agent-cannot-answer-for-its-own-harness).
+    if (callerSession(req.headers, ctx.controlKey) === id) {
+      return reply.code(403).send({ error: 'users_only', message: 'A session does not answer what it asked the user.' });
+    }
     // The lookup comes first now: which body is valid depends on the kind, so
     // there is nothing to check a payload against until the decision is known.
     // A session with nothing parked is still the same 404 it always was.
@@ -3374,6 +3379,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A waiting view is answered by its own id while a decision is shown in front of it.
     if (pending && pending.id !== decisionId) pending = ctx.runner.waitingView(id);
     if (!pending || pending.id !== decisionId) return reply.code(404).send({ error: 'not found' });
+    if (pending.usersOnly && isControlRequest(req.headers, ctx.controlKey)) {
+      return reply.code(403).send({ error: 'users_only', message: 'Only the user answers this.' });
+    }
     const body = (req.body ?? {}) as { answers?: unknown; approved?: unknown; message?: unknown; value?: unknown; forSession?: unknown };
 
     let answer: DecisionAnswer;

@@ -62,7 +62,6 @@ export interface AppendixSession extends StartFacts {
   sessionId: string;
   /** Which agent reads it. */
   provider: string;
-  cwd: string;
 }
 
 /**
@@ -75,6 +74,8 @@ export interface StartFacts {
   progressList: boolean;
   /** The provider whose agent starts. */
   provider: string;
+  /** Where it starts. A new session has no row yet to read it from. */
+  cwd: string;
 }
 
 /**
@@ -215,6 +216,8 @@ export interface PendingDecision {
   defaultToNo?: boolean;
   /** The agent takes a yes for the rest of the session too (`DecisionVerdict.forSession`). */
   offersSession?: boolean;
+  /** No agent answers it, whoever asks it to (`askConsent`). */
+  usersOnly?: true;
 }
 
 /**
@@ -337,7 +340,8 @@ interface ManagedSession {
     review: AbortController | null;
   } | null;
   /**
-   * A generated view waiting on the user (`parkView`), in a slot of its own:
+   * A generated view waiting on the user (`parkView`), or a consent
+   * (`askConsent`), in a slot of its own:
    * it may wait for hours, and a question, a plan or a subagent's permission
    * ask arriving meanwhile takes `decision` without cancelling it. The
    * snapshot and the hub show `decision` first, and the view again once that
@@ -1184,7 +1188,7 @@ export class Runner {
     // The row must not go on claiming a mode the session does not run in.
     if (permissionMode !== opts.permissionMode) this.onPermissionMode?.(sessionId, permissionMode);
 
-    const facts: StartFacts = { progressList: opts.progressList === true, provider: driver.id };
+    const facts: StartFacts = { progressList: opts.progressList === true, provider: driver.id, cwd: opts.cwd };
     state.agent = driver.start({
       sessionId, cwd: opts.cwd, permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
@@ -1194,7 +1198,7 @@ export class Runner {
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
         : {}),
       claudeDirId: opts.claudeDirId,
-      appendix: this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null,
+      appendix: this.appendix?.({ sessionId, ...facts }) ?? null,
       tools: {
         spawn: this.spawner, keeper: this.sessionKeeper, control: this.control,
         extra: this.sessionTools?.(sessionId, facts),
@@ -1958,9 +1962,32 @@ export class Runner {
       // The view's own name: every client builds its sentence around it.
       title: view.title,
     };
-    return new Promise<ViewResult>((resolve) => {
+    return this.parkBehind(sessionId, s, pending, signal).then((result) => viewResultOf(view.viewId, result));
+  }
+
+  /**
+   * Asks the user whether one of Orbital's own tools may go on, on the
+   * permission card of its call, in every permission mode: a mode answers for
+   * what the agent does, not for what the user keeps to themselves. It waits
+   * as a view does, behind any other ask and cancelled by none, and no agent
+   * answers it (`usersOnly`).
+   */
+  askConsent(
+    sessionId: string,
+    ask: { id: string; toolName: string; title: string; description: string; input: Record<string, unknown>; signal?: AbortSignal },
+  ): Promise<DecisionResult> {
+    const s = this.sessions.get(sessionId);
+    if (!s) return Promise.resolve({ allowed: false, message: 'The session is not running.' });
+    if (s.viewWait) return Promise.resolve({ allowed: false, message: 'Something else of yours already waits for the user.' });
+    const { signal, ...shown } = ask;
+    return this.parkBehind(sessionId, s, { ...shown, kind: 'permission', action: { kind: 'other' }, usersOnly: true, createdAt: Date.now() }, signal);
+  }
+
+  /** Parks in the slot behind the session's decision (`viewWait`), until it is answered or `signal` is aborted. */
+  private parkBehind(sessionId: string, s: ManagedSession, pending: PendingDecision, signal?: AbortSignal): Promise<DecisionResult> {
+    return new Promise((resolve) => {
       if (signal?.aborted) {
-        resolve({ viewId: view.viewId, outcome: 'cancelled', reason: 'The request was aborted.' });
+        resolve({ allowed: false, message: 'The request was aborted.' });
         return;
       }
       const onAbort = () => this.settleView(sessionId, { allowed: false, message: 'The request was aborted.' });
@@ -1969,7 +1996,7 @@ export class Runner {
         pending,
         settle: (result) => {
           signal?.removeEventListener('abort', onAbort);
-          resolve(viewResultOf(view.viewId, result));
+          resolve(result);
         },
         review: null,
       };
@@ -1991,7 +2018,7 @@ export class Runner {
     return s?.decision?.pending ?? s?.viewWait?.pending ?? null;
   }
 
-  /** The generated view this session waits on, or `null`, whether or not a decision is parked in front of it. */
+  /** The generated view or the consent this session waits on, or `null`, whether or not a decision is parked in front of it. */
   waitingView(sessionId: string): PendingDecision | null {
     return this.sessions.get(sessionId)?.viewWait?.pending ?? null;
   }
@@ -2068,6 +2095,15 @@ export class Runner {
    * refusal (the view closed) cancels the wait.
    */
   private answerView(sessionId: string, answer: DecisionAnswer): boolean {
+    if (this.waitingView(sessionId)?.kind === 'permission') {
+      if (!isDecisionVerdict(answer)) return false;
+      const reason = answer.message?.trim();
+      this.settleView(sessionId, answer.approved
+        ? { allowed: true, byUser: true }
+        : { allowed: false, message: reason || DENIED_MESSAGE, byUser: true, ...(reason ? { reason } : {}) });
+      this.resumeAfterAnswer(sessionId);
+      return true;
+    }
     if (isViewValue(answer)) {
       this.settleView(sessionId, { allowed: true, input: { [VIEW_VALUE_KEY]: answer.value } });
     } else if (isDecisionVerdict(answer) && !answer.approved) {
@@ -2132,7 +2168,9 @@ export class Runner {
     // Attachments have nowhere to go on either path. A decision parked in
     // front of a waiting view takes the text first.
     const parked = s.decision ?? s.viewWait;
-    if (parked && text) {
+    // Another session's words are not the user's answer to what only they answer: they wait as a message.
+    const consentWaits = by !== undefined && !s.decision && s.viewWait?.pending.usersOnly === true;
+    if (parked && text && !consentWaits) {
       if (parked.pending.kind === 'question') {
         // Every question gets the same text — the web client routes per
         // question before it ever posts here, and this is the fallback for
@@ -2153,12 +2191,9 @@ export class Runner {
         // instead of clicking approve is a refusal with a reason in it, never
         // an approval — the one reading under which a stray keystroke cannot
         // authorise anything (spec § Answering).
-        this.settleDecision(sessionId, {
-          allowed: false,
-          message: text,
-          byUser: true,
-          reason: text,
-        });
+        const refusal: DecisionResult = { allowed: false, message: text, byUser: true, reason: text };
+        if (parked === s.decision) this.settleDecision(sessionId, refusal);
+        else this.settleView(sessionId, refusal);
       }
       // The settle resumes the turn the ask paused — same mark as the send
       // below.
@@ -2188,7 +2223,7 @@ export class Runner {
     this.clearHoldCancelTimer(s);
     s.turnEnded = false;
     s.turnPrompt = text;
-    this.setStatus(sessionId, 'working');
+    this.setStatus(sessionId, consentWaits ? 'needs_input' : 'working');
     s.agent?.send(turn);
     const sent = this.noteSentTurn(s, uuid, text, attachments, inFlight, by?.from);
     // Held behind the turn in flight, it reaches every open client now, from

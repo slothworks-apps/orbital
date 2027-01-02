@@ -72,6 +72,9 @@ Templates (list, create, edit, duplicate, delete, draft, interview), a
 session's harness (attach, pause, options, remove, carry), gates (approve,
 reopen, go back, decide myself) and a step's diff — one operation each,
 area `harness`. A session's own checklist keeps its `harness_*` tools.
+On itself a session cannot attach, approve, change options, resume, remove or
+carry: it starts one with `harness_start`, which asks the user unless the template lets
+agents start it.
 
 ## Tags and tag rules
 

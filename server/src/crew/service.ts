@@ -23,7 +23,7 @@ import {
   crewAssignments, crewMembers, crewMessages, crewProposals, crews, sessionColumns, sessions, sessionStats,
 } from '../db/schema.js';
 import { resolveGitDirs } from '../git/gitState.js';
-import { cut } from '../harness/drafter.js';
+import { cut } from '../harness/logic.js';
 import type { ApiSession } from '../api/shape.js';
 import type { DriverModes } from '../providers/modes.js';
 import { sessionCost, type SessionCost } from '../stats/pricing.js';

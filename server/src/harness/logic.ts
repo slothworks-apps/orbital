@@ -5,8 +5,8 @@
  */
 
 import {
-  DEFAULT_OPTIONS, type HarnessGate, type HarnessInput, type HarnessOptions, type HarnessStep, type PauseKind,
-  type PreviousRun, type SessionHarness, type StepDecision, type StepReview, type StepState,
+  AGENT_STARTS, DEFAULT_OPTIONS, type AgentStart, type HarnessGate, type HarnessInput, type HarnessOptions, type HarnessStep, type PauseKind,
+  type HarnessTemplate, type PreviousRun, type SessionHarness, type StepDecision, type StepReview, type StepState,
 } from './types.js';
 
 /** A template's or a session's options, with every missing or malformed field at its default. */
@@ -341,12 +341,79 @@ export function isScope(v: unknown): v is { kind: 'global' } | { kind: 'project'
   return kind === 'global' || (kind === 'project' && typeof root === 'string' && root.startsWith('/'));
 }
 
+/** Every input is required, unless its label or hint says it is optional (30c). */
+export const inputRequired = (input: HarnessInput): boolean => !/optional/i.test(`${input.label} ${input.hint ?? ''}`);
+
+/** The required inputs left empty. */
+export function missingInputs(inputs: readonly HarnessInput[], values: Record<string, string>): HarnessInput[] {
+  return inputs.filter((input) => !values[input.key]?.trim() && inputRequired(input));
+}
+
+/** The text on one line, no longer than `max`. */
+export function cut(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** The most templates a session is told of, and the most of each one's words. */
+const MAX_NAMED_TEMPLATES = 20;
+const MAX_NAMED_DESCRIPTION = 240;
+const MAX_NAMED_NAME = 80;
+
+/**
+ * The templates an agent may start or offer. Not one the user keeps from
+ * agents, and not one an agent wrote that the user has not saved since: its
+ * words would reach every session, and its verify commands run unasked.
+ */
+export function forAgents(templates: readonly HarnessTemplate[], canReview: boolean): HarnessTemplate[] {
+  return templates.filter((t) => t.agentStart !== 'never' && !t.byAgent && (canReview || !t.options.lucky));
+}
+
+/** One template as an agent reads it: what to call it by, what it is for and what it needs. */
+function namedTemplate(t: HarnessTemplate): string {
+  const description = cut(t.description, MAX_NAMED_DESCRIPTION);
+  const inputs = t.inputs.map((i) => `${i.key} (${cut(i.label, MAX_NAMED_NAME)}${inputRequired(i) ? '' : ', optional'})`).join(', ');
+  return [`- ${t.id} "${cut(t.name, MAX_NAMED_NAME)}"${description ? `: ${description}` : ''}`, inputs ? `Inputs: ${inputs}.` : ''].filter(Boolean).join(' ');
+}
+
+/** The templates of `forAgents`, one per line; empty when there is none. */
+export function templatesForAgent(templates: readonly HarnessTemplate[]): string {
+  return templates.slice(0, MAX_NAMED_TEMPLATES).map(namedTemplate).join('\n');
+}
+
+/** What the user reads on the card before they let an agent's harness start. */
+export function offerSummary(t: HarnessTemplate, why: string): string {
+  const gates = t.steps.filter((s) => s.mode === 'gate').length;
+  const steps = `${t.steps.length} ${t.steps.length === 1 ? 'step' : 'steps'}`;
+  const waits = t.options.lucky && gates > 0 ? 'a reviewer decides its gates'
+    : gates > 0 ? `${gates} ${gates === 1 ? 'waits' : 'wait'} for your OK` : 'none waits for your OK';
+  return [why.trim(), `${steps}, ${waits}.`].filter(Boolean).join(' ');
+}
+
+/** Text an agent had a hand in, so that it cannot pass for another line of the card. */
+const oneLine = (text: string): string => text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ⏎ ');
+
+/** The steps as the card lists them, with what each runs: a verify command runs without another question. */
+export function offerChecklist(t: HarnessTemplate, inputs: Record<string, string>): string[] {
+  const gate = t.options.lucky ? 'a reviewer decides' : 'waits for your OK';
+  return snapshotSteps(t.steps, inputs).flatMap((s, i) => [
+    `${i + 1}. ${oneLine(s.title)}${s.mode === 'gate' ? ` (${gate})` : ''}`,
+    ...(s.verify ? [`   runs: ${oneLine(s.verify)}`] : []),
+  ]);
+}
+
+/** Whether one of `inputs` ends up in a command that Orbital runs itself. */
+export function inputsReachVerify(t: HarnessTemplate, inputs: Record<string, string>): boolean {
+  return t.steps.some((s) => s.verify !== undefined && fillInputs(s.verify, inputs) !== s.verify);
+}
+
 /** Why a template cannot be saved, or null. The editor shows it as is. */
-export function validateTemplate(t: { name?: unknown; inputs?: unknown; steps?: unknown; tags?: unknown; options?: unknown; scope?: unknown }): string | null {
+export function validateTemplate(t: { agentStart?: unknown; name?: unknown; inputs?: unknown; steps?: unknown; tags?: unknown; options?: unknown; scope?: unknown }): string | null {
   if (t.options !== undefined && (t.options === null || typeof t.options !== 'object')) return 'options must be an object';
   if (t.scope !== undefined && !isScope(t.scope)) {
     return 'scope must be { kind: "global" } or { kind: "project", root: <absolute path> }';
   }
+  if (t.agentStart !== undefined && !AGENT_STARTS.includes(t.agentStart as AgentStart)) return `agentStart must be one of ${AGENT_STARTS.join(', ')}`;
   if (typeof t.name !== 'string' || !t.name.trim()) return 'name is required';
   if (!Array.isArray(t.tags) || t.tags.some((tag) => typeof tag !== 'string')) return 'tags must be a list of strings';
   if (!Array.isArray(t.inputs)) return 'inputs must be a list';

@@ -10,6 +10,7 @@ import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DataDirNotOwned, ensureDataDir } from '@orbital/shared/dataDir';
+import { HARNESS_START_TOOL } from '@orbital/shared/harness';
 import { LIMITS_TOPIC } from '@orbital/shared/limits';
 import { PROFILE_LOGINS_TOPIC } from '@orbital/shared/profileLogins';
 import {
@@ -869,6 +870,10 @@ export async function buildServer(overrides: {
       return row?.model ?? row?.resolvedModel ?? null;
     },
     runsOnClaude: (sessionId) => isClaudes({ provider: providerOf(sessionId) }),
+    askToStart: async (sessionId, id, card, signal) => {
+      const answer = await runner.askConsent(sessionId, { id, toolName: HARNESS_START_TOOL, ...card, ...(signal ? { signal } : {}) });
+      return answer.allowed ? { allowed: true } : { allowed: false, byUser: answer.byUser === true, ...(answer.reason ? { message: answer.reason } : {}) };
+    },
     // The user picks the model per draft (spec 2026-10-02-harness-redesign-design § Drafting model).
     // A template about no session: the default directory's account.
     askDrafter: async (prompt, model, sessionId) => {
@@ -1240,13 +1245,13 @@ export async function buildServer(overrides: {
     // list's `progress_write`, `show_view` and the note tools, each for as
     // long as its feature is on.
     // A crew's member has the crew's tools and nothing else of Orbital's.
-    sessionTools: (sessionId, { progressList, provider }) => {
+    sessionTools: (sessionId, { progressList, provider, cwd }) => {
       const member = memberTools(crew, sessionId);
       if (member) return member;
       const leads = leadTools(crew, sessionId, runner.providers.capabilitiesOf(provider).crew);
       crew.startedWithTools(sessionId, leads !== undefined);
       return mergeSessionTools(
-        harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
+        harness.tools(sessionId, cwd, runner.providers.capabilitiesOf(provider).helperQueries), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
         views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId), leads,
       );
     },

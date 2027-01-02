@@ -163,6 +163,43 @@
       }
     },
     {
+      "name": "harness_start",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "why": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "inputs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "template_id",
+          "why"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true
+      }
+    },
+    {
       "name": "harness_status",
       "inputSchema": {
         "type": "object",
@@ -558,6 +595,7 @@
   "allowedTools": [
     "mcp__orbital__harness_complete_step",
     "mcp__orbital__harness_save_template",
+    "mcp__orbital__harness_start",
     "mcp__orbital__harness_status",
     "mcp__orbital__list_sessions",
     "mcp__orbital__notes_add",
@@ -582,6 +620,7 @@
   ],
   "preToolUse": [
     "Bash",
+    "mcp__orbital__harness_start",
     "mcp__orbital__progress_write",
     "mcp__orbital__show_view",
     "mcp__orbital__notes_add|mcp__orbital__notes_update|mcp__orbital__notes_remove|mcp__orbital__notes_list",

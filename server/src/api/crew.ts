@@ -11,7 +11,7 @@ import type { CrewAgentFile, CrewProposal, CrewRole, CrewTemplateBody, CrewTempl
 import { providerNameOf } from '@orbital/shared/providers';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { EXAMPLE_TEMPLATES, type Checked, type CrewTemplates } from '../crew/templates.js';
-import { cut } from '../harness/drafter.js';
+import { cut } from '../harness/logic.js';
 import type { SessionRow } from '../types.js';
 import type { ApiSession } from './shape.js';
 

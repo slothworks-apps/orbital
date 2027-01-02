@@ -7,6 +7,7 @@ domain: control
 related:
   - 2026-10-13-orbital-controls-itself-design
   - orbital-features
+  - an-agent-cannot-answer-for-its-own-harness
 tags:
   - server
   - mcp
@@ -24,7 +25,10 @@ already calls those routes in-process through `app.inject`.
 Three tools on the `orbital` MCP server — `orbital_operations`,
 `orbital_read`, `orbital_act` — over a catalog of named operations, each one
 route. A call is the route itself, entered through `app.inject` with the API
-token, so it does exactly what the user's click does, validation included.
+token, so it does what the user's click does, validation included. A route can
+tell a session's request and refuse what only the user decides: a crew's
+make-up, and a session's own harness and cards
+([[an-agent-cannot-answer-for-its-own-harness]]).
 
 ## Ruled out
 

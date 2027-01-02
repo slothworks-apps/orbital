@@ -616,3 +616,18 @@ describe('session provider migration', () => {
     db.$client.close();
   });
 });
+
+describe('who may start a harness template, after the update that asks', () => {
+  it('leaves the templates somebody had alone, and offers new ones', () => {
+    const dir = makeTmpDir('harness-start');
+    const path = join(dir, 'index.db');
+    const before = openDb(path, migrationsBefore(dir, '_harness_agent_start'));
+    before.$client.prepare("INSERT INTO harness_templates (name, created_at, updated_at) VALUES ('Mine', 1, 1)").run();
+    before.$client.close();
+    const after = openDb(path);
+    after.$client.prepare("INSERT INTO harness_templates (name, created_at, updated_at) VALUES ('New', 2, 2)").run();
+    expect(after.$client.prepare('SELECT name, agent_start FROM harness_templates ORDER BY id').raw().all())
+      .toEqual([['Mine', 'never'], ['New', 'offer']]);
+    after.$client.close();
+  });
+});

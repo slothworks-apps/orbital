@@ -3,6 +3,10 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Added
+- Harness: a session that is asked for work one of your templates describes offers to start it, on a card with its steps and the commands they run. In the template you choose whether it asks you, starts by itself, or agents leave it alone. Templates you already have stay as they were until you turn this on in them; one an agent wrote is offered once you save it.
+### Changed
+- Harness: a session can no longer approve its own gate, remove its own harness or change how it runs. Only you can.
 
 ## [0.61.1] — 2027-01-02
 ### Fixed

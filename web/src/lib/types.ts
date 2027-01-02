@@ -2214,6 +2214,9 @@ export interface PreviousRun extends Omit<StepState, 'previousRuns' | 'reviewing
   reason: 'went_back' | 'reopened'
 }
 
+/** Whether an agent may start a template itself: it asks the user each time, starts without asking, or is never told of it. */
+export type AgentStart = 'offer' | 'auto' | 'never'
+
 /** Where a template is offered: every project, or one project's sessions only. */
 export type TemplateScope = { kind: 'global' } | { kind: 'project'; root: string; name: string }
 
@@ -2256,15 +2259,20 @@ export interface HarnessTemplate {
    * `api.setTemplateRingSteps`; absent from a Mac older than the feature.
    */
   ringSteps?: string[]
+  /** Whether a session's agent may start it; absent from a Mac older than the feature. */
+  agentStart?: AgentStart
+  /** An agent wrote or changed it, and the user has not saved it since. */
+  byAgent?: boolean
   createdAt: number
   updatedAt: number
 }
 
 /** What the template routes take: `scope` without its display name; absent on update keeps it. */
-export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps'> & {
+export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps' | 'byAgent'> & {
   options: Partial<HarnessOptions>
   scope?: { kind: 'global' } | { kind: 'project'; root: string }
   draft?: boolean
+  byAgent?: boolean
 }
 
 /** A harness picked in New session, started as the session's first turn (spec 2026-11-09-harness-from-new-session-design). */
