@@ -7,6 +7,7 @@
  */
 
 import { CREW_ENABLED_KEY } from './crew.js';
+import { NOTIFY_STANDING_KEY, STANDING_ENABLED_KEY } from './standing.js';
 import { GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY } from './galaxies.js';
 import { FORK_ENABLED_KEY, FORK_INSTRUCTIONS_KEY, HANDOFF_INSTRUCTIONS_KEY } from './fork.js';
 import { SESSION_NOTES_ENABLED_KEY } from './notes.js';
@@ -68,6 +69,8 @@ export const SHARED_SETTING_KEYS: readonly string[] = [
   GALAXIES_ENABLED_KEY, GROUP_SPAWNED_KEY,
   // Experimental (spec 2026-12-29-crew-design).
   CREW_ENABLED_KEY,
+  // Experimental (spec 2027-01-02-standing-agents-design).
+  STANDING_ENABLED_KEY,
   // Experimental (spec 2027-01-01-places-on-the-map-design): the switch only, the places stay with each window's browser.
   'map_own_places',
 ];
@@ -95,7 +98,7 @@ export const PER_DEVICE_SETTING_KEYS: readonly string[] = [
   'map_fps_focused', 'map_fps_background', 'map_limit_sun_positions', 'settings_last_section',
   // Desktop notifications: each Mac sets its own.
   'notify_needs_input', 'notify_session_ended', 'notify_session_failed', 'notify_sound',
-  'notify_only_when_background', 'notify_tip',
+  'notify_only_when_background', 'notify_tip', NOTIFY_STANDING_KEY,
   // The armed alert's sound is a sound of this Mac (spec 2026-12-21-armed-alert-design § 8).
   ARMED_ALERT_SOUND_KEY,
   // Sessions of offline devices hidden here (web `lib/offlineHides`): what this screen shows.

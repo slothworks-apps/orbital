@@ -65,10 +65,23 @@ function editHook(guardEdit: (path: string) => string | null): HookCallbackMatch
   };
 }
 
+/** Asks `guardCall` before any tool runs: without a matcher, the hook is for all of them. */
+function callHook(guardCall: NonNullable<SessionTools['guardCall']>): HookCallbackMatcher {
+  return {
+    hooks: [(input) => {
+      if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
+      const refusal = guardCall(input.tool_name, input.tool_input);
+      return Promise.resolve(refusal === null ? {} : {
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal },
+      });
+    }],
+  };
+}
+
 export function claudeSessionTools(given: SessionTools): ClaudeSessionTools {
-  const { tools, instructions, guardEdit } = given;
+  const { tools, instructions, guardEdit, guardCall } = given;
   const disallowedTools = [...(given.disallowedTools ?? []), ...(given.asksNobody ? ASKING_TOOLS : [])];
-  const preToolUse = [...announceHooks(tools), ...(guardEdit ? [editHook(guardEdit)] : [])];
+  const preToolUse = [...announceHooks(tools), ...(guardEdit ? [editHook(guardEdit)] : []), ...(guardCall ? [callHook(guardCall)] : [])];
   return {
     tools: tools.map(sdkTool),
     allowedTools: tools.filter((t) => !t.asks).map((t) => cliName(t.name)),

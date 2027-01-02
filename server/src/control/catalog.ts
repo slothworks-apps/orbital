@@ -12,6 +12,7 @@
  */
 
 import { CREW_ENABLED_KEY } from '@orbital/shared/crew';
+import { STANDING_ENABLED_KEY } from '@orbital/shared/standing';
 import { FORK_ENABLED_KEY } from '@orbital/shared/fork';
 import { CODEX_PATH_KEY, DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import { providerOfDefaultKey } from '../claudeDirs/keys.js';
@@ -21,7 +22,7 @@ import { ARMED_ALERTS_ENABLED_KEY, ARMED_ALERT_SOUND_KEY } from '@orbital/shared
 export type ControlArea =
   | 'sessions' | 'conversation' | 'decisions' | 'harness' | 'tags' | 'tag_rules' | 'settings'
   | 'mcp' | 'claude_dirs' | 'models' | 'commands' | 'files' | 'ide' | 'stats' | 'limits'
-  | 'errors' | 'walkthrough' | 'system' | 'devices';
+  | 'errors' | 'walkthrough' | 'system' | 'devices' | 'standing';
 
 export interface ControlOperation {
   name: string;
@@ -165,6 +166,13 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
   { name: 'carry_harness', area: 'harness', method: 'POST', path: '/api/sessions/:id/harness/carry',
     does: 'Moves another session\'s harness into this session.', params: [ID, 'fromSessionId: string'] },
 
+  // standing agents: making and changing one goes through `standing_propose`, which the user answers
+  { name: 'list_standing_agents', area: 'standing', method: 'GET', path: '/api/standing', labs: STANDING_ENABLED_KEY,
+    does: 'The standing agents of this device: what each is for, when it works next and how much waits for the user.' },
+  { name: 'get_standing_agent', area: 'standing', method: 'GET', path: '/api/standing/:id', labs: STANDING_ENABLED_KEY,
+    does: 'One standing agent with the results that wait for the user and its record, newest first.',
+    params: ['id: string — from list_standing_agents', 'before?: number — the start of the last round read, for older ones'] },
+
   // tags
   { name: 'list_tags', area: 'tags', method: 'GET', path: '/api/tags', does: 'All tags.' },
   { name: 'create_tag', area: 'tags', method: 'POST', path: '/api/tags', does: 'Creates a tag.', params: ['name: string', 'hue: number — 0 to 360'] },
@@ -201,6 +209,8 @@ export const CONTROL_OPERATIONS: readonly ControlOperation[] = [
       || key === ARMED_ALERTS_ENABLED_KEY || key === ARMED_ALERT_SOUND_KEY
       // Off, a crew's members take messages and answers again, which is what keeps a lead from approving for the user.
       || key === CREW_ENABLED_KEY
+      // Rounds run unasked: whether there are any is the user's to say.
+      || key === STANDING_ENABLED_KEY
       // Whose account a provider beside Claude runs on is arranged by the user alone, as its profiles are.
       || (providerOfDefaultKey(key) ?? DEFAULT_PROVIDER) !== DEFAULT_PROVIDER },
   { name: 'session_instruction_tips', area: 'settings', method: 'GET', path: '/api/session-instructions/tips', does: 'The tips Orbital adds to every session\'s instructions.' },

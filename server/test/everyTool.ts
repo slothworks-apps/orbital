@@ -4,6 +4,7 @@ import { HarnessService } from '../src/harness/service.js';
 import { NotesService } from '../src/notes/service.js';
 import { ProgressService } from '../src/progress/service.js';
 import { mergeSessionTools } from '../src/providers/tools.js';
+import { proposeTools } from '../src/standing/tools.js';
 import { ViewsService } from '../src/views/service.js';
 
 /** Every tool Orbital has, as a session gets it with all the features on. */
@@ -23,6 +24,7 @@ export function everyTool(sessionId: string) {
       new ViewsService(on).sessionTools(sessionId),
       new NotesService(on).sessionTools(sessionId),
       new AlertsService(on).sessionTools(sessionId),
+      proposeTools({} as any, sessionId, { cwd: '/p', claudeDirId: 1 }),
     ),
   };
 }

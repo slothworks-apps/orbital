@@ -27,5 +27,6 @@ export function orbitalTools(sessionId: string, given: DriverTools): SessionTool
     ...(extra?.disallowedTools ? { disallowedTools: extra.disallowedTools } : {}),
     ...(extra?.asksNobody ? { asksNobody: true } : {}),
     ...(extra?.guardEdit ? { guardEdit: extra.guardEdit } : {}),
+    ...(extra?.guardCall ? { guardCall: extra.guardCall } : {}),
   };
 }

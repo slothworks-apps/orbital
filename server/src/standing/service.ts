@@ -35,6 +35,17 @@ export type Report =
   | { kind: 'result'; title: string; text: string; url?: string }
   | { kind: 'done'; words: string; notes?: string };
 
+/** What goes out on the `standing` topic. */
+export type StandingFrame =
+  | { event: 'upsert'; agent: StandingAgent }
+  | { event: 'remove'; id: string }
+  /** A result came and its agent tells the user. */
+  | { event: 'result'; agent: StandingAgent; result: StandingResult }
+  | { event: 'proposal'; proposal: StandingProposal };
+
+/** What only the routes can do: they own the one way into a session. */
+export type StandingHost = Pick<StandingDeps, 'addTree' | 'launch' | 'end' | 'tell'>;
+
 export interface StandingDeps {
   store: StandingStore;
   isEnabled(): boolean;
@@ -53,11 +64,11 @@ export interface StandingDeps {
   busy(sessionId: string): boolean;
   /** The least that is left in any window of the account, in per cent, and when it comes back; null when not known. */
   left(claudeDirId: number): { percent: number; resetsAt: number | null } | null;
+  /** Why nothing can run on a profile, in a sentence; null when it can. */
+  cannotRunOn(claudeDirId: number): string | null;
   /** The answer to a proposal, as a message to the session that made it. */
-  tell(sessionId: string, text: string): void;
-  publish(frame: { event: 'upsert'; agent: StandingAgent } | { event: 'remove'; id: string }): void;
-  told(agent: StandingAgent, result: StandingResult): void;
-  proposalChanged(sessionId: string): void;
+  tell(sessionId: string, brief: string, text: string): void;
+  publish(frame: StandingFrame): void;
   onError(err: unknown, during: string, sessionId?: string): void;
 }
 
@@ -90,7 +101,14 @@ export class StandingService {
   private ticking: Promise<void> | null = null;
   private again = false;
 
+  /** Every round's session this process knew of: frames about one are asked for all the time. */
+  private sessionIds: Set<string> | null = null;
+
   constructor(private readonly deps: StandingDeps) {}
+
+  useHost(host: StandingHost): void {
+    Object.assign(this.deps, host);
+  }
 
   /** Closes what the last run of the server left open, and starts the clock. */
   start(): void {
@@ -201,7 +219,7 @@ export class StandingService {
     const was = target && asDraft(target);
     const whole = this.checked(withDefaults({ ...(was ?? {}), ...draft }));
     const proposal = this.deps.store.addProposal({ sessionId, said: said.trim(), draft: whole, agentId, was }, this.deps.now());
-    this.deps.proposalChanged(sessionId);
+    this.deps.publish({ event: 'proposal', proposal });
     return proposal;
   }
 
@@ -218,24 +236,25 @@ export class StandingService {
     const final = approved ? this.checked(withDefaults({ ...proposal.draft, ...draft })) : proposal.draft;
     const agent = !approved ? null : proposal.agentId === null ? this.create(final) : this.change(proposal.agentId, final);
     this.deps.store.answerProposal(id, approved ? 'approved' : 'declined', final, this.deps.now());
-    this.deps.proposalChanged(proposal.sessionId);
+    this.deps.publish({ event: 'proposal', proposal: this.deps.store.proposal(id)! });
     const edited = approved && JSON.stringify(final) !== JSON.stringify(proposal.draft);
-    this.deps.tell(proposal.sessionId, !agent ? 'The user does not want this standing agent.'
-      : `The user ${edited ? 'changed the proposal and approved it' : 'approved it'}. The standing agent "${agent.name}" ${proposal.agentId === null ? 'is set up' : 'is changed'}. Tell them in one sentence when it works next.`);
+    this.deps.tell(proposal.sessionId, !agent ? 'Not wanted' : proposal.agentId === null ? `${agent.name} is set up` : `${agent.name} is changed`, !agent
+      ? 'The user does not want this standing agent. Do not propose it again unless they ask.' : `The user ${edited ? 'changed the proposal and approved it' : 'approved it'}. The standing agent "${agent.name}" ${proposal.agentId === null ? 'is set up' : 'is changed'}. Tell them in one sentence when it works next.`);
     return agent;
   }
 
   // ── What a round says ─────────────────────────────────────────────────
 
   isRound(sessionId: string): boolean {
-    return this.deps.store.roundOf(sessionId) !== null;
+    this.sessionIds ??= new Set(this.deps.store.roundSessions());
+    return this.sessionIds.has(sessionId);
   }
 
   /** The branch of a round and the tools its agent may use: what its calls are checked against. */
   boundsOf(sessionId: string): { branch: string | null; may: readonly string[] } | null {
     const round = this.deps.store.roundOf(sessionId);
     const agent = round && this.deps.store.agent(round.agentId);
-    return agent ? { branch: this.deps.store.roundOf(sessionId)!.branch, may: agent.may } : null;
+    return agent ? { branch: round.branch, may: agent.may } : null;
   }
 
   /** `standing_report`. Each is kept at once, so a round cut off loses only what it had not said. */
@@ -255,7 +274,7 @@ export class StandingService {
     );
     run.left = true;
     const shaped = this.changed(agent.id);
-    if (agent.notify) this.deps.told(shaped, result);
+    if (agent.notify) this.deps.publish({ event: 'result', agent: shaped, result });
     return this.limitOf(agent) ? 'Kept. The user\'s limit is close: finish what you are at and close the round.' : 'Kept.';
   }
 
@@ -327,6 +346,7 @@ export class StandingService {
     const before = store.rounds(agent.id, { limit: ROUNDS_TOLD });
     const run: Running = { round: store.beginRound(agent.id, sessionId, this.deps.deviceId(), this.deps.now()), reminded: false, words: null, left: false, closing: null };
     this.running.set(agent.id, run);
+    this.sessionIds?.add(sessionId);
     this.deps.publish({ event: 'upsert', agent: this.get(agent.id)! });
     try {
       const made = await this.deps.addTree(agent.cwd, `agent/${branchSlug(agent.name)}/${stamp(this.deps.now())}`);
@@ -433,7 +453,7 @@ export class StandingService {
   }
 
   private checked(draft: StandingDraft): StandingDraft {
-    const problem = checkDraft(draft);
+    const problem = checkDraft(draft) ?? this.deps.cannotRunOn(draft.claudeDirId);
     if (problem) throw new StandingRefusal(problem, 'invalid');
     return { ...draft, name: draft.name.trim(), mission: draft.mission.trim() };
   }

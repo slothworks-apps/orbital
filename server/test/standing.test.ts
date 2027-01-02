@@ -16,7 +16,7 @@ function make(over: Partial<StandingDeps> = {}) {
     store, isEnabled: () => t.on, now: () => t.now, deviceId: () => 'mac', folderExists: () => true, busy: () => false, left: () => null,
     addTree: vi.fn(async (cwd: string, branch: string) => ({ tree: `${cwd}/.trees/x`, branch, cwd: `${cwd}/.trees/x` })),
     dropTree: vi.fn(async () => {}), launch: vi.fn(async (_o: { sessionId: string; prompt: string; cwd: string }) => {}), say: vi.fn(), end: vi.fn(async () => {}),
-    tell: vi.fn(), publish: vi.fn(), told: vi.fn(), proposalChanged: vi.fn(), onError: vi.fn(), ...over,
+    tell: vi.fn(), publish: vi.fn(), cannotRunOn: () => null, onError: vi.fn(), ...over,
   };
   const service = new StandingService(deps satisfies StandingDeps);
   const launched = deps.launch as ReturnType<typeof vi.fn>;
@@ -41,7 +41,7 @@ describe('a round of a standing agent', () => {
     const { id } = service.create(draft());
     await service.tick();
     expect(service.report(session(), { kind: 'result', title: 'PR #1', text: 'Fixed.', url: 'https://x/1' })).toBe('Kept.');
-    expect(deps.told).toHaveBeenCalledWith(expect.objectContaining({ id, waiting: 1 }), expect.objectContaining({ title: 'PR #1' }));
+    expect(deps.publish).toHaveBeenCalledWith({ event: 'result', agent: expect.objectContaining({ id, waiting: 1 }), result: expect.objectContaining({ title: 'PR #1' }) });
     service.report(session(), { kind: 'done', words: 'Fixed one.', notes: 'seen up to 12' });
     service.turnEnded(session()); await flush();
     expect(rounds(id)[0]).toMatchObject({ end: 'left', words: 'Fixed one.', endedAt: t.now });
@@ -183,7 +183,7 @@ describe('a standing agent made in words', () => {
     expect(service.list()).toEqual([]);
     const agent = service.answer(p.id, { approved: true, draft: { reserve: 50 } });
     expect(agent).toMatchObject({ name: 'Zpětná vazba!', reserve: 50 });
-    expect(deps.tell).toHaveBeenCalledWith('s1', expect.stringContaining('changed the proposal'));
+    expect(deps.tell).toHaveBeenCalledWith('s1', expect.any(String), expect.stringContaining('changed the proposal'));
     expect(() => service.answer(p.id, { approved: true })).toThrow('already');
     expect(service.list()).toHaveLength(1);
   });

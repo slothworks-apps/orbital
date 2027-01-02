@@ -102,7 +102,12 @@ import { registerStatsRoutes } from './stats.js';
 import { registerMcpRoutes } from './mcp.js';
 import { registerGalaxyRoutes } from './galaxies.js';
 import { GalaxyService } from '../galaxies/service.js';
-import { CREW_ENABLED_KEY, type CrewTemplateBody } from '@orbital/shared/crew';
+import { CREW_ENABLED_KEY, CREW_ORBITAL, type CrewTemplateBody } from '@orbital/shared/crew';
+import { STANDING_ENABLED_KEY } from '@orbital/shared/standing';
+import { notARound } from '../standing/hidden.js';
+import { addRoundTree } from '../standing/trees.js';
+import type { StandingService } from '../standing/service.js';
+import { registerStandingRoutes } from './standing.js';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { agentFiles, type CrewTemplates } from '../crew/templates.js';
 import { CREW_MEMBER_REFUSAL, pickedTemplate, registerCrewRoutes } from './crew.js';
@@ -169,6 +174,8 @@ export interface RouteContext {
   /** Crews; absent, there are none. */
   crew?: CrewService;
   crewTemplates?: CrewTemplates;
+  /** Standing agents; absent, there are none. */
+  standing?: StandingService;
   /** Who sent the messages other sessions wrote; absent, this device is in no group. */
   senders?: MessageSenders;
   /** The sessions no client is shown; absent, there are none. */
@@ -401,6 +408,7 @@ export function settingsChangedEffects(
     dictation?: Pick<Dictation, 'settingsChanged'>;
     providersChanged?: () => void;
     crewSwitched?: () => void;
+    standing?: Pick<StandingService, 'tick'>;
   },
 ): void {
   const changed = new Set(keys);
@@ -419,6 +427,8 @@ export function settingsChangedEffects(
   // Turned off, the transcriber stops at once rather than after its idle wait.
   if (changed.has(DICTATION_SETTING.enabled)) ctx.dictation?.settingsChanged();
   if (changed.has(CREW_ENABLED_KEY)) ctx.crewSwitched?.();
+  // Turned off, the rounds stop now rather than at the next look.
+  if (changed.has(STANDING_ENABLED_KEY)) void ctx.standing?.tick();
   if (changed.has(CODEX_ENABLED_KEY) || changed.has(CODEX_PATH_KEY)) ctx.providersChanged?.();
   // What sessions compacted against was measured under the old value; each
   // one's next turn says it again (spec 2026-12-30-auto-compact-window-design § The gauge).
@@ -807,7 +817,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   const isShown = () => {
     const withProfiles = [...new Set([DEFAULT_PROVIDER, ...ctx.claudeDirs.list().map((d) => d.provider)])];
-    return and(ofShownProvider(), outsideCrews(), or(
+    return and(ofShownProvider(), outsideCrews(), notARound(), or(
       inArray(sessions.claudeDirId, configuredDirIds()),
       and(eq(sessions.claudeDirId, UNOWNED_CLAUDE_DIR_ID), notInArray(sessions.provider, withProfiles)),
     ));
@@ -3615,6 +3625,33 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     publish: publishSession,
   });
 
+  if (ctx.standing) {
+    const { standing } = ctx;
+    const rowOfRound = (id: string) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get();
+    standing.useHost({
+      addTree: (cwd, branch) => addRoundTree(worktrees, new GitCommands(), cwd, branch),
+      // Nobody is there to answer a prompt: what holds a round is the check before each call (`standing/guard.ts`).
+      launch: ({ claudeDirId, model, ...round }) => launchSession({
+        ...round, claudeDirId, ...(model ? { model } : {}), permissionMode: 'bypassPermissions', purpose: 'standing_round',
+      }),
+      end: async (id) => {
+        // One that did not start has no row.
+        if (!rowOfRound(id)) return void await ctx.runner.stop(id);
+        await endSession(id);
+        await stoppedForRemoval(id);
+      },
+      tell: (id, title, text) => {
+        const self = ctx.senders?.describe(id);
+        // One line in the conversation, in Orbital's name: these are not the user's words.
+        const from = self ? { ...self, crew: [{ sessionId: id, role: CREW_ORBITAL, kind: 'note' as const, title: 'Standing agent', brief: title, text }] } : undefined;
+        void deliverToSession(id, text, undefined, from).then((delivery) => {
+          if (delivery.uuid) publishSentTurn(id, delivery.uuid, text, undefined, from);
+        }).catch((err: unknown) => console.warn(`orbital: session ${id} was not told of the answer to its proposal:`, err));
+      },
+    });
+    registerStandingRoutes(app, { standing, isAgents: (req) => isControlRequest(req.headers, ctx.controlKey) });
+  }
+
   if (ctx.crew && ctx.crewTemplates) {
     const { crew } = ctx;
     const nameMember = (id: string, title: string) =>
@@ -4222,7 +4259,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         progressListChoice: sessions.progressListChoice,
       })
       .from(sessions)
-      .where(and(ne(sessions.cwd, ''), ofShownProvider()))
+      .where(and(ne(sessions.cwd, ''), ofShownProvider(), notARound()))
       .orderBy(desc(sessions.lastAt))
       .limit(PROJECTS_SCAN_ROWS)
       .all();

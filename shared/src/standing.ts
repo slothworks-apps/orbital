@@ -183,3 +183,18 @@ export function checkDraft(draft: StandingDraft): string | null {
   if (typeof draft.notify !== 'boolean') return 'Say whether it should tell you about results.';
   return null;
 }
+
+/** The tool a session proposes a standing agent with, as its transcript names it. */
+export const PROPOSE_STANDING_TOOL = 'mcp__orbital__standing_propose';
+
+/** The tool result of a proposal that was shown; its id lets the transcript's card find it. */
+export function standingProposedText(id: string): string {
+  return `The user sees the proposal [${id}]. End your turn; the answer comes as a message.`;
+}
+
+const PROPOSED = /^The user sees the proposal \[([A-Za-z0-9_-]+)\]\./;
+
+/** A result written by `standingProposedText`, read back to its proposal id; null for anything else. */
+export function readStandingProposed(text: string): string | null {
+  return PROPOSED.exec(text.trim())?.[1] ?? null;
+}

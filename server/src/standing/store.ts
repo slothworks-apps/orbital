@@ -130,6 +130,11 @@ export class StandingStore {
     return this.db.select().from(standingRounds).where(isNull(standingRounds.endedAt)).orderBy(asc(standingRounds.startedAt)).all();
   }
 
+  /** The sessions of all rounds. */
+  roundSessions(): string[] {
+    return this.db.select({ id: standingRounds.sessionId }).from(standingRounds).all().map((r) => r.id);
+  }
+
   roundOf(sessionId: string): StoredRound | null {
     return this.db.select().from(standingRounds).where(eq(standingRounds.sessionId, sessionId)).get() ?? null;
   }

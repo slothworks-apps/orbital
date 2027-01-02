@@ -54,6 +54,8 @@ export const CAPABILITIES = [
   'crew',
   /** Being a member of one: it can be kept to its paths, and its asking the user taken away. */
   'crewMember',
+  /** Rounds of a standing agent: each call it makes can be refused before it runs, in every mode. */
+  'standing',
   /** Changing the model of a session that exists. */
   'setModel',
   /** Changing its permission mode. */
