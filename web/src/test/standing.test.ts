@@ -36,6 +36,7 @@ describe('what an agent does now', () => {
     expect(words({ kind: 'held', why: 'limit', until: new Date(2027, 0, 8, 4, 0).getTime() })).toBe('waits for the limit, 04:00')
     expect(words({ kind: 'held', why: 'limit', until: null })).toBe('waits for the limit')
     expect(words({ kind: 'held', why: 'folder', until: null })).toBe('its folder is not there')
+    expect(words({ kind: 'held', why: 'profile', until: null })).toBe('its profile is gone')
     expect(words({ kind: 'paused' }, { waiting: 2 })).toBe('paused')
   })
 

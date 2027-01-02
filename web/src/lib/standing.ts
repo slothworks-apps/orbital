@@ -39,6 +39,7 @@ export function stateWords(agent: StandingAgent, now: number): StateWords {
   if (state.kind === 'working') return { mark: 'working', words: `working · ${ordinal(Math.max(1, agent.today))} today` }
   if (state.kind === 'paused') return { mark: 'paused', words: 'paused' }
   if (state.kind === 'held' && state.why === 'folder') return { mark: 'held', words: 'its folder is not there' }
+  if (state.kind === 'held' && state.why === 'profile') return { mark: 'held', words: 'its profile is gone' }
   if (state.kind === 'held' && state.why === 'limit') return { mark: 'held', words: `waits for the limit${state.until === null ? '' : `, ${clock(state.until)}`}` }
   const mark = state.kind === 'held' ? 'held' : 'asleep'
   if (agent.waiting > 0) return { mark, words: count(agent.waiting, 'waits for you', 'wait for you') }

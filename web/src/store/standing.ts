@@ -4,7 +4,7 @@ import {
   STANDING_TOPIC, type StandingAgent, type StandingDraft, type StandingProposal, type StandingResult, type StandingView,
 } from '@orbital/shared/standing'
 import { api, ApiError } from '../lib/api'
-import { reportError } from '../lib/errors'
+import { recordError, reportError } from '../lib/errors'
 import { getSocket } from '../lib/socket'
 import { standingEnabled } from '../lib/standing'
 import { useOrbital } from './store'
@@ -141,12 +141,29 @@ async function refusedBy(run: () => Promise<unknown>): Promise<string | null> {
   }
 }
 
-async function readProposal(id: string): Promise<void> {
+/** How many times a failed read is tried again, and after how long the first time (doubled each time). */
+const READ_TRIES = 4
+const READ_WAIT_MS = 2000
+
+/** The list of agents. A failed read is recorded and read again, so the list is not left empty for good. */
+export function loadAgents(attempt = 0): void {
+  api.standingAgents().then((agents) => set({ agents }), (err: unknown) => {
+    recordError(err, 'The standing agents could not be read.')
+    if (attempt < READ_TRIES) setTimeout(() => loadAgents(attempt + 1), READ_WAIT_MS * 2 ** attempt)
+  })
+}
+
+async function readProposal(id: string, attempt = 0): Promise<void> {
   try {
     const proposal = await api.standingProposal(id)
     set((s) => ({ proposals: { ...s.proposals, [id]: proposal } }))
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) set((s) => ({ proposals: { ...s.proposals, [id]: null } }))
+    if (err instanceof ApiError && err.status === 404) {
+      set((s) => ({ proposals: { ...s.proposals, [id]: null } }))
+      return
+    }
+    recordError(err, 'The proposal could not be read.')
+    if (attempt < READ_TRIES) setTimeout(() => void readProposal(id, attempt + 1), READ_WAIT_MS * 2 ** attempt)
   }
 }
 
@@ -183,7 +200,7 @@ export function useStandingAgents(): void {
       if (msg.agent.id === get().openId) void readOpen()
     })
     // After the subscription, so nothing falls between the two.
-    void api.standingAgents().then((agents) => set({ agents }), () => {})
+    loadAgents()
     void readOpen()
     return release
   }, [on, connected])
