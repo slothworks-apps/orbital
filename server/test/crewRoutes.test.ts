@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CrewRouteDeps } from '../src/api/crew.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -60,10 +60,38 @@ describe('the crew routes', () => {
   it('take no answer for the user from an agent', async () => {
     const agents = Fastify();
     registerCrewRoutes(agents, { crew: {}, templates: {}, isAgents: () => true } as unknown as CrewRouteDeps);
-    for (const path of ['proposals/1', 'members/m/decision/x', 'members/m/stop', 'members/m/continue', 'stop-members', 'pause', 'continue']) {
+    expect((await agents.inject({ method: 'POST', url: '/api/sessions/lead/crew', payload: { propose: true } })).statusCode).toBe(403);
+    for (const path of ['proposals/1', 'members/m/decision/x', 'members/m/stop', 'members/m/continue', 'members/m/remove', 'stop-members', 'pause', 'continue']) {
       const res = await agents.inject({ method: 'POST', url: `/api/sessions/lead/crew/${path}`, payload: { approve: true, approved: true } });
       expect(res.statusCode, path).toBe(403);
     }
+    await agents.close();
+  });
+
+  it('offer a session the templates of its own project, in short', async () => {
+    const list = vi.fn(() => [{ id: 4, name: 'Build', description: 'd', leadInstructions: 'long', limit: 3, roles: [role], scope: 'user', updatedAt: 1 }]);
+    const own = Fastify();
+    registerCrewRoutes(own, {
+      crew: { isEnabled: () => true }, templates: { list }, isAgents: () => false, sessionExists: (id: string) => id === 'lead', cwdOf: () => '/repo',
+    } as unknown as CrewRouteDeps);
+    expect((await own.inject('/api/sessions/lead/crew/templates')).json()).toEqual({
+      templates: [{ id: 4, name: 'Build', description: 'd', scope: 'user', limit: 3, roles: ['Developer'] }],
+    });
+    expect(list).toHaveBeenCalledWith('/repo');
+    expect((await own.inject('/api/sessions/none/crew/templates')).statusCode).toBe(404);
+    await own.close();
+  });
+
+  it('let the user, and no agent, change what a crew is made of', async () => {
+    const url = '/api/sessions/lead/crew/setup';
+    expect((await app.inject(url)).json()).toMatchObject({ roles: [role], limit: 3, leadInstructions: '' });
+    expect((await app.inject({ method: 'PUT', url, payload: { roles: [] } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url, payload: { limit: 4 } })).statusCode).toBe(200);
+    expect((await app.inject(url)).json()).toMatchObject({ limit: 4 });
+    expect((await app.inject('/api/sessions/other/crew/setup')).statusCode).toBe(404);
+    const agents = Fastify();
+    registerCrewRoutes(agents, { crew: {}, templates: {}, isAgents: () => true } as unknown as CrewRouteDeps);
+    expect((await agents.inject({ method: 'PUT', url, payload: { limit: 9 } })).statusCode).toBe(403);
     await agents.close();
   });
 

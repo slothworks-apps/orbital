@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DriverModes } from '../modes.js';
 import { PLAN_COLLABORATION, everyPage, feature, listPage, permissionProfile, record, requirements, type Requirements } from './protocol.js';
 import { RpcError, type RpcClient } from './rpc.js';
@@ -144,4 +145,51 @@ async function unlessRefused<T>(answer: Promise<T>): Promise<T | null> {
 /** When Codex asks at all: whenever its sandbox stops it, but for the mode that is a promise not to. */
 export function approvalPolicyFor(profile: string): 'never' | 'on-request' {
   return profile === FULL_ACCESS ? 'never' : 'on-request';
+}
+
+/** Permission profiles of Orbital's own, for a session that may write to some paths only, and to none in a mode that changes nothing. */
+export interface Fence {
+  paths: readonly string[];
+  writes: string;
+  reads: string;
+}
+
+/**
+ * The names are new for each process: Codex adds what a project's own
+ * configuration says of a profile to it, and one that could be named there
+ * could be given more paths.
+ */
+export function fenceOfProcess(paths: readonly string[]): Fence {
+  const id = randomUUID();
+  return { paths, writes: `orbital-writes-${id}`, reads: `orbital-reads-${id}` };
+}
+
+/**
+ * Those two as configuration of one thread. Codex's sandbox holds them for
+ * every command too. Scratch files may go where they go for everybody; git's
+ * own directory stays closed inside a folder that is open.
+ */
+export function fenceConfig({ paths, writes, reads }: Fence): Record<string, unknown> {
+  const profile = (open: readonly string[]) => ({
+    extends: READ_ONLY,
+    filesystem: Object.fromEntries([':tmpdir', ':slash_tmp', ...open].map((path) => [path, 'write'])),
+  });
+  return { [`permissions.${writes}`]: profile(paths), [`permissions.${reads}`]: profile([]) };
+}
+
+/**
+ * `threadSettings` of such a session. Full access keeps its promise not to ask
+ * and gets no further than its paths, and nobody but the user lets it out.
+ */
+export function fencedSettings(mode: string, { writes, reads }: Fence): { permissions: string; approvalPolicy: string; approvalsReviewer: Reviewer } {
+  return {
+    permissions: isPlanMode(mode) || mode === READ_ONLY ? reads : writes,
+    approvalPolicy: approvalPolicyFor(mode), approvalsReviewer: 'user',
+  };
+}
+
+/** Whether Codex opened no more than the fence has, by the name of the profile it took and the folders it says it may write to. */
+export function holdsFence({ paths, writes, reads }: Fence, took: { permissions: string | null; writableRoots: readonly string[] | null }): boolean {
+  const open = took.permissions === writes ? paths : took.permissions === reads ? [] : null;
+  return open !== null && (took.writableRoots ?? []).every((root) => open.includes(root));
 }

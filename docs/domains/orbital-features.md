@@ -46,7 +46,7 @@ names them; pass one's id as `machine` to `orbital_read`, `orbital_act` or
 | switch model, switch permission mode | `set_model`, `set_permission_mode` |
 | stop a turn | `interrupt_session` |
 | groups of sessions (Experimental) | not reachable: a session joins one by being started from it; the user makes, changes and ends them |
-| a crew: a lead and members with roles (Experimental) | the lead: `crew_propose`, `crew_assign`, `crew_send`, `crew_stop`, `crew_status`; a member: `crew_status`, `crew_report`. The user approves a proposal, answers members' permission requests, edits templates and ends the crew |
+| a crew: a lead and members with roles (Experimental) | the lead: `crew_propose`, `crew_assign`, `crew_send`, `crew_stop`, `crew_status`; a member: `crew_status`, `crew_report`. The user approves a proposal, answers members' permission requests, edits templates, changes a running crew's roles and limit, removes a member and ends the crew |
 | retention sweep preview | `retention_preview`; the sweep itself through `update_settings` |
 
 ## Conversation

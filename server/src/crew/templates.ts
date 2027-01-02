@@ -34,6 +34,8 @@ export function checkRole(raw: unknown): Checked<CrewRole> {
   if (r.place !== undefined && r.place !== 'shared' && r.place !== 'own') return no(`place of ${name} must be shared or own`);
   const [model, mode] = [textOf(r.model, 200), textOf(r.mode, 60)];
   if (model === null || mode === null) return no(`the model or mode of ${name} is not valid`);
+  const provider = textOf(r.provider, 60);
+  if (provider === null) return no(`the agent of ${name} is not valid`);
   const patterns = r.territory ?? [];
   if (!Array.isArray(patterns) || patterns.length > 50 || !patterns.every((p) => typeof p === 'string')) return no(`the territory of ${name} must be a list of paths`);
   const territory = normalTerritory(patterns.filter((p) => p.trim() !== ''));
@@ -42,7 +44,7 @@ export function checkRole(raw: unknown): Checked<CrewRole> {
     ok: true,
     value: {
       id: typeof r.id === 'string' && r.id !== '' && r.id.length <= 64 ? r.id : randomUUID(),
-      name, instructions, model: model || null, access: r.access, mode: r.access === 'read' ? null : mode || null,
+      name, instructions, ...(provider ? { provider } : {}), model: model || null, access: r.access, mode: r.access === 'read' ? null : mode || null,
       place: r.place === 'own' ? 'own' : 'shared', territory: r.access === 'read' ? [] : territory.territory,
       startsMembers: r.startsMembers !== false,
     },

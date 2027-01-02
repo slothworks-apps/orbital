@@ -1,14 +1,16 @@
+import { useState } from 'react'
 import { crewTree } from '@orbital/shared/crew'
 import {
-  afterLine, assignmentOf, assignmentPlace, canPauseCrew, crewBoard, memberFoot, memberWord,
+  afterLine, assignmentOf, assignmentPlace, canEditCrew, canPauseCrew, crewBoard, memberFoot, memberWord, removeQuestion,
   type BoardRow, type Crew, type Member,
 } from '../../lib/crew'
 import { formatTokens } from '../../lib/format'
 import { modelNameForId } from '../../lib/models'
-import { continueMember, openRequest, pauseCrew, stopMember, useCrew, useCrewStore, useMemberMessages } from '../../store/crew'
+import { continueMember, openRequest, pauseCrew, removeMember, stopMember, useCrew, useCrewStore, useMemberMessages } from '../../store/crew'
 import { askToRename } from '../../store/sessionActions'
 import { useOrbital } from '../../store/store'
 import { Button } from '../../ui/Button'
+import { Dialog } from '../../ui/Dialog'
 import { MenuButton } from '../../ui/Menu'
 import { Panel } from '../../ui/Panel'
 import { useEscapeLayer } from '../../ui/escapeLayer'
@@ -97,6 +99,8 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
   const above = member.path.at(-2) ?? null
   const foot = memberFoot(member, assignment)
   const model = session.resolvedModel ?? session.model
+  const [removing, setRemoving] = useState(false)
+  const removable = useOrbital((s) => member.state !== 'ended' && s.sessions[crew.leadId] !== undefined && canEditCrew(s.sessions[crew.leadId]))
   return (
     <CrewTalkProvider value={{ leadId: crew.leadId, parent: above ?? 'Lead', openMember: (memberId) => useOrbital.getState().openCrew(crew.leadId, { memberId }) }}>
       <div className="orbital-band-controls relative flex-none border-b border-line/10 px-5 pt-3 pb-3.5">
@@ -105,6 +109,14 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
           <>
             <button type="button" onClick={onBack} className="-ml-[7px] rounded-md px-[7px] py-1 font-mono fs-11 text-sky hover:bg-line/10">‹ Crew</button>
             <span className="flex-1" />
+            {removable && (
+              <MenuButton
+                aria-label={member.label}
+                align="right"
+                entries={[{ key: 'remove', label: 'Remove…', onSelect: () => setRemoving(true) }]}
+                renderTrigger={(props) => <HeadButton label="Member actions" {...props}>⋯</HeadButton>}
+              />
+            )}
             {chrome.close}
           </>,
         )}
@@ -155,6 +167,19 @@ function MemberView({ crew, member, color, chrome, onBack }: { crew: Crew; membe
         )}
         {foot.continues && <Button variant="outline" size="answer" onClick={() => void continueMember(crew.leadId, session.id)}>Let it continue</Button>}
       </div>
+      <Dialog
+        open={removing}
+        title={`Remove ${member.label}?`}
+        onClose={() => setRemoving(false)}
+        footer={
+          <>
+            <Button variant="ghost" size="lg" autoFocus onClick={() => setRemoving(false)}>Cancel</Button>
+            <Button variant="lit" size="lg" onClick={() => { setRemoving(false); void removeMember(crew.leadId, session.id) }}>Remove</Button>
+          </>
+        }
+      >
+        <p className="fs-13 leading-[1.6] text-ink-600/92 [text-wrap:pretty]">{removeQuestion(crew, member)}</p>
+      </Dialog>
     </CrewTalkProvider>
   )
 }
@@ -198,6 +223,7 @@ function CrewSlot({ leadId, widthPx, inWindow, swap }: { leadId: string; widthPx
                   align="right"
                   entries={[
                     { key: 'rename', label: 'Rename', onSelect: () => askToRename(leadId, (id) => void useOrbital.getState().select(id)) },
+                    ...(session && crew?.crew && canEditCrew(session) ? [{ key: 'edit', label: 'Edit crew…', onSelect: () => useCrewStore.setState({ editingId: leadId }) }] : []),
                     ...(session && canPauseCrew(session)
                       ? [{ key: 'pause', label: paused ? 'Continue crew' : 'Pause crew', onSelect: () => void pauseCrew(leadId, !paused) }]
                       : []),

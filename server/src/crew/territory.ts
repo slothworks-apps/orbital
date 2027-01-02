@@ -137,3 +137,22 @@ export function mayWrite(file: string, cwd: string, root: string, territory: rea
   const inside = relative(base, path).split(sep).join('/');
   return inside !== '.git' && !inside.startsWith('.git/') && (territory === null || covers(territory, inside));
 }
+
+/**
+ * A territory as whole files and folders, absolute, for a sandbox that knows
+ * no wildcards but the `/**` of everything beneath a folder. Or the first
+ * pattern that is not one, is git's own or goes through a link: a member could
+ * have made that, and would be let in wherever it leads.
+ */
+export function fenceOf(root: string, territory: readonly string[]): { ok: true; paths: string[] } | { ok: false; pattern: string } {
+  const base = canonicalPath(root);
+  const paths: string[] = [];
+  for (const pattern of territory) {
+    const plain = pattern === '**' ? '.' : pattern.replace(/\/\*\*$/, '');
+    const path = resolve(base, plain);
+    // `[` has no meaning in a territory, and the sandbox would read one into it.
+    if (/[*?{[\]]/.test(plain) || !same(canonicalPath(path), path) || !under(path, base) || under(path.toLowerCase(), resolve(base, '.git').toLowerCase())) return { ok: false, pattern };
+    paths.push(path);
+  }
+  return { ok: true, paths };
+}

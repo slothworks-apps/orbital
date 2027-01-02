@@ -23,6 +23,8 @@ export interface CrewRole {
   id: string;
   name: string;
   instructions: string;
+  /** The agent its members run on; absent or null, the lead's. */
+  provider?: string | null;
   /** The provider's own word for a model; null for the lead's. */
   model: string | null;
   /** `read`: Orbital refuses its edits, and no permission mode is shown for it. */
@@ -46,12 +48,24 @@ export interface CrewTemplateBody {
   roles: CrewRole[];
 }
 
+/** What the user may change of a crew that runs. */
+export type CrewSetup = Pick<CrewTemplateBody, 'roles' | 'limit' | 'leadInstructions'> & {
+  /** What was read, sent back with a change of it: refused (`crew_changed`) when the crew is another by now. */
+  version?: string;
+};
+
 export type CrewScope = { kind: 'global' } | { kind: 'project'; root: string; name: string };
 
 export interface CrewTemplate extends CrewTemplateBody {
   id: number;
   scope: CrewScope;
   updatedAt: number;
+}
+
+/** A template as it is picked from on the phone: an answer with all of them fits one frame. */
+export interface CrewTemplateBrief extends Pick<CrewTemplate, 'id' | 'name' | 'description' | 'scope' | 'limit'> {
+  /** The names of its roles. */
+  roles: string[];
 }
 
 /** An agent file a role can be started from. The role is a copy. */
@@ -203,7 +217,12 @@ export interface CrewMessagePart {
   text: string;
   /** The turn ended without a report; `text` is the end of what was said. */
   unreported?: boolean;
+  /** What `text` comes to, for the one line the user sees of a message Orbital wrote itself. */
+  brief?: string;
 }
+
+/** The sender of a crew's message that no session wrote. */
+export const CREW_ORBITAL = 'Orbital';
 
 type Status = CrewSummary['leadStatus'];
 

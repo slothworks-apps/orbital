@@ -208,12 +208,19 @@ export interface OpenThread {
   effort: string | null;
   /** The thread was left in plan mode. */
   planning: boolean;
+  /** The permission profile it runs in, where Codex said. */
+  permissions: string | null;
+  /** The folders its sandbox leaves open beside those for scratch files, where Codex said. */
+  writableRoots: string[] | null;
 }
 
 /** Codex's word for its plan mode, one of its ways of working beside the sandbox. */
 export const PLAN_COLLABORATION = 'plan';
 
 /** What `thread/start` and `thread/resume` answer. */
+const rootsOf = (value: unknown): string[] | null =>
+  (Array.isArray(value) ? value.filter((root): root is string => typeof root === 'string') : null);
+
 export function openThread(value: unknown): OpenThread | null {
   const answer = record(value);
   const id = text(record(answer?.thread)?.id);
@@ -221,6 +228,8 @@ export function openThread(value: unknown): OpenThread | null {
     ? {
         id, model: text(answer?.model), effort: text(answer?.reasoningEffort),
         planning: record(answer?.collaborationMode)?.mode === PLAN_COLLABORATION,
+        permissions: text(record(answer?.activePermissionProfile)?.id),
+        writableRoots: rootsOf(record(answer?.sandbox)?.writableRoots),
       }
     : null;
 }

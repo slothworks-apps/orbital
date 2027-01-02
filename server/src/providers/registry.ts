@@ -82,6 +82,11 @@ export class ProviderRegistry {
     return this.drivers.get(provider)?.questionTool;
   }
 
+  /** Whether what a session may write is set when its process starts (`ProviderDriver.fencesAtStart`). */
+  fencesAtStart(provider: string): boolean {
+    return this.drivers.get(provider)?.fencesAtStart === true;
+  }
+
   capabilitiesOf(provider: string): Capabilities {
     return this.drivers.get(provider)?.capabilities ?? NO_CAPABILITIES;
   }

@@ -8,6 +8,7 @@ related:
   - 2026-12-29-crew-design
   - a-crew-is-a-tree-of-sessions-with-one-contact
   - orbital-makes-the-worktree-and-names-its-branch
+  - a-codex-member-is-kept-to-its-paths-by-its-sandbox
 tags:
   - crew
   - runner
@@ -51,6 +52,9 @@ the crew being held to one way of working.
 
 ## Consequences
 
+- A member on Codex is kept to its territory by Codex's sandbox instead, its
+  commands too, and cannot hand a part of it on
+  ([[a-codex-member-is-kept-to-its-paths-by-its-sandbox]]). For the others:
 - **It is a guard, not a wall.** The check covers the editing tools. A
   shell command can write anywhere, so members are also told their
   territory in their instructions.

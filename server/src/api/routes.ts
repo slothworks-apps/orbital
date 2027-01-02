@@ -3575,7 +3575,10 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       db.update(sessions).set({ title, titleSource: 'manual' }).where(eq(sessions.id, id)).run();
     crew.useHost({
       launch: async ({ id, leadId, worktree, title, ...launch }) => {
-        const opts = { ...launch, sessionId: id, purpose: 'crew_member' as const, spawnedBy: leadId };
+        const refusal = await launchRefusal(launch.provider, { model: launch.model });
+        if (refusal) throw new Error(refusal.message);
+        const claudeDirId = dirFor(launch.provider, launchDirOf(launch.claudeDirId));
+        const opts = { ...launch, claudeDirId, sessionId: id, purpose: 'crew_member' as const, spawnedBy: leadId };
         if (worktree) {
           const check = await worktrees.checkLaunch({ cwd: launch.cwd, base: worktree.base, branch: worktree.branch });
           if (!check.ok) throw new Error(check.message);
@@ -3602,6 +3605,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       crew, templates: ctx.crewTemplates,
       shape: (row) => toApiSession(ctx, row),
       sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+      cwdOf: (id) => db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, id)).get()?.cwd ?? null,
       isAgents: (req) => isControlRequest(req.headers, ctx.controlKey),
       agentFiles: (cwd) => agentFiles(claudeDirPathOf(claudesDefaultId()), cwd),
       restartForTools: async (id) => {

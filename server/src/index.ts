@@ -813,6 +813,15 @@ export async function buildServer(overrides: {
     workingDirOf: (row) => trees.workingDir(row),
     modesOf: (provider) => runner.providers.modesOf(provider),
     supports: (provider) => runner.providers.capabilitiesOf(provider).crew,
+    agents: () => runner.availability.startable().filter(({ id }) => runner.providers.capabilitiesOf(id).crewMember),
+    cannotJoin: (provider) => {
+      if (!runner.providers.has(provider)) return `This version of Orbital does not know the agent "${provider}".`;
+      const name = runner.providers.nameOf(provider);
+      const off = runner.providers.list().find(({ id }) => id === provider)?.off?.() ?? null;
+      return off ?? (runner.providers.capabilitiesOf(provider).crewMember ? null : `${name} cannot be a member of a crew.`);
+    },
+    nameOf: (provider) => runner.providers.nameOf(provider),
+    fencesAtStart: (provider) => runner.providers.fencesAtStart(provider),
     waitsToGoOn: (id) => limits.isWaiting(id) || logins.waitFor(id)?.kind === 'claude',
     dropWait: (id) => {
       limits.drop(id);

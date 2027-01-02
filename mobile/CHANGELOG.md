@@ -4,6 +4,11 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 
+## [0.35.2] — 2027-01-02
+### Changed
+- A crew proposal names the agent of a role that runs on another than Claude.
+- What Orbital tells a crew's lead is one line in the conversation; tap it to read it whole.
+
 ## [0.35.1] — 2027-01-01
 ### Changed
 - Session notes open folded, as a list of titles; tap a title to unfold the note, and again to fold it. A note opened from the transcript is unfolded already.

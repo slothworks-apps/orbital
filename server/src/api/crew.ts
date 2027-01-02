@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
-import type { CrewAgentFile, CrewRole, CrewTemplateBody, CrewView } from '@orbital/shared/crew';
+import type { CrewAgentFile, CrewProposal, CrewRole, CrewTemplateBody, CrewTemplateBrief, CrewView } from '@orbital/shared/crew';
+import { providerNameOf } from '@orbital/shared/providers';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { EXAMPLE_TEMPLATES, type Checked, type CrewTemplates } from '../crew/templates.js';
 import { cut } from '../harness/drafter.js';
@@ -51,6 +52,8 @@ export interface CrewRouteDeps {
   templates: CrewTemplates;
   shape: (row: SessionRow) => ApiSession;
   sessionExists: (id: string) => boolean;
+  /** Where a session works: its project's templates are offered too. */
+  cwdOf: (id: string) => string | null;
   /** Whether the request is a session's own and not the user's. */
   isAgents: (req: FastifyRequest) => boolean;
   agentFiles: (cwd: string | null) => CrewAgentFile[];
@@ -119,6 +122,18 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
   app.post('/api/sessions/:id/crew/members/:memberId/continue', (req, reply) =>
     asUser(req, reply, () => crew.continueMember(lead(req), memberOf(req))));
 
+  app.post('/api/sessions/:id/crew/members/:memberId/remove', (req, reply) =>
+    asUser(req, reply, () => crew.removeMember(lead(req), memberOf(req))));
+
+  // What the crew is made of, whole, and the user's change of it. The view the phone reads leaves the long texts out.
+  app.get('/api/sessions/:id/crew/setup', (req, reply) => asUser(req, reply, () => {
+    const setup = crew.setup(lead(req));
+    if (!setup) throw new CrewRefusal('This session leads no crew.', 'not_found');
+    return setup;
+  }));
+  app.put('/api/sessions/:id/crew/setup', (req, reply) =>
+    asUser(req, reply, () => crew.change(lead(req), (req.body ?? {}))));
+
   app.post('/api/sessions/:id/crew/stop-members', (req, reply) => asUser(req, reply, () => crew.stopUnder(lead(req))));
   app.post('/api/sessions/:id/crew/pause', (req, reply) => asUser(req, reply, () => crew.pause(lead(req), 'user')));
   app.post('/api/sessions/:id/crew/continue', (req, reply) => asUser(req, reply, () => crew.resume(lead(req))));
@@ -136,6 +151,17 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
     if (!picked.ok) throw new CrewRefusal(picked.error, 'invalid_template');
     if (!crew.isEquipped(lead(req))) await deps.restartForTools(lead(req));
     crew.startFor(lead(req), picked.value);
+  }));
+
+  // What the phone picks from. By the session, so that the computer it runs on answers.
+  app.get('/api/sessions/:id/crew/templates', (req, reply) => asUser(req, reply, () => {
+    if (!crew.isEnabled()) throw new CrewRefusal('Crew is switched off in Orbital\'s Settings.', 'crew_off');
+    if (!deps.sessionExists(lead(req))) throw new CrewRefusal('There is no such session.', 'not_found');
+    const cwd = deps.cwdOf(lead(req));
+    return {
+      templates: templates.list(cwd?.startsWith('/') ? cwd : undefined).map(({ id, name, description, scope, limit, roles }): CrewTemplateBrief =>
+        ({ id, name, description: cut(description, BRIEF_REPORT_CHARS), scope, limit, roles: roles.map((r) => r.name) })),
+    };
   }));
 
   app.get('/api/crew/templates', (req) => {
@@ -178,8 +204,14 @@ export function briefView<S>(view: CrewView<S>): CrewView<S> {
     members: view.members.map((m) => ({ ...m, role: quiet(m.role) })),
     assignments: view.assignments.filter((a) => newest.has(a.id) || current.has(a.id))
       .map((a) => ({ ...a, text: '', report: a.report && cut(a.report, BRIEF_REPORT_CHARS) })),
-    proposals: view.proposals.map((p) => (p.state === 'pending' ? p : { ...p, roles: p.roles.map(quiet) })),
+    proposals: view.proposals.map((p) => (p.state === 'pending' ? { ...p, said: withAgents(p) } : { ...p, roles: p.roles.map(quiet) })),
   };
+}
+
+/** What the lead said of its proposal, and who would run on another agent: a phone from before that is asked to approve it shows nothing of it. */
+function withAgents({ said, roles }: Pick<CrewProposal, 'said' | 'roles'>): string {
+  const others = roles.flatMap((r) => (r.provider ? [`${r.name} runs on ${providerNameOf(r.provider)}.`] : []));
+  return [said, ...others].filter(Boolean).join(' ');
 }
 
 /** `{ templateId }`, or `{ propose: true }`: null, the lead proposes one. */

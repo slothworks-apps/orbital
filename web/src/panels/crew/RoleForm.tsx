@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import type { CrewRole } from '@orbital/shared/crew'
-import { BUILT_IN_MODES } from '../../lib/providers'
+import { ITS_OWN_MEMBERS, roleAgent, WHOLE_PATHS, withProvider } from '../../lib/crew'
+import { BUILT_IN_MODES, providerModes } from '../../lib/providers'
 import { permissionMode } from '../../lib/permissionModes'
 import { useOrbital } from '../../store/store'
+import { useProviders } from '../../store/useProviders'
 import { Input, TextArea } from '../../ui/Input'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
@@ -36,8 +38,15 @@ export const territoryOf = (text: string): string[] => text.split(',').map((p) =
  * BY WHAT IT MAY DO WITH FILES). The same form in Settings, in New session
  * and in the lead's proposal.
  */
-export function RoleForm({ role, onChange }: { role: CrewRole; onChange: (role: CrewRole) => void }) {
-  const models = useOrbital((s) => s.models)
+export function RoleForm({ role, onChange, machine }: {
+  role: CrewRole
+  onChange: (role: CrewRole) => void
+  /** The device the crew runs on; this one when left out. */
+  machine?: string
+}) {
+  const claudeModels = useOrbital((s) => s.models)
+  const { agents, agent, models, takesMode } = roleAgent(role, useProviders(machine), claudeModels)
+  const modes = providerModes(role.provider ?? undefined, agent) ?? BUILT_IN_MODES
   const set = (change: Partial<CrewRole>) => onChange({ ...role, ...change })
   // Typed as text: a comma being written must not lose its place.
   const [paths, setPaths] = useState(role.territory.join(', '))
@@ -69,6 +78,17 @@ export function RoleForm({ role, onChange }: { role: CrewRole; onChange: (role: 
         <TextArea size="sm" rows={3} aria-label="Instructions" value={role.instructions} onChange={(e) => set({ instructions: e.target.value })} />
       </Field>
       <div className="grid grid-cols-2 gap-3.5">
+        {agents.length > 1 && (
+          <Field label="AGENT">
+            <Select
+              font="sans"
+              aria-label="Agent"
+              value={role.provider ?? LEADS}
+              options={[{ value: LEADS, label: 'The lead’s' }, ...agents.map((p) => ({ value: p.id, label: p.name }))]}
+              onChange={(provider) => onChange(withProvider(role, provider === LEADS ? null : provider))}
+            />
+          </Field>
+        )}
         <Field label="FILES">
           <Segmented
             size="halves"
@@ -99,14 +119,14 @@ export function RoleForm({ role, onChange }: { role: CrewRole; onChange: (role: 
             aria-label="Model"
             value={role.model ?? LEADS}
             options={[
-              { value: LEADS, label: 'The lead’s' },
-              ...models.map((m) => ({ value: m.value, label: m.version })),
+              { value: LEADS, label: role.provider ? 'Its default' : 'The lead’s' },
+              ...models.map((m) => ({ value: m.value, label: m.version || m.family })),
               ...(listed ? [] : [{ value: role.model!, label: role.model! }]),
             ]}
             onChange={(model) => set({ model: model === LEADS ? null : model })}
           />
         </Field>
-        {writes && (
+        {writes && takesMode && (
           <Field label="PERMISSION MODE">
             <Select
               aria-label="Permission mode"
@@ -114,7 +134,7 @@ export function RoleForm({ role, onChange }: { role: CrewRole; onChange: (role: 
               options={[
                 { value: LEADS, label: 'The lead’s' },
                 // A member does not plan: its plan would be one more thing to approve.
-                ...BUILT_IN_MODES.list.filter((m) => m.family !== 'plan').map((m) => ({ value: m.id, label: m.id, dotColor: permissionMode(m.id)?.dot })),
+                ...modes.list.filter((m) => m.family !== 'plan').map((m) => ({ value: m.id, label: modes === BUILT_IN_MODES ? m.id : m.name, dotColor: permissionMode(m.id)?.dot })),
               ]}
               onChange={(mode) => set({ mode: mode === LEADS ? null : mode })}
             />
@@ -140,12 +160,13 @@ export function RoleForm({ role, onChange }: { role: CrewRole; onChange: (role: 
           ) : (
             territory
           )}
+          {shared && !takesMode && <p className="fs-12 leading-[1.5] text-ink-600/88">{WHOLE_PATHS}</p>}
         </Field>
       )}
       <div className="flex items-center gap-3.5 border-t border-line/10 pt-[11px]">
         <div className="flex-1">
           <div className="fs-13 font-semibold text-ink-100">May start its own members</div>
-          <div className="mt-[3px] fs-12 leading-[1.45] text-ink-900/85">They work under it and count towards the limit.</div>
+          <div className="mt-[3px] fs-12 leading-[1.45] text-ink-900/85">They work under it and count towards the limit.{takesMode ? '' : ` ${ITS_OWN_MEMBERS}`}</div>
         </div>
         <SwitchButton size="md" label="May start its own members" on={role.startsMembers} onChange={(startsMembers) => set({ startsMembers })} />
       </div>

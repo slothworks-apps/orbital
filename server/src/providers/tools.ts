@@ -74,6 +74,12 @@ export interface SessionTools {
    * returns.
    */
   guardEdit?: (path: string) => string | null;
+  /**
+   * The files and folders the session may write to, absolute, whatever its
+   * permission mode: for an agent whose sandbox holds them, its commands
+   * included. Empty: none. `guardEdit` says the same of one file at a time.
+   */
+  writesOnly?: readonly string[];
 }
 
 /** Several features' tools as one: each part comes from a feature that is on, and none at all is `undefined`. */
@@ -88,6 +94,7 @@ export function mergeSessionTools(...parts: (SessionTools | undefined)[]): Sessi
     ...(instructions ? { instructions } : {}),
     ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
     ...(guards.length > 0 ? { guardEdit: (path: string) => guards.map((guard) => guard(path)).find((no) => no !== null) ?? null } : {}),
+    ...on.flatMap((p) => (p.writesOnly ? [{ writesOnly: p.writesOnly }] : []))[0],
     ...(on.some((p) => p.isolated) ? { isolated: true } : {}),
     ...(on.some((p) => p.asksNobody) ? { asksNobody: true } : {}),
   };

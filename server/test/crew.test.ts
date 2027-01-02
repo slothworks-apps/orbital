@@ -7,16 +7,17 @@ import { crewStatus, type CrewRole } from '@orbital/shared/crew';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import type { DeliveryOutcome } from '../src/api/delivery.js';
 import { CONTROL_OPERATIONS } from '../src/control/catalog.js';
-import { memberMode } from '../src/crew/rights.js';
+import { memberMode, memberModeAcross } from '../src/crew/rights.js';
 import { CrewService, type LaunchMember } from '../src/crew/service.js';
 import { CrewTemplates, EXAMPLE_TEMPLATES, agentFiles, checkRole } from '../src/crew/templates.js';
 import { memberTools } from '../src/crew/tools.js';
 import { orbitalTools } from '../src/runner/orbitalTools.js';
 import type { DriverTools } from '../src/providers/types.js';
-import { mayWrite, normalTerritory, outsideOf, overlapOf } from '../src/crew/territory.js';
+import { fenceOf, mayWrite, normalTerritory, outsideOf, overlapOf } from '../src/crew/territory.js';
 import { openDb } from '../src/db/database.js';
 import { crewMessages, sessionColumns, sessions } from '../src/db/schema.js';
 import { CLAUDE_MODES } from '../src/providers/claude/modes.js';
+import { CODEX_MODES } from '../src/providers/codex/modes.js';
 import { countSweepable, deleteSessions, sweepSessions } from '../src/retention.js';
 import type { SessionRow, SessionStatus } from '../src/types.js';
 
@@ -73,6 +74,23 @@ describe('a territory', () => {
     }
   });
 
+  it('is whole files and folders for a sandbox, and nothing it would read differently', () => {
+    expect(fenceOf('/srv/app', ['src/api/**', 'docs/a.md', '.'])).toEqual({ ok: true, paths: ['/srv/app/src/api', '/srv/app/docs/a.md', '/srv/app'] });
+    for (const pattern of ['src/*.ts', 'src/{a,b}', 'app/[id]', '.git/hooks']) expect(fenceOf('/srv/app', ['src', pattern])).toEqual({ ok: false, pattern });
+    const base = mkdtempSync(join(homedir(), '.orbital-crew-test-'));
+    mkdirSync(join(base, 'tree'));
+    symlinkSync(base, join(base, 'tree', 'link'));
+    try {
+      expect(fenceOf(join(base, 'tree'), ['link/x']).ok).toBe(false);
+      // A member can make a link where its paths are to be, to the rest of the tree.
+      mkdirSync(join(base, 'tree', 'src'));
+      symlinkSync('..', join(base, 'tree', 'src', 'new'));
+      expect(fenceOf(join(base, 'tree'), ['src/new']).ok).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('meets another where both may cover one file', () => {
     expect(overlapOf(['src/api'], ['src/api/users.ts'])).not.toBeNull();
     expect(overlapOf(['src/*.ts'], ['src/api'])).not.toBeNull();
@@ -94,6 +112,14 @@ describe('a member\'s mode', () => {
     expect(memberMode(CLAUDE_MODES, writes('acceptEdits'), 'bypassPermissions')).toBe('acceptEdits');
     expect(memberMode(CLAUDE_MODES, writes(null), 'auto')).toBe('auto');
     expect(memberMode(CLAUDE_MODES, writes('auto'), 'default')).toBe('default');
+  });
+  it('on another agent is never freer than that one\'s usual, and a reader\'s changes nothing', () => {
+    const across = (parent: string, mode: string | null, access: 'write' | 'read' = 'write') => memberModeAcross(CLAUDE_MODES, parent, CODEX_MODES, { access, mode });
+    expect(across('bypassPermissions', ':danger-full-access')).toBe(':workspace');
+    expect(across('acceptEdits', 'acceptEdits')).toBe(':workspace');
+    expect(across('default', null)).toBe(':read-only');
+    expect(across('plan', null)).toBe(':read-only');
+    expect(across('bypassPermissions', null, 'read')).toBe(':read-only');
   });
   it('never lets one that only reads run unchecked, nor plan', () => {
     const reads = { access: 'read' as const, mode: null };
@@ -147,7 +173,9 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
     statusOf: (r) => (r.ended_at !== null ? 'ended' : status.get(r.id) ?? 'idle'),
     asks: (r) => decisions.has(r.id),
     describe: (id) => (row(id) as SessionRow | undefined) === undefined ? null : ({ id, title: id, provider: 'claude', providerName: 'Claude', tag: null }),
-    workingDirOf: (r) => world.goneTo ?? r.cwd, modesOf: () => CLAUDE_MODES, supports: () => true,
+    workingDirOf: (r) => world.goneTo ?? r.cwd, modesOf: (provider) => (provider === 'codex' ? CODEX_MODES : CLAUDE_MODES), supports: (provider) => provider === 'claude',
+    agents: () => [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }], nameOf: (provider) => (provider === 'codex' ? 'Codex' : 'Claude'),
+    cannotJoin: (provider) => (provider === 'gone' ? 'This version of Orbital does not know the agent "gone".' : null), fencesAtStart: (provider) => provider === 'codex',
     waitsToGoOn: (id) => waits.has(id), dropWait: (id) => { waits.delete(id); }, setupOf: (id) => (world.unstarted.has(id) ? 'running' : null), refOf: () => 'main', hasBackgroundWork: () => false,
     publish: () => {}, failed: (_id, _doing, err) => { failures.push(String(err)); },
   });
@@ -155,7 +183,7 @@ function setup(roles: CrewRole[] = [role({ name: 'Developer' }), role({ name: 'R
     launch: (member) => {
       if (world.launchFails) return Promise.reject(new Error('no such model'));
       launched.push(member);
-      add(member.id, { permissionMode: member.permissionMode, purpose: 'crew_member', cwd: member.cwd });
+      add(member.id, { permissionMode: member.permissionMode, purpose: 'crew_member', cwd: member.cwd, provider: member.provider });
       status.set(member.id, 'working');
       return Promise.resolve();
     },
@@ -263,6 +291,84 @@ describe('handing out work', () => {
     world.goneTo = '/srv/trees/other';
     expect(service.refuseEdit(id, '/srv/trees/dev/a.ts')).toBeNull();
     expect(service.refuseEdit(id, '/srv/trees/other/a.ts')).toMatch(/your own worktree/);
+  });
+});
+
+describe('a member on another agent than its lead', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const coder = (more: Partial<CrewRole> = {}) => role({ name: 'Coder', provider: 'codex', ...more });
+
+  it('starts on it with its own model and mode, and is told its paths as folders', async () => {
+    const { db, start, launched, service } = setup([coder()]);
+    db.update(sessions).set({ model: 'opus' }).where(eq(sessions.id, 'lead')).run();
+    const id = await start(['src/api/**'], 'lead', 'Coder');
+    expect(launched[0]).toMatchObject({ provider: 'codex', permissionMode: ':workspace' });
+    expect(launched[0].model).toBeUndefined();
+    expect(service.writesOnly(id)).toEqual(['/srv/app/src/api']);
+    expect(service.status('lead')).toMatch(/Coder \(on Codex/);
+  });
+
+  it('is refused paths its sandbox cannot hold, and parts of a parent\'s it could not take from it', async () => {
+    const { start, service } = setup([coder(), role({ name: 'Developer' })]);
+    await expect(start(['src/*.ts'], 'lead', 'Coder')).rejects.toThrow(/whole folders and files only, not to src\/\*\.ts/);
+    expect(service.members('lead')).toEqual([]);
+    const id = await start(['src'], 'lead', 'Coder');
+    await expect(start(['src/api'], id)).rejects.toThrow(/cannot be taken from you/);
+  });
+
+  it('starts anew before its next assignment, never in the paths of the last', async () => {
+    const { start, service, status, stopped, delivered } = setup([coder()]);
+    const id = await start(['src'], 'lead', 'Coder');
+    service.report(id, 'done', 'ok');
+    expect(service.writesOnly(id)).toEqual([]);
+    await service.assign('lead', { member: 'Coder', title: 'Next', text: 'x', territory: ['docs'] });
+    await vi.advanceTimersByTimeAsync(1000);
+    // Its turn is not over: what is next waits, and nothing is cut off.
+    expect([stopped, delivered.filter((d) => d.to === id)]).toEqual([[], []]);
+    status.set(id, 'needs_input');
+    service.settled(id, true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(stopped).toEqual([id]);
+    expect(delivered.filter((d) => d.to === id)).toHaveLength(1);
+    expect(service.writesOnly(id)).toEqual(['/srv/app/docs']);
+  });
+
+  it('keeps its paths from others until its process is gone, whatever it reported or became', async () => {
+    const { start, service, status } = setup([coder(), role({ name: 'Developer' })]);
+    const id = await start(['src'], 'lead', 'Coder');
+    service.report(id, 'done', 'ok');
+    await expect(start(['src/api'])).rejects.toThrow(/Coder is working in/);
+    expect(service.refuseEdit('lead', '/srv/app/src/a.ts')).toMatch(/Coder is working there/);
+    await service.assign('lead', { member: 'Coder', title: 'Next', text: 'x', territory: ['docs'] });
+    const [role1, role2] = service.crew('lead')!.roles;
+    await service.change('lead', { roles: [{ ...role1, access: 'read' }, role2] });
+    await expect(start(['docs'])).rejects.toThrow(/Coder is working in/);
+    status.set(id, 'needs_input');
+    service.settled(id, true);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(start(['src', 'docs'])).resolves.toBeDefined();
+  });
+
+  it('gives a role without an agent the lead\'s, whoever starts it', async () => {
+    const { db, start, launched } = setup([coder(), role({ name: 'Reviewer', access: 'read', model: 'opus' })]);
+    db.update(sessions).set({ claudeDirId: 7 }).where(eq(sessions.id, 'lead')).run();
+    const id = await start(['src'], 'lead', 'Coder');
+    await start([], id, 'Reviewer');
+    expect(launched[1]).toMatchObject({ provider: 'claude', model: 'opus', claudeDirId: 7, permissionMode: 'default' });
+  });
+
+  it('is narrowed with the lead, in its own agent\'s words', async () => {
+    const { db, start, service, row } = setup([coder()]);
+    const id = await start(['src'], 'lead', 'Coder');
+    db.update(sessions).set({ permissionMode: 'default' }).where(eq(sessions.id, 'lead')).run();
+    await service.modeChanged('lead');
+    expect(row(id).permission_mode).toBe(':read-only');
+  });
+
+  it('is refused one nobody can be a member on', async () => {
+    const { start } = setup([coder({ provider: 'gone' })]);
+    await expect(start(['src'], 'lead', 'Coder')).rejects.toThrow(/does not know the agent/);
   });
 });
 
@@ -509,6 +615,93 @@ describe('the user\'s hand on it', () => {
     await start(['b']);
     await expect(start(['c'])).rejects.toThrow(/All 2/);
     expect(() => service.answer('lead', asked.id, { approve: true })).toThrow(/already/);
+  });
+
+  it('takes the user\'s change of a running crew to its members and its lead', async () => {
+    const { start, service, rest, delivered, row } = setup();
+    const dev = await start(['src']);
+    const [developer, reviewer] = service.crew('lead')!.roles;
+    await service.change('lead', { limit: 2, roles: [{ ...developer, mode: 'default', instructions: 'Tests first.' }, role({ name: 'Tester' })] });
+    expect(row(dev).permission_mode).toBe('default');
+    expect(service.member(dev)?.role.instructions).toBe('Tests first.');
+    await rest('lead');
+    expect(delivered).toMatchObject([{ to: 'lead' }]);
+    expect(delivered[0].text).toMatch(/Tester[\s\S]*At most 2 members/);
+    expect(delivered[0].from.crew?.[0].brief).toBe(`+ Tester · − ${reviewer.name} · Developer changed · at most 2`);
+    // The member reads it with the next thing it is told, and is not woken for it.
+    service.send('lead', 'Developer', 'Go on.');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(delivered.at(-1)).toMatchObject({ to: dev });
+    expect(delivered.at(-1)?.text).toMatch(/Tests first\.[\s\S]*Go on\./);
+    await expect(start([], 'lead', reviewer.name)).rejects.toThrow(/Developer, Tester/);
+    await start(['docs'], 'lead', 'Tester');
+    await expect(start(['lib'])).rejects.toThrow(/All 2/);
+  });
+
+  it('leaves a member its agent and its mode when the role moves to another agent', async () => {
+    const { start, service, row } = setup();
+    const dev = await start(['src']);
+    const [developer] = service.crew('lead')!.roles;
+    await service.change('lead', { roles: [{ ...developer, provider: 'codex', mode: ':workspace', instructions: 'New.' }] });
+    expect(row(dev).permission_mode).toBe('acceptEdits');
+    expect(service.member(dev)?.role).toMatchObject({ provider: null, mode: null, instructions: 'New.' });
+    expect(service.crew('lead')?.roles[0]).toMatchObject({ provider: 'codex', mode: ':workspace' });
+  });
+
+  it('refuses a change that leaves no role or takes one name twice, and keeps the crew', async () => {
+    const { service } = setup();
+    const before = service.setup('lead');
+    await expect(service.change('lead', { roles: [] })).rejects.toThrow(/at least one role/);
+    await expect(service.change('lead', { roles: [role({ name: 'A' }), role({ name: 'a' })] })).rejects.toThrow(/two roles/);
+    await expect(service.change('lead', { limit: 0 })).rejects.toThrow(/number from 1/);
+    expect(service.setup('lead')).toEqual(before);
+  });
+
+  it('lets a member go with those under it, and frees its place and its paths', async () => {
+    const { start, service, row, launched } = setup(undefined, 2);
+    const dev = await start(['src']);
+    await start(['src/api'], dev);
+    await service.removeMember('lead', dev);
+    expect(launched.map(({ id }) => row(id).ended_at !== null)).toEqual([true, true]);
+    await expect(service.assign('lead', { member: 'Developer', title: 'T', text: 'x', territory: ['src'] })).rejects.toThrow(/let Developer go/);
+    await expect(start(['src'])).resolves.toBeDefined();
+    await expect(service.removeMember('lead', 'nobody')).rejects.toThrow(/no such member/);
+  });
+
+  it('hears of a member that ended its turn with a changed role still to be read', async () => {
+    const { start, service, rest, delivered } = setup();
+    const dev = await start(['src']);
+    const [developer, reviewer] = service.crew('lead')!.roles;
+    await service.change('lead', { roles: [{ ...developer, instructions: 'New.' }, reviewer] });
+    await rest(dev);
+    expect(service.assignments('lead')[0].state).toBe('done');
+    await rest('lead');
+    expect(delivered.some((d) => d.to === 'lead' && /sent no report/.test(d.text))).toBe(true);
+  });
+
+  it('wakes the member that waited for one the user removed, and ends one being started', async () => {
+    const { start, service, rest, delivered, row, launched } = setup();
+    const dev = await start(['src']);
+    const child = await start(['src/api'], dev);
+    await rest(dev);
+    await service.removeMember('lead', child);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(delivered.at(-1)).toMatchObject({ to: dev });
+    const late = start(['src/web'], dev);
+    const [, refused] = await Promise.all([service.removeMember('lead', dev), late.then(() => null, (e: Error) => e.message)]);
+    expect(refused).toMatch(/let you go/);
+    expect(row(launched.at(-1)!.id).ended_at).not.toBeNull();
+  });
+
+  it('takes no change of a crew that is another by now, and doubles nothing a proposal brings', async () => {
+    const { service } = setup();
+    const read = service.setup('lead')!;
+    const asked = service.propose('lead', { said: 'x', limit: 6, roles: [{ name: 'Tester', access: 'write' }] });
+    await service.change('lead', { ...read, limit: 9, roles: [...read.roles, role({ name: 'Tester' })] });
+    await expect(service.change('lead', { ...read, limit: 1 })).rejects.toThrow(/changed meanwhile/);
+    service.answer('lead', asked.id, { approve: true });
+    expect(service.crew('lead')).toMatchObject({ limit: 9 });
+    expect(service.crew('lead')!.roles.map((r) => r.name)).toEqual(['Developer', 'Reviewer', 'Tester']);
   });
 
   it('shows members as ordinary sessions once it is switched off', async () => {
