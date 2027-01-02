@@ -10,6 +10,7 @@ import { Dialog } from '../../ui/Dialog'
 import { TextArea } from '../../ui/Input'
 import { Stepper } from '../../ui/Stepper'
 import { RolesEditor } from '../crewTemplates/RolesEditor'
+import { MemberWindow } from './MemberWindow'
 import { Field } from './RoleForm'
 
 const close = () => useCrewStore.setState({ editingId: null })
@@ -59,7 +60,7 @@ export function EditCrewDialog() {
       eyebrow="CREW"
       title={`Edit the crew of ${session?.title || 'this session'}`}
       onClose={saving ? () => {} : close}
-      footerCaption={problem ? `not saved · ${problem}` : 'The lead is told at once. A new agent, model or place holds for new members only.'}
+      footerCaption={problem ? `not saved · ${problem}` : 'The lead is told of what concerns it. A new agent, model or place holds for new members only; when they sum up, from a member’s next start.'}
       footer={
         <>
           <Button variant="ghost" size="lg" onClick={close} disabled={saving}>Cancel</Button>
@@ -73,6 +74,7 @@ export function EditCrewDialog() {
             <Field label="AT MOST" note="both levels">
               <Stepper label="Members at most" unit={draft.limit === 1 ? 'member' : 'members'} value={draft.limit} min={1} max={CREW_LIMIT_MAX} onChange={(limit) => setDraft({ ...draft, limit })} />
             </Field>
+            <MemberWindow value={draft.memberWindow} onChange={(memberWindow) => setDraft({ ...draft, memberWindow })} />
             <Field label="INSTRUCTIONS FOR THE LEAD">
               <TextArea size="sm" rows={9} aria-label="Instructions for the lead" value={draft.leadInstructions} onChange={(e) => setDraft({ ...draft, leadInstructions: e.target.value })} />
             </Field>

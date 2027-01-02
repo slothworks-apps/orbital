@@ -16,6 +16,7 @@ export interface ClaudeDriverDeps {
   claudeDirPath?: (claudeDirId: number) => string | undefined;
   mcpjsonFingerprints?: McpjsonFingerprints;
   autoCompactSetting?: () => string | null | undefined;
+  compactAtMost?: (sessionId: string) => number | null;
   hookNoticeAfterMs?: number;
 }
 
@@ -33,7 +34,7 @@ export class ClaudeDriver implements ProviderDriver {
 
   start(start: DriverStart, host: DriverHost): DriverSession {
     const { claudeDirId } = start;
-    const { queryFn, envFor, claudeDirPath, mcpjsonFingerprints, autoCompactSetting, claudeExecutablePath, hookNoticeAfterMs } = this.deps;
+    const { queryFn, envFor, claudeDirPath, mcpjsonFingerprints, autoCompactSetting, compactAtMost, claudeExecutablePath, hookNoticeAfterMs } = this.deps;
     return new ClaudeSession(start, host, {
       queryFn: queryFn ?? (query as unknown as QueryFn),
       claudeDir: (claudeDirId !== undefined ? claudeDirPath?.(claudeDirId) : undefined)
@@ -41,6 +42,7 @@ export class ClaudeDriver implements ProviderDriver {
       dirEnv: claudeDirId !== undefined ? envFor?.(claudeDirId) : undefined,
       mcpjsonFingerprints,
       autoCompactSetting,
+      compactAtMost: compactAtMost?.(start.sessionId) ?? null,
       executablePath: claudeExecutablePath,
       hookNoticeAfterMs,
     });

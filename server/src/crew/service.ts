@@ -9,6 +9,7 @@
  * restart loses nothing and several reports become one turn.
  */
 
+import { memberCap } from '@orbital/shared/autoCompact';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -29,7 +30,7 @@ import type { DriverModes } from '../providers/modes.js';
 import { sessionCost, type SessionCost } from '../stats/pricing.js';
 import type { ChatMessage, SessionRow, SessionStatus } from '../types.js';
 import { mayStartMembers, memberMode, memberModeAcross } from './rights.js';
-import { checkLimit, checkRoles, type CrewTemplates } from './templates.js';
+import { checkLimit, checkMemberWindow, checkRoles, type CrewTemplates } from './templates.js';
 import { fenceOf, mayWrite, normalTerritory, outsideOf, overlapOf } from './territory.js';
 
 type CrewRow = typeof crews.$inferSelect;
@@ -449,7 +450,7 @@ export class CrewService {
 
   /** The crew a template makes. Picking it was the approval. */
   create(leadId: string, template: CrewTemplateBody): void {
-    const from = { templateName: template.name, leadInstructions: template.leadInstructions, roles: template.roles, limit: template.limit };
+    const from = { templateName: template.name, leadInstructions: template.leadInstructions, roles: template.roles, limit: template.limit, ...(template.memberWindow ? { memberWindow: template.memberWindow } : {}) };
     this.deps.db.insert(crews).values({ leadId, ...from, createdAt: this.now() }).onConflictDoUpdate({ target: crews.leadId, set: from }).run();
     this.touch(leadId);
   }
@@ -520,7 +521,7 @@ export class CrewService {
       }
       if (answer.saveAs !== undefined && answer.saveAs !== null) {
         const all = [...(crew?.roles ?? []), ...roles];
-        const saved = this.deps.templates.create({ ...(answer.saveAs), leadInstructions: crew?.leadInstructions ?? '', limit, roles: all });
+        const saved = this.deps.templates.create({ ...(answer.saveAs), leadInstructions: crew?.leadInstructions ?? '', limit, roles: all, ...(crew ? { memberWindow: crew.memberWindow } : {}) });
         if (!saved.ok) throw new CrewRefusal(saved.error, 'invalid_template');
         savedAs = saved.value.name;
       }
@@ -551,8 +552,8 @@ export class CrewService {
     this.requireOn();
     const crew = this.crew(leadId);
     if (!crew) return null;
-    const { roles, limit, leadInstructions } = crew;
-    return { roles, limit, leadInstructions, version: createHash('sha256').update(JSON.stringify([roles, limit, leadInstructions])).digest('hex').slice(0, 16) };
+    const { roles, limit, leadInstructions, memberWindow } = crew;
+    return { roles, limit, leadInstructions, memberWindow, version: createHash('sha256').update(JSON.stringify([roles, limit, leadInstructions, memberWindow])).digest('hex').slice(0, 16) };
   }
 
   /**
@@ -561,7 +562,7 @@ export class CrewService {
    * message. Where they work and on which model stays as they were started.
    * A role taken out starts nobody any more; its members keep it.
    */
-  async change(leadId: string, raw: { roles?: unknown; limit?: unknown; leadInstructions?: unknown; version?: unknown }): Promise<void> {
+  async change(leadId: string, raw: { roles?: unknown; limit?: unknown; leadInstructions?: unknown; memberWindow?: unknown; version?: unknown }): Promise<void> {
     this.requireOn();
     this.requireAble(leadId);
     const crew = this.crew(leadId);
@@ -575,8 +576,21 @@ export class CrewService {
     if (!limit.ok) throw new CrewRefusal(limit.error, 'invalid_limit');
     const leadInstructions = raw.leadInstructions ?? crew.leadInstructions;
     if (typeof leadInstructions !== 'string' || leadInstructions.length > CREW_TEXT_MAX) throw new CrewRefusal('the lead\'s instructions are not valid', 'invalid_roles');
-    const next = { roles: roles.value, limit: limit.value, leadInstructions: leadInstructions.trim() };
-    if (isDeepStrictEqual(next, { roles: was.roles, limit: was.limit, leadInstructions: was.leadInstructions })) return;
+    const window = checkMemberWindow(raw.memberWindow);
+    if (!window.ok) throw new CrewRefusal(window.error, 'invalid_limit');
+    const memberWindow = window.value ?? crew.memberWindow;
+    const next = { roles: roles.value, limit: limit.value, leadInstructions: leadInstructions.trim(), memberWindow };
+    const { version: _version, ...before } = was;
+    if (isDeepStrictEqual(next, before)) return;
+    // Only when they sum up: nothing the lead has to know, and no turn of its is worth it.
+    // What each compacts against is told anew at its next start; until then the gauge has no old value to go by.
+    const ids = this.members(leadId).map((m) => m.sessionId);
+    if (memberWindow !== crew.memberWindow && ids.length > 0) this.deps.db.update(sessions).set({ compactWindow: null }).where(inArray(sessions.id, ids)).run();
+    if (isDeepStrictEqual({ ...next, memberWindow: '' }, { ...before, memberWindow: '' })) {
+      this.deps.db.update(crews).set({ memberWindow }).where(eq(crews.leadId, leadId)).run();
+      this.touch(leadId);
+      return;
+    }
 
     const { db } = this.deps;
     const changed = this.members(leadId).flatMap((member) => {
@@ -656,6 +670,12 @@ export class CrewService {
     });
   }
 
+  /** The most a member's conversation may grow to before it compacts; null for a session that is none, or while crews are off. */
+  compactAtMost(sessionId: string): number | null {
+    const leadId = this.isEnabled() ? this.leadOf(sessionId) : null;
+    return leadId === null ? null : memberCap(this.crew(leadId)?.memberWindow);
+  }
+
   /** What the agent of a lead is told with every start, or null. */
   appendixOf(sessionId: string): string | null {
     if (!this.isEnabled() || this.leadOf(sessionId) !== null) return null;
@@ -668,7 +688,7 @@ export class CrewService {
     const crew = this.crew(leadId)!;
     return [
       `${this.rolesText(leadId, crew.roles)}\nAt most ${crew.limit} members, on all levels together.`,
-      'Split the work into assignments and hand them out with crew_assign. It returns at once; the reports come to you as messages once your turn is over, so end your turn when you have nothing else to do and do not poll. Members see the board but neither each other\'s conversations nor yours: an assignment must say everything it needs. The user talks to you only.',
+      'Split the work into assignments and hand them out with crew_assign. It returns at once; the reports come to you as messages once your turn is over, so end your turn when you have nothing else to do and do not poll. Members see the board but neither each other\'s conversations nor yours: an assignment must say everything it needs. Give a member more work only when it goes on from what that member did; for anything else start a new one while there is room, because a member reads its whole conversation again with every step. The user talks to you only.',
       crew.leadInstructions,
     ].filter(Boolean).join('\n\n');
   }

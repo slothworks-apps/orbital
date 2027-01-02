@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CrewScope, CrewTemplate } from '@orbital/shared/crew'
 import { standingPick, startersLine } from '../panels/NewSessionCrew'
-import { draftProblem, emptyDraft, freeName, groupTemplates, roleFromAgent, type CrewDraft } from '../panels/crewTemplates/logic'
+import { draftProblem, emptyDraft, freeName, groupTemplates, roleFromAgent, toDraft, type CrewDraft } from '../panels/crewTemplates/logic'
 import { SAVE_DELAY_MS, TemplateSaver } from '../panels/crewTemplates/templateSaver'
 import { newRole } from '../store/crew'
 
 const draft = (over: Partial<CrewDraft> = {}): CrewDraft => ({ ...emptyDraft(), name: 'Feature', roles: [newRole('Developer')], ...over })
 const template = (id: number, name: string, scope: CrewScope = { kind: 'global' }): CrewTemplate => ({ ...draft({ name, scope }), id, updatedAt: 0 })
 const project = (root: string): CrewScope => ({ kind: 'project', root, name: root.split('/').pop()! })
+
+it('edits and copies a template with everything that is saved of it', () => {
+  const { id: _id, updatedAt: _at, ...saved } = { ...template(1, 'A'), memberWindow: '400000' }
+  expect(toDraft({ ...saved, id: 1, updatedAt: 0 })).toEqual(saved)
+})
 
 describe('who works on it', () => {
   it('starts at the first template, and at the lead where there is none', () => {

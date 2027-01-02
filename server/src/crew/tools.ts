@@ -54,7 +54,7 @@ function proposeTool(crew: CrewService, id: string): OrbitalTool {
 function handingTools(crew: CrewService, id: string): OrbitalTool[] {
   return [
     tool('crew_assign',
-      'Give a member of your crew a piece of work. Name a role to start a new member, or a member of yours that has finished to give it the next piece in the same conversation. The assignment is all it knows: what to do, what is already decided, where to look, what counts as finished. Returns at once; the report comes as a message after your turn is over, so do not wait or poll. With planned it only goes on the board; hand it out later with assignment.',
+      'Give a member of your crew a piece of work. Name a role to start a new member, or a member of yours that has finished to give it a next piece that goes on from what it did, in the same conversation; for unrelated work start a new one while there is room. The assignment is all it knows: what to do, what is already decided, where to look, what counts as finished. Returns at once; the report comes as a message after your turn is over, so do not wait or poll. With planned it only goes on the board; hand it out later with assignment.',
       {
         role: z.string().optional().describe('The role of a new member.'),
         member: z.string().optional().describe('A member you have, by its name in crew_status, instead of role.'),

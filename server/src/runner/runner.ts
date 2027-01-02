@@ -838,6 +838,8 @@ export class Runner {
      * 2026-12-30-auto-compact-window-design). Unwired, the CLI decides.
      */
     autoCompactSetting?: () => string | null | undefined;
+    /** The most a session's conversation may grow to before it compacts, where something but the user says so (a crew). */
+    compactAtMost?: (sessionId: string) => number | null;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */

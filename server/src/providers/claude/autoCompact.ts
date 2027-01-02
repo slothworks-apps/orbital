@@ -1,17 +1,19 @@
 import { join } from 'node:path';
-import { AUTO_COMPACT_CLAUDE, AUTO_COMPACT_FULL, FULL_WINDOW_TOKENS, parseAutoCompact } from '@orbital/shared/autoCompact';
+import { AUTO_COMPACT_CLAUDE, FULL_WINDOW_TOKENS, parseAutoCompact } from '@orbital/shared/autoCompact';
 import { claudeJsonPathFor } from '../../claudeDirs/paths.js';
 import { readObject } from '../../mcp/mcpjson.js';
 import { settingsSources } from '../../runner/hookCommand.js';
 
-/** Whether a settings file names a window, for every model or for one (where `/autocompact` saves it). */
-function namesWindow(settings: Record<string, unknown> | null): boolean {
-  if (!settings) return false;
-  if (settings.autoCompactWindow !== undefined) return true;
-  const perModel = settings.modelSettings;
-  if (!perModel || typeof perModel !== 'object') return false;
-  return Object.values(perModel).some((m) => m && typeof m === 'object' && (m as Record<string, unknown>).autoCompactWindow !== undefined);
+/** The windows a settings file names, for every model or for one (where `/autocompact` saves it). */
+function namedWindows(settings: Record<string, unknown> | null): unknown[] {
+  const perModel = settings?.modelSettings;
+  const models = perModel && typeof perModel === 'object' ? Object.values(perModel) : [];
+  return [settings, ...models]
+    .map((m) => (m && typeof m === 'object' ? (m as Record<string, unknown>).autoCompactWindow : undefined))
+    .filter((w) => w !== undefined);
 }
+
+const namesWindow = (settings: Record<string, unknown> | null): boolean => namedWindows(settings).length > 0;
 
 /** Whether one of the CLI's variables sets the window or switches compacting off, whatever the settings say. */
 function variablesDecide(env: Record<string, unknown>): boolean {
@@ -39,10 +41,12 @@ export function decidesOwnCompaction(claudeDir: string, env: NodeJS.ProcessEnv =
  * Orbital sends beats every settings file, so the default steps aside for a
  * window the user set there; one picked in Orbital does not. The
  * `CLAUDE_CODE_AUTO_COMPACT_WINDOW` variable beats both in the CLI itself.
+ * `atMost` bounds all of it: the sooner of the two holds.
  */
-export function autoCompactWindowFor(setting: string | null | undefined, claudeDir: string, cwd: string): number | null {
+export function autoCompactWindowFor(setting: string | null | undefined, claudeDir: string, cwd: string, atMost: number | null = null): number | null {
   const choice = parseAutoCompact(setting);
-  if (choice === AUTO_COMPACT_CLAUDE) return null;
-  if (choice !== AUTO_COMPACT_FULL) return choice;
-  return settingsSources(cwd, claudeDir).some(namesWindow) ? null : FULL_WINDOW_TOKENS;
+  if (typeof choice === 'number') return atMost === null ? choice : Math.min(choice, atMost);
+  const named = settingsSources(cwd, claudeDir).flatMap(namedWindows);
+  if (atMost !== null) return Math.min(atMost, ...named.filter((w) => typeof w === 'number'));
+  return choice === AUTO_COMPACT_CLAUDE || named.length > 0 ? null : FULL_WINDOW_TOKENS;
 }

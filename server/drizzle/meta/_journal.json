@@ -407,6 +407,13 @@
       "when": 1798664211150,
       "tag": "0057_crew",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1798891893504,
+      "tag": "0058_crew_member_window",
+      "breakpoints": true
     }
   ]
 }

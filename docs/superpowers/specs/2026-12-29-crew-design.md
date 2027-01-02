@@ -385,7 +385,8 @@ changes it: *Edit crew…* in the crew's menu on the computer. The phone's
 routes are there (`allowlist.ts`); its screen comes with the phone app that
 is being rewritten, gated on this version.
 
-- What can change: the roles, the most members, and what the lead is told.
+- What can change: the roles, the most members, when members sum up
+  ([[2027-01-02-a-crew-keeps-its-members-small-design]]), and what the lead is told.
   `GET` and `PUT /api/sessions/:id/crew/setup`, by the user only.
 - A role keeps its id, and by it the change reaches its members: rights and
   mode at once, instructions with the next message they get, so nobody is

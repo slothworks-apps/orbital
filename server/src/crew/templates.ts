@@ -1,5 +1,6 @@
 /** Crew templates, and what a role is checked for wherever it comes from (spec 2026-12-29-crew-design § Templates and the editor). */
 
+import { isMemberWindow } from '@orbital/shared/autoCompact';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -69,6 +70,11 @@ export function checkLimit(raw: unknown): Checked<number> {
     ? { ok: true, value: raw as number } : no(`the most members must be a number from 1 to ${CREW_LIMIT_MAX}`);
 }
 
+/** Undefined when it is not named: what there is stays. */
+export function checkMemberWindow(raw: unknown): Checked<string | undefined> {
+  return raw === undefined || isMemberWindow(raw) ? { ok: true, value: raw } : no('memberWindow must be "full" or a number of tokens');
+}
+
 function checkTemplate(raw: unknown): Checked<CrewTemplateBody> {
   const t = (raw ?? {}) as Record<string, unknown>;
   const name = textOf(t.name, CREW_NAME_MAX);
@@ -79,7 +85,9 @@ function checkTemplate(raw: unknown): Checked<CrewTemplateBody> {
   if (!limit.ok) return limit;
   const roles = checkRoles(t.roles);
   if (!roles.ok) return roles;
-  return { ok: true, value: { name, description, leadInstructions, limit: limit.value, roles: roles.value } };
+  const memberWindow = checkMemberWindow(t.memberWindow);
+  if (!memberWindow.ok) return memberWindow;
+  return { ok: true, value: { name, description, leadInstructions, limit: limit.value, roles: roles.value, ...(memberWindow.value ? { memberWindow: memberWindow.value } : {}) } };
 }
 
 function rootOf(scope: unknown): Checked<string | null> {
@@ -141,7 +149,7 @@ function toTemplate(row: typeof crewTemplates.$inferSelect): CrewTemplate {
   const scope: CrewScope = row.scopeRoot === null ? { kind: 'global' } : { kind: 'project', root: row.scopeRoot, name: projectName(row.scopeRoot) };
   return {
     id: row.id, name: row.name, description: row.description, leadInstructions: row.leadInstructions,
-    limit: row.limit, roles: row.roles, scope, updatedAt: row.updatedAt,
+    limit: row.limit, roles: row.roles, memberWindow: row.memberWindow, scope, updatedAt: row.updatedAt,
   };
 }
 

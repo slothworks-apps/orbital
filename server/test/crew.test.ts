@@ -648,6 +648,24 @@ describe('the user\'s hand on it', () => {
     expect(service.crew('lead')?.roles[0]).toMatchObject({ provider: 'codex', mode: ':workspace' });
   });
 
+  it('bounds its members\' conversations, and not the lead\'s, as the crew says', async () => {
+    const { start, service, rest, delivered } = setup();
+    const dev = await start(['src']);
+    expect(service.compactAtMost('lead')).toBeNull();
+    expect(service.compactAtMost(dev)).toBe(200_000);
+    await service.change('lead', { memberWindow: '400000' });
+    expect(service.compactAtMost(dev)).toBe(400_000);
+    await service.change('lead', { memberWindow: 'full' });
+    expect(service.compactAtMost(dev)).toBeNull();
+    // The lead has nothing to do about it, so it takes no turn.
+    await rest('lead');
+    expect(delivered).toEqual([]);
+    await expect(service.change('lead', { memberWindow: '12' })).rejects.toThrow(/memberWindow/);
+    // A change from a client older than it keeps what was chosen.
+    await service.change('lead', { limit: 3 });
+    expect(service.setup('lead')?.memberWindow).toBe('full');
+  });
+
   it('refuses a change that leaves no role or takes one name twice, and keeps the crew', async () => {
     const { service } = setup();
     const before = service.setup('lead');
@@ -727,8 +745,8 @@ describe('the user\'s hand on it', () => {
 it('takes the examples as they are, and a template of one\'s own per project', () => {
   const templates = new CrewTemplates(openDb(':memory:'));
   for (const example of EXAMPLE_TEMPLATES) expect(templates.create(example).ok).toBe(true);
-  const own = templates.create({ ...EXAMPLE_TEMPLATES[0], name: 'Ours', scope: { kind: 'project', root: '/srv/app' } });
-  expect(own.ok && own.value.scope).toMatchObject({ kind: 'project', name: 'app' });
+  const own = templates.create({ ...EXAMPLE_TEMPLATES[0], memberWindow: '400000', name: 'Ours', scope: { kind: 'project', root: '/srv/app' } });
+  expect(own.ok && own.value).toMatchObject({ scope: { kind: 'project', name: 'app' }, memberWindow: '400000' });
   expect(templates.list('/srv/app').map((t) => t.name)).toEqual(['Ours', 'Brainstorming', 'Large feature']);
   expect(templates.list('/srv/other').map((t) => t.name)).toEqual(['Brainstorming', 'Large feature']);
   expect(templates.create({ ...EXAMPLE_TEMPLATES[0], limit: 0 }).ok).toBe(false);

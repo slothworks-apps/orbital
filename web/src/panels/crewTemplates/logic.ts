@@ -1,5 +1,6 @@
 /** Settings → Crew templates, the parts worth a test (spec 2026-12-29-crew-design § Templates and the editor). No React, no store. */
 
+import { MEMBER_WINDOW_DEFAULT } from '@orbital/shared/autoCompact'
 import {
   CREW_LIMIT_DEFAULT, CREW_NAME_MAX,
   type CrewAgentFile, type CrewRole, type CrewScope, type CrewTemplate, type CrewTemplateBody,
@@ -12,11 +13,11 @@ import { newRole } from '../../store/crew'
 export type CrewDraft = CrewTemplateBody & { scope: CrewScope }
 
 export const emptyDraft = (): CrewDraft => ({
-  name: '', description: '', leadInstructions: '', limit: CREW_LIMIT_DEFAULT, roles: [newRole('')], scope: { kind: 'global' },
+  name: '', description: '', leadInstructions: '', limit: CREW_LIMIT_DEFAULT, memberWindow: MEMBER_WINDOW_DEFAULT, roles: [newRole('')], scope: { kind: 'global' },
 })
 
-export const toDraft = ({ name, description, leadInstructions, limit, roles, scope }: CrewTemplate): CrewDraft =>
-  ({ name, description, leadInstructions, limit, roles, scope })
+export const toDraft = ({ name, description, leadInstructions, limit, roles, memberWindow, scope }: CrewTemplate): CrewDraft =>
+  ({ name, description, leadInstructions, limit, roles, memberWindow, scope })
 
 export interface TemplateGroup {
   key: string

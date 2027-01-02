@@ -4,6 +4,7 @@ import { Input, TextArea } from '../../ui/Input'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
 import { Stepper } from '../../ui/Stepper'
+import { MemberWindow } from '../crew/MemberWindow'
 import { Field } from '../crew/RoleForm'
 import { type CrewDraft } from './logic'
 import { RolesEditor } from './RolesEditor'
@@ -58,6 +59,7 @@ export function CrewTemplateEditor({ draft, onChange, projects, startProject }: 
         <Field label="AT MOST" note="both levels">
           <Stepper label="Members at most" unit={draft.limit === 1 ? 'member' : 'members'} value={draft.limit} min={1} max={CREW_LIMIT_MAX} onChange={(limit) => set({ limit })} />
         </Field>
+        <MemberWindow value={draft.memberWindow} onChange={(memberWindow) => set({ memberWindow })} />
         <Field label="INSTRUCTIONS FOR THE LEAD">
           <TextArea size="sm" rows={7} aria-label="Instructions for the lead" value={draft.leadInstructions} onChange={(e) => set({ leadInstructions: e.target.value })} />
         </Field>
