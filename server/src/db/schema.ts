@@ -5,6 +5,7 @@ import { DEFAULT_PROVIDER } from '@orbital/shared/providers';
 import type {
   CrewAssignmentState, CrewMessagePart, CrewPause, CrewProposal, CrewRole,
 } from '@orbital/shared/crew';
+import type { RoundEnd, StandingDraft, StandingProposal } from '@orbital/shared/standing';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
 import {
   sqliteTable,
@@ -344,6 +345,59 @@ export const crewProposals = sqliteTable('crew_proposals', {
   at: integer('at').notNull(),
   answeredAt: integer('answered_at'),
 }, (table) => [index('idx_crew_proposals_lead').on(table.leadId)]);
+
+/** Standing agents (spec 2027-01-02-standing-agents-design): what the user decided about each, and its own notes. */
+export const standingAgents = sqliteTable('standing_agents', {
+  id: text('id').primaryKey(),
+  draft: text('draft', { mode: 'json' }).$type<StandingDraft>().notNull(),
+  notes: text('notes').notNull().default(''),
+  pausedAt: integer('paused_at'),
+  openedAt: integer('opened_at').notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** One waking. It outlives its session, which the retention sweep takes. */
+export const standingRounds = sqliteTable('standing_rounds', {
+  id: text('id').primaryKey(),
+  agentId: text('agent_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  place: text('place').notNull(),
+  /** The branch it works on, and its worktree while it has one; null outside a repository. */
+  branch: text('branch'),
+  tree: text('tree'),
+  startedAt: integer('started_at').notNull(),
+  endedAt: integer('ended_at'),
+  end: text('end').$type<RoundEnd>(),
+  words: text('words').notNull().default(''),
+}, (table) => [
+  index('idx_standing_rounds_agent').on(table.agentId, table.startedAt), index('idx_standing_rounds_session').on(table.sessionId),
+]);
+
+/** What a round left; `seen_at` is when the user dealt with it. */
+export const standingResults = sqliteTable('standing_results', {
+  id: text('id').primaryKey(),
+  agentId: text('agent_id').notNull(),
+  roundId: text('round_id').notNull(),
+  at: integer('at').notNull(),
+  title: text('title').notNull(),
+  text: text('text').notNull(),
+  url: text('url'),
+  seenAt: integer('seen_at'),
+}, (table) => [index('idx_standing_results_agent').on(table.agentId, table.at)]);
+
+/** What a session proposed with `standing_propose`. */
+export const standingProposals = sqliteTable('standing_proposals', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  said: text('said').notNull(),
+  draft: text('draft', { mode: 'json' }).$type<StandingDraft>().notNull(),
+  agentId: text('agent_id'),
+  was: text('was', { mode: 'json' }).$type<StandingDraft>(),
+  state: text('state').$type<StandingProposal['state']>().notNull(),
+  at: integer('at').notNull(),
+  answeredAt: integer('answered_at'),
+}, (table) => [index('idx_standing_proposals_session').on(table.sessionId)]);
 
 /**
  * The Claude configuration directories Orbital watches and launches under

@@ -10,7 +10,7 @@ export type { ContextReport };
 
 export type SessionSource = 'terminal' | 'web';
 /** Why Orbital started a session: a harness template's drafting conversation, or a crew's member. */
-export type SessionPurpose = 'harness_draft' | 'crew_member';
+export type SessionPurpose = 'harness_draft' | 'crew_member' | 'standing_round';
 export type SessionStatus = 'working' | 'needs_input' | 'idle' | 'ended';
 /**
  * A permission mode, as the session's provider names it. Any word can be

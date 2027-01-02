@@ -35,7 +35,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import type { OrbitalDb } from './db/database.js';
 import { pruneGalaxies } from './galaxies/service.js';
 import {
-  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, crewAssignments, crewMembers, crewMessages, crewProposals, crews, narrations, pendingRewinds, permissionWaits, rewinds, messageSenders, sessionNotes, sessions, sessionSetups, viewDomainApprovals,
+  alertLog, alertProposals, armedAlerts, backgroundTasks, compactionFailures, contextReports, crewAssignments, crewMembers, crewMessages, crewProposals, crews, narrations, pendingRewinds, permissionWaits, rewinds, messageSenders, sessionNotes, standingProposals, sessions, sessionSetups, viewDomainApprovals,
   sessionTags, sweptSessions,
 } from './db/schema.js';
 
@@ -139,6 +139,8 @@ function deleteSessionRows(tx: Tx, ids: string[], keepSetup = false): void {
   tx.delete(crewMembers).where(or(inArray(crewMembers.sessionId, ids), inArray(crewMembers.leadId, ids))).run();
   tx.delete(crews).where(inArray(crews.leadId, ids)).run();
   for (const table of [crewAssignments, crewMessages, crewProposals]) tx.delete(table).where(inArray(table.leadId, ids)).run();
+  // A round's own row stays: the record outlives the conversation.
+  tx.delete(standingProposals).where(inArray(standingProposals.sessionId, ids)).run();
   if (!keepSetup) tx.delete(sessionSetups).where(inArray(sessionSetups.sessionId, ids)).run();
   tx.delete(sessions).where(inArray(sessions.id, ids)).run();
   pruneGalaxies(tx);

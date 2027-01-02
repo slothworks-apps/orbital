@@ -74,6 +74,8 @@ export interface StandingRound {
   words: string;
   /** The device it ran on. */
   place: string;
+  /** The branch it worked on; null outside a repository. */
+  branch: string | null;
 }
 
 export type StandingState =
