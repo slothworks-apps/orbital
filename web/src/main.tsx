@@ -5,11 +5,12 @@ import './theme.css'
 import { StrictMode, Suspense, lazy, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { dispatchFromMenu, installKeyListener } from './lib/commands'
-import { hasDesktopBridge, initDesktopBridge, onCommand, updateBridge } from './lib/desktop'
+import { hasDesktopBridge, initDesktopBridge, onCommand, onDesktopOpenStandingAgent, updateBridge } from './lib/desktop'
 import { isMac } from './lib/platform'
 import { useAppUpdate } from './store/appUpdate'
 import { setWindowFullScreen } from './lib/windowChrome'
 import { useOrbital } from './store/store'
+import { openAgent } from './store/standing'
 import { ErrorBoundary, resetErrorBoundaries } from './ui/ErrorBoundary'
 import { Unauthorized } from './ui/Unauthorized'
 import { useUnauthorized } from './lib/unauthorized'
@@ -132,6 +133,7 @@ const sessionWindowId = parseSessionWindowRoute(window.location.pathname)
  * `select` would be redirected to focusing itself.
  */
 if (sessionWindowId === null) {
+  onDesktopOpenStandingAgent(openAgent)
   initDesktopBridge({
     select: (id) => useOrbital.getState().select(id),
     setDetached: (ids) => useOrbital.getState().setDetached(ids),

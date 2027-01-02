@@ -75,6 +75,19 @@ export interface SessionTools {
    */
   guardEdit?: (path: string) => string | null;
   /**
+   * Asked before every call the agent makes, its subagents' included, in
+   * every permission mode, by the name the agent has for the tool. Refuses
+   * with the words it returns. Claude only (capability `standing`).
+   */
+  guardCall?: (tool: string, input: unknown) => string | null;
+  /**
+   * A folder of shims the session's shell finds first on its PATH, so that
+   * what the session's commands run is judged by the program and its arguments
+   * as they arrive (spec 2027-01-02-standing-agents-design § What it may do).
+   * Claude only.
+   */
+  shimDir?: string;
+  /**
    * The files and folders the session may write to, absolute, whatever its
    * permission mode: for an agent whose sandbox holds them, its commands
    * included. Empty: none. `guardEdit` says the same of one file at a time.
@@ -89,11 +102,13 @@ export function mergeSessionTools(...parts: (SessionTools | undefined)[]): Sessi
   const instructions = on.flatMap((p) => (p.instructions ? [p.instructions] : [])).join('\n');
   const disallowedTools = on.flatMap((p) => p.disallowedTools ?? []);
   const guards = on.flatMap((p) => (p.guardEdit ? [p.guardEdit] : []));
+  const calls = on.flatMap((p) => (p.guardCall ? [p.guardCall] : []));
   return {
     tools: on.flatMap((p) => p.tools),
     ...(instructions ? { instructions } : {}),
     ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
     ...(guards.length > 0 ? { guardEdit: (path: string) => guards.map((guard) => guard(path)).find((no) => no !== null) ?? null } : {}),
+    ...(calls.length > 0 ? { guardCall: (name: string, input: unknown) => calls.map((guard) => guard(name, input)).find((no) => no !== null) ?? null } : {}),
     ...on.flatMap((p) => (p.writesOnly ? [{ writesOnly: p.writesOnly }] : []))[0],
     ...(on.some((p) => p.isolated) ? { isolated: true } : {}),
     ...(on.some((p) => p.asksNobody) ? { asksNobody: true } : {}),

@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -65,6 +65,15 @@ import { guardCrews } from './api/crew.js';
 import { CrewService } from './crew/service.js';
 import { CrewTemplates } from './crew/templates.js';
 import { leadTools, memberTools } from './crew/tools.js';
+import { STANDING_ENABLED_KEY, STANDING_TOPIC } from '@orbital/shared/standing';
+import { guardRounds } from './api/standing.js';
+import { isHiddenPurpose } from './standing/hidden.js';
+import { StandingService } from './standing/service.js';
+import { StandingStore } from './standing/store.js';
+import { proposeTools, roundTools } from './standing/tools.js';
+import { dropRoundTree, mainFolderOf } from './standing/trees.js';
+import { makeShims, removeShims, writeBounds } from './standing/shims.js';
+import { GitCommands } from './worktree/git.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
 import { BROWSER_BRIDGE_SETTING, BROWSER_EXTENSION_ORIGIN, BROWSER_TOPIC, BROWSER_WS_PATH } from './browser/protocol.js';
@@ -144,6 +153,7 @@ import {
 } from './update/backends.js';
 import { UPDATE_MARKER_FILE, UpdateService } from './update/service.js';
 import {
+  API_TOKEN_FILE,
   API_TOKEN_COOKIE,
   loadOrCreateApiToken,
   safeNext,
@@ -844,6 +854,50 @@ export async function buildServer(overrides: {
       });
     },
   });
+  // Standing agents (spec 2027-01-02-standing-agents-design): who is due, their rounds and what they leave.
+  const roundGit = new GitCommands();
+  // Each round's folder of shims (standing/shims.ts): made at its start, taken away at its end, all swept at a start.
+  const standingShimsRoot = join(dataDir, 'standing-shims');
+  const notRouted = (): never => { throw new Error('The routes are not there yet.'); };
+  const standing: StandingService = new StandingService({
+    store: new StandingStore(db),
+    isEnabled: () => settingsStore.get(STANDING_ENABLED_KEY) === 'true',
+    now: () => Date.now(),
+    deviceId: () => remote.selfId() ?? '',
+    folderExists: (cwd) => statSync(cwd, { throwIfNoEntry: false })?.isDirectory() === true,
+    dropTree: (tree, branch) => dropRoundTree(roundGit, tree, branch),
+    // The routes own the way into a session (`useHost`).
+    addTree: notRouted, launch: notRouted, end: notRouted, tell: notRouted,
+    say: (sessionId, text) => { runner.send(sessionId, text); },
+    busy: (sessionId) => holdsWorking(sessionId),
+    windowsLeft: (claudeDirId) => {
+      const dir = limits.snapshot(true).dirs.find((d) => d.id === claudeDirId);
+      if (!dir?.tracked) return null;
+      return dir.windows.map((w) => ({ percent: 100 - w.percent, resetsAt: w.resetsAt === null ? null : Date.parse(w.resetsAt) }));
+    },
+    refreshLimits: (claudeDirId) => limits.refresh(claudeDirId),
+    shims: {
+      make: (sessionId, bounds) => makeShims(standingShimsRoot, sessionId, bounds),
+      narrow: (dir, bounds) => writeBounds(dir, bounds),
+      remove: (dir) => removeShims(dir),
+      sweep: () => rmSync(standingShimsRoot, { recursive: true, force: true }),
+    },
+    orbital: { port: CONFIG.port, tokenPath: join(dataDir, API_TOKEN_FILE) },
+    cannotRunOn: (claudeDirId) => {
+      const dir = claudeDirs.list().find((d) => d.id === claudeDirId);
+      if (!dir) return 'That profile does not exist.';
+      return runner.providers.capabilitiesOf(dir.provider).standing ? null : `${runner.providers.nameOf(dir.provider)} cannot run a standing agent.`;
+    },
+    publish: (frame) => hub.publish(STANDING_TOPIC, { ...frame }),
+    onError: (err, during, sessionId) => {
+      errors.record({
+        source: 'server', kind: 'api_request', ...(sessionId ? { sessionId } : {}),
+        message: err instanceof Error ? err.message : String(err),
+        detail: err instanceof Error ? (err.stack ?? null) : null,
+        context: { while: during },
+      });
+    },
+  });
   const harness: HarnessService = new HarnessService({
     db,
     isEnabled: () => settingsStore.get('harness_enabled') === 'true',
@@ -1171,6 +1225,7 @@ export async function buildServer(overrides: {
         released(sessionId);
         crew.startedWithTools(sessionId, false);
         crew.exited(sessionId);
+        standing.stopped(sessionId, 'Its agent stopped');
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
       }
@@ -1246,13 +1301,15 @@ export async function buildServer(overrides: {
     // long as its feature is on.
     // A crew's member has the crew's tools and nothing else of Orbital's.
     sessionTools: (sessionId, { progressList, provider, cwd }) => {
-      const member = memberTools(crew, sessionId);
+      const member = memberTools(crew, sessionId) ?? roundTools(standing, sessionId);
       if (member) return member;
       const leads = leadTools(crew, sessionId, runner.providers.capabilitiesOf(provider).crew);
       crew.startedWithTools(sessionId, leads !== undefined);
       return mergeSessionTools(
         harness.tools(sessionId, cwd, runner.providers.capabilitiesOf(provider).helperQueries), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
         views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId), leads,
+        settingsStore.get(STANDING_ENABLED_KEY) === 'true' && runner.providers.capabilitiesOf(provider).standing
+          ? proposeTools(standing, sessionId, { cwd: mainFolderOf(cwd), claudeDirId: dirOfSession(sessionId) }) : undefined,
       );
     },
     // The step commits the harness asks for, while commit-per-step is on.
@@ -1275,6 +1332,7 @@ export async function buildServer(overrides: {
       if (ended) {
         harness.onTurnEnd(sessionId);
         crew.settled(sessionId, true);
+        standing.turnEnded(sessionId);
         setups.settled(sessionId);
         pendingMoves.settled(sessionId);
       }
@@ -1300,7 +1358,12 @@ export async function buildServer(overrides: {
     // Usage limits: every event reads the limits again, a turn ended on the
     // limit may become a wait, and a waiting session settles to `idle`.
     onRateLimit: (sessionId, usage) => limits.rateLimitEvent(sessionId, usage),
-    onLimitHit: (sessionId, rejected, turnError) => limits.limitHit(sessionId, rejected, turnError),
+    onLimitHit: (sessionId, rejected, turnError) => {
+      if (!standing.isRound(sessionId)) return limits.limitHit(sessionId, rejected, turnError);
+      // A round does not wait for the reset: it is over, and the next one comes after it.
+      standing.stopped(sessionId, 'The limit was reached');
+      return limits.refresh(dirOfSession(sessionId));
+    },
     isLimitWaiting: (sessionId) => limits.isWaiting(sessionId),
     // A lost login: the session's latest main turn decides whether it waits
     // on its profile's login, and continues once it is back (spec
@@ -1410,9 +1473,12 @@ export async function buildServer(overrides: {
     const id = (payload.session as { id?: unknown } | undefined)?.id ?? payload.sessionId;
     return typeof id === 'string' ? id : null;
   };
+  /** A round of a standing agent is read from its agent, and told of nowhere else. */
+  const ofRound = (payload: Record<string, unknown>): boolean =>
+    isHiddenPurpose((payload.session as { purpose?: unknown } | undefined)?.purpose) || standing.isRound(frameSession(payload) ?? '');
   // A crew's members are read from their lead, so what is told of one is told of the lead.
   hub.withholds = (topic, payload) => hidden.withholds(topic, payload)
-    || (topic === 'sessions' && payload.event !== 'remove' && crew.hides(frameSession(payload) ?? ''));
+    || (topic === 'sessions' && payload.event !== 'remove' && (crew.hides(frameSession(payload) ?? '') || ofRound(payload)));
   hub.onPublish((topic, payload) => {
     if (topic !== 'sessions') return;
     const id = frameSession(payload);
@@ -1562,7 +1628,7 @@ export async function buildServer(overrides: {
   });
   alerts.holdUntilRecovered();
   hub.onPublish((topic, payload) => {
-    if ((topic === 'sessions' && !crew.hides(frameSession(payload) ?? '')) || topic === 'errors') alerts.feed({ topic, ...payload });
+    if ((topic === 'sessions' && !crew.hides(frameSession(payload) ?? '') && !ofRound(payload)) || topic === 'errors') alerts.feed({ topic, ...payload });
   });
 
   // Generated views (spec 2026-11-18-generated-views-design): the `show_view`
@@ -2348,7 +2414,7 @@ export async function buildServer(overrides: {
     granted: (id) => memberHasGrant(parseGrants(settingsStore.get('remote_grants')), id, 'settings'),
     // What a PATCH of the same keys sets off, and this device's windows told (a local topic).
     applied: (changed) => {
-      settingsChangedEffects(Object.keys(changed), { db, limits, branchStatus, delivery, updateChannelChanged, alerts, dictation, providersChanged, crewSwitched });
+      settingsChangedEffects(Object.keys(changed), { db, limits, branchStatus, delivery, updateChannelChanged, alerts, dictation, providersChanged, crewSwitched, standing });
       hub.publish(SETTINGS_TOPIC, { event: 'changed', settings: changed });
     },
     // A member's sessions show this device's tags of the same group id or name: read afresh.
@@ -2397,6 +2463,7 @@ export async function buildServer(overrides: {
   });
   hidden.guard(app);
   guardCrews(app, crew);
+  guardRounds(app, standing);
   registerUnknownProviderGuard(app, { providerOf: (id) => memberProviderOf(id), providers: runner.providers });
   registerFederationRoutes(app, federation, () => remote.selfId(), imagesDir, images, (req) => {
     const caller = callerSession(req.headers, controlKey);
@@ -2417,7 +2484,7 @@ export async function buildServer(overrides: {
   registerRoutes(app, {
     db, registry, runner, claudeDirs, transcriptPath, hub, subagents, subagentTranscripts, backgroundTasks, terminals, recentTools, errors,
     images, imagesDir, files, titler, narrator, git, ide, branchStatus, delivery, harness, remote, presence, trees, progress,
-    views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden, crew, crewTemplates, crewSwitched,
+    views, notes, alerts, foreign, browser, contextWindows, dictation, senders, hidden, crew, crewTemplates, crewSwitched, standing,
     // About no one session: the default directory's account. What of another account's goes in, `houston/routes.ts` decides.
     askHouston: (prompt, opts) => askHouston(overrides.titleQueryFn ?? query, prompt, {
       ...opts, claudeExecutablePath: claudeCli.path, env: envForDir(claudeDirs.defaultId()),
@@ -2518,6 +2585,8 @@ export async function buildServer(overrides: {
   // After the routes, which give it the path into a session: a wait that fell
   // due while the server was down fires now.
   limits.start();
+  // After the routes too: a round is started through them.
+  standing.start();
   app.addHook('onClose', (_instance, done) => {
     // First, while the db is still open — and guarded, so nothing it throws
     // can skip the runner and the db below and leave close hanging.
@@ -2534,6 +2603,7 @@ export async function buildServer(overrides: {
       console.warn(`[remote] stop failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     crew.dispose();
+    standing.close();
     limits.dispose();
     // Every login still running is killed: nobody is left to finish it.
     logins.dispose();

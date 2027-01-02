@@ -31,6 +31,8 @@ import { Sidebar } from './panels/Sidebar'
 import { SessionMenuHost } from './panels/SessionContextMenu'
 import { SessionDialogs } from './panels/SessionDialogs'
 import { DetailPanel } from './panels/DetailPanel'
+import { StandingPanel } from './panels/standing/StandingPanel'
+import { useStandingAgents } from './store/standing'
 import { SubagentPanel } from './panels/SubagentPanel'
 import { TaskOutputPanel } from './panels/TaskOutputPanel'
 import { HarnessPanel } from './panels/HarnessPanel'
@@ -208,6 +210,7 @@ export default function App() {
   }, [loadInitial])
 
   useSessionUrl(initialLoadSettled)
+  useStandingAgents()
 
   // `/?new=1` — the stats empty state's CTA, which had to cross a page load to
   // reach this dialog (see `lib/sessionUrl`). The parameter is stripped as the
@@ -404,6 +407,13 @@ export default function App() {
       >
         <ErrorBoundary label="Detail panel">
           <DetailPanel />
+        </ErrorBoundary>
+      </div>
+
+      {/* A standing agent takes the detail panel's place: no session is selected while one is open. */}
+      <div className="absolute inset-y-4 right-4 z-10">
+        <ErrorBoundary label="Standing agent">
+          <StandingPanel widthPx={rawDetailPanelWidth} />
         </ErrorBoundary>
       </div>
 

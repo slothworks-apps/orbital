@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import type { CrewRole, CrewSetup } from '@orbital/shared/crew'
-import { api, type CrewProposalAnswer } from '../lib/api'
+import { api, ApiError, type CrewProposalAnswer } from '../lib/api'
 import {
   crewEnabled, forgetMembers, keepUnchanged, readsCrew, rememberMembers, workingLine, type Crew, type CrewAnswer,
 } from '../lib/crew'
@@ -176,12 +176,16 @@ function putRows(memberId: string, rows: ChatMessage[], read = get().messages[me
   set((s) => ({ messages: { ...s.messages, [memberId]: { rows, read } } }))
 }
 
+/** One page of a session that is in no list: a member's through its lead, a standing agent's round (`leadId` null) by its own id. */
+const pageOf = async (leadId: string | null, id: string, before?: string): Promise<ChatMessage[]> =>
+  leadId === null ? (await api.getMessagesPage(id, { before })).messages : api.crewMemberMessages(leadId, id, before)
+
 /**
  * Follows what a member says, on its session's own topic as an open session
  * is followed. `read` takes the newest page of its file: once at the start,
  * and wherever the topic may have left something out.
  */
-export function followMember(leadId: string, memberId: string): { read: () => Promise<void>; close: () => void } {
+export function followMember(leadId: string | null, memberId: string): { read: () => Promise<void>; close: () => void } {
   let over = false
   /** Its file had something at the last read: what a member is given first is told on no topic. */
   let found = false
@@ -194,7 +198,7 @@ export function followMember(leadId: string, memberId: string): { read: () => Pr
     const mine = ++asked
     underWay = mine
     try {
-      const page = await api.crewMemberMessages(leadId, memberId)
+      const page = await pageOf(leadId, memberId)
       if (over || underWay !== mine) return
       const held = heldRows(memberId)
       const again = get().messages[memberId]?.read === true
@@ -203,7 +207,9 @@ export function followMember(leadId: string, memberId: string): { read: () => Pr
       const ids = new Set(rows.map((m) => m.id))
       found = page.length > 0
       putRows(memberId, [...rows, ...held.filter((m) => !ids.has(m.id) && (!again || late.has(m.id)))], true)
-    } catch {
+    } catch (err) {
+      // A round's conversation is gone for good once history was cleaned.
+      if (!over && leadId === null && err instanceof ApiError && err.status === 404 && heldRows(memberId).length === 0) putRows(memberId, [], true)
       // The next message, or the next connection, asks again.
       if (underWay === mine) found = false
     } finally {
@@ -246,11 +252,11 @@ export function followMember(leadId: string, memberId: string): { read: () => Pr
 }
 
 /** The page before what is held, put above it: how many messages it added, null when it did not come. */
-export async function loadOlderOfMember(leadId: string, memberId: string): Promise<number | null> {
+export async function loadOlderOfMember(leadId: string | null, memberId: string): Promise<number | null> {
   const first = heldRows(memberId)[0]?.id
   if (!first) return 0
   try {
-    const page = await api.crewMemberMessages(leadId, memberId, first)
+    const page = await pageOf(leadId, memberId, first)
     // Closed, or read anew, while it was on its way.
     if (!(memberId in get().messages)) return null
     const rows = heldRows(memberId)
@@ -272,7 +278,7 @@ export interface MemberTranscript {
 }
 
 /** What an open member has said, followed while it is shown. `up`: its device answers. */
-export function useMemberMessages(leadId: string, memberId: string, up: boolean): MemberTranscript {
+export function useMemberMessages(leadId: string | null, memberId: string, up: boolean): MemberTranscript {
   const followed = useRef<ReturnType<typeof followMember> | null>(null)
   useEffect(() => {
     const mine = followMember(leadId, memberId)

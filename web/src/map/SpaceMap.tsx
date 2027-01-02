@@ -18,6 +18,7 @@ import {
   trashDropFor,
   PANEL_GUTTER_PX,
 } from '../store/store'
+import { closeAgent, usePanelOpen } from '../store/standing'
 import { isReadOnly } from '../lib/types'
 import { readoutPlanets, readoutSegments } from './readout'
 import { stateColor, stateDot } from '../lib/stateStyle'
@@ -793,7 +794,7 @@ function PhysicsMap({
   const detailPanelWidth = pairWidths.detailWidthPx
   const sidebarWidth = useOrbital((s) => parseSidebarWidth(s.settings, viewportWidth))
   const resizingPanel = useOrbital((s) => s.ui.resizingPanel ?? false)
-  const selectedId = useOrbital((s) => s.ui.selectedId)
+  const panelOpen = usePanelOpen()
   // Replaced wholesale by every push from main, so the reference is stable
   // between pushes and needs no shallow compare.
   const detachedIds = useOrbital((s) => s.detachedIds)
@@ -815,7 +816,7 @@ function PhysicsMap({
   // edge inset (right:24px) when nothing is selected. No transition while
   // the drag handle is held — the overlays track the pointer with the
   // panel.
-  const overlayRightPx = selectedId ? rightPanelsChromePx + 24 : 24
+  const overlayRightPx = panelOpen ? rightPanelsChromePx + 24 : 24
   // The export's bottom inset (`bottom-6`), raised above the terminal's dock
   // while it is shown, so the dock never covers these (48a).
   const overlayBottomPx = MAP_OVERLAY_BOTTOM_PX + useDockClearancePx()
@@ -829,10 +830,10 @@ function PhysicsMap({
   const mapInsets = useMemo(
     () => ({
       left: sidebarCollapsed ? SIDEBAR_COLLAPSED_PX : sidebarWidth + SIDEBAR_GUTTER_PX,
-      right: selectedId ? rightPanelsChromePx : 0,
+      right: panelOpen ? rightPanelsChromePx : 0,
       top: topInset,
     }),
-    [sidebarCollapsed, sidebarWidth, selectedId, rightPanelsChromePx, topInset]
+    [sidebarCollapsed, sidebarWidth, panelOpen, rightPanelsChromePx, topInset]
   )
   const overlayTransition = resizingPanel
     ? ''
@@ -1133,6 +1134,7 @@ function PhysicsMap({
     if (e.button !== 0) return
     if (draggedRef.current) return
     useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
+    closeAgent()
   }, [])
 
   /**

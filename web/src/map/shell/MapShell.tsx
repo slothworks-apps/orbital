@@ -6,6 +6,7 @@ import {
   resolvePanelPairWidths,
   PANEL_GUTTER_PX,
 } from '../../store/store'
+import { usePanelOpen } from '../../store/standing'
 import { readoutPlanets, readoutSegments } from '../readout'
 import type { SceneModel } from '../sceneModel'
 import { stateColor, stateDot } from '../../lib/stateStyle'
@@ -34,7 +35,7 @@ const SIDEBAR_COLLAPSED_PX = 96
  */
 export function useMapInsets() {
   const settings = useOrbital((s) => s.settings)
-  const selectedId = useOrbital((s) => s.ui.selectedId)
+  const panelOpen = usePanelOpen()
   const sidebarCollapsed = useOrbital((s) => s.ui.sidebarCollapsed)
   // Whatever holds the side slot — an agent's panel or the terminal's (48b).
   const slotWidthPx = useSideSlotWidth()
@@ -57,12 +58,12 @@ export function useMapInsets() {
   const insets = useMemo(
     () => ({
       left: sidebarCollapsed ? SIDEBAR_COLLAPSED_PX : sidebarWidth + SIDEBAR_GUTTER_PX,
-      right: selectedId ? rightPanelsChromePx : 0,
+      right: panelOpen ? rightPanelsChromePx : 0,
       top: topInset,
     }),
-    [sidebarCollapsed, sidebarWidth, selectedId, rightPanelsChromePx, topInset],
+    [sidebarCollapsed, sidebarWidth, panelOpen, rightPanelsChromePx, topInset],
   )
-  return { insets, overlayRightPx: selectedId ? rightPanelsChromePx + 24 : 24 }
+  return { insets, overlayRightPx: panelOpen ? rightPanelsChromePx + 24 : 24 }
 }
 
 /**

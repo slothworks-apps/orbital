@@ -112,6 +112,7 @@ import {
   type FocusedView,
 } from './lib/armedAlert';
 import { RingReplaces } from '@orbital/shared/alerts';
+import { standingNotice } from './lib/standingNotice';
 import { PRESENCE_IDLE_SECONDS, PRESENCE_POLL_MS, presenceReport } from './lib/presence';
 import { probeNotificationPermission } from './lib/notificationPermission';
 import { probeHealth, probeVite } from './lib/probe';
@@ -384,6 +385,8 @@ const ringReplaces = new RingReplaces();
 const ordinaryShown = new Map<string, Notification>();
 /** Settings → Notifications → ARMED ALERT's sound on this Mac; empty is the default. */
 let alertSoundSetting = '';
+/** The settings as last read, for whether a standing agent's results are told. */
+let settingsRead: unknown = null;
 /**
  * The session the main window's panel shows, as its renderer last said
  * (`open-session`); null for none. An armed session open in the focused
@@ -1805,6 +1808,7 @@ async function loadSettings(): Promise<void> {
     const body: unknown = await res.json();
     notifier.setSettings(parseNotificationSettings(body));
     alertSoundSetting = parseAlertSoundSetting(body);
+    settingsRead = body;
     applyUpdateStep(updates.setAutoDownload(parseAutoDownload(body)));
     applyChannel(parseChannelSetting(body));
   } catch {
@@ -1896,6 +1900,7 @@ function startNotifications(): void {
       // An armed alert the server already decided on: played here, once,
       // whatever the windows (spec 2026-12-21-armed-alert-design § 6).
       ringArmedAlert(frame);
+      tellOfResult(frame);
     },
   });
 }
@@ -1991,6 +1996,15 @@ function showNotification(d: SessionNotification): void {
   }
 }
 
+/** A standing agent left a result (spec 2027-01-02-standing-agents-design § Notifications): one notification, which opens the agent. */
+function tellOfResult(frame: unknown): void {
+  const notice = standingNotice(frame, settingsRead);
+  if (!notice || (notifier.current.onlyWhenBackground && BrowserWindow.getFocusedWindow())) return;
+  const n = new Notification({ title: notice.title, body: notice.body, silent: !notifier.current.sound });
+  n.on('click', () => tellMainWindow('open-standing-agent', notice.agentId));
+  n.show();
+}
+
 /** A notification clicked: its session comes forward, in its own window or on the map. */
 function openSessionFromNotification(sessionId: string | null | undefined): void {
   // Decided here, not by the renderer's `select`: a detached session's
@@ -2000,17 +2014,21 @@ function openSessionFromNotification(sessionId: string | null | undefined): void
     focusSessionWindow(click.sessionId);
     return;
   }
+  tellMainWindow('select-session', click.select);
+}
+
+/** Brings the main window forward and has it show `id`; null only brings it. */
+function tellMainWindow(channel: 'select-session' | 'open-standing-agent', id: string | null): void {
   // The window the notification was raised over may be gone by the
   // click (a crashed renderer), so it is looked up now, rebuilt if need
   // be, and brought back from the Dock if it was minimized.
   const main = showWindow();
-  if (!main || !click.select) return;
-  const select = click.select;
+  if (!main || !id) return;
   // A rebuilt window has no renderer to hear it yet.
   if (main.webContents.isLoading()) {
-    main.webContents.once('did-finish-load', () => main.webContents.send('select-session', select));
+    main.webContents.once('did-finish-load', () => main.webContents.send(channel, id));
   } else {
-    main.webContents.send('select-session', select);
+    main.webContents.send(channel, id);
   }
 }
 

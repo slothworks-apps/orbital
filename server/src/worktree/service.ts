@@ -8,6 +8,7 @@
  * from git and from where the live sessions work, each time it is asked.
  */
 
+import { isHiddenPurpose } from '../standing/hidden.js';
 import { appendFileSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
@@ -225,7 +226,7 @@ export class WorktreeService {
       .all() as SessionRow[];
     const out: { row: SessionRow; roots: string[] }[] = [];
     for (const row of rows) {
-      if (row.purpose === 'harness_draft' || this.deps.inSetup?.(row.id)) continue;
+      if (row.purpose === 'harness_draft' || isHiddenPurpose(row.purpose) || this.deps.inSetup?.(row.id)) continue;
       if (sourceOf(ctx, row) !== 'web' || statusOf(ctx, row) === 'ended') continue;
       const workingDir = this.deps.trees?.workingDir(row) ?? row.cwd;
       const others = this.deps.trees?.otherTrees(row, workingDir, ctx.subagents.all(row.id)) ?? [];

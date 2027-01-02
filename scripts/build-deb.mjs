@@ -17,6 +17,7 @@
 //   /usr/lib/orbital/node                      the runtime
 //   /usr/lib/orbital/VERSION                   read by the server at start
 //   /usr/lib/orbital/server/index.mjs          server/dist/index.mjs
+//   /usr/lib/orbital/server/standingCheck.mjs  server/dist/standingCheck.mjs
 //   /usr/lib/orbital/server/drizzle/           server/drizzle
 //   /usr/lib/orbital/web/                      web/dist, served by the server
 //                                              (spec 2026-12-12-windows-and-linux-desktop-design)
@@ -225,6 +226,7 @@ export async function buildDeb({ root, outDir }) {
   const version = packageVersion(read(DESKTOP_PACKAGE), DESKTOP_PACKAGE)
   const built = {
     server: join(root, 'server', 'dist', 'index.mjs'),
+    check: join(root, 'server', 'dist', 'standingCheck.mjs'),
     cli: join(root, 'server', 'dist', 'cli.mjs'),
     drizzle: join(root, 'server', 'drizzle'),
   }
@@ -252,6 +254,7 @@ export async function buildDeb({ root, outDir }) {
 
     writeFileSync(join(lib, 'VERSION'), `${version}\n`)
     copyFileSync(built.server, join(lib, 'server', 'index.mjs'))
+    copyFileSync(built.check, join(lib, 'server', 'standingCheck.mjs'))
     cpSync(built.drizzle, join(lib, 'server', 'drizzle'), { recursive: true })
     copyFileSync(built.cli, join(lib, 'cli.mjs'))
     cpSync(web, join(lib, 'web'), { recursive: true })

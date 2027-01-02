@@ -47,6 +47,9 @@ import { ViewRow, type ViewMaximise } from './ViewRow'
 import { NOTE_ROW_TOOLS, NoteTranscriptRow, noteRowReading, type NoteRowReading } from './NoteTranscriptRow'
 import { PROPOSE_ALERT_TOOL } from '@orbital/shared/alerts'
 import { alertProposalIdOf } from '../lib/alertWords'
+import { PROPOSE_STANDING_TOOL, readStandingProposed } from '@orbital/shared/standing'
+import { standingEnabled } from '../lib/standing'
+import { StandingCard } from './standing/StandingCard'
 import { AlertNoticeRow, AlertProposalCard } from './AlertTranscript'
 import { ViewJumpContext, ViewUpdatedRow } from './ViewParts'
 
@@ -154,6 +157,8 @@ export type TranscriptGroup =
   | { kind: 'denied'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }> }
   /** The agent proposed an armed alert: its card (spec 2026-12-21-armed-alert-design § 7). */
   | { kind: 'alert'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; proposalId: string }
+  /** The agent proposed a standing agent, or a change of one: its card. */
+  | { kind: 'standing'; key: string; item: Extract<TranscriptItem, { kind: 'tool' }>; proposalId: string }
   /**
    * Where a view was before a later call updated it: one line, "<title> ·
    * updated below", that jumps to `targetToolUseId`, the call drawn now.
@@ -227,6 +232,8 @@ export function groupToolRuns(
   alerts = false,
   /** The call the user has just denied, before its result says so. */
   deniedId?: string,
+  /** Standing agents are on here, and this is the computer: the phone has none yet, so there a proposal is an ordinary tool row. */
+  standing = false,
 ): TranscriptGroup[] {
   const groups: TranscriptGroup[] = []
   for (const item of items) {
@@ -256,6 +263,11 @@ export function groupToolRuns(
     const proposalId = alerts && item.toolUse.toolName === PROPOSE_ALERT_TOOL ? alertProposalIdOf(item.toolResult) : null
     if (proposalId) {
       groups.push({ kind: 'alert', key: item.key, item, proposalId })
+      continue
+    }
+    const standingId = standing && item.toolUse.toolName === PROPOSE_STANDING_TOOL ? readStandingProposed(item.toolResult?.text ?? '') : null
+    if (standingId) {
+      groups.push({ kind: 'standing', key: item.key, item, proposalId: standingId })
       continue
     }
     const call = crewCallOf(item.toolUse, item.toolResult)
@@ -625,6 +637,7 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'view-updated':
     case 'note':
     case 'alert':
+    case 'standing':
     case 'sent':
     case 'crew':
     case 'denied':
@@ -632,6 +645,12 @@ function groupMessageIds(group: TranscriptGroup): string {
     case 'model-divider':
       return ''
   }
+}
+
+/** What a proposed standing agent is called, for a card whose proposal is not read. */
+function proposedName({ toolInput }: ChatMessage): string {
+  const name = (toolInput as { name?: unknown } | null)?.name
+  return typeof name === 'string' ? name : ''
 }
 
 /**
@@ -921,11 +940,12 @@ export function TranscriptView({
   const providerName = useOrbital((s) => sessionProviderName(s.sessions[sessionId] ?? {}))
   const profile = useOrbital((s) => sessionProfile(s.sessions[sessionId]))
   const alertsOn = useOrbital((s) => armedAlertShown(s.settings, s.sessions[sessionId]?.alert))
+  const standingOn = useOrbital((s) => surface !== 'phone' && standingEnabled(s.settings))
   // Denied, with the agent's word for it still on its way.
   const deniedId = useDenial((s) => s.asked[sessionId])
   const groups = useMemo(
-    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn, alertsOn, deniedId)),
-    [items, pendingDecisionId, views, notesOn, alertsOn, deniedId],
+    () => insertModelDividers(groupToolRuns(items, pendingDecisionId, views, notesOn, alertsOn, deniedId, standingOn)),
+    [items, pendingDecisionId, views, notesOn, alertsOn, deniedId, standingOn],
   )
 
   // Over the FULL array: `N OF M` counts every compaction held, not only the
@@ -1426,6 +1446,13 @@ export function TranscriptView({
             proposalId={group.proposalId}
             readOnly={readOnly || offline}
             phone={phone}
+          />
+        ) : group.kind === 'standing' ? (
+          <StandingCard
+            sessionId={sessionId}
+            proposalId={group.proposalId}
+            name={proposedName(group.item.toolUse)}
+            readOnly={readOnly || offline}
           />
         ) : group.kind === 'view-updated' ? (
           <ViewUpdatedRow title={group.title} onJump={() => jumpToView(group.viewId)} />

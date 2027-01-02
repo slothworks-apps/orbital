@@ -590,6 +590,130 @@
       "_meta": {
         "anthropic/alwaysLoad": true
       }
+    },
+    {
+      "name": "standing_propose",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "said": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "mission": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "folder": {
+            "type": "string"
+          },
+          "wakes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "every",
+                    "at",
+                    "always",
+                    "manual"
+                  ]
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 9007199254740991
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  }
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "may": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reserve": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "most_waiting": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "round_minutes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "notify": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "said"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
     }
   ],
   "allowedTools": [
@@ -606,7 +730,8 @@
     "mcp__orbital__orbital_read",
     "mcp__orbital__progress_write",
     "mcp__orbital__propose_alert",
-    "mcp__orbital__show_view"
+    "mcp__orbital__show_view",
+    "mcp__orbital__standing_propose"
   ],
   "server": {
     "type": "sdk",
@@ -624,6 +749,7 @@
     "mcp__orbital__progress_write",
     "mcp__orbital__show_view",
     "mcp__orbital__notes_add|mcp__orbital__notes_update|mcp__orbital__notes_remove|mcp__orbital__notes_list",
-    "mcp__orbital__propose_alert"
+    "mcp__orbital__propose_alert",
+    "mcp__orbital__standing_propose"
   ]
 }

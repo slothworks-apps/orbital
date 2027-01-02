@@ -7,6 +7,7 @@
  * came over a channel (`DEVICE_HEADER`) is never forwarded and never gets
  * another member's sessions merged in: no chaining.
  */
+import { isHiddenPurpose } from '../standing/hidden.js';
 import { launchOnMember } from './launch.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -176,7 +177,7 @@ export function registerFederationRoutes(
     const page = payload as { sessions?: unknown[]; ended?: { count: number; latestAt: number | null } };
     if (!page || !Array.isArray(page.sessions)) return payload;
     // The route's filters, as they apply to a session rather than a row.
-    let extra = federation.sessions().filter((s) => !(s.purpose === 'harness_draft' && s.endedAt != null));
+    let extra = federation.sessions().filter((s) => !(s.purpose === 'harness_draft' && s.endedAt != null) && !isHiddenPurpose(s.purpose));
     if (q.source) extra = extra.filter((s) => s.source === q.source);
     if (q.q) extra = extra.filter((s) => (typeof s.title === 'string' ? s.title : '').toLowerCase().includes(q.q.toLowerCase()));
     if (q.tag) {

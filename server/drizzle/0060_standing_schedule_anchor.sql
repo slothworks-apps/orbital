@@ -1,0 +1,1 @@
+ALTER TABLE `standing_agents` ADD `scheduled_at` integer;

@@ -17,6 +17,8 @@ import { useCommand } from '../lib/commands'
 import { activeRows, partitionSessions } from '../lib/sidebarOrder'
 import { groupState, type SessionGroup } from '../lib/galaxies'
 import { clickPicks, toggleFold, unfoldGroup, useGalaxyUi } from '../store/galaxies'
+import { useStanding } from '../store/standing'
+import { StandingRows } from './standing/StandingRows'
 import { GroupNameField, useGroups } from './GroupLayer'
 import { reportError } from '../lib/errors'
 import { hasDesktopBridge } from '../lib/desktop'
@@ -631,6 +633,7 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
   const search = useOrbital((s) => s.ui.search)
   const sourceFilter = useOrbital((s) => s.ui.sourceFilter)
   const selectedId = useOrbital((s) => s.ui.selectedId)
+  const standing = useStanding((s) => s.agents.length)
   const detachedIds = useOrbital((s) => s.detachedIds)
 
   const setSearch = useOrbital((s) => s.setSearch)
@@ -1097,6 +1100,13 @@ export function Sidebar({ observerFactory = defaultObserverFactory, showSettings
             )
           })}
         </ul>
+
+        {standing > 0 && (
+          <>
+            <SectionHeading label="STANDING" count={standing} />
+            <StandingRows />
+          </>
+        )}
 
         <SectionHeading label="HISTORY" headingRef={historyHeadingRef} />
         <ul className="flex flex-col gap-0.5 px-2" aria-label="Session history">

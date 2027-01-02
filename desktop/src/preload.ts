@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('orbitalDesktop', {
   onSelectSession(cb: (id: string) => void) {
     ipcRenderer.on('select-session', (_e, id) => cb(String(id)));
   },
+  /** A standing agent's notification was clicked. */
+  onOpenStandingAgent(cb: (id: string) => void) {
+    ipcRenderer.on('open-standing-agent', (_e, id) => cb(String(id)));
+  },
   // The renderer is the only thing that writes settings, so it is also the
   // only thing that can tell main.ts the notification rows moved. Carries no
   // payload: main re-reads `GET /api/settings` rather than trust a message

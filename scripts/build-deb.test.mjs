@@ -29,6 +29,7 @@ test('a checkout without the built web app is refused before anything is fetched
   const root = checkout({
     'desktop/package.json': JSON.stringify({ version: '1.2.3' }),
     'server/dist/index.mjs': '',
+    'server/dist/standingCheck.mjs': '',
     'server/dist/cli.mjs': '',
     'server/drizzle/0000.sql': '',
   })
