@@ -75,8 +75,8 @@ A member of a crew gets none of this: its work comes from the lead.
 
 - For: who repeats the same kind of work, release after release.
 - Lives: with harnesses, a regular setting that is off by default.
-- An existing user with harnesses on notices: a session may show a card that
-  offers one of their templates. Nothing starts without them.
+- An existing user notices: nothing. Templates from before the update are at
+  `never` until the user changes them; new ones start at `offer`.
 - Can be set: per template, as above.
 
 ## Phone
