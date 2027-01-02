@@ -287,3 +287,23 @@ it('in the CLI\'s options the check is a PreToolUse hook without a matcher, and 
 - [x] **Step 2:** Kill the server in the middle of a round and start it again. Expected: that round cut off, the next one on time.
 - [x] **Step 3:** Changelog line, `docs/domains/orbital-features.md`, a domain document for standing agents, this plan `done`, the draft PRs #244 and #245 told what replaces them (asked first; still open).
 - [x] **Step 4:** Whole server, web and desktop suites, type checks, lint, `atlas validate`. **Step 5: Commit** and ask about the version and the PR.
+
+## Review follow-up
+
+The review of part 1 (its security and robustness findings) is fixed here, with
+the rulings in [[a-round-is-checked-in-its-text-and-by-its-programs]] and the
+domain document. What the spec has in stage 1 and this part does not build is
+given to a later part, so that it is not dropped without a decision:
+
+| in the spec, not built here | goes to |
+|---|---|
+| "New standing agent" by hand: the same card, empty | part 2, with the card's editing of matters and variants |
+| *Continue as a session* from a round: a copy the user talks to | part 2, with the round's conversation as matters |
+| A round proposing its own shorter or later next waking | part 2, with lessons, as the agent's own proposal |
+| Orbital noticing that a result's PR was merged or closed, so that it stops waiting | part 2, with results and matters that wait until dealt with |
+| Changing how many rounds run at once (`ROUNDS_AT_ONCE` is fixed at 2) | part 3, with the device's other settings and keeping awake |
+
+Left open, in the domain document: old empty rounds are not capped, worktrees
+with unfinished work are kept until removed, and the live round of the shims
+under the real CLI was not run here, because an empty config directory has no
+sign-in (see the report of this change).
