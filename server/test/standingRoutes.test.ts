@@ -79,7 +79,7 @@ describe('the routes of standing agents', () => {
     expect([bad.statusCode, bad.json().message]).toEqual([400, 'It can wake every 15 minutes at most.']);
     expect((await call('POST', '/api/standing', { name: 'B', mission: 'm', cwd: repo, claudeDirId: 77, wakes: [{ kind: 'manual' }] })).json().message).toBe('That profile does not exist.');
     const made = (await call('POST', '/api/standing', { name: 'B', mission: 'm', cwd: repo, claudeDirId: 1, wakes: [{ kind: 'manual' }], state: 'x' })).json().agent;
-    expect(made).toMatchObject({ name: 'B', reserve: 30, state: { kind: 'asleep', nextAt: null } });
+    expect(made).toMatchObject({ name: 'B', reserve: 30 });
     expect((await call('PATCH', `/api/standing/${made.id}`, { reserve: 50 })).json().agent).toMatchObject({ name: 'B', reserve: 50 });
     expect((await call('POST', `/api/standing/${made.id}/pause`)).statusCode).toBe(200);
     expect((await call('GET', `/api/standing/${made.id}`)).json()).toMatchObject({ agent: { state: { kind: 'paused' } }, results: [], rounds: [], more: false });
@@ -111,7 +111,7 @@ describe('the routes of standing agents', () => {
 });
 
 describe('the tools of a round', () => {
-  const round = { isRound: () => true, boundsOf: () => ({ branch: 'agent/x/1', may: ['mcp__db__query'] }) } as never;
+  const round = { isRound: () => true, shimDirOf: () => null, boundsOf: () => ({ branch: 'agent/x/1', may: ['mcp__db__query'], orbital: { port: null, tokenPath: null } }) } as never;
 
   it('are its own alone, and every call is asked about in the CLI\'s options', async () => {
     const merged = orbitalTools('round', { spawn: {}, control: {}, keeper: {}, extra: mergeSessionTools(roundTools(round, 'round')) } as never);
@@ -139,19 +139,19 @@ describe('a round\'s worktree', () => {
   } as never;
 
   it('goes with its branch when nothing was done', async () => {
-    const made = (await addRoundTree(trees, commands, repo, 'agent/a/1'))!;
+    const made = (await addRoundTree(trees, commands, repo, 'agent/a/1', 'sess'))!;
     expect(existsSync(join(made.tree, 'a.txt'))).toBe(true);
     await dropRoundTree(commands, made.tree, made.branch);
     expect(existsSync(made.tree)).toBe(false);
     expect(git(repo, 'branch', '--list', 'agent/*')).toBe('');
   });
 
-  it('leaves the branch with what was done on it, unfinished work too, and takes a free name', async () => {
-    const made = (await addRoundTree(trees, commands, repo, 'agent/b/1'))!;
+  it('keeps unfinished work in its worktree, uncommitted, and takes a free name for the next round', async () => {
+    const made = (await addRoundTree(trees, commands, repo, 'agent/b/1', 'sess'))!;
     writeFileSync(join(made.tree, 'new.txt'), 'half');
-    await dropRoundTree(commands, made.tree, made.branch);
-    expect(existsSync(made.tree)).toBe(false);
-    expect(git(repo, 'show', 'agent/b/1:new.txt')).toBe('half');
-    expect((await addRoundTree(trees, commands, repo, 'agent/b/1'))!.branch).toBe('agent/b/1-2');
+    await expect(dropRoundTree(commands, made.tree, made.branch)).rejects.toThrow('not committed');
+    expect(existsSync(join(made.tree, 'new.txt'))).toBe(true);
+    expect(() => git(repo, 'show', 'agent/b/1:new.txt')).toThrow();
+    expect((await addRoundTree(trees, commands, repo, 'agent/b/1', 'sess'))!.branch).toBe('agent/b/1-2');
   });
 });

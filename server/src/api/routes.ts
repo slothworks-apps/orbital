@@ -3629,7 +3629,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const { standing } = ctx;
     const rowOfRound = (id: string) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get();
     standing.useHost({
-      addTree: (cwd, branch) => addRoundTree(worktrees, new GitCommands(), cwd, branch),
+      addTree: (cwd, branch, sessionId) => addRoundTree(worktrees, new GitCommands(), cwd, branch, sessionId),
       // Nobody is there to answer a prompt: what holds a round is the check before each call (`standing/guard.ts`).
       launch: ({ claudeDirId, model, ...round }) => launchSession({
         ...round, claudeDirId, ...(model ? { model } : {}), permissionMode: 'bypassPermissions', purpose: 'standing_round',
