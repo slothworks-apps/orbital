@@ -130,6 +130,8 @@ import { HarnessTemplatesSection } from './HarnessTemplates'
 import { CrewTemplatesSection } from './crewTemplates/CrewTemplatesSection'
 import { forgetPlaces } from '../map/placesStore'
 import { CREW_ENABLED_KEY, crewEnabled } from '../lib/crew'
+import { NOTIFY_STANDING_KEY, STANDING_ENABLED_KEY } from '@orbital/shared/standing'
+import { standingEnabled } from '../lib/standing'
 import { DevicesSection } from './DevicesSection'
 import { BrowserBridgeLabsRow, BrowserBridgeSection } from './BrowserBridgeSection'
 import { ForkInstructionsGroup, ForkLabsRow } from './ForkSettingsRows'
@@ -426,6 +428,7 @@ const SECTION_KEYS = {
     NOTIFICATION_SETTING_KEYS.needsInput,
     NOTIFICATION_SETTING_KEYS.sessionEnded,
     NOTIFICATION_SETTING_KEYS.sessionFailed,
+    NOTIFY_STANDING_KEY,
   ],
   delivery: [NOTIFICATION_SETTING_KEYS.sound, NOTIFICATION_SETTING_KEYS.onlyWhenBackground],
   approving: ['permission_guard_gesture', 'questions_review_before_send'],
@@ -439,6 +442,7 @@ const SECTION_KEYS = {
     OWN_PLACES_KEY,
     GALAXIES_ENABLED_KEY,
     CREW_ENABLED_KEY,
+    STANDING_ENABLED_KEY,
     WALKTHROUGH_ENABLED_KEY,
     NARRATE_MODEL_KEY,
     NARRATE_COMMENTARY_KEY,
@@ -1600,6 +1604,19 @@ export function Settings({ open, onClose }: SettingsProps) {
                           onChange={saveNotifyRow('sessionFailed')}
                         />
                       </Row>
+                      {standingEnabled(settings) && (
+                        <Row
+                          title="A standing agent leaves a result"
+                          setting={NOTIFY_STANDING_KEY}
+                          desc="Only from an agent that is set to tell you. A round with nothing new never does."
+                        >
+                          <Toggle
+                            aria-label="A standing agent leaves a result"
+                            checked={settings[NOTIFY_STANDING_KEY] !== 'false'}
+                            onChange={(checked) => void patchAndSet({ [NOTIFY_STANDING_KEY]: checked ? 'true' : 'false' })}
+                          />
+                        </Row>
+                      )}
 
                       </ScopeSection>
                       <ScopeSection keys={SECTION_KEYS.delivery}>
@@ -1824,6 +1841,19 @@ export function Settings({ open, onClose }: SettingsProps) {
                           checked={crewEnabled(settings)}
                           onChange={(checked) =>
                             void patchAndSet({ [CREW_ENABLED_KEY]: checked ? 'true' : 'false' })
+                          }
+                        />
+                      </Row>
+                      <Row
+                        title="Standing agents"
+                        setting={STANDING_ENABLED_KEY}
+                        desc="Agents that wake by themselves, work in rounds and leave you results. Ask for one in any session; it starts once you approve its card. A round uses your plan as a session does, and works without asking you. Switching it off stops the rounds at work; the agents and their records stay."
+                      >
+                        <Toggle
+                          aria-label="Standing agents"
+                          checked={standingEnabled(settings)}
+                          onChange={(checked) =>
+                            void patchAndSet({ [STANDING_ENABLED_KEY]: checked ? 'true' : 'false' })
                           }
                         />
                       </Row>

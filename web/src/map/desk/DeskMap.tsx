@@ -12,6 +12,7 @@ import {
   trashDropFor,
   useOrbital,
 } from '../../store/store'
+import { closeAgent } from '../../store/standing'
 import { sendCompactAware, useCompactionUi } from '../../store/compaction'
 import {
   gateWaits,
@@ -437,6 +438,7 @@ export function DeskMap() {
       onClick={(e) => {
         if (e.target === e.currentTarget || (e.target as Element).hasAttribute('data-desk-floor'))
           useOrbital.setState((s) => (s.ui.selectedId ? { ui: { ...s.ui, selectedId: null } } : s))
+          closeAgent()
       }}
     >
       {/* 41a floor: a faint nebula and no stars — stars belong to Planets. */}
