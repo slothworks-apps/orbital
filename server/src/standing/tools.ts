@@ -66,7 +66,7 @@ export function proposeTools(service: StandingService, sessionId: string, at: { 
         agent_id: z.string().optional().describe('The standing agent to change. Leave out for a new one.'),
         name: z.string().max(STANDING_NAME_MAX).optional().describe('Short, as it stands in a list. Needed for a new one.'),
         mission: z.string().max(STANDING_MISSION_MAX).optional().describe(
-          'What it should do, whole: a round knows nothing of this conversation. Where to look, what counts as worth doing, what to leave. In the user\'s language. Needed for a new one.',
+          'What it should do, whole: a round knows nothing of this conversation. Where to look, what counts as worth doing, what to leave. In a repository Orbital gives each round a worktree and a branch of its own and lets it push only that branch, so say nothing of making, naming or cleaning up either. It keeps notes between rounds, and rounds come slower while there is nothing new. In the user\'s language. Needed for a new one.',
         ),
         folder: z.string().optional().describe('The absolute path it works in. Leave out for yours.'),
         wakes: z.array(wakeShape).optional().describe('When it works: every N minutes, at times of day, always (one round after another), or manual. Default every day at 08:00.'),

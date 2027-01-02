@@ -1,3 +1,4 @@
+import type { StandingAgent, StandingDraft, StandingProposal, StandingView } from '@orbital/shared/standing'
 import type { CrewAgentFile, CrewRole, CrewSetup, CrewTemplate, CrewTemplateBody, CrewView } from '@orbital/shared/crew'
 import type { EndGalaxyResult, SessionGalaxy } from '@orbital/shared/galaxies'
 import { leadOfMember } from './crew'
@@ -919,6 +920,33 @@ export const api = {
    */
   async reopenSession(id: string, opts: { cutOff?: true } = {}): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('POST', apiPath`/api/sessions/${id}/reopen`, opts.cutOff ? opts : undefined)
+  },
+
+  // Standing agents (spec 2027-01-02-standing-agents-design): this device's own.
+  async standingAgents(): Promise<StandingAgent[]> {
+    return (await request<{ agents: StandingAgent[] }>('GET', '/api/standing')).agents
+  },
+  /** `before`: the start of the oldest round held, for older ones. */
+  async standingAgent(id: string, before?: number): Promise<StandingView> {
+    return request('GET', apiPath`/api/standing/${id}` + (before === undefined ? '' : `?before=${before}`))
+  },
+  async changeStandingAgent(id: string, draft: Partial<StandingDraft>): Promise<void> {
+    await request('PATCH', apiPath`/api/standing/${id}`, draft)
+  },
+  async deleteStandingAgent(id: string): Promise<void> {
+    await request('DELETE', apiPath`/api/standing/${id}`)
+  },
+  async standingAction(id: string, action: 'run' | 'pause' | 'resume' | 'opened'): Promise<void> {
+    await request('POST', apiPath`/api/standing/${id}/${action}`)
+  },
+  async standingResultSeen(resultId: string): Promise<void> {
+    await request('POST', apiPath`/api/standing/results/${resultId}/seen`)
+  },
+  async standingProposal(id: string): Promise<StandingProposal> {
+    return (await request<{ proposal: StandingProposal }>('GET', apiPath`/api/standing/proposals/${id}`)).proposal
+  },
+  async answerStandingProposal(id: string, answer: { approved: boolean; draft?: StandingDraft }): Promise<void> {
+    await request('POST', apiPath`/api/standing/proposals/${id}`, answer)
   },
 
   // Crews (spec 2026-12-29-crew-design). Everything goes through the lead's id.
