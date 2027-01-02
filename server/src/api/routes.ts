@@ -16,9 +16,10 @@ import { and, desc, eq, inArray, ne, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { derivedTitle, readTranscriptFile } from '../transcript/parser.js';
+import { derivedTitle } from '../transcript/parser.js';
 import { UNOWNED_CLAUDE_DIR_ID } from '../claudeDirs/paths.js';
-import { presentBranch, readTranscriptBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
+import { TranscriptReader } from '../transcript/reader.js';
+import { presentBranch, withSentRewinds, type BranchRead } from '../transcript/rewind.js';
 import { RewindStore, type PendingRewind } from '../rewind/store.js';
 import { effectiveTagIds, regenerateRuleTags, matchRule } from '../tags/rules.js';
 import { registerForkRoutes } from '../fork/routes.js';
@@ -618,6 +619,9 @@ const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'imag
  */
 export const TRANSCRIPT_CACHE_SESSIONS = 3;
 
+/** How often one transcript is read whole again for pictures the image store dropped. */
+const RESTORE_EVERY_MS = 10 * 60_000;
+
 /**
  * How many (session, path) answers of "did the transcript name it" the file
  * viewer keeps. Each is a stamp and a boolean, so the cap can be generous:
@@ -751,8 +755,8 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return git && !git.detached && !git.defaultBranch ? git.ref : null;
     },
   });
-  /** Parsed transcripts by path, so paging back does not re-parse per page. */
-  const transcriptMessages = new StampedCache<BranchRead>(TRANSCRIPT_CACHE_SESSIONS);
+  /** Parsed transcripts by path, so neither paging back nor a new message reads a file whole again. */
+  const transcripts = new TranscriptReader(TRANSCRIPT_CACHE_SESSIONS, ctx.images);
   /** Pending and sent rewinds (spec 2026-09-29-rewind-design § Pending rewind). */
   const rewindStore = new RewindStore(db);
   /** Walkthrough spines by transcript path; selecting a session asks for one. */
@@ -1078,7 +1082,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       await conversations.load((req.params as { id: string }).id);
     } catch (err) {
       await reply.code(503).send(historyUnavailable(err));
+      return;
     }
+    await warmTranscript((req.params as { id: string }).id);
   };
 
   /**
@@ -1108,7 +1114,6 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       return { messages: conversations.whole(id).messages, targets: new Map(), order: new Map(), forks: [] };
     }
     const path = ctx.transcriptPath(id, row.project_dir, row.claude_dir_id);
-    const stamp = fileStamp(path);
     // Cached as finished wire messages rather than raw entries, so a page
     // also skips `entriesToMessages` and the image decoding inside it. Only
     // the live branch: a rewind's abandoned turns and an interrupt's dangling
@@ -1116,14 +1121,45 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // branch). What the rewind feature reads off the branch — the pickable
     // messages, the forks — comes from the same read.
     const empty: BranchRead = { messages: [], targets: new Map(), order: new Map(), forks: [] };
-    if (stamp === null) return empty;
-    return transcriptMessages.get(path, stamp, () => {
-      try {
-        return readTranscriptBranch(readTranscriptFile(path), ctx.images);
-      } catch {
-        return empty;
-      }
-    });
+    try {
+      return transcripts.read(path);
+    } catch {
+      return empty;
+    }
+  }
+
+  /** Reads a session's file ahead of `readBranchOf`, letting other requests in meanwhile: a large one takes a second. */
+  async function warmTranscript(id: string): Promise<void> {
+    const path = transcriptFileOf(id);
+    // A file that is not there, or cannot be read: `readBranchOf` answers for it.
+    if (path) await transcripts.warm(path).catch(() => {});
+  }
+
+  function transcriptFileOf(id: string): string | null {
+    const row = db
+      .select({ project_dir: sessions.projectDir, claude_dir_id: sessions.claudeDirId, provider: sessions.provider })
+      .from(sessions)
+      .where(eq(sessions.id, id))
+      .get();
+    return row && !keepsHistory(row.provider) ? ctx.transcriptPath(id, row.project_dir, row.claude_dir_id) : null;
+  }
+
+  /** When each transcript was last read whole for a picture the store had dropped. */
+  const restored = new Map<string, number>();
+
+  /**
+   * The image store has a cap and drops its oldest files. A page that names a
+   * dropped one has the transcript read whole, which stores it again under the same
+   * name. Not more often than `RESTORE_EVERY_MS`, as a session whose
+   * own images pass the cap would never be done.
+   */
+  async function restoreImages(id: string, page: readonly ChatMessage[]): Promise<void> {
+    const path = transcriptFileOf(id);
+    if (!path || Date.now() - (restored.get(path) ?? -Infinity) < RESTORE_EVERY_MS) return;
+    if (!page.some((m) => m.images?.some((image) => ctx.images.entry(image.ref) === null))) return;
+    restored.set(path, Date.now());
+    transcripts.forget(path);
+    await warmTranscript(id);
   }
 
   const compactionFailuresOf = (id: string) =>
@@ -1231,6 +1267,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
         return reply.code(503).send(historyUnavailable(err));
       }
     }
+    await warmTranscript(id);
     const messages = presentTranscript(id);
     if (!messages) return reply.code(404).send({ error: 'not found' });
     // A `before` cursor this transcript does not contain is answered with an
@@ -1245,6 +1282,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     const end = q.before ? messages.findIndex((m) => m.id === q.before) : messages.length;
     if (end === -1) return { messages: [] };
     const page = messages.slice(Math.max(0, end - limit), end);
+    await restoreImages(id, page);
     if (q.before) return { messages: page };
     // The newest page also carries what the file cannot: the messages sent
     // that the CLI holds and has not written yet, and the live notice the

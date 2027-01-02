@@ -4,6 +4,10 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.61.1] — 2027-01-02
+### Fixed
+- Long conversations open faster, and a new message no longer makes Orbital read the whole conversation again. On the largest ones everything used to stop for a second or more.
+
 ## [0.61.0] — 2027-01-01
 ### Added
 - Crew (experimental): change a crew that already runs. Edit crew… in its menu changes its roles, how many members it may have and what the lead is told; Remove… on a member ends it and frees its place.
