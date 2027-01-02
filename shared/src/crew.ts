@@ -62,6 +62,12 @@ export interface CrewTemplate extends CrewTemplateBody {
   updatedAt: number;
 }
 
+/** A template as it is picked from on the phone: an answer with all of them fits one frame. */
+export interface CrewTemplateBrief extends Pick<CrewTemplate, 'id' | 'name' | 'description' | 'scope' | 'limit'> {
+  /** The names of its roles. */
+  roles: string[];
+}
+
 /** An agent file a role can be started from. The role is a copy. */
 export interface CrewAgentFile {
   name: string;

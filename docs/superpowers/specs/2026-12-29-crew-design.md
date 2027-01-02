@@ -297,9 +297,12 @@ Built for the phone in part. A crew is one row in the list, and so is an
 ordinary group, which unfolds to its sessions. The user
 writes to the lead, answers members' permission requests and reads the
 list of members with their state. Editing a crew that runs
-and removing a member come to it with the rewritten app. The template editor, editing
-a proposal and starting a crew stay on the computer: setting one up is desk work, and the feature is an
-experiment.
+and removing a member come to it with the rewritten app, and so does making a
+session that runs a crew: from a template, or with the lead proposing one.
+It was left out at first as desk work, until a user away from the computer
+had no way to ask for one. It picks from `GET /api/sessions/:id/crew/templates`,
+which leaves the long texts out. Writing templates and editing a proposal
+stay on the computer.
 
 It needs a read route for the crew on the allowlist and an entry in
 `MAC_FEATURES`. Against an older Mac the phone shows nothing of it. An

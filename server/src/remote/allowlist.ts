@@ -73,8 +73,10 @@ export const ALLOWED_ROUTES: readonly (readonly [method: string, template: strin
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/allow', 'sessions'],
   ['POST', '/api/sessions/:id/alert/proposals/:proposalId/decline', 'sessions'],
   // A crew, all of it by its lead's id: who is in it, what a member wrote, answering and stopping one, and the lead's
-  // proposal (spec 2026-12-29-crew-design § Phone). Making a session a lead and the templates stay on the computer that runs it.
+  // proposal (spec 2026-12-29-crew-design § Phone). Writing templates stays on the computer.
   ['GET', '/api/sessions/:id/crew', 'sessions'],
+  ['POST', '/api/sessions/:id/crew', 'sessions'],
+  ['GET', '/api/sessions/:id/crew/templates', 'sessions'],
   ['GET', '/api/sessions/:id/crew/members/:memberId/messages', 'sessions'],
   ['POST', '/api/sessions/:id/crew/members/:memberId/decision/:decisionId', 'sessions'],
   ['POST', '/api/sessions/:id/crew/members/:memberId/stop', 'sessions'],

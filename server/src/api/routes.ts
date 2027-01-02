@@ -3605,6 +3605,7 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
       crew, templates: ctx.crewTemplates,
       shape: (row) => toApiSession(ctx, row),
       sessionExists: (id) => db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get() !== undefined,
+      cwdOf: (id) => db.select({ cwd: sessions.cwd }).from(sessions).where(eq(sessions.id, id)).get()?.cwd ?? null,
       isAgents: (req) => isControlRequest(req.headers, ctx.controlKey),
       agentFiles: (cwd) => agentFiles(claudeDirPathOf(claudesDefaultId()), cwd),
       restartForTools: async (id) => {

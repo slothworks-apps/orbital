@@ -58,6 +58,7 @@ const ASKS_NOTHING: string[] = [
   'GET /api/sessions/:id/crew',
   'GET /api/sessions/:id/crew/members/:memberId/messages',
   'GET /api/sessions/:id/crew/setup',
+  'GET /api/sessions/:id/crew/templates',
   'GET /api/sessions/:id/fork-check',
   'GET /api/sessions/:id/harness',
   'GET /api/sessions/:id/harness/steps/:index/diff',

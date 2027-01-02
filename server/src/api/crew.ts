@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sessionOfRequest } from '@orbital/shared/remote/segments';
-import type { CrewAgentFile, CrewProposal, CrewRole, CrewTemplateBody, CrewView } from '@orbital/shared/crew';
+import type { CrewAgentFile, CrewProposal, CrewRole, CrewTemplateBody, CrewTemplateBrief, CrewView } from '@orbital/shared/crew';
 import { providerNameOf } from '@orbital/shared/providers';
 import { CrewRefusal, type CrewService } from '../crew/service.js';
 import { EXAMPLE_TEMPLATES, type Checked, type CrewTemplates } from '../crew/templates.js';
@@ -52,6 +52,8 @@ export interface CrewRouteDeps {
   templates: CrewTemplates;
   shape: (row: SessionRow) => ApiSession;
   sessionExists: (id: string) => boolean;
+  /** Where a session works: its project's templates are offered too. */
+  cwdOf: (id: string) => string | null;
   /** Whether the request is a session's own and not the user's. */
   isAgents: (req: FastifyRequest) => boolean;
   agentFiles: (cwd: string | null) => CrewAgentFile[];
@@ -149,6 +151,17 @@ export function registerCrewRoutes(app: FastifyInstance, deps: CrewRouteDeps): v
     if (!picked.ok) throw new CrewRefusal(picked.error, 'invalid_template');
     if (!crew.isEquipped(lead(req))) await deps.restartForTools(lead(req));
     crew.startFor(lead(req), picked.value);
+  }));
+
+  // What the phone picks from. By the session, so that the computer it runs on answers.
+  app.get('/api/sessions/:id/crew/templates', (req, reply) => asUser(req, reply, () => {
+    if (!crew.isEnabled()) throw new CrewRefusal('Crew is switched off in Orbital\'s Settings.', 'crew_off');
+    if (!deps.sessionExists(lead(req))) throw new CrewRefusal('There is no such session.', 'not_found');
+    const cwd = deps.cwdOf(lead(req));
+    return {
+      templates: templates.list(cwd?.startsWith('/') ? cwd : undefined).map(({ id, name, description, scope, limit, roles }): CrewTemplateBrief =>
+        ({ id, name, description: cut(description, BRIEF_REPORT_CHARS), scope, limit, roles: roles.map((r) => r.name) })),
+    };
   }));
 
   app.get('/api/crew/templates', (req) => {
