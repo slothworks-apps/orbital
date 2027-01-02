@@ -163,7 +163,7 @@ export function HarnessTemplatesSection({
     setSavedJustNow(false)
     setEditing((prev) => ({
       id: template.id,
-      isDraft: template.draft,
+      isDraft: template.draft || template.byAgent === true,
       original: draft,
       originalScope: template.scope,
       draft,
@@ -229,7 +229,7 @@ export function HarnessTemplatesSection({
       const draft = toEditorDraft(kept)
       setEditing((prev) =>
         prev && {
-          ...prev, id: kept.id, isDraft: kept.draft, original: draft, originalScope: kept.scope, draft, scope: kept.scope,
+          ...prev, id: kept.id, isDraft: kept.draft || kept.byAgent === true, original: draft, originalScope: kept.scope, draft, scope: kept.scope,
           originalRing: ringStepsOf(kept),
         },
       )
@@ -257,8 +257,8 @@ export function HarnessTemplatesSection({
     setMoving(null)
     if (scopeKey(scope) === scopeKey(t.scope)) return
     try {
-      // PUT clears the draft mark unless told otherwise; a move is not a Save.
-      upsert(await api.updateHarnessTemplate(t.id, { ...toBody(toEditorDraft(t), scope), draft: t.draft }))
+      // PUT clears the marks unless told otherwise; a move is not a Save.
+      upsert(await api.updateHarnessTemplate(t.id, { ...toBody(toEditorDraft(t), scope), draft: t.draft, byAgent: t.byAgent }))
       onSaved()
     } catch (err) {
       reportError(err, 'Failed to move the template')
@@ -384,7 +384,8 @@ export function HarnessTemplatesSection({
           onScopeChange={(scope) => setEditing((prev) => prev && { ...prev, scope })}
           cameFromRoot={cameFromRoot}
           // Poured into this editor, unsaved: the template keeps its id and scope.
-          onFill={(draft) => setEditing((prev) => prev && { ...prev, draft, revision: prev.revision + 1 })}
+          // Who may start it is the user's choice, which a drafted text says nothing of.
+          onFill={(draft) => setEditing((prev) => prev && { ...prev, draft: { ...draft, agentStart: prev.draft.agentStart }, revision: prev.revision + 1 })}
         />
         {dialogs}
       </div>

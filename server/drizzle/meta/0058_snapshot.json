@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "85c4359d-21bb-4485-8dcf-39f0a366131e",
+  "id": "99daf448-0dbf-43d1-9a7d-a2bf48855bc2",
   "prevId": "2d3c46e4-1b39-4869-b263-b111fe6d943e",
   "tables": {
     "alert_log": {
@@ -1734,6 +1734,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'offer'"
+        },
+        "by_agent": {
+          "name": "by_agent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {},

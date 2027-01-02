@@ -180,7 +180,8 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
     [settings, action, toolName, input],
   )
   const summary = change ? null : inputSummary(decision.input)
-  const detail = plan || change ? null : inputDetail(decision.input)
+  const checklist = checklistOf(decision)
+  const detail = plan || change ? null : checklist ?? inputDetail(decision.input)
   const headline = decisionHeadline(decision, sessionProviderName(session ?? {}))
   const live = mode === 'interactive'
   // Canvas 20b C: the bridge asked us to default to "no" on this one. The
@@ -274,7 +275,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
 
         {detail && !summary && (
           <div className={`mt-[10px] ${frame}`}>
-            <div className={MONO_EYEBROW}>{checklistOf(decision.input) ? 'STEPS' : 'INPUT'}</div>
+            <div className={MONO_EYEBROW}>{checklist ? 'STEPS' : 'INPUT'}</div>
             <pre className={`${MONO_BLOCK} max-h-[160px] p-2.5`}>{detail}</pre>
           </div>
         )}

@@ -4,7 +4,7 @@ All notable changes to the phone app, on Android and on iOS. Format: [Keep a Cha
 
 ## [Unreleased]
 ### Added
-- Harness (experimental): when a session offers to start one of your harnesses, its card lists the steps and says which wait for your OK. Needs a Mac that offers them.
+- Harness: when a session offers to start one of your harnesses, its card lists the steps and says which wait for your OK. Needs a Mac that offers them.
 
 ## [0.35.2] — 2027-01-02
 ### Changed

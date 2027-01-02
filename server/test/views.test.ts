@@ -9,6 +9,7 @@ import { sessions } from '../src/db/schema.js';
 import { createPhoneFileReader } from '../src/remote/phoneFiles.js';
 import { Runner, type PendingDecision } from '../src/runner/runner.js';
 import { claudeSessionTools } from '../src/providers/claude/sessionTools.js';
+import { tool } from '../src/providers/tools.js';
 import { ORBITAL_TOOL_TIMEOUT_MS, orbitalMcpServer } from '../src/providers/claude/toolServer.js';
 import { cleanTitle, entriesToMessages, parseTranscript } from '../src/transcript/parser.js';
 import {
@@ -552,6 +553,8 @@ describe("Orbital's MCP server", () => {
   it("carries its own tool-call timeout only with show_view, so the user's MCP_TOOL_TIMEOUT cannot cut a waiting view", () => {
     const { service } = makeService();
     expect(orbitalMcpServer(claudeSessionTools(service.sessionTools('s1')!))).toMatchObject({ type: 'sdk', timeout: ORBITAL_TOOL_TIMEOUT_MS });
+    const waits = tool('harness_start', '', {}, async () => ({ content: [] }), { asks: false });
+    expect(orbitalMcpServer(claudeSessionTools({ tools: [waits] }))).toMatchObject({ timeout: ORBITAL_TOOL_TIMEOUT_MS });
     expect(orbitalMcpServer(claudeSessionTools({ tools: [] }))).not.toHaveProperty('timeout');
   });
 });

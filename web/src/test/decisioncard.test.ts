@@ -7,6 +7,7 @@ import {
   declineVerdict,
   decisionChipLabel,
   decisionHeadline,
+  checklistOf,
   inputDetail,
   inputSummary,
   planText,
@@ -109,6 +110,18 @@ describe('inputDetail', () => {
     const cyclic: Record<string, unknown> = { a: 1 }
     cyclic.self = cyclic
     expect(inputDetail(cyclic)).toBeTruthy()
+  })
+})
+
+describe('checklistOf', () => {
+  const input = { inputs: { version: '1.3' }, checklist: ['1. Bump', '   runs: npm test'] }
+
+  it('puts what the agent filled in before the steps of a harness', () => {
+    expect(checklistOf({ toolName: 'harness_start', input })).toBe('version: 1.3\n\n1. Bump\n   runs: npm test')
+  })
+
+  it('leaves another tool\'s input to be shown whole', () => {
+    expect(checklistOf({ toolName: 'mcp__board__create', input: { board: 'prod', checklist: ['a'] } })).toBeNull()
   })
 })
 

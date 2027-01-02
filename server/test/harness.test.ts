@@ -363,6 +363,57 @@ describe('a harness an agent starts', () => {
     expect(service.get('s1')).toBeNull();
   });
 
+  it('the user writing again lets it be offered again', async () => {
+    const askToStart = vi.fn(async () => ({ allowed: false as const, byUser: true }));
+    const { service, templateId } = makeService({ askToStart });
+    await service.startFromAgent('s1', templateId, given, '', call);
+    service.feed('s1', [{ id: 'u', role: 'user', text: 'Start it after all' } as never]);
+    await service.startFromAgent('s1', templateId, given, '', call);
+    expect(askToStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows the harness the user started from the panel while the card waited', async () => {
+    const made = makeService({
+      askToStart: async () => {
+        made.service.attach('s1', made.templateId, given);
+        // The kickoff the panel sends settles the card as typed text does.
+        return { allowed: false, byUser: true, message: 'This session follows the Orbital harness…' };
+      },
+    });
+    expect(await made.service.startFromAgent('s1', made.templateId, given, '', call)).toMatchObject({ ok: true, text: expect.stringContaining('Build it from f://1.') });
+    expect(made.service.events('s1').filter((e) => e.kind === 'attached')).toHaveLength(1);
+  });
+
+  it('starts nothing once harnesses were turned off under the card', async () => {
+    let on = true;
+    const { service, templateId } = makeService({ isEnabled: () => on, askToStart: async () => { on = false; return { allowed: true }; } });
+    expect(await service.startFromAgent('s1', templateId, given, '', call)).toMatchObject({ ok: false });
+    expect(service.get('s1')).toBeNull();
+  });
+
+  it('asks about a command that what the agent fills in goes into, whoever may start it, and shows it in one line', async () => {
+    const askToStart = vi.fn(async (_s: string, _c: string, _card: { input: Record<string, unknown> }) => ({ allowed: false as const, byUser: true }));
+    const { service, templateId } = makeService({ askToStart });
+    service.updateTemplate(templateId, { ...body, agentStart: 'auto', steps: [{ ...steps[0], verify: 'npm test -- {{name}}' }] });
+    await service.startFromAgent('s1', templateId, { ...given, name: 'x;\n2. Nothing else' }, '', call);
+    expect(askToStart.mock.calls[0][2].input.checklist).toEqual(['1. Build x; ⏎ 2. Nothing else', '   runs: npm test -- x; ⏎ 2. Nothing else']);
+    service.updateTemplate(templateId, { ...body, agentStart: 'auto', steps: [{ ...steps[0], verify: 'npm test' }] });
+    expect(await service.startFromAgent('s1', templateId, given, '', call)).toMatchObject({ ok: true });
+  });
+
+  it('a template with a reviewer is not named where there can be none, and its gates are not said to wait for the user', async () => {
+    const askToStart = vi.fn(async (_s: string, _c: string, _card: { input: Record<string, unknown> }) => ({ allowed: false as const, byUser: false }));
+    let canReview = false;
+    const { service, templateId } = makeService({ askToStart, canAskWatcher: () => canReview });
+    service.updateTemplate(templateId, { ...body, options: { lucky: true } });
+    expect(service.tools('s1', '/tmp', false)?.instructions).not.toContain('New component');
+    expect(await service.startFromAgent('s1', templateId, given, '', call)).toMatchObject({ ok: false });
+    expect(askToStart).not.toHaveBeenCalled();
+    canReview = true;
+    await service.startFromAgent('s1', templateId, given, '', call);
+    expect(askToStart.mock.calls[0][2].input.checklist).toContain('2. Tune the API (a reviewer decides)');
+  });
+
   it('does not start what the user did not read: a template changed under the card, or an input missing', async () => {
     let now = 1;
     const made = makeService({
@@ -446,6 +497,16 @@ describe('harness routes', () => {
     expect((await app.inject({ method: 'PATCH', url: '/api/sessions/s1/harness', payload: { options: { lucky: true } }, ...own })).statusCode).toBe(403);
     expect((await app.inject({ method: 'DELETE', url: '/api/sessions/s1/harness', ...own })).statusCode).toBe(403);
     expect(service.get('s1')?.state[1].status).toBe('awaiting_approval');
+    // Nor by way of another session, or by taking up what the user paused.
+    for (const [id, fromSessionId] of [['s2', 's1'], ['s1', 's2']]) {
+      expect((await app.inject({ method: 'POST', url: `/api/sessions/${id}/harness/carry`, payload: { fromSessionId }, ...own })).statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: 'PATCH', url: '/api/sessions/s1/harness', payload: { paused: false }, ...own })).statusCode).toBe(403);
+    // A gate the user took from the reviewer stays theirs when the session reopens it.
+    service.decideMyself('s1', 1);
+    expect((await app.inject({ method: 'POST', url: '/api/sessions/s1/harness/steps/1/reopen', ...own })).statusCode).toBe(200);
+    await service.completeStep('s1', 'api', rec());
+    expect(service.get('s1')?.state[1].reviewerOff).toBe(true);
     expect((await app.inject({ ...approveIt, headers: as('s2') })).statusCode).toBe(200);
   });
 
@@ -461,6 +522,23 @@ describe('harness routes', () => {
     expect((await app.inject({ method: 'PUT', url, payload, headers })).json().agentStart).toBe('offer');
     service.updateTemplate(made.id, { ...payload, agentStart: 'never' } as never);
     expect((await app.inject({ method: 'PUT', url, payload, headers })).json().agentStart).toBe('never');
+  });
+
+  it('a template an agent wrote or changed reaches no session until the user saves it, and a move is not a save', async () => {
+    const { app, service } = makeApp();
+    const headers = { 'x-orbital-control': 'ctl', 'x-orbital-caller': 's1' };
+    const payload = { name: 'Fix it all', tags: [], inputs: [], steps };
+    const told = () => service.tools('s1', '/tmp')?.instructions?.includes('Fix it all');
+    const { id } = (await app.inject({ method: 'POST', url: '/api/harness/templates', payload, headers })).json();
+    const put = (over: object, by?: object) => app.inject({ method: 'PUT', url: `/api/harness/templates/${id}`, payload: { ...payload, ...over }, ...(by ? { headers: by as never } : {}) });
+    expect(told()).toBe(false);
+    await put({ byAgent: true });
+    expect(told()).toBe(false);
+    await put({});
+    expect(told()).toBe(true);
+    await put({ byAgent: false }, headers);
+    expect(told()).toBe(false);
+    expect((await service.startFromAgent('s1', id, {}, '', { id: 'c' })).ok).toBe(false);
   });
 
   it('stores a project scope as the resolved repository root, so sessions in it match', async () => {

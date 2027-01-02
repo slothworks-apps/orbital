@@ -142,13 +142,13 @@ export function registerHarnessRoutes(
 
   /**
    * A template body as its sender may write it. An agent never lets itself
-   * start a template without asking, and one it changed asks again: what the
-   * user agreed to is no longer what it says.
+   * start a template without asking, and one it changed waits for the user to
+   * save it: what they agreed to is no longer what it says.
    */
   const bodyFrom = (req: FastifyRequest, now?: HarnessTemplate): Partial<TemplateBody> => {
     const body = withCanonicalScope(req.body);
-    if (!byAgent(req)) return body;
-    return { ...body, agentStart: now?.agentStart === 'never' ? 'never' : 'offer' };
+    if (!byAgent(req)) return { ...body, byAgent: body.byAgent === true };
+    return { ...body, byAgent: true, agentStart: now?.agentStart === 'never' ? 'never' : 'offer' };
   };
 
   /**
@@ -353,6 +353,7 @@ export function registerHarnessRoutes(
       if (!result.ok) return reply.code(result.status).send({ error: result.error });
     }
     if (typeof paused === 'boolean') {
+      if (!paused && refusedToItself(req, reply, id, 'Only the user resumes the harness a session follows.')) return reply;
       const result = harness.setPaused(id, paused);
       if (!result.ok) return reply.code(result.status).send({ error: result.error });
     }
@@ -384,7 +385,7 @@ export function registerHarnessRoutes(
   /** Reopen a waiting gate (nothing is sent); on a finished step, the same as go-back. */
   app.post('/api/sessions/:id/harness/steps/:index/reopen', (req, reply) => {
     const { id, index } = req.params as { id: string; index: string };
-    const result = harness.reopen(id, Number(index));
+    const result = harness.reopen(id, Number(index), byAgent(req));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return { harness: result.value };
   });
@@ -392,7 +393,7 @@ export function registerHarnessRoutes(
   /** "Go back here": the checklist side; the client rewinds the conversation as before. */
   app.post('/api/sessions/:id/harness/steps/:index/go-back', (req, reply) => {
     const { id, index } = req.params as { id: string; index: string };
-    const result = harness.goBack(id, Number(index));
+    const result = harness.goBack(id, Number(index), byAgent(req));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return { harness: result.value };
   });
@@ -414,6 +415,10 @@ export function registerHarnessRoutes(
     const { id } = req.params as { id: string };
     const { fromSessionId } = (req.body ?? {}) as { fromSessionId?: unknown };
     if (typeof fromSessionId !== 'string' || !fromSessionId) return reply.code(400).send({ error: 'fromSessionId is required' });
+    // Either way it would be out of its own gate, or in a harness nobody asked the user about.
+    for (const own of [id, fromSessionId]) {
+      if (refusedToItself(req, reply, own, 'Only the user moves the harness of a session that asks for it.')) return reply;
+    }
     const result = await carryHarness(fromSessionId, id);
     if (!result.ok) return reply.code(result.status).send(refusedBody(result));
     return { harness: harness.get(id) };

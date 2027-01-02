@@ -88,7 +88,7 @@ export function EditorHeader({
 /** Whether an agent may start the template itself. Steps that wait for an OK wait either way. */
 const AGENT_STARTS: readonly { value: AgentStart; label: string; says: string }[] = [
   { value: 'offer', label: 'Ask me', says: 'The session shows a card with the steps and starts once you allow it.' },
-  { value: 'auto', label: 'Start it', says: 'It starts without asking. Gates still wait, for you or for the reviewer.' },
+  { value: 'auto', label: 'Start it', says: 'It starts without asking, unless what the agent fills in goes into a verify command. Gates still wait.' },
   { value: 'never', label: 'Leave it', says: 'Agents are not told about it. Only you start it.' },
 ]
 

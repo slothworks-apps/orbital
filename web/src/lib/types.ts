@@ -2261,15 +2261,18 @@ export interface HarnessTemplate {
   ringSteps?: string[]
   /** Whether a session's agent may start it; absent from a Mac older than the feature. */
   agentStart?: AgentStart
+  /** An agent wrote or changed it, and the user has not saved it since. */
+  byAgent?: boolean
   createdAt: number
   updatedAt: number
 }
 
 /** What the template routes take: `scope` without its display name; absent on update keeps it. */
-export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps'> & {
+export type HarnessTemplateBody = Omit<HarnessTemplate, 'id' | 'createdAt' | 'updatedAt' | 'scope' | 'draft' | 'options' | 'ringSteps' | 'byAgent'> & {
   options: Partial<HarnessOptions>
   scope?: { kind: 'global' } | { kind: 'project'; root: string }
   draft?: boolean
+  byAgent?: boolean
 }
 
 /** A harness picked in New session, started as the session's first turn (spec 2026-11-09-harness-from-new-session-design). */

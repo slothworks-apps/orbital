@@ -2,7 +2,7 @@
 id: 2027-01-02-a-session-offers-a-harness-design
 title: A session offers the harness that fits
 type: spec
-status: active
+status: done
 domain: sessions
 related:
   - 2026-09-30-session-harness-design
@@ -10,7 +10,6 @@ related:
   - an-agent-cannot-answer-for-its-own-harness
 tags:
   - harness
-  - experimental
 ---
 # A session offers the harness that fits
 
@@ -22,7 +21,9 @@ describes, it offers the template, or starts it where the user lets it.
 
 A session starts with the templates it may use in its instructions: number,
 name, description and inputs, its project's first, then the global ones, at
-most 20. Drafts and other projects' templates are not among them. A session
+most 20. Drafts and other projects' templates are not among them, nor is one
+an agent wrote or changed until the user saves it in the editor, nor one whose
+gates a reviewer decides where the session's agent cannot have a reviewer. A session
 that runs already learns of a new template only after it is started again; a
 call checks the templates as they are at that moment.
 
@@ -42,20 +43,28 @@ The template carries it (`agentStart`), in its editor under How it runs,
 
 Gates wait for the user, or for the reviewer, with every one of them.
 
+`auto` still asks when something the agent filled in goes into a step's verify
+command: Orbital runs that command itself, without a permission prompt, so its
+final text is the user's to allow.
+
 ## The offer
 
 `harness_start(template_id, why, inputs?)` is a tool of the main session.
 
 - The card is the permission card of the call: the harness's name, why it
-  fits, how many steps it has and how many wait, then the steps. It is shown
-  in every permission mode, bypass included.
+  fits, how many steps it has and how many wait, then what the agent filled in
+  and the steps with the command each one runs. It is shown in every permission
+  mode, bypass included, and only the user answers it, never an agent.
+- Another permission prompt may come while it waits: that one is shown first
+  and the card comes back after it. Another session's message waits too.
 - The call waits for the answer. Allowed, its result is the kickoff, so the
   agent goes on in the same turn.
-- One no is enough: the same template is not offered again until the session
-  or the server stops. What the user typed with the no reaches the agent. An
+- One no is enough: the same template is not offered again until the user
+  writes to the session, when they may be asking for it after all. What the user typed with the no reaches the agent. An
   interrupted card is not a no.
 - A required input left out, or a template changed while the card waited,
-  starts nothing and says why.
+  starts nothing and says why. A harness the user starts from the panel
+  meanwhile is the one the agent follows.
 - The first step has no message of its own, so "go back here" has no place in
   the conversation to rewind to for it. Bells marked on steps are not armed:
   arming is the user's (`an-armed-alert-may-be-loud`).
@@ -65,7 +74,7 @@ A member of a crew gets none of this: its work comes from the lead.
 ## Scope
 
 - For: who repeats the same kind of work, release after release.
-- Lives: with harnesses, which are Experimental and off by default.
+- Lives: with harnesses, a regular setting that is off by default.
 - An existing user with harnesses on notices: a session may show a card that
   offers one of their templates. Nothing starts without them.
 - Can be set: per template, as above.

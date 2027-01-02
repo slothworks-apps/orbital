@@ -1065,6 +1065,8 @@ export const harnessTemplates = sqliteTable('harness_templates', {
   ringSteps: text('ring_steps', { mode: 'json' }).$type<string[]>().notNull().default([]),
   /** Whether a session's agent may start it (`AgentStart`). */
   agentStart: text('agent_start').$type<AgentStart>().notNull().default('offer'),
+  /** 1 from an agent's change until the user saves it. */
+  byAgent: integer('by_agent').$type<0 | 1>().notNull().default(0),
 });
 
 /**

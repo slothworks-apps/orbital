@@ -17,12 +17,13 @@ import type { OrbitalDb } from '../db/database.js';
 import {
   harnessEvents, harnessInterviews, harnessMessages, harnessTemplates, sessionHarnesses, sessions,
 } from '../db/schema.js';
+import { HARNESS_START_TOOL } from '@orbital/shared/harness';
 import { tool, type SessionTools, type ToolCall } from '../providers/tools.js';
 import { refuseSubagents, textAnswer } from '../runner/mainSessionTools.js';
 import { derivedTitle } from '../transcript/parser.js';
 import type { ChatMessage, ImageRefEntry } from '../types.js';
 import {
-  activeIndex, advanceMessage, approve, checklistLines, decideTurnEnd, goBack, initialState, kickoffMessage, namingSubject,
+  activeIndex, advanceMessage, approve, forAgents, inputsReachVerify, offerChecklist, checklistLines, decideTurnEnd, goBack, initialState, kickoffMessage, namingSubject,
   missingInputs, normalizeOptions, nudgeMessage, offerSummary, patchStep, reviewerReopen, reviewerReopenMessage, reviewerTakes, snapshotSteps,
   statusText, templatesForAgent, tick, userReopen, validateTemplate, withReview, type TickRecord,
 } from './logic.js';
@@ -38,7 +39,6 @@ import { canonicalProjectRoot, projectName, projectOf, projectRootOf } from './p
 const TOOL_STATUS = 'harness_status';
 const TOOL_COMPLETE = 'harness_complete_step';
 const TOOL_SAVE_TEMPLATE = 'harness_save_template';
-const TOOL_START = 'harness_start';
 
 /** The model a drafting call or conversation runs on when none is named (spec 2026-10-02 § Drafting model). */
 export const DEFAULT_DRAFT_MODEL = 'opus';
@@ -123,7 +123,7 @@ export interface HarnessDeps {
    * session's Claude directory; returns the raw reply.
    */
   askWatcher(prompt: string, sessionId: string): Promise<string>;
-  /** Whether the watcher may be asked about the session at all; absent, it may. */
+  /** Whether the watcher and the reviewer may be asked about the session at all; absent, they may. */
   canAskWatcher?(sessionId: string): boolean;
   /** The template drafter's one-shot model call on `model`, or about a session on what it runs on; returns the raw reply. */
   askDrafter(prompt: string, model: string, sessionId?: string): Promise<string>;
@@ -146,8 +146,6 @@ export interface HarnessDeps {
   askToStart?(
     sessionId: string, callId: string, card: { title: string; description: string; input: Record<string, unknown> }, signal?: AbortSignal,
   ): Promise<{ allowed: true } | { allowed: false; byUser: boolean; message?: string }>;
-  /** Why the session's provider cannot have its gates reviewed, or null. Absent, it can. */
-  luckyRefusal?(sessionId: string): string | null;
   /** Pushes the session's harness (or its removal) to the panel. */
   publish(sessionId: string, harness: SessionHarness | null): void;
   /** Announces a message Orbital sent on the harness's account, for the live transcript. */
@@ -183,6 +181,8 @@ export interface TemplateBody {
   draft: boolean;
   /** Absent: `offer` for a new template, unchanged for an update. */
   agentStart?: AgentStart;
+  /** An agent wrote it (`HarnessTemplate.byAgent`). The route sets it for an agent; the user's own move keeps it. */
+  byAgent?: boolean;
 }
 
 /** Which templates to list. */
@@ -246,6 +246,12 @@ export function isLocalCommit(command: string): boolean {
   );
 }
 
+/** An agent's reopening does not hand a gate the user took for themselves back to the reviewer. */
+function keepingReviewerOff(before: StepState[], after: StepState[] | null, byAgent: boolean): StepState[] | null {
+  if (!byAgent || !after) return after;
+  return after.map((s, i) => (before[i].reviewerOff ? { ...s, reviewerOff: true } : s));
+}
+
 type HarnessRow = typeof sessionHarnesses.$inferSelect;
 
 export function toHarness(row: HarnessRow): SessionHarness {
@@ -274,8 +280,8 @@ function scopeOf(root: string | null): TemplateScope {
 }
 
 function toTemplate(row: typeof harnessTemplates.$inferSelect): HarnessTemplate {
-  const { scopeRoot, draft, ...rest } = row;
-  return { ...rest, options: normalizeOptions(row.options), scope: scopeOf(scopeRoot), draft: draft === 1 };
+  const { scopeRoot, draft, byAgent, ...rest } = row;
+  return { ...rest, byAgent: byAgent === 1, options: normalizeOptions(row.options), scope: scopeOf(scopeRoot), draft: draft === 1 };
 }
 
 /** The `scope_root` a body names, or undefined when it names none. */
@@ -331,7 +337,7 @@ export class HarnessService {
   private deliver: Deliver | null = null;
   /** Set once the server closes: work deferred past that point has no database. */
   private disposed = false;
-  /** The templates the user said no to, per session: one no is enough. Forgotten when the session or the server stops. */
+  /** The templates the user said no to, per session: one no holds until the user writes again. Forgotten when the session or the server stops. */
   private declined = new Map<string, Set<number>>();
 
   constructor(private deps: HarnessDeps) {}
@@ -459,7 +465,7 @@ export class HarnessService {
       .insert(harnessTemplates)
       .values({
         ...cleanBody(body), scopeRoot: rootOf(body.scope) ?? null, draft: body.draft === true ? 1 : 0,
-        agentStart: body.agentStart ?? 'offer',
+        agentStart: body.agentStart ?? 'offer', byAgent: body.byAgent === true ? 1 : 0,
         createdAt: now, updatedAt: now,
       })
       .returning()
@@ -487,7 +493,7 @@ export class HarnessService {
       .set({
         ...clean, ringSteps, ...(root !== undefined ? { scopeRoot: root } : {}),
         ...(body.agentStart ? { agentStart: body.agentStart } : {}),
-        draft: body.draft === true ? 1 : 0, updatedAt: this.now(),
+        draft: body.draft === true ? 1 : 0, byAgent: body.byAgent === true ? 1 : 0, updatedAt: this.now(),
       })
       .where(eq(harnessTemplates.id, id))
       .returning()
@@ -521,7 +527,7 @@ export class HarnessService {
   duplicateTemplate(id: number, scope?: TemplateBody['scope'], byAgent = false): Result<HarnessTemplate> {
     const t = this.getTemplate(id);
     if (!t) return { ok: false, status: 404, error: 'not found' };
-    return this.createTemplate({ ...t, name: `${t.name} (copy)`, scope: scope ?? t.scope, draft: false, agentStart: byAgent ? 'offer' : t.agentStart });
+    return this.createTemplate({ ...t, name: `${t.name} (copy)`, scope: scope ?? t.scope, draft: false, agentStart: byAgent ? 'offer' : t.agentStart, byAgent: byAgent || t.byAgent });
   }
 
   /**
@@ -782,11 +788,11 @@ export class HarnessService {
    * is sent. On a finished step it is "Go back here" (`goBack`), which is what
    * this route meant before the two were told apart.
    */
-  reopen(sessionId: string, index: number): Result<SessionHarness> {
+  reopen(sessionId: string, index: number, byAgent = false): Result<SessionHarness> {
     const h = this.get(sessionId);
     if (!h) return { ok: false, status: 404, error: 'no harness' };
-    if (h.state[index]?.status === 'done') return this.goBack(sessionId, index);
-    const state = userReopen(h.state, index, this.now());
+    if (h.state[index]?.status === 'done') return this.goBack(sessionId, index, byAgent);
+    const state = keepingReviewerOff(h.state, userReopen(h.state, index, this.now()), byAgent);
     if (!state) return { ok: false, status: 409, error: 'that step does not wait for approval' };
     this.abortReview(sessionId);
     this.logStep(h, index, 'reopened', { by: 'user' });
@@ -798,10 +804,10 @@ export class HarnessService {
    * the step and every one after it keep their records as previous runs,
    * "before going back". The conversation's rewind is the client's, as before.
    */
-  goBack(sessionId: string, index: number): Result<SessionHarness> {
+  goBack(sessionId: string, index: number, byAgent = false): Result<SessionHarness> {
     const h = this.get(sessionId);
     if (!h) return { ok: false, status: 404, error: 'no harness' };
-    const state = goBack(h.state, index, this.now());
+    const state = keepingReviewerOff(h.state, goBack(h.state, index, this.now()), byAgent);
     if (!state) return { ok: false, status: 409, error: 'that step is not finished' };
     this.abortReview(sessionId);
     this.logStep(h, index, 'went_back', { pending: h.steps.slice(index).map((s) => s.id) });
@@ -1145,57 +1151,60 @@ export class HarnessService {
     const no = (text: string) => ({ ok: false, text: `Nothing was started. ${text}` });
     if (!this.deps.isEnabled()) return no('Harnesses are turned off in Settings.');
     if (this.get(sessionId)) return no('This session already follows a harness.');
-    const offered = this.templatesForSession(sessionId).templates.filter((t) => t.agentStart !== 'never');
+    const offered = forAgents(this.templatesForSession(sessionId).templates, this.deps.canAskWatcher?.(sessionId) !== false);
     const template = offered.find((t) => t.id === templateId);
     if (!template) {
       const names = templatesForAgent(offered);
-      return no(names ? `There is no such template here. These are:\n${names}` : 'This project has no template you may start.');
+      return no(names ? `There is no such template you may start. These are:\n${names}` : 'There is no template you may start. The user can start any of theirs from the harness panel.');
     }
     const missing = missingInputs(template.inputs, inputs);
     if (missing.length > 0) {
       return no(`"${template.name}" needs ${missing.map((i) => `${i.key} (${i.label})`).join(', ')}. Ask the user for what you do not know.`);
     }
-    const refusal = template.options.lucky ? this.deps.luckyRefusal?.(sessionId) : null;
-    if (refusal) return no(refusal);
-    if (template.agentStart !== 'auto') {
-      const declined = 'The user does not want this harness for this work. Carry on without it and do not offer it again in this session.';
+    const given = Object.fromEntries(template.inputs.flatMap(({ key }) => (inputs[key]?.trim() ? [[key, inputs[key].trim()]] : [])));
+    // A verify command runs without another question, so one the agent had a hand in is the user's to allow.
+    if (template.agentStart !== 'auto' || inputsReachVerify(template, given)) {
+      const declined = 'The user does not want this harness for this work. Carry on without it, and offer it again only if they ask for it.';
       if (this.declined.get(sessionId)?.has(templateId)) return no(declined);
       if (call?.id === undefined || !this.deps.askToStart) return no('Orbital could not ask the user. They can start it from the harness panel.');
       const answer = await this.deps.askToStart(sessionId, call.id, {
         title: `Start the harness “${template.name}”?`,
         description: offerSummary(template, why),
         input: {
-          checklist: template.steps.map((s, i) => `${i + 1}. ${s.title}${s.mode === 'gate' ? ' (waits for your OK)' : ''}`),
-          ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
+          ...(Object.keys(given).length > 0 ? { inputs: given } : {}),
+          checklist: offerChecklist(template, given),
         },
       }, call.signal);
+      // The card can wait for hours, and everything may have changed under it.
+      const own = this.get(sessionId);
+      if (own) return { ok: true, text: `The user started a harness themselves while you asked.\n\n${kickoffMessage(own, [])}` };
       if (!answer.allowed) {
         if (!answer.byUser) return no('The user did not answer.');
         this.declined.set(sessionId, (this.declined.get(sessionId) ?? new Set()).add(templateId));
         return no(answer.message ? `${declined} They said: ${answer.message}` : declined);
       }
-      // The card can wait for hours: what the user agreed to has to be what starts.
+      if (!this.deps.isEnabled()) return no('Harnesses are turned off in Settings.');
       if (this.getTemplate(templateId)?.updatedAt !== template.updatedAt) return no('The template changed while the user was asked. Offer it again.');
     }
-    const attached = this.attach(sessionId, templateId, inputs, 'agent');
+    const attached = this.attach(sessionId, templateId, given, 'agent');
     if (!attached.ok) return no(attached.error);
     await this.stepStarted(sessionId, 0, null);
     return { ok: true, text: attached.value.kickoff };
   }
 
   /** What the session is told of the templates it may start; absent when there is none. */
-  private startInstructions(cwd: string | undefined): string | undefined {
-    const names = templatesForAgent(this.templatesForCwd(cwd).templates);
+  private startInstructions(cwd: string | undefined, canReview: boolean): string | undefined {
+    const names = templatesForAgent(forAgents(this.templatesForCwd(cwd).templates, canReview));
     if (!names) return undefined;
     return `The user keeps harnesses, checklists for work that repeats, which a session follows step by step:\n${names}\n` +
-      `When what the user asks for is plainly the work one of them describes, and no checklist runs yet, call ${TOOL_START} before you begin. ` +
+      `When what the user asks for is plainly the work one of them describes, and no checklist runs yet, call ${HARNESS_START_TOOL} before you begin. ` +
       'It asks the user where they want to be asked, so do not ask yourself first. When none fits, say nothing about them.';
   }
 
-  /** The tools the session's `orbital` MCP server carries while the feature is on. `cwd` is where it starts, for the templates of its project: a new session has no row to read it from. */
-  tools(sessionId: string, cwd?: string): SessionTools | undefined {
+  /** The tools the session's `orbital` MCP server carries while the feature is on. `cwd` is where it starts, for the templates of its project: a new session has no row to read it from. `canReview`: its provider can have a reviewer decide gates. */
+  tools(sessionId: string, cwd?: string, canReview = true): SessionTools | undefined {
     if (!this.deps.isEnabled()) return undefined;
-    const offers = this.startInstructions(cwd);
+    const offers = this.startInstructions(cwd, canReview);
     return {
       instructions: [
         'Orbital harness: when this session follows a checklist, tick each step with harness_complete_step as you finish it.',
@@ -1203,7 +1212,7 @@ export class HarnessService {
       ].join('\n'),
       tools: [
         ...(offers ? [tool(
-          TOOL_START,
+          HARNESS_START_TOOL,
           'Start one of the user\'s harnesses in this session, before you begin work it describes. Orbital asks the user first unless they ' +
             'let this one start by itself; the call waits for their answer, which can take hours. The result is the checklist with its first step, or why nothing started.',
           {
@@ -1293,7 +1302,8 @@ export class HarnessService {
           ours.splice(at, 1);
           continue;
         }
-        // The user said something themselves: the nudge count starts over.
+        // The user said something themselves: what they declined they may be asking for now, and the nudge count starts over.
+        this.declined.delete(sessionId);
         const h = this.get(sessionId);
         if (h && h.idleNudges > 0) this.save({ ...h, idleNudges: 0 });
       }

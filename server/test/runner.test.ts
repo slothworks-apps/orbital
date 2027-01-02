@@ -2599,6 +2599,28 @@ describe('Runner permission decisions', () => {
     expect(runner.status(id)).toBe('working');
   });
 
+  it('a consent and a permission prompt wait side by side, and another session\'s message answers neither', async () => {
+    const hub = new Hub();
+    const { fn, ask } = fakeQueryFnAsking();
+    const runner = new Runner({ hub, queryFn: fn as any, newSessionId: () => 'web-1' });
+    const id = await runner.start({ cwd: '/w', prompt: 'go', permissionMode: 'acceptEdits' });
+    const card = { toolName: 'harness_start', title: 'Start it?', description: '3 steps', input: {} };
+    const consent = runner.askConsent(id, { id: 'tu-h', ...card });
+    runner.send(id, 'hello from elsewhere', undefined, { uuid: 'u-1', from: { id: 's2', title: 'Other' } as any });
+    expect(runner.pendingDecision(id)).toMatchObject({ id: 'tu-h', usersOnly: true });
+    expect(runner.status(id)).toBe('needs_input');
+    const bash = ask(BASH_INPUT, 'tu-b', 'Bash');
+    expect(runner.pendingDecision(id)?.id).toBe('tu-b');
+    expect(await runner.askConsent(id, { id: 'tu-2', ...card })).toMatchObject({ allowed: false });
+    runner.answerDecision(id, 'tu-b', { approved: true });
+    expect(await bash).toMatchObject({ behavior: 'allow' });
+    expect(runner.pendingDecision(id)?.id).toBe('tu-h');
+    expect(runner.status(id)).toBe('needs_input');
+    runner.send(id, 'not today');
+    expect(await consent).toEqual({ allowed: false, message: 'not today', byUser: true, reason: 'not today' });
+    expect(runner.status(id)).toBe('working');
+  });
+
   it('does not prompt in bypassPermissions — the mode the user chose to avoid asks', async () => {
     const hub = new Hub();
     const { fn, ask } = fakeQueryFnAsking();

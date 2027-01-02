@@ -157,6 +157,8 @@ export interface HarnessTemplate {
   ringSteps: string[];
   /** Only the user widens it: an agent's request never writes `auto` (`api/harness.ts`). */
   agentStart: AgentStart;
+  /** An agent wrote or changed it and the user has not saved it since: no agent is told of it until they do. */
+  byAgent: boolean;
   createdAt: number;
   updatedAt: number;
 }

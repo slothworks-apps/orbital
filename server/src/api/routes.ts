@@ -3379,6 +3379,9 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
     // A waiting view is answered by its own id while a decision is shown in front of it.
     if (pending && pending.id !== decisionId) pending = ctx.runner.waitingView(id);
     if (!pending || pending.id !== decisionId) return reply.code(404).send({ error: 'not found' });
+    if (pending.usersOnly && isControlRequest(req.headers, ctx.controlKey)) {
+      return reply.code(403).send({ error: 'users_only', message: 'Only the user answers this.' });
+    }
     const body = (req.body ?? {}) as { answers?: unknown; approved?: unknown; message?: unknown; value?: unknown; forSession?: unknown };
 
     let answer: DecisionAnswer;

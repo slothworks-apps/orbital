@@ -7,6 +7,7 @@ domain: sessions
 related:
   - 2027-01-02-a-session-offers-a-harness-design
   - 2026-10-13-orbital-controls-itself-design
+  - an-orbital-session-drives-orbital-through-a-catalog
 tags:
   - harness
   - security
@@ -25,13 +26,19 @@ wrote and started itself would run any command.
 ## Decision
 
 The server refuses a session these on itself: attach, approve, change the
-options, remove, and answering a card it asked the user with, which a helper
+options, resume, remove, carry it to or from another session, and answering a card it asked the user with, which a helper
 of the session could otherwise do. Attaching goes through `harness_start`, which asks the user
 unless the template says otherwise.
 
+The card that asks whether a harness may start is answered by the user only:
+no session answers it, not even another one. A gate the user took from the
+reviewer stays theirs when a session reopens the step.
+
 Only the user lets a template start without asking. A template an agent
-creates, copies or changes asks again, because what the user agreed to is no
-longer what it says.
+creates, copies or changes is named to no session and started by none until the
+user saves it: what they agreed to is no longer what it says, and its words
+would reach every session of the project. What an agent fills into a verify
+command is asked about too, with the command on the card.
 
 Another session's harness an agent may still look after: that is the user
 asking one session about another.

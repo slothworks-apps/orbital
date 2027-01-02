@@ -4410,7 +4410,7 @@ describe('the decision endpoint', () => {
   }
 
   it('refuses a session its own card, and lets another answer for the user', async () => {
-    const { app, answered } = makeVerdictApp('permission');
+    const { app, answered, runner } = makeVerdictApp('permission');
     const from = (caller: string) => app.inject({
       method: 'POST', url: '/api/sessions/s1/decision/tu-1', payload: { approved: true },
       headers: { host: '127.0.0.1', 'x-orbital-control': 'ctl', 'x-orbital-caller': caller },
@@ -4418,6 +4418,11 @@ describe('the decision endpoint', () => {
     expect((await from('s1')).statusCode).toBe(403);
     expect(answered).toEqual([]);
     expect((await from('s2')).statusCode).toBe(200);
+    // What only the user answers, no session does.
+    const { pendingDecision } = runner;
+    runner.pendingDecision = (id: string) => { const p = pendingDecision(id); return p && { ...p, usersOnly: true }; };
+    expect((await from('s2')).statusCode).toBe(403);
+    expect((await answer(app, '/api/sessions/s1/decision/tu-1', { approved: true })).statusCode).toBe(200);
   });
 
   for (const kind of ['permission', 'plan'] as const) {

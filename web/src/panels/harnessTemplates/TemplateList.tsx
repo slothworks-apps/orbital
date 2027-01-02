@@ -100,10 +100,15 @@ function TemplateRow({
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
           <span className="truncate fs-13 font-semibold">{template.name}</span>
-          {/* A conversation's draft, listed until Save (spec § 9); not in 30j, which draws none. */}
-          {!template.draft && template.agentStart === 'auto' && (
+          {/* An agent's own template, not offered to any until the user saves it; not in 30j. */}
+          {!template.draft && template.byAgent && (
+            <span className="shrink-0 font-mono fs-10 tracking-[0.06em] text-ink-900/55">written by an agent · not saved by you</span>
+          )}
+          {/* Who may start it without asking shows before it is opened; not in 30j. */}
+          {!template.draft && !template.byAgent && template.agentStart === 'auto' && (
             <span className="shrink-0 font-mono fs-10 tracking-[0.06em] text-ink-900/55">agents start it</span>
           )}
+          {/* A conversation's draft, listed until Save (spec § 9); not in 30j, which draws none. */}
           {template.draft && (
             <span className="shrink-0 font-mono fs-10 tracking-[0.06em] text-ink-900/55">draft · not saved</span>
           )}

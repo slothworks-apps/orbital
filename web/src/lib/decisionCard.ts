@@ -1,3 +1,4 @@
+import { HARNESS_START_TOOL } from '@orbital/shared/harness'
 import type { PendingVerdictDecision, PendingViewDecision } from './types'
 import { chordLabel } from './keymap'
 
@@ -56,12 +57,15 @@ export function planText(input: Record<string, unknown>): string | null {
   return typeof plan === 'string' && plan.trim() ? plan : null
 }
 
-/** The steps of a harness an agent asks to start (`harness_start`), and what it fills in, as lines to read; null for any other input. */
-export function checklistOf(input: Record<string, unknown>): string | null {
+/**
+ * What an agent fills into a harness it asks to start, and the steps, as lines
+ * to read; null for any other tool, whose input is never left out.
+ */
+export function checklistOf({ toolName, input }: Pick<PendingVerdictDecision, 'toolName' | 'input'>): string | null {
   const { checklist, inputs } = input
-  if (!Array.isArray(checklist) || !checklist.every((step) => typeof step === 'string')) return null
-  const given = Object.entries((inputs ?? {}) as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value)}`)
-  return [...checklist, ...(given.length > 0 ? ['', ...given] : [])].join('\n')
+  if (toolName !== HARNESS_START_TOOL || !Array.isArray(checklist) || !checklist.every((step) => typeof step === 'string')) return null
+  const given = Object.entries((inputs ?? {}) as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).replace(/\s*\n\s*/g, ' ⏎ ')}`)
+  return [...(given.length > 0 ? [...given, ''] : []), ...checklist].join('\n')
 }
 
 /**
@@ -73,8 +77,6 @@ export function inputDetail(input: Record<string, unknown>): string | null {
   if (!input || typeof input !== 'object') return null
   const keys = Object.keys(input)
   if (keys.length === 0) return null
-  const checklist = checklistOf(input)
-  if (checklist) return checklist
   try {
     return JSON.stringify(input, null, 2)
   } catch {
