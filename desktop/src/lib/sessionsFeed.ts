@@ -11,10 +11,12 @@
  * Node's global `WebSocket` — no dependency, and Electron's Node is new enough.
  */
 
+import { STANDING_TOPIC } from '@orbital/shared/standing';
+
 /** Reconnect delay. A local socket: the server is either up or coming up. */
 const RETRY_MS = 2_000;
 
-const TOPICS = ['sessions', 'errors'] as const;
+const TOPICS = ['sessions', 'errors', STANDING_TOPIC] as const;
 
 /**
  * Node's `WebSocket` as it really is: undici takes `headers` in the second

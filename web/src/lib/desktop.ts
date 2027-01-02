@@ -8,6 +8,7 @@ import type { ShortcutModifier } from './keymap'
 
 type DesktopBridge = {
   onSelectSession?: (cb: (id: string) => void) => void
+  onOpenStandingAgent?: (cb: (id: string) => void) => void
   notifySettingsChanged?: () => void
   requestNotificationPermission?: () => Promise<unknown>
   openNotificationSettings?: () => void
@@ -307,6 +308,11 @@ export function initDesktopBridge(handlers: {
   })
   bridge()?.onDetachedChanged?.((ids) => handlers.setDetached(ids))
   bridge()?.onFullScreenChanged?.((fullScreen) => handlers.setFullScreen(fullScreen))
+}
+
+/** A standing agent's notification was clicked (`standingNotice` in the shell). */
+export function onDesktopOpenStandingAgent(cb: (id: string) => void): void {
+  bridge()?.onOpenStandingAgent?.(cb)
 }
 
 /**
