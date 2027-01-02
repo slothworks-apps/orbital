@@ -397,6 +397,14 @@ export function extractMeta(entries: TranscriptEntry[], skip: ReadonlySet<string
   return { cwd, title: title || fallbackTitle, firstAt, lastAt, messageCount, model };
 }
 
+/** On an image block whose bytes went to the store already: what `imageRefOf` answered then. */
+const STORED = Symbol('stored image');
+type StoredImage = Record<string, unknown> & { [STORED]?: ImageRefEntry | null };
+
+/** The block without its bytes, which are in the store: `imageRefOf` reads it as it would the original. */
+export const storedImage = (block: Record<string, unknown>, images?: ImageWriter): Record<string, unknown> =>
+  ({ type: 'image', [STORED]: imageRefOf(block, images) });
+
 /**
  * Decode one transcript `image` block into the content-addressed store and
  * return its wire entry — or null (no store, or an unusable block), in
@@ -408,6 +416,8 @@ export function imageRefOf(
   images?: ImageWriter,
 ): ImageRefEntry | null {
   if (!images) return null;
+  const stored = (block as StoredImage)[STORED];
+  if (stored !== undefined) return stored;
   const source = block.source as Record<string, unknown> | undefined;
   if (!source || source.type !== 'base64') return null;
   if (typeof source.media_type !== 'string' || typeof source.data !== 'string') return null;
