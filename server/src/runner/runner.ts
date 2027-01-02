@@ -837,7 +837,7 @@ export class Runner {
      * The `auto_compact_window` setting, read as each session starts (spec
      * 2026-12-30-auto-compact-window-design). Unwired, the CLI decides.
      */
-    autoCompactSetting?: () => string | null | undefined;
+    autoCompactSetting?: (sessionId: string) => string | null | undefined;
     /** Look up a device's name by id for error messages in orbital tools (spec 2026-10-19-member-grants-design § 3). */
     getDeviceName?: (id: string) => string | null;
     /** Whether a Labs switch is on: the control catalog leaves out the operations of one that is off. */

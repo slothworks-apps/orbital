@@ -25,6 +25,26 @@ export function parseAutoCompact(raw: string | null | undefined): typeof AUTO_CO
   return Number.isInteger(tokens) && tokens >= MIN_WINDOW_TOKENS ? Math.min(tokens, FULL_WINDOW_TOKENS) : AUTO_COMPACT_FULL;
 }
 
+/**
+ * When a crew's members compact unless the crew says otherwise. Each step
+ * reads the whole conversation again, and that is most of what a crew costs
+ * (spec 2027-01-02-a-crew-keeps-its-members-small-design).
+ */
+export const MEMBER_WINDOW_DEFAULT = '200000';
+
+/** What a crew can be set to: `AUTO_COMPACT_FULL` or a token count. */
+export function isMemberWindow(raw: unknown): raw is string {
+  return raw === AUTO_COMPACT_FULL || (typeof raw === 'string' && typeof parseAutoCompact(raw) === 'number');
+}
+
+/** The setting a member starts with: its crew's, or the user's own where that is sooner. */
+export function memberWindowOf(crews: string | null | undefined, users: string | null | undefined): string {
+  const own = isMemberWindow(crews) ? crews : MEMBER_WINDOW_DEFAULT;
+  if (own === AUTO_COMPACT_FULL) return users ?? AUTO_COMPACT_FULL;
+  const general = parseAutoCompact(users);
+  return String(typeof general === 'number' ? Math.min(general, Number(own)) : own);
+}
+
 /** The CLI's own command for it, by name. Orbital neither lists nor sends it: the setting takes its place. */
 export const AUTO_COMPACT_COMMAND = 'autocompact';
 

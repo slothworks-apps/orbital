@@ -46,10 +46,16 @@ export interface CrewTemplateBody {
   /** The most members at any time, on every level together. */
   limit: number;
   roles: CrewRole[];
+  /**
+   * When its members sum up their conversations, as the `auto_compact_window`
+   * setting says it; absent from an Orbital older than it. Read through
+   * `memberWindowOf`. The lead's conversation goes by the user's own setting.
+   */
+  memberWindow?: string;
 }
 
 /** What the user may change of a crew that runs. */
-export type CrewSetup = Pick<CrewTemplateBody, 'roles' | 'limit' | 'leadInstructions'> & {
+export type CrewSetup = Pick<CrewTemplateBody, 'roles' | 'limit' | 'leadInstructions' | 'memberWindow'> & {
   /** What was read, sent back with a change of it: refused (`crew_changed`) when the crew is another by now. */
   version?: string;
 };

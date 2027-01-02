@@ -1,3 +1,4 @@
+import { MEMBER_WINDOW_DEFAULT } from '@orbital/shared/autoCompact';
 import { randomUUID } from 'node:crypto';
 import { sql, getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -253,6 +254,8 @@ export const crewTemplates = sqliteTable('crew_templates', {
   description: text('description').notNull().default(''),
   leadInstructions: text('lead_instructions').notNull().default(''),
   limit: integer('member_limit').notNull(),
+  /** When its members sum up their conversations (`memberWindowOf`). */
+  memberWindow: text('member_window').notNull().default(MEMBER_WINDOW_DEFAULT),
   roles: text('roles', { mode: 'json' }).$type<CrewRole[]>().notNull().default([]),
   /** The project it belongs to (`projectRootOf`), null for a global one. */
   scopeRoot: text('scope_root'),
@@ -269,6 +272,8 @@ export const crews = sqliteTable('crews', {
   leadInstructions: text('lead_instructions').notNull().default(''),
   roles: text('roles', { mode: 'json' }).$type<CrewRole[]>().notNull().default([]),
   limit: integer('member_limit').notNull(),
+  /** When its members sum up their conversations (`memberWindowOf`). */
+  memberWindow: text('member_window').notNull().default(MEMBER_WINDOW_DEFAULT),
   paused: text('paused').$type<CrewPause>(),
   /** The sessions a pause stopped mid-turn, which Continue sends on. */
   pausedWorking: text('paused_working', { mode: 'json' }).$type<string[]>().notNull().default([]),

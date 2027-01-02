@@ -3,6 +3,9 @@
 All notable changes to the desktop app. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow `version` in `desktop/package.json`.
 
 ## [Unreleased]
+### Changed
+- Crew (experimental): members sum up their conversations at 200k tokens instead of at the full window, which takes about a third off what a large crew uses. Change it in Edit crew… or in the template, under Members sum up. The lead's conversation goes by your own setting, as before.
+- Crew (experimental): for work that has nothing to do with what a member did before, the lead starts a new one while there is room.
 
 ## [0.61.1] — 2027-01-02
 ### Fixed

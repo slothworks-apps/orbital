@@ -15,7 +15,7 @@ export interface ClaudeDriverDeps {
   envFor?: (claudeDirId: number) => Record<string, string> | undefined;
   claudeDirPath?: (claudeDirId: number) => string | undefined;
   mcpjsonFingerprints?: McpjsonFingerprints;
-  autoCompactSetting?: () => string | null | undefined;
+  autoCompactSetting?: (sessionId: string) => string | null | undefined;
   hookNoticeAfterMs?: number;
 }
 
@@ -40,7 +40,7 @@ export class ClaudeDriver implements ProviderDriver {
         ?? process.env[CLAUDE_CONFIG_DIR] ?? cliDefaultDir(),
       dirEnv: claudeDirId !== undefined ? envFor?.(claudeDirId) : undefined,
       mcpjsonFingerprints,
-      autoCompactSetting,
+      autoCompactSetting: autoCompactSetting && (() => autoCompactSetting(start.sessionId)),
       executablePath: claudeExecutablePath,
       hookNoticeAfterMs,
     });

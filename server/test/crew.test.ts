@@ -648,6 +648,26 @@ describe('the user\'s hand on it', () => {
     expect(service.crew('lead')?.roles[0]).toMatchObject({ provider: 'codex', mode: ':workspace' });
   });
 
+  it('has its members sum up sooner than the user\'s own sessions, unless the crew or the user says otherwise', async () => {
+    const { start, service, rest, delivered } = setup();
+    const dev = await start(['src']);
+    expect(service.memberWindow('lead', 'full')).toBeNull();
+    expect(service.memberWindow(dev, 'full')).toBe('200000');
+    expect(service.memberWindow(dev, 'claude')).toBe('200000');
+    expect(service.memberWindow(dev, '150000')).toBe('150000');
+    await service.change('lead', { memberWindow: '400000' });
+    expect(service.memberWindow(dev, 'full')).toBe('400000');
+    await service.change('lead', { memberWindow: 'full' });
+    expect(service.memberWindow(dev, 'claude')).toBe('claude');
+    // The lead has nothing to do about it, so it takes no turn.
+    await rest('lead');
+    expect(delivered).toEqual([]);
+    await expect(service.change('lead', { memberWindow: '12' })).rejects.toThrow(/memberWindow/);
+    // A change from a client older than it keeps what was chosen.
+    await service.change('lead', { limit: 3 });
+    expect(service.setup('lead')?.memberWindow).toBe('full');
+  });
+
   it('refuses a change that leaves no role or takes one name twice, and keeps the crew', async () => {
     const { service } = setup();
     const before = service.setup('lead');
