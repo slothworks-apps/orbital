@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { CrewMessagePart } from '@orbital/shared/crew'
+import { CREW_ORBITAL, type CrewMessagePart } from '@orbital/shared/crew'
 import { proposalLine, type CrewCall } from '../../lib/crew'
 import { isPhone } from '../../lib/platform'
 import type { CrewLine } from '../../lib/types'
@@ -87,12 +87,21 @@ export function CrewBlock({ way, who, what, open, children }: {
   )
 }
 
+/** What Orbital itself told a session of the crew, such as a change the user made: the text is for the agent, so one line stands for it. */
+function OrbitalLine({ part }: { part: CrewMessagePart }) {
+  return (
+    <QuietRow glyph="◇" title={part.title} label={part.title} body={part.text}>
+      <span className="min-w-0 truncate">{part.brief || part.text}</span>
+    </QuietRow>
+  )
+}
+
 /** What members reported to the one above, or what came down from it: a block per sender. */
 export function CrewMessageBlocks({ parts }: { parts: readonly CrewMessagePart[] }) {
   const talk = useCrewTalk()
   return (
     <div className="flex w-full flex-col gap-3">
-      {parts.map((part, i) => (
+      {parts.map((part, i) => part.role === CREW_ORBITAL ? <OrbitalLine key={i} part={part} /> : (
         <CrewBlock
           key={i}
           way="from"

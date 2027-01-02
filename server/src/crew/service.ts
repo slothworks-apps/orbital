@@ -13,7 +13,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  CREW_ENABLED_KEY, CREW_ROUNDS_CAP, CREW_TEXT_MAX, HELD_ASSIGNMENT, crewMemberState, crewStatus, membersUnder,
+  CREW_ENABLED_KEY, CREW_ORBITAL, CREW_ROUNDS_CAP, CREW_TEXT_MAX, HELD_ASSIGNMENT, crewMemberState, crewStatus, membersUnder,
   type CrewAssignment, type CrewMessagePart, type CrewPause, type CrewProposal, type CrewRole, type CrewSetup, type CrewSummary, type CrewTemplateBody, type CrewUsage, type CrewView,
 } from '@orbital/shared/crew';
 import type { SenderSession } from '@orbital/shared/sessionMessages';
@@ -148,7 +148,20 @@ const PROPOSE_FIRST = 'The user wants this work done by a crew that you lead. Lo
 
 const LEAD = 'Lead';
 /** Who Orbital's own words to a session come from. */
-const ORBITAL = 'Orbital';
+const ORBITAL = CREW_ORBITAL;
+
+/** What the user changed of a crew, in a line: `+ Tester · at most 5`. */
+function changeBrief(was: CrewSetup, next: CrewSetup): string {
+  const had = new Map(was.roles.map((r) => [r.id, r]));
+  const stay = new Set(next.roles.map((r) => r.id));
+  return [
+    ...next.roles.filter((r) => !had.has(r.id)).map((r) => `+ ${r.name}`),
+    ...was.roles.filter((r) => !stay.has(r.id)).map((r) => `− ${r.name}`),
+    ...next.roles.filter((r) => had.has(r.id) && !isDeepStrictEqual(r, had.get(r.id))).map((r) => `${r.name} changed`),
+    next.limit === was.limit ? '' : `at most ${next.limit}`,
+    next.leadInstructions === was.leadInstructions ? '' : 'new instructions for the lead',
+  ].filter(Boolean).join(' · ');
+}
 
 /** What a card shows of what the lead said. */
 const SAID_CHARS = 200;
@@ -601,7 +614,7 @@ export class CrewService {
     this.write({
       leadId, from: leadId, to: leadId,
       part: {
-        sessionId: leadId, role: ORBITAL, kind: 'note', title: 'The user changed the crew',
+        sessionId: leadId, role: ORBITAL, kind: 'note', title: 'The user changed the crew', brief: changeBrief(was, next),
         text: `${this.leadBriefing(leadId)}\n\nWhat is handed out already goes on. Start nobody because of this message alone.`,
       },
     });

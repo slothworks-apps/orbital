@@ -627,6 +627,7 @@ describe('the user\'s hand on it', () => {
     await rest('lead');
     expect(delivered).toMatchObject([{ to: 'lead' }]);
     expect(delivered[0].text).toMatch(/Tester[\s\S]*At most 2 members/);
+    expect(delivered[0].from.crew?.[0].brief).toBe(`+ Tester · − ${reviewer.name} · Developer changed · at most 2`);
     // The member reads it with the next thing it is told, and is not woken for it.
     service.send('lead', 'Developer', 'Go on.');
     await vi.advanceTimersByTimeAsync(1000);

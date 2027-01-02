@@ -217,7 +217,12 @@ export interface CrewMessagePart {
   text: string;
   /** The turn ended without a report; `text` is the end of what was said. */
   unreported?: boolean;
+  /** What `text` comes to, for the one line the user sees of a message Orbital wrote itself. */
+  brief?: string;
 }
+
+/** The sender of a crew's message that no session wrote. */
+export const CREW_ORBITAL = 'Orbital';
 
 type Status = CrewSummary['leadStatus'];
 

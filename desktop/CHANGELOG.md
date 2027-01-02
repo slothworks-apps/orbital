@@ -7,6 +7,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 ## [0.61.0] — 2027-01-01
 ### Added
 - Crew (experimental): change a crew that already runs. Edit crew… in its menu changes its roles, how many members it may have and what the lead is told; Remove… on a member ends it and frees its place.
+- Crew (experimental): what Orbital tells the lead is one line in the conversation; click it to read it whole.
 - Crew (experimental): a role can run on Codex, in a crew that Claude leads. Codex's own sandbox keeps the member to the folders it was given, its commands too.
 
 ## [0.60.0] — 2027-01-01
