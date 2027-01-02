@@ -13,7 +13,10 @@ function make(over: Partial<StandingDeps> = {}) {
   const store = new StandingStore(openTmpDb('standing'));
   const t = { now: new Date('2027-01-04T10:00:00').getTime(), on: true };
   const deps = {
-    store, isEnabled: () => t.on, now: () => t.now, deviceId: () => 'mac', folderExists: () => true, busy: () => false, left: () => null,
+    store, isEnabled: () => t.on, now: () => t.now, deviceId: () => 'mac', folderExists: () => true, busy: () => false, windowsLeft: () => null,
+    refreshLimits: vi.fn(async (_claudeDirId: number) => {}),
+    shims: { make: vi.fn((sessionId: string) => `/shims/${sessionId}`), narrow: vi.fn(), remove: vi.fn(), sweep: vi.fn() },
+    orbital: { port: 4242, tokenPath: '/data/api-token' },
     addTree: vi.fn(async (cwd: string, branch: string) => ({ tree: `${cwd}/.trees/x`, branch, cwd: `${cwd}/.trees/x` })),
     dropTree: vi.fn(async () => {}), launch: vi.fn(async (_o: { sessionId: string; prompt: string; cwd: string }) => {}), say: vi.fn(), end: vi.fn(async () => {}),
     tell: vi.fn(), publish: vi.fn(), cannotRunOn: () => null, onError: vi.fn(), ...over,
@@ -31,7 +34,7 @@ describe('a round of a standing agent', () => {
     const { id } = service.create(draft());
     await service.tick(); await service.tick();
     expect(deps.launch).toHaveBeenCalledTimes(1);
-    expect(deps.addTree).toHaveBeenCalledWith('/work', 'agent/zpetna-vazba/2027-01-04-1000');
+    expect(deps.addTree).toHaveBeenCalledWith('/work', 'agent/zpetna-vazba/2027-01-04-1000', expect.any(String));
     expect(launched.mock.calls[0][0]).toMatchObject({ cwd: '/work/.trees/x', prompt: expect.stringContaining('Read the feedback.') });
     expect(service.get(id)?.state).toMatchObject({ kind: 'working', since: t.now });
   });
@@ -95,14 +98,14 @@ describe('a round of a standing agent', () => {
     const { id } = service.create(draft({ roundMinutes: 30 }));
     await service.tick();
     service.report(session(), { kind: 'result', title: 'half', text: '' });
-    t.now += 31 * MIN; await service.tick();
+    for (let i = 0; i < 31; i++) { t.now += MIN; await service.tick(); }
     expect(rounds(id)[0]).toMatchObject({ end: 'cut_off', words: 'Stopped after 30 minutes' });
     expect(store.results(id)).toHaveLength(1);
   });
 
   it('is held at the share it leaves the user, until the reset; by hand too', async () => {
     const limit = { percent: 20, resetsAt: 0 };
-    const { t, service, deps } = make({ left: () => limit });
+    const { t, service, deps } = make({ windowsLeft: () => [limit] });
     limit.resetsAt = t.now + 90 * MIN;
     const { id } = service.create(draft());
     await service.tick();
@@ -241,5 +244,154 @@ describe('a standing agent made in words', () => {
     await service.tick();
     expect(() => service.propose(session(), '', draft(), null)).toThrow('does not make');
     expect(() => service.propose('s1', '', draft({ name: '' }), null)).toThrow('name');
+  });
+});
+
+describe('standing agents, review fixes', () => {
+  it('a due agent paused while its limit is read does not start', async () => {
+    let pauseNow = () => {};
+    const m = make({ refreshLimits: vi.fn(async () => { pauseNow(); }) });
+    const { id } = m.service.create(draft({ wakes: [{ kind: 'at', times: ['23:00'], days: [1, 2, 3, 4, 5, 6, 7] }] }));
+    pauseNow = () => { void m.service.pause(id); };
+    m.t.now = new Date('2027-01-04T23:00:00').getTime();
+    await m.service.tick(); await flush();
+    expect(m.deps.launch).not.toHaveBeenCalled();
+    expect(m.deps.addTree).not.toHaveBeenCalled();
+  });
+
+  it('a deleted agent while its worktree is made leaves nothing behind', async () => {
+    let made: () => void = () => {};
+    const m = make({ addTree: (_cwd, branch) => new Promise((resolve) => { made = () => resolve({ tree: '/t', branch, cwd: '/t' }); }) });
+    const { id } = m.service.create(draft());
+    await flush();
+    await m.service.delete(id);
+    made(); await flush();
+    expect(m.deps.launch).not.toHaveBeenCalled();
+    expect(m.deps.dropTree).toHaveBeenCalledWith('/t', expect.any(String));
+    expect(m.store.agent(id)).toBeNull();
+    expect(m.store.rounds(id)).toHaveLength(0);
+  });
+
+  it('the limit is read before a round starts', async () => {
+    const m = make();
+    m.service.create(draft());
+    await m.service.tick(); await flush();
+    expect(m.deps.refreshLimits).toHaveBeenCalledWith(1);
+    expect(vi.mocked(m.deps.refreshLimits).mock.invocationCallOrder[0]).toBeLessThan(m.launched.mock.invocationCallOrder[0]);
+  });
+
+  it('a window that has reset does not hide one that still holds, and a missing reading holds the agent', async () => {
+    const past = { percent: 5, resetsAt: 0 };
+    const still = { percent: 20, resetsAt: 0 };
+    const m = make({ windowsLeft: () => [past, still] });
+    past.resetsAt = m.t.now - MIN; still.resetsAt = m.t.now + 90 * MIN;
+    const { id } = m.service.create(draft());
+    expect(m.service.get(id)?.state).toEqual({ kind: 'held', why: 'limit', until: still.resetsAt });
+    m.t.now += 120 * MIN;
+    expect(m.service.get(id)?.state.kind).toBe('asleep');
+  });
+
+  it('a reading that is not there yet holds an agent on a tracked account', async () => {
+    const m = make({ windowsLeft: () => [] });
+    const { id } = m.service.create(draft());
+    expect(m.service.get(id)?.state).toEqual({ kind: 'held', why: 'limit', until: null });
+  });
+
+  it('a round that was stopped from the outside leaves the record, not a worktree behind', async () => {
+    let made: () => void = () => {};
+    const m = make({ addTree: (_cwd, branch) => new Promise((resolve) => { made = () => resolve({ tree: '/t', branch, cwd: '/t' }); }) });
+    m.service.create(draft());
+    await flush();
+    made(); await flush();
+    expect(m.deps.shims.make).toHaveBeenCalledTimes(1);
+  });
+
+  it('one cleanup runs per round, though a pause during its launch asks for it twice', async () => {
+    const m = make({ launch: vi.fn(async (o: { sessionId: string }) => { await m.service.pause(m.store.agents()[0].id); void o; }) });
+    m.service.create(draft());
+    await m.service.tick(); await flush();
+    expect(m.deps.dropTree).toHaveBeenCalledTimes(1);
+  });
+
+  it('a round whose worktree could not be taken away is taken away at the next start', async () => {
+    const m = make({ dropTree: vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined) });
+    const { id } = m.service.create(draft());
+    await m.service.tick(); await flush();
+    m.t.now += MIN;
+    m.service.report(m.session(), { kind: 'done', words: 'x' }); m.service.turnEnded(m.session()); await flush();
+    expect(m.store.rounds(id)[0].tree).toBe('/work/.trees/x');
+    const again = new StandingService({ ...m.deps });
+    again.start(); await flush();
+    expect(m.deps.dropTree).toHaveBeenCalledTimes(2);
+    expect(m.store.rounds(id)[0].tree).toBeNull();
+  });
+
+  it('a round that runs over its time counts the time it worked, not the time the computer slept', async () => {
+    const m = make();
+    const { id } = m.service.create(draft({ roundMinutes: 30 }));
+    await m.service.tick();
+    m.t.now += 5 * MIN; await m.service.tick();
+    m.t.now += 10 * 60 * MIN; await m.service.tick(); await flush();
+    expect(m.service.get(id)?.state.kind).toBe('working');
+    expect(m.rounds(id)[0].end).toBeNull();
+  });
+
+  it('a state that changed while nothing happened is sent at the next tick', async () => {
+    let windows: { percent: number; resetsAt: number | null }[] | null = null;
+    const m = make({ windowsLeft: () => windows });
+    m.service.create(draft());
+    windows = [{ percent: 10, resetsAt: m.t.now + 60 * MIN }];
+    vi.mocked(m.deps.publish).mockClear();
+    await m.service.tick(); await flush();
+    expect(m.deps.publish).toHaveBeenCalledWith({ event: 'upsert', agent: expect.objectContaining({ state: { kind: 'held', why: 'limit', until: m.t.now + 60 * MIN } }) });
+  });
+
+  it('a profile that is gone holds its agent, and nothing runs on another account', async () => {
+    let gone = false;
+    const m = make({ cannotRunOn: () => (gone ? 'That profile does not exist.' : null) });
+    const { id } = m.service.create(draft());
+    gone = true;
+    await m.service.tick(); await flush();
+    expect(m.service.get(id)?.state).toEqual({ kind: 'held', why: 'profile', until: null });
+    expect(m.deps.launch).not.toHaveBeenCalled();
+  });
+
+  it('a daily time counts from the change of the schedule, not from the last round', async () => {
+    const m = make();
+    const { id } = m.service.create(draft({ wakes: [{ kind: 'manual' }] }));
+    await m.service.runNow(id); await flush();
+    m.service.report(m.session(), { kind: 'done', words: 'x' }); m.service.turnEnded(m.session()); await flush();
+    m.t.now = new Date('2027-01-05T15:00:00').getTime();
+    m.service.change(id, { wakes: [{ kind: 'at', times: ['08:00'], days: [1, 2, 3, 4, 5, 6, 7] }] });
+    expect(m.service.get(id)?.state).toEqual({ kind: 'asleep', nextAt: new Date('2027-01-06T08:00:00').getTime() });
+  });
+
+  it('an approved change applies only the fields the proposal changed', () => {
+    const m = make();
+    const { id } = m.service.create(draft({ reserve: 40 }));
+    const p = m.service.propose('s1', '', { mission: 'Other.' }, id);
+    m.service.change(id, { reserve: 50 });
+    m.service.answer(p.id, { approved: true });
+    expect(m.service.get(id)).toMatchObject({ mission: 'Other.', reserve: 50 });
+  });
+
+  it('a round reads its bounds as they were at its start, and a tool the user takes away is gone at once', async () => {
+    const m = make();
+    const { id } = m.service.create(draft({ may: ['mcp__db__query', 'mcp__db__execute'] }));
+    await m.service.tick(); await flush();
+    expect(m.deps.shims.make).toHaveBeenCalledWith(m.session(), { branch: expect.any(String), may: ['mcp__db__query', 'mcp__db__execute'], orbital: { port: 4242, tokenPath: '/data/api-token' } });
+    expect(m.service.shimDirOf(m.session())).toBe(`/shims/${m.session()}`);
+    m.service.change(id, { may: ['mcp__db__query'] });
+    expect(m.deps.shims.narrow).toHaveBeenLastCalledWith(`/shims/${m.session()}`, expect.objectContaining({ may: ['mcp__db__query'] }));
+    expect(m.service.boundsOf(m.session())).toMatchObject({ may: ['mcp__db__query'] });
+  });
+
+  it('a finished round takes its shims away', async () => {
+    const m = make();
+    m.service.create(draft());
+    await m.service.tick(); await flush();
+    const first = m.session();
+    m.service.report(first, { kind: 'done', words: 'x' }); m.service.turnEnded(first); await flush();
+    expect(m.deps.shims.remove).toHaveBeenCalledWith(`/shims/${first}`);
   });
 });

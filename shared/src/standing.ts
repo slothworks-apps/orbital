@@ -81,7 +81,7 @@ export interface StandingRound {
 export type StandingState =
   | { kind: 'asleep'; nextAt: number | null }
   | { kind: 'working'; roundId: string; since: number }
-  | { kind: 'held'; why: 'limit' | 'waiting' | 'folder'; until: number | null }
+  | { kind: 'held'; why: 'limit' | 'waiting' | 'folder' | 'profile'; until: number | null }
   | { kind: 'paused' };
 
 export interface StandingAgent extends StandingDraft {

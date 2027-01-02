@@ -32,6 +32,9 @@ mac:
   extraResources:
   - from: ../server/dist/index.mjs
     to: server/index.mjs
+  # The check a standing agent's round runs before its commands (server/src/standing/shims.ts).
+  - from: ../server/dist/standingCheck.mjs
+    to: server/standingCheck.mjs
   - from: ../server/drizzle
     to: drizzle
   - from: ../web/dist

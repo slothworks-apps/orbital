@@ -81,6 +81,13 @@ export interface SessionTools {
    */
   guardCall?: (tool: string, input: unknown) => string | null;
   /**
+   * A folder of shims the session's shell finds first on its PATH, so that
+   * what the session's commands run is judged by the program and its arguments
+   * as they arrive (spec 2027-01-02-standing-agents-design § What it may do).
+   * Claude only.
+   */
+  shimDir?: string;
+  /**
    * The files and folders the session may write to, absolute, whatever its
    * permission mode: for an agent whose sandbox holds them, its commands
    * included. Empty: none. `guardEdit` says the same of one file at a time.

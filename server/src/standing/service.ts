@@ -12,12 +12,15 @@ import {
   type StandingView,
 } from '@orbital/shared/standing';
 import { REPORT_REMINDER, roundPrompt } from './prompt.js';
+import type { RoundBounds } from './rules.js';
 import { nextDue } from './schedule.js';
 import type { StandingStore, StoredAgent, StoredProposal, StoredRound } from './store.js';
 
 /** At most so many rounds at once on a device, of different agents. */
 export const ROUNDS_AT_ONCE = 2;
 const TICK_MS = 60_000;
+/** A gap between two looks longer than this is the computer asleep, not work. */
+const GAP_MAX_MS = 2 * TICK_MS;
 /** How many of the last rounds the next one reads, and how many decide how long an idle one waits. */
 const ROUNDS_TOLD = 10;
 const MINUTE = 60_000;
@@ -53,7 +56,7 @@ export interface StandingDeps {
   deviceId(): string;
   folderExists(cwd: string): boolean;
   /** Makes a worktree of its own on a new branch; null outside a repository. `cwd` is where in it the round works. */
-  addTree(cwd: string, branch: string): Promise<{ tree: string; branch: string; cwd: string } | null>;
+  addTree(cwd: string, branch: string, sessionId: string): Promise<{ tree: string; branch: string; cwd: string } | null>;
   /** Takes the worktree away; the branch stays when something was done on it. */
   dropTree(tree: string, branch: string): Promise<void>;
   launch(o: { sessionId: string; cwd: string; prompt: string; claudeDirId: number; model: string | null }): Promise<unknown>;
@@ -62,8 +65,19 @@ export interface StandingDeps {
   end(sessionId: string): Promise<void>;
   /** Whether something the session started still works. */
   busy(sessionId: string): boolean;
-  /** The least that is left in any window of the account, in per cent, and when it comes back; null when not known. */
-  left(claudeDirId: number): { percent: number; resetsAt: number | null } | null;
+  /** What is left in each window of the account, in per cent, and when it comes back; null for an account Orbital does not track, [] when it has no reading yet. */
+  windowsLeft(claudeDirId: number): { percent: number; resetsAt: number | null }[] | null;
+  /** Reads the account's limits again, and does not reject. */
+  refreshLimits(claudeDirId: number): Promise<void>;
+  /** Each round's folder of shims and the bounds its check reads. */
+  shims: {
+    make(sessionId: string, bounds: RoundBounds): string;
+    narrow(dir: string, bounds: RoundBounds): void;
+    remove(dir: string): void;
+    sweep(): void;
+  };
+  /** Orbital's own token file and port: what a round's check refuses to reach. */
+  orbital: { port: number | null; tokenPath: string | null };
   /** Why nothing can run on a profile, in a sentence; null when it can. */
   cannotRunOn(claudeDirId: number): string | null;
   /** The answer to a proposal, as a message to the session that made it. */
@@ -82,7 +96,22 @@ interface Running {
   left: boolean;
   /** It is being closed: nothing it still says counts. */
   closing: Promise<void> | null;
+  /** Its bounds as they were at its start: a tool the user takes away later is refused at once, and nothing is added. */
+  bounds: RoundBounds;
+  /** Its folder of shims, once it has one. */
+  shims: string | null;
+  /** Its worktree and branch, once it has them, and until they are taken away. */
+  tree: string | null;
+  branch: string | null;
+  /** Time it worked, and when that was last counted. */
+  worked: number;
+  counted: number;
+  /** A cleanup in progress, so that two of them never run at once. */
+  clearing: Promise<void> | null;
 }
+
+/** The reason a round cannot start, for the user or for the clock. */
+type Blocked = 'paused' | 'working' | 'folder' | 'limit' | 'profile' | 'waiting' | 'busy' | 'gone' | 'not due';
 
 const branchSlug = (name: string): string =>
   name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'work';
@@ -93,16 +122,20 @@ function stamp(at: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}`;
 }
 
-const asDraft = ({ id: _i, createdAt: _c, updatedAt: _u, openedAt: _o, notes: _n, pausedAt: _p, ...draft }: StoredAgent): StandingDraft => draft;
+const asDraft = ({ id: _i, createdAt: _c, updatedAt: _u, openedAt: _o, notes: _n, pausedAt: _p, scheduledAt: _s, ...draft }: StoredAgent): StandingDraft => draft;
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export class StandingService {
   private readonly running = new Map<string, Running>();
   private timer: NodeJS.Timeout | null = null;
   private ticking: Promise<void> | null = null;
   private again = false;
-
   /** Every round's session this process knew of: frames about one are asked for all the time. */
   private sessionIds: Set<string> | null = null;
+  /** The state each agent was last sent, so that a change nothing caused is still sent. */
+  private readonly shown = new Map<string, string>();
+  /** Sessions of rounds already ended, so that a second cleanup does not end them again. */
+  private readonly ended = new Set<string>();
 
   constructor(private readonly deps: StandingDeps) {}
 
@@ -110,12 +143,16 @@ export class StandingService {
     Object.assign(this.deps, host);
   }
 
-  /** Closes what the last run of the server left open, and starts the clock. */
+  /** Closes what the last run of the server left open, clears what it left behind, and starts the clock. */
   start(): void {
+    const rounds = new Map<string, StoredRound>();
     for (const round of this.deps.store.openRounds()) {
       this.deps.store.endRound(round.id, 'cut_off', 'Orbital stopped while it worked', this.deps.now());
-      void this.clear(round);
+      rounds.set(round.id, round);
     }
+    for (const round of this.deps.store.withTrees()) rounds.set(round.id, round);
+    this.deps.shims.sweep();
+    for (const round of rounds.values()) void this.clear(this.orphan(round));
     this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref?.();
     void this.tick();
@@ -158,7 +195,11 @@ export class StandingService {
 
   change(id: string, draft: Partial<StandingDraft>): StandingAgent {
     const was = this.found(id);
-    this.deps.store.update(id, this.checked(withDefaults({ ...asDraft(was), ...draft })), this.deps.now());
+    const next = this.checked(withDefaults({ ...asDraft(was), ...draft }));
+    this.deps.store.update(id, next, this.deps.now());
+    if (!sameJson([next.wakes, next.hours], [was.wakes, was.hours])) this.deps.store.setScheduled(id, this.deps.now());
+    const run = this.running.get(id);
+    if (run?.shims) this.deps.shims.narrow(run.shims, this.boundsFor(this.found(id), run));
     return this.changed(id);
   }
 
@@ -172,6 +213,8 @@ export class StandingService {
   resume(id: string): void {
     this.found(id);
     this.deps.store.setPaused(id, false, this.deps.now());
+    // Its schedule counts from now: the wakings it missed while paused are not owed.
+    this.deps.store.setScheduled(id, this.deps.now());
     this.changed(id);
   }
 
@@ -181,20 +224,16 @@ export class StandingService {
     this.deps.store.setPaused(id, true, this.deps.now());
     await this.cut(id, 'Deleted');
     this.deps.store.delete(id);
+    this.shown.delete(id);
     this.deps.publish({ event: 'remove', id });
   }
 
   /** A round by hand: whatever its hours and its schedule say, and however much waits. */
   async runNow(id: string): Promise<void> {
     this.on();
-    const agent = this.found(id);
-    const state = this.stateOf(agent);
-    if (state.kind === 'paused') throw new StandingRefusal('It is paused. Resume it first.', 'paused');
-    if (state.kind === 'working') throw new StandingRefusal('It is at work already.', 'working');
-    if (state.kind === 'held' && state.why === 'folder') throw new StandingRefusal('Its folder is not there.', 'folder');
-    if (this.limitOf(agent)) throw new StandingRefusal('The limit is at the share it leaves you.', 'limit');
-    if (this.running.size >= ROUNDS_AT_ONCE) throw new StandingRefusal(`${ROUNDS_AT_ONCE} agents work already. Try it when one is done.`, 'busy');
-    await this.begin(agent);
+    this.found(id);
+    const blocked = await this.begin(id, true);
+    if (blocked) throw refusalOf(blocked, this.deps.store.agent(id)?.claudeDirId, (claudeDirId) => this.deps.cannotRunOn(claudeDirId));
   }
 
   seen(resultId: string): void {
@@ -227,17 +266,31 @@ export class StandingService {
     return this.deps.store.proposal(id);
   }
 
-  /** The user's answer; `draft` is the proposal as they edited it. */
+  /**
+   * The user's answer; `draft` is the proposal as they edited it. A change
+   * applies only the parts the proposal changed, so what the user tightened
+   * since it was proposed stays as they left it.
+   */
   answer(id: string, { approved, draft }: { approved: boolean; draft?: Partial<StandingDraft> }): StandingAgent | null {
     this.on();
     const proposal = this.deps.store.proposal(id);
     if (!proposal) throw new StandingRefusal('There is no such proposal.', 'not_found');
     if (proposal.state !== 'pending') throw new StandingRefusal('This proposal was answered already.', 'answered');
     const final = approved ? this.checked(withDefaults({ ...proposal.draft, ...draft })) : proposal.draft;
-    const agent = !approved ? null : proposal.agentId === null ? this.create(final) : this.change(proposal.agentId, final);
+    let agent: StandingAgent | null = null;
+    if (approved) {
+      if (proposal.agentId === null) {
+        agent = this.create(final);
+      } else {
+        const was: Partial<StandingDraft> = proposal.was ?? {};
+        const changed = Object.fromEntries((Object.keys(final) as (keyof StandingDraft)[])
+          .filter((key) => !sameJson(final[key], was[key])).map((key) => [key, final[key]]));
+        agent = this.change(proposal.agentId, changed);
+      }
+    }
     this.deps.store.answerProposal(id, approved ? 'approved' : 'declined', final, this.deps.now());
     this.deps.publish({ event: 'proposal', proposal: this.deps.store.proposal(id)! });
-    const edited = approved && JSON.stringify(final) !== JSON.stringify(proposal.draft);
+    const edited = approved && !sameJson(final, proposal.draft);
     this.deps.tell(proposal.sessionId, !agent ? 'Not wanted' : proposal.agentId === null ? `${agent.name} is set up` : `${agent.name} is changed`, !agent
       ? 'The user does not want this standing agent. Do not propose it again unless they ask.' : `The user ${edited ? 'changed the proposal and approved it' : 'approved it'}. The standing agent "${agent.name}" ${proposal.agentId === null ? 'is set up' : 'is changed'}. Tell them in one sentence when it works next.`);
     return agent;
@@ -250,11 +303,23 @@ export class StandingService {
     return this.sessionIds.has(sessionId);
   }
 
-  /** The branch of a round and the tools its agent may use: what its calls are checked against. */
-  boundsOf(sessionId: string): { branch: string | null; may: readonly string[] } | null {
-    const round = this.deps.store.roundOf(sessionId);
-    const agent = round && this.deps.store.agent(round.agentId);
-    return agent ? { branch: round.branch, may: agent.may } : null;
+  /**
+   * What a round's check holds it to: its branch and tools as they were at its
+   * start, and no tool the user has since taken away. Nothing of a round that
+   * is not running.
+   */
+  boundsOf(sessionId: string): RoundBounds {
+    const found = this.at(sessionId);
+    return found ? this.boundsFor(found.agent, found.run) : { branch: null, may: [], orbital: this.deps.orbital };
+  }
+
+  /** The folder of shims of a round at work, for its session's shell. */
+  shimDirOf(sessionId: string): string | null {
+    return this.at(sessionId)?.run.shims ?? null;
+  }
+
+  private boundsFor(agent: StoredAgent, run: Running): RoundBounds {
+    return { branch: run.bounds.branch, may: run.bounds.may.filter((tool) => agent.may.includes(tool)), orbital: run.bounds.orbital };
   }
 
   /** `standing_report`. Each is kept at once, so a round cut off loses only what it had not said. */
@@ -325,46 +390,101 @@ export class StandingService {
 
   private async round(): Promise<void> {
     const on = this.deps.isEnabled();
+    const now = this.deps.now();
     for (const [agentId, run] of this.running) {
+      // Only the time since the last look, and never a gap longer than a look: the computer asleep is not work.
+      run.worked += Math.min(Math.max(0, now - run.counted), GAP_MAX_MS);
+      run.counted = now;
       const agent = this.deps.store.agent(agentId);
       if (!on) await this.finish(run, 'cut_off', 'Standing agents were switched off');
-      else if (agent && this.deps.now() - run.round.startedAt > agent.roundMinutes * MINUTE) {
-        await this.finish(run, 'cut_off', `Stopped after ${agent.roundMinutes} minutes`);
+      else if (agent && run.worked > agent.roundMinutes * MINUTE) await this.finish(run, 'cut_off', `Stopped after ${agent.roundMinutes} minutes`);
+    }
+    if (on) {
+      for (const agent of this.deps.store.agents()) {
+        if (this.running.size >= ROUNDS_AT_ONCE) break;
+        const state = this.stateOf(agent);
+        if (state.kind === 'asleep' && state.nextAt !== null && state.nextAt <= now) await this.begin(agent.id, false);
       }
     }
-    if (!on) return;
+    this.publishStates();
+  }
+
+  /** Sends an agent's state when it differs from the one last sent: a limit that came, or one that went, is shown at once. */
+  private publishStates(): void {
     for (const agent of this.deps.store.agents()) {
-      if (this.running.size >= ROUNDS_AT_ONCE) return;
-      const state = this.stateOf(agent);
-      if (state.kind === 'asleep' && state.nextAt !== null && state.nextAt <= this.deps.now()) await this.begin(agent);
+      const key = JSON.stringify(this.stateOf(agent));
+      if (this.shown.get(agent.id) === key) continue;
+      this.shown.set(agent.id, key);
+      this.deps.publish({ event: 'upsert', agent: this.get(agent.id)! });
     }
   }
 
-  private async begin(agent: StoredAgent): Promise<void> {
+  /**
+   * Starts a round. Asks the limits first, then looks at the agent again, since
+   * it may have been paused, deleted or held while that was read. Returns why it
+   * did not start, or null when it did.
+   */
+  private async begin(id: string, byHand: boolean): Promise<Blocked | null> {
+    if (this.running.has(id) || this.running.size >= ROUNDS_AT_ONCE) return this.running.has(id) ? 'working' : 'busy';
+    const claimed = this.deps.store.agent(id);
+    if (!claimed) return 'gone';
+    await this.deps.refreshLimits(claimed.claudeDirId);
+    const agent = this.deps.store.agent(id);
+    if (!agent) return 'gone';
+    if (this.running.has(id)) return 'working';
+    if (this.running.size >= ROUNDS_AT_ONCE) return 'busy';
+    const blocked = this.blockedBy(agent, byHand);
+    if (blocked) return blocked;
+
     const { store } = this.deps;
     const sessionId = randomUUID();
     const before = store.rounds(agent.id, { limit: ROUNDS_TOLD });
-    const run: Running = { round: store.beginRound(agent.id, sessionId, this.deps.deviceId(), this.deps.now()), reminded: false, words: null, left: false, closing: null };
+    const now = this.deps.now();
+    const run: Running = {
+      round: store.beginRound(agent.id, sessionId, this.deps.deviceId(), now), reminded: false, words: null, left: false, closing: null,
+      bounds: { branch: null, may: [...agent.may], orbital: this.deps.orbital }, shims: null, tree: null, branch: null,
+      worked: 0, counted: now, clearing: null,
+    };
     this.running.set(agent.id, run);
     this.sessionIds?.add(sessionId);
     this.deps.publish({ event: 'upsert', agent: this.get(agent.id)! });
     try {
-      const made = await this.deps.addTree(agent.cwd, `agent/${branchSlug(agent.name)}/${stamp(this.deps.now())}`);
+      const made = await this.deps.addTree(agent.cwd, `agent/${branchSlug(agent.name)}/${stamp(now)}`, sessionId);
       if (made) {
         store.setTree(run.round.id, made.branch, made.tree);
         run.round = { ...run.round, branch: made.branch, tree: made.tree };
+        run.tree = made.tree;
+        run.branch = made.branch;
+        run.bounds.branch = made.branch;
       }
-      // Paused, deleted or switched off while its worktree was made.
-      if (run.closing) return void await this.clear(run.round);
+      // Paused, deleted or switched off while its worktree was made: the worktree goes too.
+      if (run.closing) {
+        await this.clear(run);
+        return null;
+      }
+      run.shims = this.deps.shims.make(sessionId, run.bounds);
       await this.deps.launch({
         sessionId, cwd: made?.cwd ?? agent.cwd, claudeDirId: agent.claudeDirId, model: agent.model,
         prompt: roundPrompt(agent, { results: store.results(agent.id, { open: true }), rounds: before, branch: made?.branch ?? null }),
       });
-      if (run.closing) await this.clear(run.round);
+      if (run.closing) await this.clear(run);
+      return null;
     } catch (err) {
       this.deps.onError(err, 'starting a round of a standing agent', sessionId);
       await this.finish(run, 'cut_off', `It did not start: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
     }
+  }
+
+  /** Why an agent may not start a round now; null when it may. */
+  private blockedBy(agent: StoredAgent, byHand: boolean): Blocked | null {
+    const state = this.stateOf(agent);
+    if (state.kind === 'paused') return 'paused';
+    if (state.kind === 'working') return 'working';
+    if (state.kind === 'held' && state.why !== 'waiting') return state.why;
+    if (byHand) return null;
+    if (state.kind !== 'asleep' || state.nextAt === null || state.nextAt > this.deps.now()) return 'not due';
+    return null;
   }
 
   /** Ends the agent's round, if it has one. */
@@ -378,7 +498,7 @@ export class StandingService {
     const close = async () => {
       const { agentId, id } = run.round;
       this.deps.store.endRound(id, end, words.slice(0, WORDS_MAX), this.deps.now());
-      await this.clear(run.round);
+      await this.clear(run);
       this.running.delete(agentId);
       const agent = this.get(agentId);
       if (agent) this.deps.publish({ event: 'upsert', agent });
@@ -390,14 +510,51 @@ export class StandingService {
     return close().finally(closed);
   }
 
-  /** Ends a round's session and takes its worktree away. Neither may keep the record from being closed. */
-  private async clear(round: StoredRound): Promise<void> {
-    try {
-      await this.deps.end(round.sessionId);
-      if (round.tree && round.branch) await this.deps.dropTree(round.tree, round.branch);
-    } catch (err) {
-      this.deps.onError(err, 'clearing up after a round of a standing agent', round.sessionId);
+  /**
+   * Takes away what a round left: its session ends, its worktree goes (kept,
+   * and said in its record, when it holds unfinished work or is not on its
+   * branch), and its folder of shims. One cleanup runs at a time; a later call
+   * does what the first could not.
+   */
+  private clear(run: Running): Promise<void> {
+    run.clearing ??= this.clearOnce(run).finally(() => { run.clearing = null; });
+    return run.clearing;
+  }
+
+  private async clearOnce(run: Running): Promise<void> {
+    const { round } = run;
+    if (!this.ended.has(round.sessionId)) {
+      try {
+        await this.deps.end(round.sessionId);
+        this.ended.add(round.sessionId);
+      } catch (err) {
+        this.deps.onError(err, 'clearing up after a round of a standing agent', round.sessionId);
+      }
     }
+    if (run.tree && run.branch) {
+      try {
+        await this.deps.dropTree(run.tree, run.branch);
+        run.tree = null;
+        this.deps.store.setTree(round.id, run.branch, null);
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        this.deps.store.appendWords(round.id, `Left as it was: ${why}`);
+        this.deps.onError(err, 'clearing up after a round of a standing agent', round.sessionId);
+      }
+    }
+    if (run.shims) {
+      this.deps.shims.remove(run.shims);
+      run.shims = null;
+    }
+  }
+
+  /** A round of an earlier run of the server, as far as its cleanup needs it. */
+  private orphan(round: StoredRound): Running {
+    return {
+      round, reminded: true, words: round.words, left: false, closing: null,
+      bounds: { branch: round.branch, may: [], orbital: this.deps.orbital }, shims: null, tree: round.tree, branch: round.branch,
+      worked: 0, counted: this.deps.now(), clearing: null,
+    };
   }
 
   // ── What follows from what is stored ──────────────────────────────────
@@ -407,6 +564,7 @@ export class StandingService {
     if (run) return { kind: 'working', roundId: run.round.id, since: run.round.startedAt };
     if (agent.pausedAt !== null) return { kind: 'paused' };
     if (!this.deps.folderExists(agent.cwd)) return { kind: 'held', why: 'folder', until: null };
+    if (this.deps.cannotRunOn(agent.claudeDirId)) return { kind: 'held', why: 'profile', until: null };
     const limit = this.limitOf(agent);
     if (limit) return { kind: 'held', why: 'limit', until: limit.resetsAt };
     if (this.deps.store.results(agent.id, { open: true }).length >= agent.mostWaiting) return { kind: 'held', why: 'waiting', until: null };
@@ -415,15 +573,23 @@ export class StandingService {
     return { kind: 'asleep', nextAt: nextDue(agent, rounds[0] ?? null, idle === -1 ? rounds.length : idle, this.deps.now()) };
   }
 
+  /**
+   * Whether a window of the account holds the agent: each window is judged on
+   * its own, and one whose reset has passed holds nothing. Null when it holds
+   * none; with no reading at all, the agent waits for one.
+   */
   private limitOf(agent: StandingDraft): { resetsAt: number | null } | null {
-    const left = this.deps.left(agent.claudeDirId);
-    if (!left || left.percent >= agent.reserve) return null;
-    // A reading from before the reset says nothing of now.
-    return left.resetsAt !== null && left.resetsAt <= this.deps.now() ? null : { resetsAt: left.resetsAt };
+    const windows = this.deps.windowsLeft(agent.claudeDirId);
+    if (windows === null) return null;
+    if (windows.length === 0) return { resetsAt: null };
+    const now = this.deps.now();
+    const holding = windows.filter((w) => w.percent < agent.reserve && (w.resetsAt === null || w.resetsAt > now));
+    if (holding.length === 0) return null;
+    return { resetsAt: holding.some((w) => w.resetsAt === null) ? null : Math.max(...holding.map((w) => w.resetsAt!)) };
   }
 
   private shape(agent: StoredAgent): StandingAgent {
-    const { pausedAt: _paused, ...rest } = agent;
+    const { pausedAt: _paused, scheduledAt: _scheduled, ...rest } = agent;
     const midnight = new Date(this.deps.now());
     midnight.setHours(0, 0, 0, 0);
     return {
@@ -465,6 +631,20 @@ export class StandingService {
 
   private on(): void {
     if (!this.deps.isEnabled()) throw new StandingRefusal('Standing agents are switched off.', 'standing_off');
+  }
+}
+
+/** The refusal a round that cannot start gives the user by hand. */
+function refusalOf(blocked: Blocked, claudeDirId: number | undefined, cannotRunOn: (id: number) => string | null): StandingRefusal {
+  switch (blocked) {
+    case 'paused': return new StandingRefusal('It is paused. Resume it first.', 'paused');
+    case 'working': return new StandingRefusal('It is at work already.', 'working');
+    case 'folder': return new StandingRefusal('Its folder is not there.', 'folder');
+    case 'limit': return new StandingRefusal('The limit is at the share it leaves you.', 'limit');
+    case 'profile': return new StandingRefusal(cannotRunOn(claudeDirId ?? -1) ?? 'Its profile cannot run it.', 'profile');
+    case 'busy': return new StandingRefusal(`${ROUNDS_AT_ONCE} agents work already. Try it when one is done.`, 'busy');
+    case 'gone': return new StandingRefusal('There is no such standing agent.', 'not_found');
+    default: return new StandingRefusal('It is not due.', 'not_due');
   }
 }
 

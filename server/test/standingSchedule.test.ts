@@ -10,8 +10,8 @@ afterAll(() => { if (zone === undefined) delete process.env.TZ; else process.env
 const at = (day: string, time: string) => new Date(`${day}T${time}:00`).getTime();
 const MIN = 60_000;
 const round = (startedAt: number, over: Partial<LastRound> = {}): LastRound => ({ startedAt, endedAt: startedAt + 5 * MIN, end: 'left', ...over });
-const due = (wakes: Wake[], last: LastRound | null, now: number, o: { hours?: Hours; createdAt?: number; quiet?: number } = {}) =>
-  nextDue({ wakes, hours: o.hours ?? null, createdAt: o.createdAt ?? at('2027-01-01', '00:00') }, last, o.quiet ?? 0, now);
+const due = (wakes: Wake[], last: LastRound | null, now: number, o: { hours?: Hours; scheduledAt?: number; quiet?: number } = {}) =>
+  nextDue({ wakes, hours: o.hours ?? null, scheduledAt: o.scheduledAt ?? at('2027-01-01', '00:00') }, last, o.quiet ?? 0, now);
 const HOURLY: Wake = { kind: 'every', minutes: 60 };
 const WORKDAYS: Wake = { kind: 'at', times: ['08:00'], days: [1, 2, 3, 4, 5] };
 const DAILY = (time: string): Wake => ({ kind: 'at', times: [time], days: [1, 2, 3, 4, 5, 6, 7] });
@@ -21,18 +21,18 @@ describe('when a standing agent is due', () => {
     const now = at('2027-01-04', '13:20');
     expect(due([HOURLY], round(at('2027-01-04', '10:00')), now)).toBeLessThanOrEqual(now);
     expect(due([HOURLY], round(now), now)).toBe(at('2027-01-04', '14:20'));
-    expect(due([HOURLY], null, now, { createdAt: now })).toBe(now);
+    expect(due([HOURLY], null, now, { scheduledAt: now })).toBe(now);
   });
 
   it('at: the next chosen day and time', () => {
     const saturday = at('2027-01-09', '09:00');
     expect(due([WORKDAYS], round(at('2027-01-08', '08:00')), saturday)).toBe(at('2027-01-11', '08:00'));
-    expect(due([{ kind: 'at', times: ['17:00', '08:00'], days: [6] }], null, saturday, { createdAt: saturday })).toBe(at('2027-01-09', '17:00'));
+    expect(due([{ kind: 'at', times: ['17:00', '08:00'], days: [6] }], null, saturday, { scheduledAt: saturday })).toBe(at('2027-01-09', '17:00'));
   });
 
   it('at: one made at 9:00 does not catch up the 8:00 before it', () => {
     const now = at('2027-01-04', '09:00');
-    expect(due([DAILY('08:00')], null, now, { createdAt: now })).toBe(at('2027-01-05', '08:00'));
+    expect(due([DAILY('08:00')], null, now, { scheduledAt: now })).toBe(at('2027-01-05', '08:00'));
   });
 
   it('at: a time missed while the computer slept is due now, once', () => {

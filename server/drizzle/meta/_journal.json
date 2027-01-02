@@ -421,6 +421,13 @@
       "when": 1798891665695,
       "tag": "0059_standing_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1798895178340,
+      "tag": "0060_standing_schedule_anchor",
+      "breakpoints": true
     }
   ]
 }

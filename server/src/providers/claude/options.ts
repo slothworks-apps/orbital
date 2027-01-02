@@ -3,6 +3,7 @@ import { undecidedServers, type McpjsonFingerprints } from '../../mcp/mcpjson.js
 import { orbitalTools } from '../../runner/orbitalTools.js';
 import { sessionEnv, shellIntentHooks } from '../../runner/shellIntentHook.js';
 import { ORBITAL_MCP_SERVER } from '../../runner/spawnTool.js';
+import { shimPathHook } from '../../standing/shims.js';
 import type { DriverStart } from '../types.js';
 import { autoCompactWindowFor } from './autoCompact.js';
 import { claudeSessionTools } from './sessionTools.js';
@@ -72,7 +73,7 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
     // message then waits behind the hook as it always did.
     includeHookEvents: true,
     // A whole environment, not an addition: `env` replaces the child's.
-    env: session.env,
+    env: start.tools.extra?.shimDir ? { ...session.env, PATH: `${start.tools.extra.shimDir}:${session.env.PATH ?? ''}` } : session.env,
     // Without this the SDK treats every "ask" decision as terminal and
     // auto-denies it, which is what used to push `AskUserQuestion` into
     // plain prose (spec 2026-09-20-interactive-decisions-design).
@@ -108,6 +109,9 @@ export function queryOptions(start: DriverStart, ctx: OptionsContext): Record<st
   // while Orbital owns `BASH_MAX_TIMEOUT_MS` (spec
   // 2026-12-03-kept-shells-run-until-stopped).
   const hooks = shellIntentHooks({ ownsTimeoutCap: session.ownsTimeoutCap });
+  // A round's Bash calls run with its shims first (standing/shims.ts).
+  const shimDir = start.tools.extra?.shimDir;
+  if (shimDir && hooks.PreToolUse) hooks.PreToolUse = hooks.PreToolUse.map((m) => ({ ...m, hooks: m.hooks.map((h) => shimPathHook(shimDir, h)) }));
   if (given.preToolUse) hooks.PreToolUse = [...(hooks.PreToolUse ?? []), ...given.preToolUse];
   options.hooks = hooks;
   // The SDK starts every `.mcp.json` server nobody turned down, where the

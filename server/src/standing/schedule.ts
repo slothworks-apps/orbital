@@ -35,12 +35,13 @@ function nextAt(times: readonly string[], days: readonly number[], after: number
   return next;
 }
 
-function dueOf(wake: Wake, createdAt: number, last: LastRound | null, quietInRow: number): number {
+function dueOf(wake: Wake, scheduledAt: number, last: LastRound | null, quietInRow: number): number {
   switch (wake.kind) {
-    case 'every': return last ? last.startedAt + wake.minutes * MINUTE : createdAt;
-    case 'at': return nextAt(wake.times, wake.days, last?.startedAt ?? createdAt);
+    case 'every': return last ? last.startedAt + wake.minutes * MINUTE : scheduledAt;
+    // From the last round or the last change of the schedule, whichever is later: a change never brings a time forward.
+    case 'at': return nextAt(wake.times, wake.days, Math.max(last?.startedAt ?? scheduledAt, scheduledAt));
     case 'always': {
-      if (!last) return createdAt;
+      if (!last) return scheduledAt;
       const idle = quietInRow === 0 ? 0 : Math.min(IDLE_MAX_MINUTES, 2 ** (quietInRow - 1));
       return (last.endedAt ?? last.startedAt) + idle * MINUTE;
     }
@@ -64,11 +65,13 @@ export function within(hours: Hours | null, at: number): boolean {
  * When it is next due: `now` or earlier when it is due already, null when
  * nothing wakes it. Wakings missed while the device slept are one, since each
  * is counted from the last round. Outside its hours it is held to their start.
+ * `scheduledAt` is when its wakings were last set: creation, a change of them
+ * or a resume.
  */
 export function nextDue(
-  agent: Pick<StandingDraft, 'wakes' | 'hours'> & { createdAt: number }, last: LastRound | null, quietInRow: number, now: number,
+  agent: Pick<StandingDraft, 'wakes' | 'hours'> & { scheduledAt: number }, last: LastRound | null, quietInRow: number, now: number,
 ): number | null {
-  const due = Math.min(...agent.wakes.map((wake) => dueOf(wake, agent.createdAt, last, quietInRow)));
+  const due = Math.min(...agent.wakes.map((wake) => dueOf(wake, agent.scheduledAt, last, quietInRow)));
   if (!Number.isFinite(due)) return null;
   const starts = Math.max(due, now);
   return within(agent.hours, starts) ? due : nextAt([agent.hours!.from], [1, 2, 3, 4, 5, 6, 7], starts);

@@ -352,6 +352,8 @@ export const standingAgents = sqliteTable('standing_agents', {
   draft: text('draft', { mode: 'json' }).$type<StandingDraft>().notNull(),
   notes: text('notes').notNull().default(''),
   pausedAt: integer('paused_at'),
+  /** When its wakings were last set (null before this column: created_at). */
+  scheduledAt: integer('scheduled_at'),
   openedAt: integer('opened_at').notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

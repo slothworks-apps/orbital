@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
@@ -71,7 +71,8 @@ import { isHiddenPurpose } from './standing/hidden.js';
 import { StandingService } from './standing/service.js';
 import { StandingStore } from './standing/store.js';
 import { proposeTools, roundTools } from './standing/tools.js';
-import { dropRoundTree } from './standing/trees.js';
+import { dropRoundTree, mainFolderOf } from './standing/trees.js';
+import { makeShims, removeShims, writeBounds } from './standing/shims.js';
 import { GitCommands } from './worktree/git.js';
 import { ATTACHMENT_MAX_BYTES, registerRoutes, settingsChangedEffects, type RouteClaudeDirContext } from './api/routes.js';
 import { BrowserBridge } from './browser/bridge.js';
@@ -152,6 +153,7 @@ import {
 } from './update/backends.js';
 import { UPDATE_MARKER_FILE, UpdateService } from './update/service.js';
 import {
+  API_TOKEN_FILE,
   API_TOKEN_COOKIE,
   loadOrCreateApiToken,
   safeNext,
@@ -854,6 +856,8 @@ export async function buildServer(overrides: {
   });
   // Standing agents (spec 2027-01-02-standing-agents-design): who is due, their rounds and what they leave.
   const roundGit = new GitCommands();
+  // Each round's folder of shims (standing/shims.ts): made at its start, taken away at its end, all swept at a start.
+  const standingShimsRoot = join(dataDir, 'standing-shims');
   const notRouted = (): never => { throw new Error('The routes are not there yet.'); };
   const standing: StandingService = new StandingService({
     store: new StandingStore(db),
@@ -866,12 +870,19 @@ export async function buildServer(overrides: {
     addTree: notRouted, launch: notRouted, end: notRouted, tell: notRouted,
     say: (sessionId, text) => { runner.send(sessionId, text); },
     busy: (sessionId) => holdsWorking(sessionId),
-    left: (claudeDirId) => {
+    windowsLeft: (claudeDirId) => {
       const dir = limits.snapshot(true).dirs.find((d) => d.id === claudeDirId);
-      if (!dir?.tracked || dir.windows.length === 0) return null;
-      const fullest = dir.windows.reduce((a, b) => (b.percent > a.percent ? b : a));
-      return { percent: 100 - fullest.percent, resetsAt: fullest.resetsAt === null ? null : Date.parse(fullest.resetsAt) };
+      if (!dir?.tracked) return null;
+      return dir.windows.map((w) => ({ percent: 100 - w.percent, resetsAt: w.resetsAt === null ? null : Date.parse(w.resetsAt) }));
     },
+    refreshLimits: (claudeDirId) => limits.refresh(claudeDirId),
+    shims: {
+      make: (sessionId, bounds) => makeShims(standingShimsRoot, sessionId, bounds),
+      narrow: (dir, bounds) => writeBounds(dir, bounds),
+      remove: (dir) => removeShims(dir),
+      sweep: () => rmSync(standingShimsRoot, { recursive: true, force: true }),
+    },
+    orbital: { port: CONFIG.port, tokenPath: join(dataDir, API_TOKEN_FILE) },
     cannotRunOn: (claudeDirId) => {
       const dir = claudeDirs.list().find((d) => d.id === claudeDirId);
       if (!dir) return 'That profile does not exist.';
@@ -1298,7 +1309,7 @@ export async function buildServer(overrides: {
         harness.tools(sessionId, cwd, runner.providers.capabilitiesOf(provider).helperQueries), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
         views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId), leads,
         settingsStore.get(STANDING_ENABLED_KEY) === 'true' && runner.providers.capabilitiesOf(provider).standing
-          ? proposeTools(standing, sessionId, { cwd, claudeDirId: dirOfSession(sessionId) }) : undefined,
+          ? proposeTools(standing, sessionId, { cwd: mainFolderOf(cwd), claudeDirId: dirOfSession(sessionId) }) : undefined,
       );
     },
     // The step commits the harness asks for, while commit-per-step is on.

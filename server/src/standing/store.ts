@@ -1,12 +1,13 @@
 /** The rows of standing agents (spec 2027-01-02-standing-agents-design). Ids are unique across devices. */
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, desc, eq, gte, isNull, lt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 import {
   STANDING_NOTES_MAX, type RoundEnd, type StandingDraft, type StandingProposal, type StandingResult, type StandingRound,
 } from '@orbital/shared/standing';
 import type { OrbitalDb } from '../db/database.js';
 import { standingAgents, standingProposals, standingResults, standingRounds } from '../db/schema.js';
+import { deleteSessions } from '../retention.js';
 
 export interface StoredAgent extends StandingDraft {
   id: string;
@@ -15,6 +16,8 @@ export interface StoredAgent extends StandingDraft {
   openedAt: number;
   notes: string;
   pausedAt: number | null;
+  /** When the wakings were last set: a daily time counts from here, not from before. */
+  scheduledAt: number;
 }
 
 export interface StoredProposal extends StandingProposal {
@@ -23,7 +26,7 @@ export interface StoredProposal extends StandingProposal {
 
 const PAGE = 50;
 
-const toAgent = ({ draft, ...row }: typeof standingAgents.$inferSelect): StoredAgent => ({ ...draft, ...row });
+const toAgent = ({ draft, ...row }: typeof standingAgents.$inferSelect): StoredAgent => ({ ...draft, ...row, scheduledAt: row.scheduledAt ?? row.createdAt });
 /** With where its worktree is, which stays on this device. */
 export interface StoredRound extends StandingRound {
   tree: string | null;
@@ -61,6 +64,10 @@ export class StandingStore {
     this.db.update(standingAgents).set({ pausedAt: paused ? now : null }).where(eq(standingAgents.id, id)).run();
   }
 
+  setScheduled(id: string, now: number): void {
+    this.db.update(standingAgents).set({ scheduledAt: now }).where(eq(standingAgents.id, id)).run();
+  }
+
   setNotes(id: string, notes: string): void {
     this.db.update(standingAgents).set({ notes: notes.slice(0, STANDING_NOTES_MAX) }).where(eq(standingAgents.id, id)).run();
   }
@@ -69,12 +76,15 @@ export class StandingStore {
     this.db.update(standingAgents).set({ openedAt: now }).where(eq(standingAgents.id, id)).run();
   }
 
+  /** Takes the agent with its record, and the sessions of its rounds. */
   delete(id: string): void {
+    const sessionIds = this.db.select({ id: standingRounds.sessionId }).from(standingRounds).where(eq(standingRounds.agentId, id)).all().map((r) => r.id);
     this.db.transaction((tx) => {
       tx.delete(standingResults).where(eq(standingResults.agentId, id)).run();
       tx.delete(standingRounds).where(eq(standingRounds.agentId, id)).run();
       tx.delete(standingAgents).where(eq(standingAgents.id, id)).run();
     });
+    deleteSessions(this.db, sessionIds);
   }
 
   beginRound(agentId: string, sessionId: string, place: string, now: number): StoredRound {
@@ -83,6 +93,12 @@ export class StandingStore {
 
   setTree(id: string, branch: string, tree: string | null): void {
     this.db.update(standingRounds).set({ branch, tree }).where(eq(standingRounds.id, id)).run();
+  }
+
+  /** Adds a line to what a round said about itself, such as what was left behind. */
+  appendWords(id: string, line: string): void {
+    const row = this.db.select({ words: standingRounds.words }).from(standingRounds).where(eq(standingRounds.id, id)).get();
+    if (row) this.db.update(standingRounds).set({ words: `${row.words} ${line}`.trim().slice(0, 600) }).where(eq(standingRounds.id, id)).run();
   }
 
   endRound(id: string, end: RoundEnd, words: string, now: number): void {
@@ -124,6 +140,11 @@ export class StandingStore {
     const of = (table: typeof standingRounds | typeof standingResults, at: typeof standingRounds.startedAt | typeof standingResults.at) =>
       this.db.select({ n: count() }).from(table).where(and(eq(table.agentId, agentId), gte(at, since))).get()!.n;
     return { rounds: of(standingRounds, standingRounds.startedAt), results: of(standingResults, standingResults.at) };
+  }
+
+  /** Rounds that still have a worktree, open or not: one whose cleanup failed. */
+  withTrees(): StoredRound[] {
+    return this.db.select().from(standingRounds).where(isNotNull(standingRounds.tree)).all();
   }
 
   openRounds(): StoredRound[] {

@@ -20,11 +20,34 @@ function made() {
 describe('StandingStore', () => {
   it('gives an agent back as it went in, and changes the draft alone', () => {
     const { store, agent } = made();
-    expect(store.agent(agent.id)).toEqual({ ...draft, id: agent.id, createdAt: 10, updatedAt: 10, openedAt: 10, notes: '', pausedAt: null });
+    expect(store.agent(agent.id)).toEqual({ ...draft, id: agent.id, createdAt: 10, updatedAt: 10, openedAt: 10, notes: '', pausedAt: null, scheduledAt: 10 });
     store.setNotes(agent.id, 'seen: 12');
     store.setPaused(agent.id, true, 15);
     expect(store.update(agent.id, { ...draft, name: 'Other', hours: null }, 20)).toMatchObject({ name: 'Other', hours: null, notes: 'seen: 12', pausedAt: 15, createdAt: 10, updatedAt: 20 });
     expect(store.agents()).toHaveLength(1);
+  });
+
+  it('takes the sessions of its rounds with it when it is deleted, and keeps the rest', () => {
+    const { db, store, agent } = made();
+    const other = store.create({ ...draft, name: 'Other' }, 11);
+    db.insert(sessions).values([{ id: 'round-a', projectDir: 'p', cwd: '/work', source: 'web', purpose: 'standing_round' }, { id: 'round-b', projectDir: 'p', cwd: '/work', source: 'web', purpose: 'standing_round' }]).run();
+    store.beginRound(agent.id, 'round-a', 'mac', 20);
+    store.beginRound(other.id, 'round-b', 'mac', 21);
+    store.delete(agent.id);
+    expect(db.select({ id: sessions.id }).from(sessions).all().map((row) => row.id)).toEqual(['round-b']);
+    expect(store.agent(agent.id)).toBeNull();
+  });
+
+  it('lists the rounds whose worktree is still there, and adds a line to what a round said', () => {
+    const { store, agent } = made();
+    const round = store.beginRound(agent.id, 's1', 'mac', 20);
+    store.setTree(round.id, 'agent/x/1', '/work/.trees/x');
+    expect(store.withTrees().map((r) => r.id)).toEqual([round.id]);
+    store.endRound(round.id, 'cut_off', 'It did not start', 30);
+    store.appendWords(round.id, 'Left as it was: busy');
+    expect(store.rounds(agent.id)[0].words).toBe('It did not start Left as it was: busy');
+    store.setTree(round.id, 'agent/x/1', null);
+    expect(store.withTrees()).toEqual([]);
   });
 
   it('keeps rounds and results newest first, pages them, and knows a round by its session', () => {

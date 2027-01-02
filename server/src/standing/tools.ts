@@ -23,7 +23,9 @@ function answered(run: () => string): Promise<ToolResult> {
 /** What a round has in place of every other tool of Orbital's, and the check before each call it makes. */
 export function roundTools(service: StandingService, sessionId: string): SessionTools | undefined {
   if (!service.isRound(sessionId)) return undefined;
+  const shimDir = service.shimDirOf(sessionId);
   return {
+    ...(shimDir ? { shimDir } : {}),
     tools: [tool(
       REPORT_TOOL,
       'Write into the record of the standing agent you are. kind "result": one thing worth the user\'s attention, as soon as you have it. kind "done": the round is over; end your turn after it.',
@@ -42,7 +44,7 @@ export function roundTools(service: StandingService, sessionId: string): Session
     )],
     isolated: true,
     asksNobody: true,
-    guardCall: (name, input) => goesOut(name, input, service.boundsOf(sessionId) ?? { branch: null, may: [] }),
+    guardCall: (name, input) => goesOut(name, input, service.boundsOf(sessionId)),
   };
 }
 
