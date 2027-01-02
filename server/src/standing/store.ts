@@ -139,10 +139,15 @@ export class StandingStore {
     return this.db.select().from(standingRounds).where(eq(standingRounds.sessionId, sessionId)).get() ?? null;
   }
 
+  /** Takes the place of an open one of the same session about the same agent; a new agent is known by its name. */
   addProposal(p: Omit<StandingProposal, 'id' | 'state'> & { sessionId: string }, now: number): StoredProposal {
     return this.db.transaction((tx) => {
-      tx.update(standingProposals).set({ state: 'superseded', answeredAt: now })
-        .where(and(eq(standingProposals.sessionId, p.sessionId), eq(standingProposals.state, 'pending'))).run();
+      const open = tx.select().from(standingProposals)
+        .where(and(eq(standingProposals.sessionId, p.sessionId), eq(standingProposals.state, 'pending'))).all();
+      for (const { id, agentId, draft } of open) {
+        if (agentId !== p.agentId || (agentId === null && draft.name !== p.draft.name)) continue;
+        tx.update(standingProposals).set({ state: 'superseded', answeredAt: now }).where(eq(standingProposals.id, id)).run();
+      }
       return toProposal(tx.insert(standingProposals).values({ ...p, id: randomUUID(), state: 'pending', at: now }).returning().get());
     });
   }

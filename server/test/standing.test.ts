@@ -215,6 +215,17 @@ describe('a standing agent made in words', () => {
     expect(service.list()).toEqual([]);
   });
 
+  it('proposals about different agents stand side by side', () => {
+    const { service } = make();
+    const { id } = service.create(draft());
+    const change = service.propose('s1', '', { mission: 'Other.' }, id);
+    const one = service.propose('s1', '', draft({ name: 'Tests' }), null);
+    const two = service.propose('s1', '', draft({ name: 'Dependencies' }), null);
+    expect([change, one, two].map((p) => service.proposal(p.id)?.state)).toEqual(['pending', 'pending', 'pending']);
+    service.propose('s1', '', { mission: 'Another.' }, id);
+    expect(service.proposal(change.id)?.state).toBe('superseded');
+  });
+
   it('a change carries what it was and keeps the rest', () => {
     const { service } = make();
     const { id } = service.create(draft({ reserve: 40 }));

@@ -4,6 +4,7 @@ All notable changes to the desktop app. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 ### Added
+- Standing agents (experimental): an agent that wakes by itself, works a round nobody has to watch, and leaves you results. Say in any session what should be looked after, and approve the card. It works on a schedule or all the time, in a branch of its own, never merges or releases, and leaves you the share of your limit you choose. Your agents and what they did are in the sidebar under STANDING. Turn it on in Settings → Experimental → Standing agents.
 - Harness: a session that is asked for work one of your templates describes offers to start it, on a card with its steps and the commands they run. In the template you choose whether it asks you, starts by itself, or agents leave it alone. Templates you already have stay as they were until you turn this on in them; one an agent wrote is offered once you save it.
 ### Changed
 - Harness: a session can no longer approve its own gate, remove its own harness or change how it runs. Only you can.
