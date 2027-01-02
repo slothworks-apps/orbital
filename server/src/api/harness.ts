@@ -8,11 +8,12 @@
  */
 
 import { realpathSync } from 'node:fs';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { DEFAULT_DRAFT_MODEL, DRAFT_MODELS, INTERVIEW_PROMPT, MAX_EVENTS_PAGE, type Deliver, type TemplateBody } from '../harness/service.js';
 import { projectRootOf } from '../harness/project.js';
 import { expandHome } from '../paths.js';
-import { isScope } from '../harness/logic.js';
+import { isScope, missingInputs } from '../harness/logic.js';
+import { callerSession, isControlRequest } from '../remote/inject.js';
 import { NAME_SESSIONS_KEY } from '../titler/titler.js';
 import type { HarnessTemplate } from '../harness/types.js';
 import type { ChatMessage, PermissionMode, SessionPurpose } from '../types.js';
@@ -80,12 +81,9 @@ function inputValues(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(inputs).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
 }
 
-/** Every input is required, unless its label or hint says it is optional (30c). */
-export const inputRequired = (input: HarnessTemplate['inputs'][number]): boolean => !/optional/i.test(`${input.label} ${input.hint ?? ''}`);
-
 /** The first required input left empty. */
 function missingInput(template: HarnessTemplate | undefined, values: Record<string, string>): HarnessTemplate['inputs'][number] | undefined {
-  return template?.inputs.find((input) => !values[input.key]?.trim() && inputRequired(input));
+  return template && missingInputs(template.inputs, values)[0];
 }
 
 const isDraftModel = (v: unknown): v is string => typeof v === 'string' && (DRAFT_MODELS as readonly string[]).includes(v);
@@ -128,6 +126,30 @@ export function registerHarnessRoutes(
   // A review that ends minutes later may find the session asleep; this path revives it.
   harness.useDelivery(deliver);
   const enabled = () => ctx.settings.get('harness_enabled') === 'true';
+  const byAgent = (req: FastifyRequest) => isControlRequest(req.headers, ctx.controlKey);
+
+  /**
+   * Refuses a session what would let it out of its own checklist, or into one
+   * the user did not agree to (adr an-agent-cannot-answer-for-its-own-harness).
+   * True when it was refused. Another session's harness an agent may still
+   * look after: that is the user asking one session about another.
+   */
+  const refusedToItself = (req: FastifyRequest, reply: FastifyReply, sessionId: string, message: string): boolean => {
+    if (callerSession(req.headers, ctx.controlKey) !== sessionId) return false;
+    void reply.code(403).send({ error: 'users_only', message });
+    return true;
+  };
+
+  /**
+   * A template body as its sender may write it. An agent never lets itself
+   * start a template without asking, and one it changed asks again: what the
+   * user agreed to is no longer what it says.
+   */
+  const bodyFrom = (req: FastifyRequest, now?: HarnessTemplate): Partial<TemplateBody> => {
+    const body = withCanonicalScope(req.body);
+    if (!byAgent(req)) return body;
+    return { ...body, agentStart: now?.agentStart === 'never' ? 'never' : 'offer' };
+  };
 
   /**
    * `?sessionId=` → what the start view offers that session: its project's
@@ -164,7 +186,7 @@ export function registerHarnessRoutes(
   app.get('/api/harness/projects', () => ({ projects: harness.knownProjects() }));
 
   app.post('/api/harness/templates', (req, reply) => {
-    const result = harness.createTemplate(withCanonicalScope(req.body));
+    const result = harness.createTemplate(bodyFrom(req));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return reply.code(201).send(result.value);
   });
@@ -173,7 +195,7 @@ export function registerHarnessRoutes(
     const { id } = req.params as { id: string };
     const parsed = parseScope(((req.body ?? {}) as { scope?: unknown }).scope);
     if ('error' in parsed) return reply.code(400).send({ error: parsed.error });
-    const result = harness.duplicateTemplate(Number(id), parsed.scope);
+    const result = harness.duplicateTemplate(Number(id), parsed.scope, byAgent(req));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return reply.code(201).send(result.value);
   });
@@ -252,7 +274,7 @@ export function registerHarnessRoutes(
 
   app.put('/api/harness/templates/:id', (req, reply) => {
     const { id } = req.params as { id: string };
-    const result = harness.updateTemplate(Number(id), withCanonicalScope(req.body));
+    const result = harness.updateTemplate(Number(id), bodyFrom(req, harness.getTemplate(Number(id))));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return result.value;
   });
@@ -283,6 +305,7 @@ export function registerHarnessRoutes(
   app.post('/api/sessions/:id/harness', async (req, reply) => {
     if (!enabled()) return reply.code(403).send({ error: 'harness_disabled' });
     const { id } = req.params as { id: string };
+    if (refusedToItself(req, reply, id, 'A session starts a harness in itself with its own harness_start tool, which asks the user.')) return reply;
     const body = (req.body ?? {}) as { templateId?: unknown; inputs?: unknown; lucky?: unknown };
     if (typeof body.templateId !== 'number') return reply.code(400).send({ error: 'templateId must be a number' });
     if (body.lucky !== undefined && typeof body.lucky !== 'boolean') return reply.code(400).send({ error: 'lucky must be a boolean' });
@@ -311,6 +334,7 @@ export function registerHarnessRoutes(
   /** Remove: the harness leaves the session, its records stay (`removed` above). */
   app.delete('/api/sessions/:id/harness', (req, reply) => {
     const { id } = req.params as { id: string };
+    if (refusedToItself(req, reply, id, 'Only the user removes the harness a session follows.')) return reply;
     harness.remove(id);
     return reply.code(204).send();
   });
@@ -324,6 +348,7 @@ export function registerHarnessRoutes(
       return reply.code(400).send({ error: 'options must be an object' });
     }
     if (options !== undefined) {
+      if (refusedToItself(req, reply, id, 'Only the user changes how the harness a session follows runs.')) return reply;
       const result = harness.setOptions(id, options);
       if (!result.ok) return reply.code(result.status).send({ error: result.error });
     }
@@ -336,6 +361,7 @@ export function registerHarnessRoutes(
 
   app.post('/api/sessions/:id/harness/steps/:index/approve', async (req, reply) => {
     const { id, index } = req.params as { id: string; index: string };
+    if (refusedToItself(req, reply, id, 'Only the user approves a step of the harness a session follows. End your turn and wait for them.')) return reply;
     const result = harness.approve(id, Number(index));
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     const { message } = result.value;

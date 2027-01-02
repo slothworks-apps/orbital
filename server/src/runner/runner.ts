@@ -62,7 +62,6 @@ export interface AppendixSession extends StartFacts {
   sessionId: string;
   /** Which agent reads it. */
   provider: string;
-  cwd: string;
 }
 
 /**
@@ -75,6 +74,8 @@ export interface StartFacts {
   progressList: boolean;
   /** The provider whose agent starts. */
   provider: string;
+  /** Where it starts. A new session has no row yet to read it from. */
+  cwd: string;
 }
 
 /**
@@ -1184,7 +1185,7 @@ export class Runner {
     // The row must not go on claiming a mode the session does not run in.
     if (permissionMode !== opts.permissionMode) this.onPermissionMode?.(sessionId, permissionMode);
 
-    const facts: StartFacts = { progressList: opts.progressList === true, provider: driver.id };
+    const facts: StartFacts = { progressList: opts.progressList === true, provider: driver.id, cwd: opts.cwd };
     state.agent = driver.start({
       sessionId, cwd: opts.cwd, permissionMode, model: opts.model,
       resume: opts.resume, fork: forks,
@@ -1194,7 +1195,7 @@ export class Runner {
         ? { rewind: { at: opts.resumeSessionAt, dropsTurn: opts.resumeDropsTurn } }
         : {}),
       claudeDirId: opts.claudeDirId,
-      appendix: this.appendix?.({ sessionId, cwd: opts.cwd, ...facts }) ?? null,
+      appendix: this.appendix?.({ sessionId, ...facts }) ?? null,
       tools: {
         spawn: this.spawner, keeper: this.sessionKeeper, control: this.control,
         extra: this.sessionTools?.(sessionId, facts),
@@ -1645,7 +1646,7 @@ export class Runner {
    * draws differs; the parking, the hub events, the `needs_input` status and
    * the settle-exactly-once guarantee are the same machinery for all three.
    */
-  private decide(sessionId: string, request: DecisionRequest): Promise<DecisionResult> {
+  private decide(sessionId: string, request: DecisionRequest, always = false): Promise<DecisionResult> {
     const { kind, toolName, input, action, signal } = request;
     const s = this.sessions.get(sessionId);
     if (!s) {
@@ -1666,10 +1667,10 @@ export class Runner {
     // unattended must not stop on a card nobody is watching for. Questions and
     // plan approvals are not permission prompts and are unaffected: the model
     // asked the human something, and no mode answers that on their behalf.
-    if (kind === 'permission' && s.attempt.permissionMode === s.modes.neverAsks) {
+    if (!always && kind === 'permission' && s.attempt.permissionMode === s.modes.neverAsks) {
       return Promise.resolve({ allowed: true });
     }
-    if (kind === 'permission' && this.autoAllow?.(sessionId, toolName, input) === true) {
+    if (!always && kind === 'permission' && this.autoAllow?.(sessionId, toolName, input) === true) {
       return Promise.resolve({ allowed: true });
     }
     // Defensive: the model is blocked on the first ask, so a second cannot
@@ -1732,6 +1733,22 @@ export class Runner {
       // nothing here is awaited.
       this.offerReview(sessionId, pending, request);
     });
+  }
+
+  /**
+   * Asks the user whether one of Orbital's own tools may go on, on the
+   * permission card of its call. Unlike a permission prompt it is asked in
+   * every mode: a mode answers for what the agent does, not for what the
+   * user keeps to themselves.
+   */
+  askConsent(
+    sessionId: string,
+    ask: { id: string; toolName: string; title: string; description: string; input: Record<string, unknown>; signal?: AbortSignal },
+  ): Promise<DecisionResult> {
+    return this.decide(sessionId, {
+      id: ask.id, kind: 'permission', toolName: ask.toolName, input: ask.input, action: { kind: 'other' }, agent: null,
+      title: ask.title, description: ask.description, signal: ask.signal ?? new AbortController().signal,
+    }, true);
   }
 
   /**

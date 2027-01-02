@@ -3,6 +3,8 @@
 All notable changes to the phone app, on Android and on iOS. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow the app version, `version` in `mobile/package.json`, which ships over the air; a line for a change that needs the update from TestFlight or Google Play says so.
 
 ## [Unreleased]
+### Added
+- Harness (experimental): when a session offers to start one of your harnesses, its card lists the steps and says which wait for your OK. Needs a Mac that offers them.
 
 ## [0.35.2] — 2027-01-02
 ### Changed

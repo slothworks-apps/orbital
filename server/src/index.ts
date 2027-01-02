@@ -869,6 +869,11 @@ export async function buildServer(overrides: {
       return row?.model ?? row?.resolvedModel ?? null;
     },
     runsOnClaude: (sessionId) => isClaudes({ provider: providerOf(sessionId) }),
+    askToStart: async (sessionId, id, card, signal) => {
+      const answer = await runner.askConsent(sessionId, { id, toolName: 'harness_start', ...card, ...(signal ? { signal } : {}) });
+      return answer.allowed ? { allowed: true } : { allowed: false, byUser: answer.byUser === true, ...(answer.reason ? { message: answer.reason } : {}) };
+    },
+    luckyRefusal: (sessionId) => helperRefusal(sessionId) === null ? null : 'Its gates are decided by a reviewer, which this session\'s agent cannot have.',
     // The user picks the model per draft (spec 2026-10-02-harness-redesign-design § Drafting model).
     // A template about no session: the default directory's account.
     askDrafter: async (prompt, model, sessionId) => {
@@ -1240,13 +1245,13 @@ export async function buildServer(overrides: {
     // list's `progress_write`, `show_view` and the note tools, each for as
     // long as its feature is on.
     // A crew's member has the crew's tools and nothing else of Orbital's.
-    sessionTools: (sessionId, { progressList, provider }) => {
+    sessionTools: (sessionId, { progressList, provider, cwd }) => {
       const member = memberTools(crew, sessionId);
       if (member) return member;
       const leads = leadTools(crew, sessionId, runner.providers.capabilitiesOf(provider).crew);
       crew.startedWithTools(sessionId, leads !== undefined);
       return mergeSessionTools(
-        harness.tools(sessionId), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
+        harness.tools(sessionId, cwd), browserSessionTools(browser), progress.sessionTools(sessionId, progressList),
         views.sessionTools(sessionId), notes.sessionTools(sessionId), alerts.sessionTools(sessionId), leads,
       );
     },

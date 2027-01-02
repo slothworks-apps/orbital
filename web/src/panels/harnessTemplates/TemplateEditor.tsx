@@ -7,6 +7,7 @@ import { SwitchButton } from '../../ui/Switch'
 import { MenuButton } from '../../ui/Menu'
 import { inputUsage } from './logic'
 import { newStep, type EditorDraft } from './editorDraft'
+import type { AgentStart } from '../../lib/types'
 import {
   FIELD_LABEL,
   KEY_WARNING,
@@ -83,6 +84,13 @@ export function EditorHeader({
     </div>
   )
 }
+
+/** Whether an agent may start the template itself. Steps that wait for an OK wait either way. */
+const AGENT_STARTS: readonly { value: AgentStart; label: string; says: string }[] = [
+  { value: 'offer', label: 'Ask me', says: 'The session shows a card with the steps and starts once you allow it.' },
+  { value: 'auto', label: 'Start it', says: 'It starts without asking. Gates still wait, for you or for the reviewer.' },
+  { value: 'never', label: 'Leave it', says: 'Agents are not told about it. Only you start it.' },
+]
 
 function StepMark({ mode }: { mode: StepMode }) {
   return (
@@ -503,6 +511,17 @@ export function TemplateEditor({
               />
             </label>
           ))}
+        </div>
+        <div className="flex flex-col items-start gap-[5px]">
+          <span className="fs-12 font-semibold">When an agent finds that it fits the work</span>
+          <SegShell label="When an agent finds that it fits the work" radius={8}>
+            {AGENT_STARTS.map(({ value, label }, i) => (
+              <Seg key={value} first={i === 0} pad="wide" active={draft.agentStart === value} onClick={() => onChange({ ...draft, agentStart: value })}>
+                {label}
+              </Seg>
+            ))}
+          </SegShell>
+          <span className="fs-11.5 leading-[1.5] text-ink-900/60">{AGENT_STARTS.find((o) => o.value === draft.agentStart)?.says}</span>
         </div>
         {error && (
           <div className="fs-12 leading-[1.5]" style={{ color: KEY_WARNING }}>

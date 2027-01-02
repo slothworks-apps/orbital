@@ -15,7 +15,7 @@ import {
   HOUSTON_MAX_ELSEWHERE, HOUSTON_MODEL_TIMEOUT_MS, HOUSTON_SETTING, HOUSTON_TEXT_MAX, usualIn,
   type HoustonElsewhere, type HoustonErrorCode, type HoustonFollowUp, type HoustonProposal, type HoustonRequest,
 } from '@orbital/shared/houston';
-import { inputRequired } from '../api/harness.js';
+import { inputRequired } from '../harness/logic.js';
 import type { ErrorLog } from '../errors/log.js';
 import type { HarnessTemplate } from '../harness/types.js';
 import type { OrbitalModel } from '../models/catalog.js';

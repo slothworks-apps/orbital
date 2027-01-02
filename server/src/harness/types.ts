@@ -119,6 +119,14 @@ export interface PreviousRun extends Omit<StepState, 'previousRuns' | 'reviewing
   reason: 'went_back' | 'reopened';
 }
 
+/**
+ * Whether a session's agent may start the template itself (spec
+ * 2027-01-02-a-session-offers-a-harness-design): `offer` asks the user each
+ * time, `auto` starts without asking, `never` is not named to an agent.
+ */
+export type AgentStart = 'offer' | 'auto' | 'never';
+export const AGENT_STARTS: readonly AgentStart[] = ['offer', 'auto', 'never'];
+
 /** Where a template is offered: everywhere, or in one project's sessions only. */
 export type TemplateScope =
   | { kind: 'global' }
@@ -147,6 +155,8 @@ export interface HarnessTemplate {
    * body sent anywhere else never carries them.
    */
   ringSteps: string[];
+  /** Only the user widens it: an agent's request never writes `auto` (`api/harness.ts`). */
+  agentStart: AgentStart;
   createdAt: number;
   updatedAt: number;
 }

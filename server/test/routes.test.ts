@@ -4396,7 +4396,7 @@ describe('the decision endpoint', () => {
 
   /** An app whose runner is parked on a verdict-shaped decision for s1. */
   function makeVerdictApp(kind: 'permission' | 'plan') {
-    const made = makeApp();
+    const made = makeApp({ controlKey: 'ctl' });
     const answered: any[] = [];
     made.runner.pendingDecision = (id: string) =>
       id === 's1'
@@ -4408,6 +4408,17 @@ describe('the decision endpoint', () => {
     };
     return { ...made, answered };
   }
+
+  it('refuses a session its own card, and lets another answer for the user', async () => {
+    const { app, answered } = makeVerdictApp('permission');
+    const from = (caller: string) => app.inject({
+      method: 'POST', url: '/api/sessions/s1/decision/tu-1', payload: { approved: true },
+      headers: { host: '127.0.0.1', 'x-orbital-control': 'ctl', 'x-orbital-caller': caller },
+    });
+    expect((await from('s1')).statusCode).toBe(403);
+    expect(answered).toEqual([]);
+    expect((await from('s2')).statusCode).toBe(200);
+  });
 
   for (const kind of ['permission', 'plan'] as const) {
     it(`approves a parked ${kind} decision`, async () => {

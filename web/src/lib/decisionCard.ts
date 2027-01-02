@@ -56,6 +56,14 @@ export function planText(input: Record<string, unknown>): string | null {
   return typeof plan === 'string' && plan.trim() ? plan : null
 }
 
+/** The steps of a harness an agent asks to start (`harness_start`), and what it fills in, as lines to read; null for any other input. */
+export function checklistOf(input: Record<string, unknown>): string | null {
+  const { checklist, inputs } = input
+  if (!Array.isArray(checklist) || !checklist.every((step) => typeof step === 'string')) return null
+  const given = Object.entries((inputs ?? {}) as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value)}`)
+  return [...checklist, ...(given.length > 0 ? ['', ...given] : [])].join('\n')
+}
+
 /**
  * The tool input as the card's detail block shows it: pretty JSON, or the
  * string itself when the whole input is one. `null` when there is nothing
@@ -65,6 +73,8 @@ export function inputDetail(input: Record<string, unknown>): string | null {
   if (!input || typeof input !== 'object') return null
   const keys = Object.keys(input)
   if (keys.length === 0) return null
+  const checklist = checklistOf(input)
+  if (checklist) return checklist
   try {
     return JSON.stringify(input, null, 2)
   } catch {

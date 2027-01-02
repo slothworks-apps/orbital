@@ -2214,6 +2214,9 @@ export interface PreviousRun extends Omit<StepState, 'previousRuns' | 'reviewing
   reason: 'went_back' | 'reopened'
 }
 
+/** Whether an agent may start a template itself: it asks the user each time, starts without asking, or is never told of it. */
+export type AgentStart = 'offer' | 'auto' | 'never'
+
 /** Where a template is offered: every project, or one project's sessions only. */
 export type TemplateScope = { kind: 'global' } | { kind: 'project'; root: string; name: string }
 
@@ -2256,6 +2259,8 @@ export interface HarnessTemplate {
    * `api.setTemplateRingSteps`; absent from a Mac older than the feature.
    */
   ringSteps?: string[]
+  /** Whether a session's agent may start it; absent from a Mac older than the feature. */
+  agentStart?: AgentStart
   createdAt: number
   updatedAt: number
 }

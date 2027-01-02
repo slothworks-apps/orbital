@@ -1,0 +1,1 @@
+ALTER TABLE `harness_templates` ADD `agent_start` text DEFAULT 'offer' NOT NULL;

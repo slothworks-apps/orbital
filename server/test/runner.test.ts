@@ -2586,6 +2586,19 @@ describe('Runner permission decisions', () => {
     await q.decision;
   });
 
+  it('asks for consent even in bypassPermissions, and answers with who said no', async () => {
+    const hub = new Hub();
+    const { fn } = fakeQueryFnAsking();
+    const runner = new Runner({ hub, queryFn: fn as any, newSessionId: () => 'web-1' });
+    const id = await runner.start({ cwd: '/w', prompt: 'go', permissionMode: 'bypassPermissions' });
+    const answer = runner.askConsent(id, { id: 'tu-h', toolName: 'harness_start', title: 'Start it?', description: '3 steps', input: {} });
+    expect(runner.status(id)).toBe('needs_input');
+    expect(runner.pendingDecision(id)).toMatchObject({ id: 'tu-h', kind: 'permission', title: 'Start it?' });
+    expect(runner.answerDecision(id, 'tu-h', { approved: false })).toBe(true);
+    expect(await answer).toMatchObject({ allowed: false, byUser: true });
+    expect(runner.status(id)).toBe('working');
+  });
+
   it('does not prompt in bypassPermissions — the mode the user chose to avoid asks', async () => {
     const hub = new Hub();
     const { fn, ask } = fakeQueryFnAsking();

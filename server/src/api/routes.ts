@@ -3367,6 +3367,11 @@ export function registerRoutes(app: FastifyInstance, ctx: RouteContext): void {
    */
   app.post('/api/sessions/:id/decision/:decisionId', (req, reply) => {
     const { id, decisionId } = req.params as { id: string; decisionId: string };
+    // The session's own turn waits on the card, but a helper of its may still
+    // run (adr an-agent-cannot-answer-for-its-own-harness).
+    if (callerSession(req.headers, ctx.controlKey) === id) {
+      return reply.code(403).send({ error: 'users_only', message: 'A session does not answer what it asked the user.' });
+    }
     // The lookup comes first now: which body is valid depends on the kind, so
     // there is nothing to check a payload against until the decision is known.
     // A session with nothing parked is still the same 404 it always was.

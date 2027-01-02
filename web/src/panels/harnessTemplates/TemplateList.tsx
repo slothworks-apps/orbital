@@ -101,6 +101,9 @@ function TemplateRow({
         <div className="flex items-baseline gap-2">
           <span className="truncate fs-13 font-semibold">{template.name}</span>
           {/* A conversation's draft, listed until Save (spec § 9); not in 30j, which draws none. */}
+          {!template.draft && template.agentStart === 'auto' && (
+            <span className="shrink-0 font-mono fs-10 tracking-[0.06em] text-ink-900/55">agents start it</span>
+          )}
           {template.draft && (
             <span className="shrink-0 font-mono fs-10 tracking-[0.06em] text-ink-900/55">draft · not saved</span>
           )}

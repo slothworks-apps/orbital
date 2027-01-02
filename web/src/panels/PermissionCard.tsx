@@ -6,6 +6,7 @@ import { ChangeView, changeSectionLabel } from './DiffView'
 import { actionOf } from '@orbital/shared/toolActions'
 import {
   DECLINE_TEXT_CAP,
+  checklistOf,
   decisionChipLabel,
   decisionHeadline,
   inputDetail,
@@ -273,7 +274,7 @@ export function PermissionCard({ sessionId, toolUse, toolResult, offline = false
 
         {detail && !summary && (
           <div className={`mt-[10px] ${frame}`}>
-            <div className={MONO_EYEBROW}>INPUT</div>
+            <div className={MONO_EYEBROW}>{checklistOf(decision.input) ? 'STEPS' : 'INPUT'}</div>
             <pre className={`${MONO_BLOCK} max-h-[160px] p-2.5`}>{detail}</pre>
           </div>
         )}
