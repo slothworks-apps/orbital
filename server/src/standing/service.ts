@@ -374,7 +374,8 @@ export class StandingService {
   }
 
   private finish(run: Running, end: 'left' | 'nothing' | 'cut_off', words: string): Promise<void> {
-    return run.closing ??= (async () => {
+    if (run.closing) return run.closing;
+    const close = async () => {
       const { agentId, id } = run.round;
       this.deps.store.endRound(id, end, words.slice(0, WORDS_MAX), this.deps.now());
       await this.clear(run.round);
@@ -382,7 +383,11 @@ export class StandingService {
       const agent = this.get(agentId);
       if (agent) this.deps.publish({ event: 'upsert', agent });
       void this.tick();
-    })();
+    };
+    // Said before anything is done: ending the session tells back at once that it stopped.
+    let closed = () => {};
+    run.closing = new Promise((resolve) => { closed = resolve; });
+    return close().finally(closed);
   }
 
   /** Ends a round's session and takes its worktree away. Neither may keep the record from being closed. */

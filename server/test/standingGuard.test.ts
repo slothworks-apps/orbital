@@ -12,6 +12,7 @@ describe('what a round may run', () => {
     'gh api -X PUT repos/a/b/pulls/1/merge', 'gh api repos/a/b/issues -f title=x', "gh api graphql -f query='mutation { x }'", 'gh release create v1',
     'bash -c "git push origin main"', 'echo 12 | xargs gh pr merge', 'echo $(gh pr merge 1)', 'echo "`gh pr merge 1`"', 'true\ngh pr merge 1', '(gh pr merge 1)',
     '/usr/bin/git push origin main', 'gh issue comment 3 --body x', 'docker push a/b', "bash <<'EOF'\ngit push origin main\nEOF", 'if true; then gh pr merge 1; fi',
+    'git push origin main 2>&1', 'git push origin >log main', 'cat <(git push origin main)',
   ])('refuses %s', (command) => expect(bash(command)).toMatch(/user/));
 
   it('asks for the branch by name when a push does not say where it goes', () => {
@@ -22,6 +23,7 @@ describe('what a round may run', () => {
     `git push -u origin ${BRANCH}`, `git push origin HEAD:${BRANCH}`, `git push origin HEAD:refs/heads/${BRANCH}`, 'gh pr create --fill', 'gh pr comment 3 --body x', 'gh pr view 3 --json state',
     'npm test', 'git log --grep "push origin main"', 'git commit -m "Do not git push origin main"', 'gh api repos/a/b/pulls', 'gh issue list', 'gh run view 3',
     "gh pr create --body \"$(cat <<'EOF'\nRun this after:\ngit push origin main\nEOF\n)\"", 'cat notes.txt | grep "gh pr merge"', 'git fetch origin && git rebase origin/main',
+    `git push -u origin ${BRANCH} 2>&1`, `git push -u origin ${BRANCH} > /tmp/log 2>&1 | tail -5`, `git push -u origin ${BRANCH} 2>/dev/null; echo done`, `git push origin ${BRANCH} &>out.txt`,
   ])('lets %s through', (command) => expect(bash(command)).toBeNull());
 
   it('pushes nothing outside a repository of its own', () => {

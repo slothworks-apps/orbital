@@ -57,6 +57,24 @@ describe('a round of a standing agent', () => {
     expect(service.get(id)?.notes).toBe('seen up to 12');
   });
 
+  it('is closed once, though ending its session says it stopped, and the next one stays its own', async () => {
+    const { t, service, deps, session, rounds } = make();
+    (deps.end as ReturnType<typeof vi.fn>).mockImplementation((id: string) => { service.stopped(id, 'Its agent stopped'); });
+    const { id } = service.create(draft({ wakes: [{ kind: 'always' }] }));
+    await service.tick();
+    const first = session();
+    service.report(first, { kind: 'result', title: 'one', text: '' });
+    service.report(first, { kind: 'done', words: 'one' });
+    service.turnEnded(first); await flush(); await service.tick(); await flush();
+    expect(deps.dropTree).toHaveBeenCalledTimes(1);
+    expect(deps.launch).toHaveBeenCalledTimes(2);
+    t.now += 5 * MIN; await service.tick();
+    expect(deps.launch).toHaveBeenCalledTimes(2);
+    expect(service.get(id)?.state.kind).toBe('working');
+    expect(service.report(session(), { kind: 'done', words: 'two' })).toContain('closed');
+    expect(rounds(id)).toHaveLength(2);
+  });
+
   it('is asked once for its last report, and waits for what it started', async () => {
     let busy = true;
     const { service, deps, session, rounds } = make({ busy: () => busy });

@@ -59,8 +59,15 @@ function parse(text: string): Parsed {
   const inner: string[] = [];
   let word: string | null = null;
   let quote = '';
-  const endWord = () => { if (word !== null) commands.at(-1)!.push(word); word = null; };
-  const endCommand = () => { endWord(); commands.push([]); };
+  /** The next word is where a redirect goes, and no argument. */
+  let redirect = false;
+  const endWord = () => {
+    if (word === null) return;
+    if (!redirect) commands.at(-1)!.push(word);
+    redirect = false;
+    word = null;
+  };
+  const endCommand = () => { endWord(); redirect = false; commands.push([]); };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote === '\'') {
@@ -83,7 +90,14 @@ function parse(text: string): Parsed {
     } else if (c === '\'' || c === '"') {
       quote = c;
       word ??= '';
-    } else if (/[;&|\n(){}]/.test(c)) endCommand();
+    } else if (c === '>' || c === '<') {
+      // `2>` is one sign; `<(` runs what follows it.
+      if (word !== null && /^\d+$/.test(word)) word = null;
+      endWord();
+      redirect = true;
+      while (/[<>&|]/.test(text[i + 1] ?? '')) i++;
+    } else if (c === '&' && text[i + 1] === '>') endWord();
+    else if (/[;&|\n(){}]/.test(c)) endCommand();
     else if (/\s/.test(c)) endWord();
     else word = (word ?? '') + c;
   }
